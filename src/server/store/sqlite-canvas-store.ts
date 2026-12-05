@@ -10,16 +10,26 @@ import {
   AUTO_STAGGER_GAP_PX,
   DEFAULT_ARTBOARD_HEIGHT,
   MAX_ARTBOARD_HTML_BYTES,
+  MAX_BOARD_TEXT_BYTES,
   StoreError,
   VIEWPORT_WIDTHS,
   type Artboard,
   type ArtboardSource,
   type ArtboardVersion,
   type Board,
+  type BoardFont,
+  type BoardFontFormat,
+  type BoardFontStyle,
+  type BoardReference,
+  type BoardReferenceKind,
+  type BoardReferenceRole,
+  type BoardReferenceStatus,
   type Comment,
   type CommentStatus,
   type CreateArtboardInput,
+  type CreateBoardFontInput,
   type CreateBoardInput,
+  type CreateBoardReferenceInput,
   type CreateCommentInput,
   type StoreChangeEvent,
   type UpdateArtboardInput,
@@ -81,6 +91,34 @@ interface CommentRow {
   resolved_at: string | null;
 }
 
+interface BoardReferenceRow {
+  id: string;
+  board_id: string;
+  filename: string;
+  role: string;
+  kind: string;
+  mime_type: string;
+  bytes: number;
+  asset_key: string | null;
+  extracted_text: string | null;
+  preview_asset_keys_json: string;
+  status: string;
+  status_note: string | null;
+  created_at: string;
+}
+
+interface BoardFontRow {
+  id: string;
+  board_id: string;
+  family: string;
+  format: string;
+  weight: string;
+  style: string;
+  asset_key: string;
+  bytes: number;
+  created_at: string;
+}
+
 function nowIso(): string {
   return new Date().toISOString();
 }
@@ -103,6 +141,83 @@ function validateHtmlSize(html: string): void {
       `Artboard HTML exceeds ${MAX_ARTBOARD_HTML_BYTES} bytes (got ${bytes} bytes)`,
     );
   }
+}
+
+function validateBoardTextSize(value: string, fieldName: string): string {
+  if (typeof value !== 'string') {
+    throw new StoreError('VALIDATION_ERROR', `${fieldName} must be a string`);
+  }
+  const bytes = Buffer.byteLength(value, 'utf8');
+  if (bytes > MAX_BOARD_TEXT_BYTES) {
+    throw new StoreError(
+      'PAYLOAD_TOO_LARGE',
+      `${fieldName} exceeds ${MAX_BOARD_TEXT_BYTES} bytes (got ${bytes} bytes)`,
+    );
+  }
+  return value;
+}
+
+const VALID_REF_ROLES = new Set<BoardReferenceRole>([
+  'brand',
+  'inspiration',
+  'wireframe',
+  'spec',
+  'tokens',
+  'other',
+]);
+const VALID_FONT_FAMILY_RE = /^[a-zA-Z0-9 _-]{1,80}$/;
+const VALID_FONT_WEIGHT_RE = /^(?:normal|bold|[1-9]00(?:\s+[1-9]00)?)$/;
+
+function validateReferenceRole(role?: BoardReferenceRole): BoardReferenceRole {
+  if (role === undefined) {
+    return 'other';
+  }
+  if (!VALID_REF_ROLES.has(role)) {
+    throw new StoreError('VALIDATION_ERROR', `Invalid reference role: ${String(role)}`);
+  }
+  return role;
+}
+
+function validateFontFamily(family: string): string {
+  const trimmed = validateNonEmpty(family, 'family');
+  if (!VALID_FONT_FAMILY_RE.test(trimmed)) {
+    throw new StoreError(
+      'VALIDATION_ERROR',
+      'Font family may only contain letters, numbers, spaces, hyphens, and underscores (1-80 chars).',
+    );
+  }
+  return trimmed;
+}
+
+function validateFontWeight(weight?: string): string {
+  if (weight === undefined) {
+    return '400';
+  }
+  const trimmed = validateNonEmpty(weight, 'weight');
+  if (!VALID_FONT_WEIGHT_RE.test(trimmed)) {
+    throw new StoreError(
+      'VALIDATION_ERROR',
+      `Invalid font weight "${weight}". Expected normal, bold, 100-900, or "<min> <max>".`,
+    );
+  }
+  return trimmed;
+}
+
+function validateFontFormat(format: string): BoardFontFormat {
+  if (format === 'woff2' || format === 'ttf' || format === 'otf') {
+    return format;
+  }
+  throw new StoreError('VALIDATION_ERROR', `Invalid font format: ${format}`);
+}
+
+function validateFontStyle(style?: string): BoardFontStyle {
+  if (style === undefined) {
+    return 'normal';
+  }
+  if (style === 'normal' || style === 'italic') {
+    return style;
+  }
+  throw new StoreError('VALIDATION_ERROR', `Invalid font style: ${style}`);
 }
 
 function validateViewportPreset(preset: string): ViewportPreset {
@@ -282,6 +397,37 @@ export class SqliteCanvasStore implements CanvasStore {
         created_at TEXT NOT NULL,
         resolved_at TEXT
       );
+
+      CREATE TABLE IF NOT EXISTS board_references (
+        id TEXT PRIMARY KEY,
+        board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+        filename TEXT NOT NULL,
+        role TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        mime_type TEXT NOT NULL,
+        bytes INTEGER NOT NULL,
+        asset_key TEXT,
+        extracted_text TEXT,
+        preview_asset_keys_json TEXT NOT NULL,
+        status TEXT NOT NULL,
+        status_note TEXT,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS board_fonts (
+        id TEXT PRIMARY KEY,
+        board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+        family TEXT NOT NULL,
+        format TEXT NOT NULL,
+        weight TEXT NOT NULL,
+        style TEXT NOT NULL,
+        asset_key TEXT NOT NULL,
+        bytes INTEGER NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_board_references_board ON board_references(board_id, created_at);
+      CREATE INDEX IF NOT EXISTS idx_board_fonts_board ON board_fonts(board_id, created_at);
       `);
     } catch (err) {
       this.db.close();
@@ -351,8 +497,8 @@ export class SqliteCanvasStore implements CanvasStore {
 
   async createBoard(input: CreateBoardInput): Promise<Board> {
     const name = validateNonEmpty(input.name, 'name');
-    const designMd = input.designMd ?? '';
-    const tokensCss = input.tokensCss ?? '';
+    const designMd = validateBoardTextSize(input.designMd ?? '', 'designMd');
+    const tokensCss = validateBoardTextSize(input.tokensCss ?? '', 'tokensCss');
     const linkedDesignMdPath = input.linkedDesignMdPath ?? null;
     const id = randomUUID();
     const ts = nowIso();
@@ -384,8 +530,14 @@ export class SqliteCanvasStore implements CanvasStore {
 
       const name =
         input.name !== undefined ? validateNonEmpty(input.name, 'name') : existing.name;
-      const designMd = input.designMd !== undefined ? input.designMd : existing.design_md;
-      const tokensCss = input.tokensCss !== undefined ? input.tokensCss : existing.tokens_css;
+      const designMd =
+        input.designMd !== undefined
+          ? validateBoardTextSize(input.designMd, 'designMd')
+          : existing.design_md;
+      const tokensCss =
+        input.tokensCss !== undefined
+          ? validateBoardTextSize(input.tokensCss, 'tokensCss')
+          : existing.tokens_css;
       const linkedDesignMdPath =
         input.linkedDesignMdPath !== undefined
           ? input.linkedDesignMdPath
@@ -855,5 +1007,228 @@ export class SqliteCanvasStore implements CanvasStore {
     });
 
     this.emit('comment:deleted', boardId, commentId, ts);
+  }
+
+  async listBoardReferences(boardId: string): Promise<BoardReference[]> {
+    const rows = this.db
+      .prepare('SELECT * FROM board_references WHERE board_id = ? ORDER BY created_at ASC, id ASC')
+      .all(boardId) as unknown as BoardReferenceRow[];
+    return rows.map((row) => ({
+      id: row.id,
+      boardId: row.board_id,
+      filename: row.filename,
+      role: row.role as BoardReferenceRole,
+      kind: row.kind as BoardReferenceKind,
+      mimeType: row.mime_type,
+      bytes: row.bytes,
+      assetKey: row.asset_key,
+      extractedText: row.extracted_text,
+      previewAssetKeys: JSON.parse(row.preview_asset_keys_json) as string[],
+      status: row.status as BoardReferenceStatus,
+      statusNote: row.status_note,
+      createdAt: row.created_at,
+    }));
+  }
+
+  async getBoardReference(referenceId: string): Promise<BoardReference | null> {
+    const row = this.db
+      .prepare('SELECT * FROM board_references WHERE id = ?')
+      .get(referenceId) as BoardReferenceRow | undefined;
+    if (!row) {
+      return null;
+    }
+    return {
+      id: row.id,
+      boardId: row.board_id,
+      filename: row.filename,
+      role: row.role as BoardReferenceRole,
+      kind: row.kind as BoardReferenceKind,
+      mimeType: row.mime_type,
+      bytes: row.bytes,
+      assetKey: row.asset_key,
+      extractedText: row.extracted_text,
+      previewAssetKeys: JSON.parse(row.preview_asset_keys_json) as string[],
+      status: row.status as BoardReferenceStatus,
+      statusNote: row.status_note,
+      createdAt: row.created_at,
+    };
+  }
+
+  async createBoardReference(input: CreateBoardReferenceInput): Promise<BoardReference> {
+    const filename = validateNonEmpty(input.filename, 'filename');
+    const role = validateReferenceRole(input.role);
+    const kind: BoardReferenceKind = input.kind;
+    if (kind !== 'image' && kind !== 'pdf' && kind !== 'doc') {
+      throw new StoreError('VALIDATION_ERROR', `Invalid reference kind: ${String(kind)}`);
+    }
+    const mimeType = validateNonEmpty(input.mimeType, 'mimeType');
+    const bytes = validatePositive(input.bytes, 'bytes');
+    const assetKey = input.assetKey ?? null;
+    const extractedText =
+      input.extractedText !== undefined && input.extractedText !== null
+        ? validateBoardTextSize(input.extractedText, 'extractedText')
+        : null;
+    const previewAssetKeys = Array.isArray(input.previewAssetKeys) ? input.previewAssetKeys : [];
+    const status: BoardReferenceStatus = input.status ?? 'ready';
+    const statusNote = input.statusNote ?? null;
+    const id = randomUUID();
+    const ts = nowIso();
+
+    const ref = this.withTransaction(() => {
+      const board = this.db.prepare('SELECT id FROM boards WHERE id = ?').get(input.boardId) as
+        | { id: string }
+        | undefined;
+      if (!board) {
+        throw new StoreError('NOT_FOUND', `Board not found: ${input.boardId}`);
+      }
+      this.db
+        .prepare(
+          `INSERT INTO board_references (
+             id, board_id, filename, role, kind, mime_type, bytes,
+             asset_key, extracted_text, preview_asset_keys_json, status, status_note, created_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          id,
+          input.boardId,
+          filename,
+          role,
+          kind,
+          mimeType,
+          bytes,
+          assetKey,
+          extractedText,
+          JSON.stringify(previewAssetKeys),
+          status,
+          statusNote,
+          ts,
+        );
+      return {
+        id,
+        boardId: input.boardId,
+        filename,
+        role,
+        kind,
+        mimeType,
+        bytes,
+        assetKey,
+        extractedText,
+        previewAssetKeys,
+        status,
+        statusNote,
+        createdAt: ts,
+      };
+    });
+
+    this.emit('reference:changed', ref.boardId, ref.id, ts);
+    return ref;
+  }
+
+  async deleteBoardReference(referenceId: string): Promise<void> {
+    const ts = nowIso();
+    const boardId = this.withTransaction(() => {
+      const existing = this.db
+        .prepare('SELECT board_id FROM board_references WHERE id = ?')
+        .get(referenceId) as { board_id: string } | undefined;
+      if (!existing) {
+        throw new StoreError('NOT_FOUND', `Reference not found: ${referenceId}`);
+      }
+      this.db.prepare('DELETE FROM board_references WHERE id = ?').run(referenceId);
+      return existing.board_id;
+    });
+    this.emit('reference:deleted', boardId, referenceId, ts);
+  }
+
+  async listBoardFonts(boardId: string): Promise<BoardFont[]> {
+    const rows = this.db
+      .prepare('SELECT * FROM board_fonts WHERE board_id = ? ORDER BY created_at ASC, id ASC')
+      .all(boardId) as unknown as BoardFontRow[];
+    return rows.map((row) => ({
+      id: row.id,
+      boardId: row.board_id,
+      family: row.family,
+      format: row.format as BoardFontFormat,
+      weight: row.weight,
+      style: row.style as BoardFontStyle,
+      assetKey: row.asset_key,
+      bytes: row.bytes,
+      createdAt: row.created_at,
+    }));
+  }
+
+  async getBoardFont(fontId: string): Promise<BoardFont | null> {
+    const row = this.db.prepare('SELECT * FROM board_fonts WHERE id = ?').get(fontId) as
+      | BoardFontRow
+      | undefined;
+    if (!row) {
+      return null;
+    }
+    return {
+      id: row.id,
+      boardId: row.board_id,
+      family: row.family,
+      format: row.format as BoardFontFormat,
+      weight: row.weight,
+      style: row.style as BoardFontStyle,
+      assetKey: row.asset_key,
+      bytes: row.bytes,
+      createdAt: row.created_at,
+    };
+  }
+
+  async createBoardFont(input: CreateBoardFontInput): Promise<BoardFont> {
+    const family = validateFontFamily(input.family);
+    const format = validateFontFormat(input.format);
+    const weight = validateFontWeight(input.weight);
+    const style = validateFontStyle(input.style);
+    const assetKey = validateNonEmpty(input.assetKey, 'assetKey');
+    const bytes = validatePositive(input.bytes, 'bytes');
+    const id = randomUUID();
+    const ts = nowIso();
+
+    const font = this.withTransaction(() => {
+      const board = this.db.prepare('SELECT id FROM boards WHERE id = ?').get(input.boardId) as
+        | { id: string }
+        | undefined;
+      if (!board) {
+        throw new StoreError('NOT_FOUND', `Board not found: ${input.boardId}`);
+      }
+      this.db
+        .prepare(
+          `INSERT INTO board_fonts (
+             id, board_id, family, format, weight, style, asset_key, bytes, created_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(id, input.boardId, family, format, weight, style, assetKey, bytes, ts);
+      return {
+        id,
+        boardId: input.boardId,
+        family,
+        format,
+        weight,
+        style,
+        assetKey,
+        bytes,
+        createdAt: ts,
+      };
+    });
+
+    this.emit('font:changed', font.boardId, font.id, ts);
+    return font;
+  }
+
+  async deleteBoardFont(fontId: string): Promise<void> {
+    const ts = nowIso();
+    const boardId = this.withTransaction(() => {
+      const existing = this.db
+        .prepare('SELECT board_id FROM board_fonts WHERE id = ?')
+        .get(fontId) as { board_id: string } | undefined;
+      if (!existing) {
+        throw new StoreError('NOT_FOUND', `Font not found: ${fontId}`);
+      }
+      this.db.prepare('DELETE FROM board_fonts WHERE id = ?').run(fontId);
+      return existing.board_id;
+    });
+    this.emit('font:deleted', boardId, fontId, ts);
   }
 }

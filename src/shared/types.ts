@@ -1,5 +1,9 @@
 export const MAX_ARTBOARD_HTML_BYTES = 512 * 1024;
 export const MAX_DESIGN_MD_BYTES = 256 * 1024;
+export const MAX_BOARD_TEXT_BYTES = 256 * 1024;
+export const MAX_BINARY_ASSET_BYTES = 10 * 1024 * 1024;
+export const MAX_PDF_PREVIEW_PAGES = 5;
+export const MAX_SCREENSHOT_HEIGHT_PX = 4096;
 export const DEFAULT_PORT = 4321;
 export const DEFAULT_HOST = '127.0.0.1';
 export const AUTO_STAGGER_GAP_PX = 64;
@@ -77,7 +81,11 @@ export type StoreChangeEventType =
   | 'artboard:changed'
   | 'artboard:deleted'
   | 'comment:changed'
-  | 'comment:deleted';
+  | 'comment:deleted'
+  | 'reference:changed'
+  | 'reference:deleted'
+  | 'font:changed'
+  | 'font:deleted';
 
 export interface StoreChangeEvent {
   type: StoreChangeEventType;
@@ -191,4 +199,122 @@ export interface InlineTextPatch {
   nodePath?: number[];
   oldText: string;
   newText: string;
+}
+
+export interface DesignPreset {
+  id: string;
+  name: string;
+  summary: string;
+  designMd: string;
+  tokensCss: string;
+}
+
+export type BoardReferenceRole =
+  | 'brand'
+  | 'inspiration'
+  | 'wireframe'
+  | 'spec'
+  | 'tokens'
+  | 'other';
+
+export type BoardReferenceKind = 'image' | 'pdf' | 'doc';
+export type BoardReferenceStatus = 'ready' | 'degraded';
+
+export interface BoardReference {
+  id: string;
+  boardId: string;
+  filename: string;
+  role: BoardReferenceRole;
+  kind: BoardReferenceKind;
+  mimeType: string;
+  bytes: number;
+  assetKey: string | null;
+  extractedText: string | null;
+  previewAssetKeys: string[];
+  status: BoardReferenceStatus;
+  statusNote: string | null;
+  createdAt: string;
+}
+
+export interface CreateBoardReferenceInput {
+  boardId: string;
+  filename: string;
+  role?: BoardReferenceRole;
+  kind: BoardReferenceKind;
+  mimeType: string;
+  bytes: number;
+  assetKey?: string | null;
+  extractedText?: string | null;
+  previewAssetKeys?: string[];
+  status?: BoardReferenceStatus;
+  statusNote?: string | null;
+}
+
+export type BoardFontFormat = 'woff2' | 'ttf' | 'otf';
+export type BoardFontStyle = 'normal' | 'italic';
+
+export interface BoardFont {
+  id: string;
+  boardId: string;
+  family: string;
+  format: BoardFontFormat;
+  weight: string;
+  style: BoardFontStyle;
+  assetKey: string;
+  bytes: number;
+  createdAt: string;
+}
+
+export interface CreateBoardFontInput {
+  boardId: string;
+  family: string;
+  format: BoardFontFormat;
+  weight?: string;
+  style?: BoardFontStyle;
+  assetKey: string;
+  bytes: number;
+}
+
+export type AuditSeverity = 'error' | 'warn';
+
+export type AuditRuleId =
+  | 'LOW_CONTRAST_LITERAL'
+  | 'LOW_CONTRAST_COMPUTED'
+  | 'LOREM_IPSUM'
+  | 'MISSING_ALT'
+  | 'BROKEN_IMAGE'
+  | 'HORIZONTAL_OVERFLOW'
+  | 'RUNTIME_ERROR'
+  | 'HARDCODED_COLOR'
+  | 'AI_SLOP_GRADIENT'
+  | 'CLICHE_FONT'
+  | 'MISSING_TOKENS'
+  | 'CLIPPED_TEXT';
+
+export interface AuditIssue {
+  ruleId: AuditRuleId;
+  severity: AuditSeverity;
+  message: string;
+  selector?: string;
+  fixHint: string;
+}
+
+export interface DomAuditMetrics {
+  horizontalOverflowPx: number;
+  clippedSelectors: string[];
+  lowContrastSelectors: Array<{
+    selector: string;
+    ratio: number;
+    required: number;
+  }>;
+  brokenImages: string[];
+  runtimeErrors: string[];
+}
+
+export interface ArtboardAuditReport {
+  score: number;
+  mode: 'static' | 'chromium' | 'static_fallback';
+  issues: AuditIssue[];
+  domMetrics?: DomAuditMetrics;
+  fallbackReason?: string;
 }

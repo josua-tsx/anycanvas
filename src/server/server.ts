@@ -5,9 +5,11 @@ import { homedir } from 'node:os';
 import { dirname, extname, join, resolve, sep } from 'node:path';
 import { Hono } from 'hono';
 import { DEFAULT_HOST, DEFAULT_PORT } from '../shared/types.js';
+import { LocalDiskAssetStore, type AssetStore } from './asset-store.js';
 import { mountAssetRoutes } from './assets.js';
 import { mountApiRoutes } from './routes.js';
 import { mountMcpRoutes } from './mcp.js';
+import { LocalChromiumRenderer, type ScreenshotRenderer } from './screenshot-renderer.js';
 import { createSecurityMiddleware, isAllowedLocalhostHost } from './security.js';
 import type { CanvasStore } from './store/canvas-store.js';
 import { SqliteCanvasStore } from './store/sqlite-canvas-store.js';
@@ -59,7 +61,10 @@ export function resolveServerPort(
 export interface CreateCanvasAppOptions {
   store: CanvasStore;
   assetsDir?: string;
+  assetStore?: AssetStore;
+  screenshotRenderer?: ScreenshotRenderer;
   getPort?: () => number;
+  getBaseUrl?: () => string;
   mountMcp?: (app: Hono) => void;
 }
 
@@ -158,14 +163,22 @@ function mountStaticClientRoutes(app: Hono): void {
 export function createCanvasApp(options: CreateCanvasAppOptions): Hono {
   const app = new Hono();
   const assetsDir = options.assetsDir ?? join(homedir(), '.open-canvas', 'assets');
+  const assetStore = options.assetStore ?? new LocalDiskAssetStore(assetsDir);
+  const screenshotRenderer = options.screenshotRenderer ?? new LocalChromiumRenderer();
+  const getPort = options.getPort ?? (() => DEFAULT_PORT);
   app.use('*', createSecurityMiddleware());
   mountVendorRoutes(app);
-  mountAssetRoutes(app, assetsDir);
-  mountApiRoutes(app, options.store, options.getPort ?? (() => DEFAULT_PORT), assetsDir);
+  mountAssetRoutes(app, assetStore);
+  mountApiRoutes(app, options.store, getPort, assetsDir, assetStore, screenshotRenderer);
   if (options.mountMcp) {
     options.mountMcp(app);
   } else {
-    mountMcpRoutes(app, options.store);
+    mountMcpRoutes(app, {
+      store: options.store,
+      assetStore,
+      screenshotRenderer,
+      getBaseUrl: options.getBaseUrl ?? (() => `http://${DEFAULT_HOST}:${getPort()}`),
+    });
   }
   mountStaticClientRoutes(app);
   return app;
@@ -177,6 +190,8 @@ export interface StartCanvasServerOptions {
   dbPath?: string;
   assetsDir?: string;
   store?: CanvasStore;
+  assetStore?: AssetStore;
+  screenshotRenderer?: ScreenshotRenderer;
   mountMcp?: (app: Hono) => void;
 }
 
@@ -200,12 +215,17 @@ export async function startCanvasServer(
   const dbPath = options.dbPath ?? join(homedir(), '.open-canvas', 'canvas.db');
   const assetsDir = options.assetsDir ?? join(dirname(dbPath), 'assets');
   const store = options.store ?? new SqliteCanvasStore(dbPath);
+  const assetStore = options.assetStore ?? new LocalDiskAssetStore(assetsDir);
+  const screenshotRenderer = options.screenshotRenderer ?? new LocalChromiumRenderer();
 
   let boundPort = requestedPort;
   const app = createCanvasApp({
     store,
     assetsDir,
+    assetStore,
+    screenshotRenderer,
     getPort: () => boundPort,
+    getBaseUrl: () => `http://${host}:${boundPort}`,
     mountMcp: options.mountMcp,
   });
 
@@ -244,6 +264,7 @@ export async function startCanvasServer(
     });
   } catch (err) {
     await wsHandle.close();
+    await screenshotRenderer.close().catch(() => {});
     if (ownsStore) {
       store.close();
     }
@@ -262,6 +283,7 @@ export async function startCanvasServer(
       }
       closed = true;
       await wsHandle.close();
+      await screenshotRenderer.close().catch(() => {});
       await new Promise<void>((resolveClose, rejectClose) => {
         httpServer.close((err) => {
           if (err) rejectClose(err);

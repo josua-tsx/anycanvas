@@ -1,0 +1,119 @@
+import { describe, expect, it } from 'vitest';
+import {
+  auditArtboardStatic,
+  foldDomAuditMetrics,
+  isAuditPassing,
+} from '../../src/shared/artboard-audit.js';
+import type { Artboard } from '../../src/shared/types.js';
+
+function makeArtboard(overrides: Partial<Artboard> = {}): Artboard {
+  return {
+    id: 'art-1',
+    boardId: 'board-1',
+    idempotencyKey: null,
+    title: 'Sample',
+    html: '<main style="background:#ffffff;color:#111827;font-family:var(--font-sans)"><h1 style="color:var(--ink)">Dashboard</h1><img src="/oc-assets/abc.png" alt="Sales chart" /></main>',
+    tokensCss: null,
+    x: 0,
+    y: 0,
+    width: 1280,
+    height: 800,
+    viewportPreset: 'desktop',
+    source: { agent: 'codex', model: 'gpt-5' },
+    currentVersionId: 'ver-1',
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z',
+    ...overrides,
+  };
+}
+
+describe('Artboard static anti-slop audit & DOM metric folding (AC-7, AC-9)', () => {
+  it('passes clean tokenized HTML with zero errors and score >= 80', () => {
+    const boardTokens = `:root { --bg: #faf8f5; --ink: #171412; --font-sans: "Plus Jakarta Sans", sans-serif; }`;
+    const artboard = makeArtboard({
+      html: `<main style="background:var(--bg);color:var(--ink);font-family:var(--font-sans)"><h1>Studio Ledger</h1><img src="/oc-assets/logo.png" alt="Studio mark" /></main>`,
+    });
+    const report = auditArtboardStatic(artboard, boardTokens);
+    expect(report.mode).toBe('static');
+    expect(report.issues).toEqual([]);
+    expect(report.score).toBe(100);
+    expect(isAuditPassing(report)).toBe(true);
+  });
+
+  it('detects all static anti-slop rules with deterministic scoring', () => {
+    const boardTokens = `:root { --font-sans: "Plus Jakarta Sans", sans-serif; --ink: #111111; }`;
+    const artboard = makeArtboard({
+      html: `
+        <style>
+          body { font-family: Inter, Roboto, sans-serif; background: linear-gradient(135deg, #6366f1, #a855f7); }
+          .card { color: #123456; }
+        </style>
+        <div>
+          <p style="color:#d1d5db;background:#ffffff">Lorem ipsum dolor sit amet</p>
+          <img src="photo.png" />
+        </div>
+      `,
+    });
+
+    const report = auditArtboardStatic(artboard, boardTokens);
+    const ruleIds = new Set(report.issues.map((i) => i.ruleId));
+
+    expect(ruleIds.has('LOW_CONTRAST_LITERAL')).toBe(true);
+    expect(ruleIds.has('LOREM_IPSUM')).toBe(true);
+    expect(ruleIds.has('MISSING_ALT')).toBe(true);
+    expect(ruleIds.has('HARDCODED_COLOR')).toBe(true);
+    expect(ruleIds.has('AI_SLOP_GRADIENT')).toBe(true);
+    expect(ruleIds.has('CLICHE_FONT')).toBe(true);
+    expect(isAuditPassing(report)).toBe(false);
+    expect(report.score).toBeLessThan(80);
+  });
+
+  it('flags MISSING_TOKENS when neither board nor artboard declares :root tokens', () => {
+    const artboard = makeArtboard({
+      html: '<main><h1>Hello World</h1></main>',
+      tokensCss: null,
+    });
+    const report = auditArtboardStatic(artboard, '');
+    expect(report.issues.some((i) => i.ruleId === 'MISSING_TOKENS' && i.severity === 'warn')).toBe(true);
+    expect(report.score).toBe(92);
+  });
+
+  it('exempts pasted screenshot frames (source.agent === "screenshot") from static anti-slop rules', () => {
+    const artboard = makeArtboard({
+      source: { agent: 'screenshot' },
+      html: '<div class="bg-[#100e0c]"><img src="/oc-assets/abc.png" /></div>',
+    });
+    const report = auditArtboardStatic(artboard, '');
+    expect(report.score).toBe(100);
+    expect(report.issues).toEqual([]);
+  });
+
+  it('folds computed DOM metrics into issues and recomputes score floored at 0', () => {
+    const baseReport = auditArtboardStatic(
+      makeArtboard({
+        html: '<main style="background:var(--bg);color:var(--ink)"><h1>Clean</h1></main>',
+      }),
+      ':root { --bg: #ffffff; --ink: #111111; }',
+    );
+    expect(baseReport.score).toBe(100);
+
+    const folded = foldDomAuditMetrics(baseReport, {
+      horizontalOverflowPx: 48,
+      clippedSelectors: ['#card-title'],
+      lowContrastSelectors: [{ selector: '#subtle-note', ratio: 2.1, required: 4.5 }],
+      brokenImages: ['/oc-assets/missing.png'],
+      runtimeErrors: ['ReferenceError: foo is not defined'],
+    });
+
+    expect(folded.mode).toBe('chromium');
+    const ruleIds = new Set(folded.issues.map((i) => i.ruleId));
+    expect(ruleIds.has('HORIZONTAL_OVERFLOW')).toBe(true);
+    expect(ruleIds.has('CLIPPED_TEXT')).toBe(true);
+    expect(ruleIds.has('LOW_CONTRAST_COMPUTED')).toBe(true);
+    expect(ruleIds.has('BROKEN_IMAGE')).toBe(true);
+    expect(ruleIds.has('RUNTIME_ERROR')).toBe(true);
+    // 4 errors (-80) + 1 warn (-8) = 12
+    expect(folded.score).toBe(12);
+    expect(isAuditPassing(folded)).toBe(false);
+  });
+});

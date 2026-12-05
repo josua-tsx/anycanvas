@@ -1,14 +1,19 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { ScreenshotRenderer } from '../../src/server/screenshot-renderer.js';
 import { startCanvasServer, type CanvasServerHandle } from '../../src/server/server.js';
 import {
   MAX_ARTBOARD_HTML_BYTES,
   MAX_DESIGN_MD_BYTES,
   type Artboard,
+  type ArtboardAuditReport,
   type ArtboardVersion,
   type Board,
+  type BoardFont,
+  type BoardReference,
+  type DesignPreset,
 } from '../../src/shared/types.js';
 
 let tempDir = '';
@@ -289,5 +294,209 @@ describe('REST API CRUD, versioning, and linked DESIGN.md reads', () => {
     });
     expect(sizeRes.status).toBe(413);
     await assertPreserved();
+  });
+
+  it('supports v2.0 presets, token import, multimodal references (with degraded PDF fallback), custom fonts, audit, and renderer injection/close (AC-1..AC-6, AC-8, AC-12)', async () => {
+    const presetsRes = await api<{ presets: DesignPreset[] }>('/api/design-presets');
+    expect(presetsRes.status).toBe(200);
+    expect(presetsRes.data.presets).toHaveLength(6);
+
+    const created = await api<{ board: Board }>('/api/boards', {
+      method: 'POST',
+      body: { name: 'V2 Quality Board' },
+    });
+    const boardId = created.data.board.id;
+
+    // Apply preset
+    const applyRes = await api<{ board: Board }>(
+      `/api/boards/${boardId}/design-presets/editorial-print/apply`,
+      { method: 'POST' },
+    );
+    expect(applyRes.status).toBe(200);
+    expect(applyRes.data.board.tokensCss).toContain('--accent-primary');
+    expect(applyRes.data.board.designMd).toContain('Editorial Print');
+
+    const badPreset = await api<{ error: string }>(
+      `/api/boards/${boardId}/design-presets/nonexistent/apply`,
+      { method: 'POST' },
+    );
+    expect(badPreset.status).toBe(404);
+
+    // Import tokens (W3C JSON + localPath + reject invalid)
+    const tokenImportRes = await api<{ board: Board; importedCount: number }>(
+      `/api/boards/${boardId}/design-tokens/import`,
+      {
+        method: 'POST',
+        body: {
+          format: 'json',
+          content: JSON.stringify({
+            brand: { accent: { $value: '#0f766e', $type: 'color' } },
+          }),
+        },
+      },
+    );
+    expect(tokenImportRes.status).toBe(200);
+    expect(tokenImportRes.data.importedCount).toBe(1);
+    expect(tokenImportRes.data.board.tokensCss).toContain('--brand-accent: #0f766e;');
+    expect(tokenImportRes.data.board.tokensCss).toContain('--accent-primary');
+
+    const badImport = await api<{ error: string }>(
+      `/api/boards/${boardId}/design-tokens/import`,
+      { method: 'POST', body: { format: 'json', content: '{bad' } },
+    );
+    expect(badImport.status).toBe(400);
+
+    const localCssPath = join(tempDir, 'tokens.css');
+    writeFileSync(localCssPath, ':root { --local-surface: #fafaf9; }', 'utf8');
+    const localImport = await api<{ board: Board }>(
+      `/api/boards/${boardId}/design-tokens/import`,
+      { method: 'POST', body: { localPath: localCssPath } },
+    );
+    expect(localImport.status).toBe(200);
+    expect(localImport.data.board.tokensCss).toContain('--local-surface: #fafaf9;');
+
+    // Attach image + doc references
+    const tinyPng =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    const imgRef = await api<{ reference: BoardReference }>(
+      `/api/boards/${boardId}/references`,
+      {
+        method: 'POST',
+        body: { filename: 'inspo.png', role: 'inspiration', dataUrl: tinyPng },
+      },
+    );
+    expect(imgRef.status).toBe(201);
+    expect(imgRef.data.reference.kind).toBe('image');
+    expect(imgRef.data.reference.status).toBe('ready');
+
+    const docRef = await api<{ reference: BoardReference }>(
+      `/api/boards/${boardId}/references`,
+      {
+        method: 'POST',
+        body: { filename: 'copy.md', role: 'spec', text: '# Product Copy\nReal metrics.' },
+      },
+    );
+    expect(docRef.status).toBe(201);
+    expect(docRef.data.reference.kind).toBe('doc');
+
+    const listRefs = await api<{ references: BoardReference[] }>(
+      `/api/boards/${boardId}/references`,
+    );
+    expect(listRefs.data.references).toHaveLength(2);
+
+    // Reject spoofed image bytes
+    const spoofedImg = await api<{ error: string }>(`/api/boards/${boardId}/references`, {
+      method: 'POST',
+      body: {
+        filename: 'spoof.png',
+        dataUrl: `data:image/png;base64,${Buffer.from('not-a-png').toString('base64')}`,
+      },
+    });
+    expect(spoofedImg.status).toBe(400);
+
+    // Custom font upload (using bundled OFL woff2 fixture) + reject invalid font
+    const woff2Buf = readFileSync(
+      join(
+        process.cwd(),
+        'node_modules/@fontsource/instrument-serif/files/instrument-serif-latin-400-normal.woff2',
+      ),
+    );
+    const fontRes = await api<{ font: BoardFont }>(`/api/boards/${boardId}/fonts`, {
+      method: 'POST',
+      body: {
+        filename: 'brand.woff2',
+        family: 'Brand Serif',
+        weight: '400',
+        style: 'normal',
+        dataUrl: `data:application/octet-stream;base64,${woff2Buf.toString('base64')}`,
+      },
+    });
+    expect(fontRes.status).toBe(201);
+    expect(fontRes.data.font.family).toBe('Brand Serif');
+
+    const badFont = await api<{ error: string }>(`/api/boards/${boardId}/fonts`, {
+      method: 'POST',
+      body: {
+        filename: 'fake.woff2',
+        family: 'Fake Font',
+        dataUrl: `data:font/woff2;base64,${Buffer.from('<html>not font</html>').toString('base64')}`,
+      },
+    });
+    expect(badFont.status).toBe(400);
+
+    // Audit endpoint
+    const artRes = await api<{ artboard: Artboard }>(`/api/boards/${boardId}/artboards`, {
+      method: 'POST',
+      body: {
+        title: 'Sloppy',
+        html: '<p style="color:#d1d5db;background:#ffffff">Lorem ipsum</p>',
+      },
+    });
+    const auditRes = await api<{ audit: ArtboardAuditReport }>(
+      `/api/artboards/${artRes.data.artboard.id}/audit`,
+    );
+    expect(auditRes.status).toBe(200);
+    expect(auditRes.data.audit.score).toBeLessThan(80);
+    expect(auditRes.data.audit.issues.some((i) => i.ruleId === 'LOREM_IPSUM')).toBe(true);
+
+    // Delete reference & font
+    const delRef = await api<{ deleted: boolean }>(
+      `/api/references/${docRef.data.reference.id}`,
+      { method: 'DELETE' },
+    );
+    expect(delRef.status).toBe(200);
+    const delFont = await api<{ deleted: boolean }>(`/api/fonts/${fontRes.data.font.id}`, {
+      method: 'DELETE',
+    });
+    expect(delFont.status).toBe(200);
+
+    // Injectable ScreenshotRenderer stub: degraded PDF persistence + server.close() calls renderer.close()
+    let rendererClosed = false;
+    const stubRenderer: ScreenshotRenderer = {
+      isAvailable: async () => false,
+      captureHtml: async () => ({ mode: 'static_fallback', fallbackReason: 'stub unavailable' }),
+      renderPdfPages: async () => {
+        throw new Error('Chromium unavailable');
+      },
+      close: async () => {
+        rendererClosed = true;
+      },
+    };
+    const subDir = mkdtempSync(join(tmpdir(), 'oc-stub-renderer-'));
+    const stubServer = await startCanvasServer({
+      port: 0,
+      dbPath: join(subDir, 'canvas.db'),
+      assetsDir: join(subDir, 'assets'),
+      screenshotRenderer: stubRenderer,
+    });
+
+    // Minimal valid single-page PDF
+    const minPdfBody =
+      '%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [4 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n4 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>\nendobj\n5 0 obj\n<< /Length 44 >>\nstream\nBT /F1 18 Tf 72 700 Td (Stub Degraded PDF) Tj ET\nendstream\nendobj\ntrailer\n<< /Size 6 /Root 1 0 R >>\n%%EOF';
+    const bRes = await fetch(`${stubServer.url}/api/boards`, {
+      method: 'POST',
+      headers: { Origin: stubServer.url, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Stub PDF Board' }),
+    });
+    const { board: stubBoard } = (await bRes.json()) as { board: Board };
+
+    const pdfUploadRes = await fetch(`${stubServer.url}/api/boards/${stubBoard.id}/references`, {
+      method: 'POST',
+      headers: { Origin: stubServer.url, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        filename: 'guide.pdf',
+        role: 'brand',
+        dataUrl: `data:application/pdf;base64,${Buffer.from(minPdfBody, 'latin1').toString('base64')}`,
+      }),
+    });
+    expect(pdfUploadRes.status).toBe(201);
+    const { reference: pdfRef } = (await pdfUploadRes.json()) as { reference: BoardReference };
+    expect(pdfRef.status).toBe('degraded');
+    expect(pdfRef.extractedText).toContain('Stub Degraded PDF');
+    expect(pdfRef.previewAssetKeys).toEqual([]);
+
+    await stubServer.close();
+    expect(rendererClosed).toBe(true);
+    rmSync(subDir, { recursive: true, force: true });
   });
 });

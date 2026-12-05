@@ -6,6 +6,8 @@ import {
   serializeOuter,
   type DefaultTreeAdapterTypes,
 } from 'parse5';
+import { BUNDLED_FONT_FACES } from './bundled-fonts.js';
+import type { BoardFont } from './types.js';
 
 type Element = DefaultTreeAdapterTypes.Element;
 type ChildNode = DefaultTreeAdapterTypes.ChildNode;
@@ -16,6 +18,7 @@ export interface BuildArtboardSrcdocOptions {
   html: string;
   boardTokensCss?: string;
   artboardTokensCss?: string | null;
+  boardFonts?: BoardFont[];
   vendorBaseUrl: string;
   bridgeScript?: string;
   pauseAnimations?: boolean;
@@ -128,7 +131,56 @@ function filterAndSerializeHeadNodes(nodes: ChildNode[]): {
   return { headMetaAndLinks, artboardStyles, headScripts };
 }
 
-function stripCdnScriptsRecursive(parent: ParentNode, extractedStyles: string[]): void {
+function escapeCssString(value: string): string {
+  return value.replaceAll('\\', '\\\\').replaceAll("'", "\\'").replace(/[\r\n]/g, '');
+}
+
+function rewriteOcAssetUrlsInCss(css: string, baseUrl: string): string {
+  return css.replace(/url\(\s*(['"]?)(\/oc-assets\/[^)'"\s]+)\1\s*\)/gi, (_m, quote, path) => {
+    return `url(${quote}${baseUrl}${path}${quote})`;
+  });
+}
+
+function rewriteOcAssetUrlsInElement(el: Element, baseUrl: string): void {
+  for (const attr of el.attrs) {
+    const lower = attr.name.toLowerCase();
+    if ((lower === 'src' || lower === 'href' || lower === 'poster') && attr.value.startsWith('/oc-assets/')) {
+      attr.value = `${baseUrl}${attr.value}`;
+    } else if (lower === 'style' && attr.value.includes('/oc-assets/')) {
+      attr.value = rewriteOcAssetUrlsInCss(attr.value, baseUrl);
+    }
+  }
+}
+
+function buildBundledFontsCss(baseUrl: string): string {
+  return BUNDLED_FONT_FACES.map(
+    (f) =>
+      `@font-face { font-family: '${escapeCssString(f.family)}'; font-style: ${f.style}; font-weight: ${f.weight}; font-display: swap; src: url('${baseUrl}/vendor/fonts/${f.filename}') format('woff2'); }`,
+  ).join('\n');
+}
+
+function buildBoardFontsCss(fonts: BoardFont[] | undefined, baseUrl: string): string {
+  if (!fonts || fonts.length === 0) {
+    return '';
+  }
+  const formatName: Record<BoardFont['format'], string> = {
+    woff2: 'woff2',
+    ttf: 'truetype',
+    otf: 'opentype',
+  };
+  return fonts
+    .map(
+      (f) =>
+        `@font-face { font-family: '${escapeCssString(f.family)}'; font-style: ${f.style === 'italic' ? 'italic' : 'normal'}; font-weight: ${f.weight.replace(/[^a-zA-Z0-9 ]/g, '') || '400'}; font-display: swap; src: url('${baseUrl}/oc-assets/${f.assetKey}') format('${formatName[f.format] ?? 'woff2'}'); }`,
+    )
+    .join('\n');
+}
+
+function stripCdnScriptsRecursive(
+  parent: ParentNode,
+  extractedStyles: string[],
+  baseUrl: string,
+): void {
   const kept: ChildNode[] = [];
   for (const child of parent.childNodes) {
     if (isElement(child)) {
@@ -137,10 +189,11 @@ function stripCdnScriptsRecursive(parent: ParentNode, extractedStyles: string[])
         continue;
       }
       if (tag === 'style') {
-        extractedStyles.push(serializeOuter(child));
+        extractedStyles.push(rewriteOcAssetUrlsInCss(serializeOuter(child), baseUrl));
         continue;
       }
-      stripCdnScriptsRecursive(child, extractedStyles);
+      rewriteOcAssetUrlsInElement(child, baseUrl);
+      stripCdnScriptsRecursive(child, extractedStyles, baseUrl);
     }
     kept.push(child);
   }
@@ -153,8 +206,10 @@ function stripCdnScriptsRecursive(parent: ParentNode, extractedStyles: string[])
  */
 export function buildArtboardSrcdoc(options: BuildArtboardSrcdocOptions): string {
   const baseUrl = options.vendorBaseUrl.replace(/\/+$/, '');
-  const boardTokensCss = options.boardTokensCss ?? '';
-  const artboardTokensCss = options.artboardTokensCss ?? '';
+  const boardTokensCss = rewriteOcAssetUrlsInCss(options.boardTokensCss ?? '', baseUrl);
+  const artboardTokensCss = rewriteOcAssetUrlsInCss(options.artboardTokensCss ?? '', baseUrl);
+  const bundledFontsCss = buildBundledFontsCss(baseUrl);
+  const boardFontsCss = buildBoardFontsCss(options.boardFonts, baseUrl);
 
   let htmlAttrs = ' lang="en"';
   let bodyAttrs = '';
@@ -175,19 +230,20 @@ export function buildArtboardSrcdoc(options: BuildArtboardSrcdocOptions): string
       if (headEl) {
         const extracted = filterAndSerializeHeadNodes(headEl.childNodes);
         headMetaAndLinks = extracted.headMetaAndLinks;
-        artboardStyles = extracted.artboardStyles;
+        artboardStyles = extracted.artboardStyles.map((s) => rewriteOcAssetUrlsInCss(s, baseUrl));
         headScripts = extracted.headScripts;
       }
       const bodyEl = findDirectElement(htmlEl, 'body');
       if (bodyEl) {
+        rewriteOcAssetUrlsInElement(bodyEl, baseUrl);
         bodyAttrs = serializeAttrs(bodyEl);
-        stripCdnScriptsRecursive(bodyEl, artboardStyles);
+        stripCdnScriptsRecursive(bodyEl, artboardStyles, baseUrl);
         bodyInnerHtml = serialize(bodyEl);
       }
     }
   } else {
     const fragment = parseFragment(options.html);
-    stripCdnScriptsRecursive(fragment, artboardStyles);
+    stripCdnScriptsRecursive(fragment, artboardStyles, baseUrl);
     bodyInnerHtml = serialize(fragment);
   }
 
@@ -204,6 +260,12 @@ export function buildArtboardSrcdoc(options: BuildArtboardSrcdocOptions): string
   ${headMetaAndLinks.join('\n  ')}
   <script src="${escapeAttr(baseUrl)}/vendor/tailwindcss-browser.js"></script>
   <script src="${escapeAttr(baseUrl)}/vendor/lucide.min.js"></script>
+  <style data-open-canvas-layer="bundled-fonts">
+${escapeCssForStyleTag(bundledFontsCss)}
+  </style>
+  <style data-open-canvas-layer="board-fonts">
+${escapeCssForStyleTag(boardFontsCss)}
+  </style>
   ${headScripts.join('\n  ')}
   ${artboardStyles.join('\n  ')}
   <style data-open-canvas-layer="board-tokens">

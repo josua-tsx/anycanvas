@@ -2,10 +2,14 @@ import type {
   Artboard,
   ArtboardVersion,
   Board,
+  BoardFont,
+  BoardReference,
   Comment,
   CommentStatus,
   CreateArtboardInput,
+  CreateBoardFontInput,
   CreateBoardInput,
+  CreateBoardReferenceInput,
   CreateCommentInput,
   StoreChangeEvent,
   UpdateArtboardInput,
@@ -44,6 +48,16 @@ export interface CanvasStore {
   createComment(input: CreateCommentInput): Promise<Comment>;
   resolveComment(commentId: string): Promise<Comment>;
   deleteComment(commentId: string): Promise<void>;
+
+  listBoardReferences(boardId: string): Promise<BoardReference[]>;
+  getBoardReference(referenceId: string): Promise<BoardReference | null>;
+  createBoardReference(input: CreateBoardReferenceInput): Promise<BoardReference>;
+  deleteBoardReference(referenceId: string): Promise<void>;
+
+  listBoardFonts(boardId: string): Promise<BoardFont[]>;
+  getBoardFont(fontId: string): Promise<BoardFont | null>;
+  createBoardFont(input: CreateBoardFontInput): Promise<BoardFont>;
+  deleteBoardFont(fontId: string): Promise<void>;
 
   subscribe(listener: (event: StoreChangeEvent) => void): () => void;
   close(): void;

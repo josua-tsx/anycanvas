@@ -6,6 +6,7 @@ import {
   Lock,
   Maximize2,
   RotateCcw,
+  ShieldAlert,
   Trash2,
 } from 'lucide-react';
 import {
@@ -16,7 +17,7 @@ import {
   type PointerEvent,
 } from 'react';
 import { buildArtboardSrcdoc } from '../../shared/html-runtime.js';
-import type { Artboard, Comment } from '../../shared/types.js';
+import type { Artboard, ArtboardAuditReport, BoardFont, Comment } from '../../shared/types.js';
 import {
   buildIframeBridgeScript,
   type ResolvedPinPosition,
@@ -26,6 +27,8 @@ import {
 export interface ArtboardFrameProps {
   artboard: Artboard;
   boardTokensCss: string;
+  boardFonts?: BoardFont[];
+  auditReport?: ArtboardAuditReport;
   vendorBaseUrl: string;
   zoom: number;
   toolMode: ToolMode;
@@ -61,6 +64,8 @@ export interface ArtboardFrameProps {
 export const ArtboardFrame = memo(function ArtboardFrame({
   artboard,
   boardTokensCss,
+  boardFonts,
+  auditReport,
   vendorBaseUrl,
   zoom,
   toolMode,
@@ -90,6 +95,7 @@ export const ArtboardFrame = memo(function ArtboardFrame({
 }: ArtboardFrameProps) {
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(artboard.title);
+  const [showAuditDrawer, setShowAuditDrawer] = useState(false);
 
   const pinPosMap = useMemo(
     () => new Map(pinPositions.map((p) => [p.id, p])),
@@ -104,6 +110,7 @@ export const ArtboardFrame = memo(function ArtboardFrame({
       html: artboard.html,
       boardTokensCss,
       artboardTokensCss: artboard.tokensCss,
+      boardFonts,
       vendorBaseUrl,
       bridgeScript: buildIframeBridgeScript(artboard.id),
       pauseAnimations: true,
@@ -114,6 +121,7 @@ export const ArtboardFrame = memo(function ArtboardFrame({
     artboard.html,
     artboard.tokensCss,
     boardTokensCss,
+    boardFonts,
     vendorBaseUrl,
   ]);
 
@@ -222,6 +230,23 @@ export const ArtboardFrame = memo(function ArtboardFrame({
           className="flex items-center gap-1 shrink-0"
           onPointerDown={(e) => e.stopPropagation()}
         >
+          {auditReport && auditReport.issues.length > 0 && (
+            <button
+              type="button"
+              data-testid={`artboard-audit-badge-${artboard.id}`}
+              aria-label={`Audit score ${auditReport.score} (${auditReport.issues.length} issues)`}
+              onClick={() => setShowAuditDrawer((prev) => !prev)}
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] border cursor-pointer"
+              style={
+                auditReport.issues.some((i) => i.severity === 'error')
+                  ? { background: '#3f151b', borderColor: '#be123c', color: '#fda4af' }
+                  : { background: '#2d2312', borderColor: '#b45309', color: '#fcd34d' }
+              }
+            >
+              <ShieldAlert className="w-3 h-3" />
+              {auditReport.score} ({auditReport.issues.length})
+            </button>
+          )}
           <button
             type="button"
             title="Single View"
@@ -279,6 +304,36 @@ export const ArtboardFrame = memo(function ArtboardFrame({
           </button>
         </div>
       </div>
+
+      {showAuditDrawer && auditReport && auditReport.issues.length > 0 && (
+        <div
+          data-testid={`artboard-audit-drawer-${artboard.id}`}
+          onPointerDown={(e) => e.stopPropagation()}
+          className="px-3 py-2 bg-[#1a1512] border-b border-amber-500/30 text-[11px] text-amber-100 space-y-1.5"
+        >
+          <div className="flex items-center justify-between font-medium">
+            <span>Audit Score: {auditReport.score}/100 ({auditReport.issues.length} issue{auditReport.issues.length === 1 ? '' : 's'})</span>
+            <button
+              type="button"
+              onClick={() => setShowAuditDrawer(false)}
+              className="text-slate-400 hover:text-white cursor-pointer"
+            >
+              Close
+            </button>
+          </div>
+          <ul className="space-y-1 max-h-40 overflow-y-auto">
+            {auditReport.issues.map((issue, idx) => (
+              <li key={`${issue.ruleId}-${idx}`} className="rounded bg-black/30 px-2 py-1">
+                <span className={issue.severity === 'error' ? 'text-rose-300 font-semibold' : 'text-amber-300 font-semibold'}>
+                  [{issue.ruleId}]
+                </span>{' '}
+                {issue.message}{' '}
+                <span className="text-slate-400">({issue.fixHint})</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {runtimeError && (
         <div

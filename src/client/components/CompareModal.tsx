@@ -1,12 +1,13 @@
 import { X } from 'lucide-react';
 import { useState } from 'react';
 import { buildArtboardSrcdoc } from '../../shared/html-runtime.js';
-import { VIEWPORT_WIDTHS, type Artboard, type ViewportPreset } from '../../shared/types.js';
+import { VIEWPORT_WIDTHS, type Artboard, type BoardFont, type ViewportPreset } from '../../shared/types.js';
 
 export interface CompareModalProps {
   left: Artboard;
   right: Artboard;
   boardTokensCss: string;
+  boardFonts?: BoardFont[];
   vendorBaseUrl: string;
   onClose: () => void;
 }
@@ -21,6 +22,7 @@ export function CompareModal({
   left,
   right,
   boardTokensCss,
+  boardFonts,
   vendorBaseUrl,
   onClose,
 }: CompareModalProps) {
@@ -73,6 +75,7 @@ export function CompareModal({
               html: artboard.html,
               boardTokensCss,
               artboardTokensCss: artboard.tokensCss,
+              boardFonts,
               vendorBaseUrl,
             });
             return (

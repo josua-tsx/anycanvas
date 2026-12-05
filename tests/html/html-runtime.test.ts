@@ -145,4 +145,41 @@ describe(':root CSS token parsing, cascade resolution, and serialization (FR-9)'
     expect(reparsed.get('--radius')).toBe('14px');
     expect(reparsed.get('--font-scale')).toBe('1.2');
   });
+
+  it('injects bundled offline fonts, board custom fonts, and rewrites /oc-assets URLs against vendorBaseUrl', () => {
+    const rawHtml = `
+      <style>.hero { background-image: url('/oc-assets/111111111111111111111111.png'); }</style>
+      <img src="/oc-assets/222222222222222222222222.png" alt="Hero" />
+    `;
+    const snapshot = rawHtml;
+    const srcdoc = buildArtboardSrcdoc({
+      artboardId: 'art-fonts',
+      html: rawHtml,
+      vendorBaseUrl: 'http://127.0.0.1:4399',
+      boardFonts: [
+        {
+          id: 'font-1',
+          boardId: 'board-1',
+          family: 'Acme Sans',
+          format: 'woff2',
+          weight: '400',
+          style: 'normal',
+          assetKey: '333333333333333333333333.woff2',
+          bytes: 1200,
+          createdAt: '2026-01-01T00:00:00Z',
+        },
+      ],
+    });
+
+    expect(rawHtml).toBe(snapshot);
+    expect(srcdoc).toContain('data-open-canvas-layer="bundled-fonts"');
+    expect(srcdoc).toContain('http://127.0.0.1:4399/vendor/fonts/plus-jakarta-sans-latin-400-normal.woff2');
+    expect(srcdoc).toContain('http://127.0.0.1:4399/vendor/fonts/instrument-serif-latin-400-normal.woff2');
+    expect(srcdoc).toContain('http://127.0.0.1:4399/vendor/fonts/jetbrains-mono-latin-400-normal.woff2');
+    expect(srcdoc).toContain('data-open-canvas-layer="board-fonts"');
+    expect(srcdoc).toContain("font-family: 'Acme Sans'");
+    expect(srcdoc).toContain('http://127.0.0.1:4399/oc-assets/333333333333333333333333.woff2');
+    expect(srcdoc).toContain('http://127.0.0.1:4399/oc-assets/111111111111111111111111.png');
+    expect(srcdoc).toContain('src="http://127.0.0.1:4399/oc-assets/222222222222222222222222.png"');
+  });
 });

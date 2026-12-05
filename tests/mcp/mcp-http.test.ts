@@ -1,16 +1,20 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { ScreenshotRenderer } from '../../src/server/screenshot-renderer.js';
 import { startCanvasServer, type CanvasServerHandle } from '../../src/server/server.js';
 import {
   MAX_ARTBOARD_HTML_BYTES,
   type Artboard,
+  type ArtboardAuditReport,
   type ArtboardVersion,
   type Board,
+  type BoardReference,
   type Comment,
+  type DesignPreset,
   type HandoffPayload,
 } from '../../src/shared/types.js';
 
@@ -413,5 +417,249 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
     });
     expect(delRes.status).toBe(405);
     expect(delRes.headers.get('allow')).toBe('POST');
+  });
+
+  it('exposes v2.0 design brain tools, native image/text references, screenshot_artboard vision, and MCP prompts (AC-1..AC-4, AC-7..AC-11)', async () => {
+    const toolsList = await client.listTools();
+    expect(toolsList.tools.map((t) => t.name)).toEqual(
+      expect.arrayContaining([
+        'list_design_presets',
+        'apply_design_preset',
+        'import_design_tokens',
+        'list_board_references',
+        'get_board_reference',
+        'audit_artboard',
+        'screenshot_artboard',
+      ]),
+    );
+
+    const presetsRes = await client.callTool({ name: 'list_design_presets', arguments: {} });
+    const { presets } = parseToolJson<{ presets: DesignPreset[] }>(presetsRes);
+    expect(presets).toHaveLength(6);
+
+    const { board } = parseToolJson<{ board: Board }>(
+      await client.callTool({ name: 'create_board', arguments: { name: 'MCP V2 Board' } }),
+    );
+
+    const applied = parseToolJson<{ board: Board }>(
+      await client.callTool({
+        name: 'apply_design_preset',
+        arguments: { boardId: board.id, presetId: 'swiss-technical' },
+      }),
+    );
+    expect(applied.board.tokensCss).toContain('--accent-primary');
+
+    const badPreset = await client.callTool({
+      name: 'apply_design_preset',
+      arguments: { boardId: board.id, presetId: 'does-not-exist' },
+    });
+    expect(badPreset.isError).toBe(true);
+
+    const tokensFile = join(tempDir, 'tokens.css');
+    writeFileSync(tokensFile, ':root { --custom-mcp-token: #0ea5e9; }', 'utf8');
+    const imported = parseToolJson<{ board: Board; importedCount: number }>(
+      await client.callTool({
+        name: 'import_design_tokens',
+        arguments: { boardId: board.id, localPath: tokensFile },
+      }),
+    );
+    expect(imported.importedCount).toBe(1);
+    expect(imported.board.tokensCss).toContain('--custom-mcp-token: #0ea5e9;');
+
+    // Attach image, doc, and PDF via REST so MCP can read references
+    const tinyPng =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    await fetch(`${handle.url}/api/boards/${board.id}/references`, {
+      method: 'POST',
+      headers: { Origin: handle.url, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ filename: 'shot.png', role: 'inspiration', dataUrl: tinyPng }),
+    });
+    await fetch(`${handle.url}/api/boards/${board.id}/references`, {
+      method: 'POST',
+      headers: { Origin: handle.url, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ filename: 'notes.md', role: 'spec', text: '# Spec Notes' }),
+    });
+    const minPdf =
+      '%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [4 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n4 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>\nendobj\n5 0 obj\n<< /Length 42 >>\nstream\nBT /F1 18 Tf 72 700 Td (MCP PDF Content) Tj ET\nendstream\nendobj\ntrailer\n<< /Size 6 /Root 1 0 R >>\n%%EOF';
+    await fetch(`${handle.url}/api/boards/${board.id}/references`, {
+      method: 'POST',
+      headers: { Origin: handle.url, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        filename: 'deck.pdf',
+        role: 'brand',
+        dataUrl: `data:application/pdf;base64,${Buffer.from(minPdf, 'latin1').toString('base64')}`,
+      }),
+    });
+
+    const refsList = parseToolJson<{ references: BoardReference[] }>(
+      await client.callTool({ name: 'list_board_references', arguments: { boardId: board.id } }),
+    ).references;
+    expect(refsList).toHaveLength(3);
+
+    const imgRefRes = await client.callTool({
+      name: 'get_board_reference',
+      arguments: { referenceId: refsList.find((r) => r.kind === 'image')!.id },
+    });
+    expect((imgRefRes.content as Array<{ type: string }>).some((b) => b.type === 'image')).toBe(true);
+
+    const docRefRes = await client.callTool({
+      name: 'get_board_reference',
+      arguments: { referenceId: refsList.find((r) => r.kind === 'doc')!.id },
+    });
+    expect(
+      (docRefRes.content as Array<{ type: string; text?: string }>).some((b) =>
+        b.text?.includes('# Spec Notes'),
+      ),
+    ).toBe(true);
+
+    const pdfRefRes = await client.callTool({
+      name: 'get_board_reference',
+      arguments: { referenceId: refsList.find((r) => r.kind === 'pdf')!.id },
+    });
+    const pdfBlocks = pdfRefRes.content as Array<{ type: string; text?: string }>;
+    expect(pdfBlocks.some((b) => b.text?.includes('MCP PDF Content'))).toBe(true);
+    expect(pdfBlocks.some((b) => b.type === 'image')).toBe(true);
+
+    // Create artboard with issues + verify audit attached on create & get_board_feedback
+    const sloppyRes = await client.callTool({
+      name: 'create_artboard',
+      arguments: {
+        boardId: board.id,
+        title: 'Landing',
+        html: '<main style="width:1600px;background:#ffffff;"><p style="color:#cccccc;background:#ffffff">Lorem ipsum</p></main>',
+      },
+    });
+    const sloppyPayload = parseToolJson<{ artboard: Artboard; audit: ArtboardAuditReport }>(sloppyRes);
+    expect(sloppyPayload.audit.issues.some((i) => i.ruleId === 'LOREM_IPSUM')).toBe(true);
+
+    const screenshotFrameRes = await client.callTool({
+      name: 'create_artboard',
+      arguments: {
+        boardId: board.id,
+        title: 'Pasted Ref',
+        html: '<div class="bg-[#100e0c]"><img src="/oc-assets/x.png" /></div>',
+        source: { agent: 'screenshot' },
+      },
+    });
+    const screenshotPayload = parseToolJson<{ artboard: Artboard; audit: ArtboardAuditReport }>(
+      screenshotFrameRes,
+    );
+    expect(screenshotPayload.audit.issues).toEqual([]);
+
+    const feedbackPayload = parseToolJson<{
+      openAuditIssues: Array<{ artboardId: string; issues: Array<{ ruleId: string }> }>;
+    }>(
+      await client.callTool({
+        name: 'get_board_feedback',
+        arguments: { boardId: board.id },
+      }),
+    );
+    expect(feedbackPayload.openAuditIssues.some((e) => e.artboardId === sloppyPayload.artboard.id)).toBe(
+      true,
+    );
+    expect(
+      feedbackPayload.openAuditIssues.some((e) => e.artboardId === screenshotPayload.artboard.id),
+    ).toBe(false);
+
+    // Real Chromium screenshot_artboard returns image block + folded LOW_CONTRAST_COMPUTED + HORIZONTAL_OVERFLOW
+    const shotRes = await client.callTool({
+      name: 'screenshot_artboard',
+      arguments: { artboardId: sloppyPayload.artboard.id },
+    });
+    expect(shotRes.isError).not.toBe(true);
+    const shotBlocks = shotRes.content as Array<{ type: string; mimeType?: string; text?: string }>;
+    expect(shotBlocks.some((b) => b.type === 'image' && b.mimeType === 'image/png')).toBe(true);
+    const shotJson = JSON.parse(shotBlocks.find((b) => b.type === 'text')!.text!) as {
+      audit: ArtboardAuditReport;
+    };
+    expect(shotJson.audit.mode).toBe('chromium');
+    const ruleIds = new Set(shotJson.audit.issues.map((i) => i.ruleId));
+    expect(ruleIds.has('HORIZONTAL_OVERFLOW')).toBe(true);
+    expect(ruleIds.has('LOW_CONTRAST_COMPUTED')).toBe(true);
+
+    // Update artboard to clean HTML -> audit clears
+    const cleanRes = await client.callTool({
+      name: 'update_artboard',
+      arguments: {
+        artboardId: sloppyPayload.artboard.id,
+        html: '<main style="background:var(--surface-canvas);color:var(--ink-primary)"><h1>Swiss Ledger</h1></main>',
+      },
+    });
+    const cleanPayload = parseToolJson<{ audit: ArtboardAuditReport }>(cleanRes);
+    expect(cleanPayload.audit.issues).toEqual([]);
+
+    // MCP Prompts: listPrompts + getPrompt
+    const promptsList = await client.listPrompts();
+    expect(promptsList.prompts.map((p) => p.name)).toEqual(
+      expect.arrayContaining(['design_brief', 'critique_artboard']),
+    );
+
+    const briefPrompt = await client.getPrompt({
+      name: 'design_brief',
+      arguments: { boardId: board.id, goal: 'Build a pricing page', variantCount: '3' },
+    });
+    expect(JSON.stringify(briefPrompt.messages)).toContain('Swiss Technical');
+    expect(JSON.stringify(briefPrompt.messages)).toContain('3');
+
+    await expect(
+      client.getPrompt({
+        name: 'design_brief',
+        arguments: { boardId: board.id, variantCount: '99' },
+      }),
+    ).rejects.toThrow();
+    await expect(
+      client.getPrompt({
+        name: 'critique_artboard',
+        arguments: { artboardId: 'missing-artboard' },
+      }),
+    ).rejects.toThrow();
+  }, 30_000);
+
+  it('returns static_fallback from screenshot_artboard when renderer is unavailable (AC-10)', async () => {
+    const stubRenderer: ScreenshotRenderer = {
+      isAvailable: async () => false,
+      captureHtml: async () => ({
+        mode: 'static_fallback',
+        fallbackReason: 'No Chromium binary installed',
+      }),
+      renderPdfPages: async () => [],
+      close: async () => {},
+    };
+    const subDir = mkdtempSync(join(tmpdir(), 'oc-mcp-fallback-'));
+    const fallbackServer = await startCanvasServer({
+      port: 0,
+      dbPath: join(subDir, 'canvas.db'),
+      assetsDir: join(subDir, 'assets'),
+      screenshotRenderer: stubRenderer,
+    });
+    const c = new Client({ name: 'fallback-client', version: '1.0.0' });
+    await c.connect(
+      new StreamableHTTPClientTransport(new URL(`${fallbackServer.url}/mcp`), {
+        requestInit: { headers: { Connection: 'close' } },
+      }),
+    );
+
+    try {
+      const { board } = parseToolJson<{ board: Board }>(
+        await c.callTool({ name: 'create_board', arguments: { name: 'Fallback' } }),
+      );
+      const { artboard } = parseToolJson<{ artboard: Artboard }>(
+        await c.callTool({
+          name: 'create_artboard',
+          arguments: { boardId: board.id, title: 'Screen', html: '<div>Hello</div>' },
+        }),
+      );
+      const shot = await c.callTool({
+        name: 'screenshot_artboard',
+        arguments: { artboardId: artboard.id },
+      });
+      const parsed = parseToolJson<{ audit: ArtboardAuditReport }>(shot);
+      expect(parsed.audit.mode).toBe('static_fallback');
+      expect(parsed.audit.fallbackReason).toContain('No Chromium');
+    } finally {
+      await c.close();
+      await fallbackServer.close();
+      rmSync(subDir, { recursive: true, force: true });
+    }
   });
 });

@@ -418,4 +418,50 @@ describe('Server Host & route-aware Origin security middleware (NFR-Sec-Server)'
     });
     expect(postAsset.status).toBe(405);
   });
+
+  it('exempts GET/HEAD /vendor/fonts/* from Origin: null and Sec-Fetch-Site: cross-site while enforcing Host allowlist and CORS (AC-5)', async () => {
+    const host = `127.0.0.1:${handle.port}`;
+    const fontPath = '/vendor/fonts/plus-jakarta-sans-latin-400-normal.woff2';
+
+    const getRes = await rawRequest(handle.port, {
+      method: 'GET',
+      path: fontPath,
+      headers: {
+        Host: host,
+        Origin: 'null',
+        'Sec-Fetch-Site': 'cross-site',
+      },
+    });
+    expect(getRes.status).toBe(200);
+    expect(getRes.headers['content-type']).toBe('font/woff2');
+    expect(getRes.headers['access-control-allow-origin']).toBe('*');
+    expect(getRes.headers['cross-origin-resource-policy']).toBe('cross-origin');
+    expect(getRes.headers['x-content-type-options']).toBe('nosniff');
+
+    const headRes = await rawRequest(handle.port, {
+      method: 'HEAD',
+      path: fontPath,
+      headers: {
+        Host: host,
+        Origin: 'null',
+        'Sec-Fetch-Site': 'cross-site',
+      },
+    });
+    expect(headRes.status).toBe(200);
+    expect(headRes.headers['access-control-allow-origin']).toBe('*');
+
+    const badHost = await rawRequest(handle.port, {
+      method: 'GET',
+      path: fontPath,
+      headers: { Host: 'evil.com', Origin: 'null' },
+    });
+    expect(badHost.status).toBe(403);
+
+    const postFont = await rawRequest(handle.port, {
+      method: 'POST',
+      path: fontPath,
+      headers: { Host: host, Origin: `http://127.0.0.1:${handle.port}` },
+    });
+    expect(postFont.status).toBe(405);
+  });
 });

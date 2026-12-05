@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { buildOpenCanvasSkillMd } from '../../src/client/lib/agent-snippets.js';
 import { buildFeedbackPrompt, buildSingleCommentPrompt } from '../../src/client/lib/feedback-prompt.js';
 import { EMPTY_HISTORY, pushHistory, type HistoryStack } from '../../src/client/lib/history.js';
 import { computeSnapPosition } from '../../src/client/lib/snap-guides.js';
-import type { Artboard, Board, Comment } from '../../src/shared/types.js';
+import type { Artboard, ArtboardAuditReport, Board, Comment } from '../../src/shared/types.js';
 
 describe('Canvas snap guides, scoped prompts, and undo stack helpers', () => {
   it('snaps moving artboard edges and 64px gaps against sibling frames', () => {
@@ -111,5 +112,70 @@ describe('Canvas snap guides, scoped prompts, and undo stack helpers', () => {
 
     expect(stack.future).toEqual([]);
     expect(stack.past.map((c) => c.label)).toEqual(['cmd2', 'cmd3']);
+  });
+
+  it('includes open audit issues in feedback prompt and 4-step workflow in SKILL.md', () => {
+    const board: Board = {
+      id: 'b1',
+      name: 'Brand Refresh',
+      designMd: '# Rules',
+      linkedDesignMdPath: null,
+      tokensCss: ':root { --ink: #111111; }',
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+    };
+    const art1: Artboard = {
+      id: 'a1',
+      boardId: 'b1',
+      idempotencyKey: null,
+      title: 'Hero',
+      html: '<div>Hero</div>',
+      tokensCss: null,
+      x: 0,
+      y: 0,
+      width: 1280,
+      height: 800,
+      viewportPreset: 'desktop',
+      source: {},
+      currentVersionId: 'v1',
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+    };
+    const auditByArtboardId: Record<string, ArtboardAuditReport> = {
+      a1: {
+        score: 72,
+        mode: 'static',
+        issues: [
+          {
+            ruleId: 'LOREM_IPSUM',
+            severity: 'error',
+            message: 'Replace placeholder lorem ipsum text with realistic domain copy.',
+            fixHint: 'Write realistic product copy.',
+          },
+          {
+            ruleId: 'HARDCODED_COLOR',
+            severity: 'warn',
+            message: 'Hardcoded hex #ff00ff bypasses :root tokens.',
+            fixHint: 'Use var(--brand) instead.',
+          },
+        ],
+      },
+    };
+
+    const prompt = buildFeedbackPrompt({
+      board,
+      openComments: [],
+      artboards: [art1],
+      auditByArtboardId,
+    });
+    expect(prompt).toContain('Open audit issues');
+    expect(prompt).toContain('LOREM_IPSUM');
+    expect(prompt).toContain('HARDCODED_COLOR');
+
+    const skill = buildOpenCanvasSkillMd('http://127.0.0.1:4321/mcp');
+    expect(skill).toContain('list_board_references');
+    expect(skill).toContain('apply_design_preset');
+    expect(skill).toContain('screenshot_artboard');
+    expect(skill).toContain('audit_artboard');
   });
 });

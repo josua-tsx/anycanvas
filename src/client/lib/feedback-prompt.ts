@@ -1,10 +1,11 @@
-import type { Artboard, Board, Comment } from '../../shared/types.js';
+import type { Artboard, ArtboardAuditReport, Board, Comment } from '../../shared/types.js';
 
 export interface BuildFeedbackPromptInput {
   board: Board;
   openComments: Comment[];
   artboards: Artboard[];
   scopedArtboardIds?: string[];
+  auditByArtboardId?: Record<string, ArtboardAuditReport>;
 }
 
 /**
@@ -16,6 +17,7 @@ export function buildFeedbackPrompt({
   openComments,
   artboards,
   scopedArtboardIds,
+  auditByArtboardId,
 }: BuildFeedbackPromptInput): string {
   const scopeSet =
     scopedArtboardIds && scopedArtboardIds.length > 0 ? new Set(scopedArtboardIds) : null;
@@ -65,6 +67,24 @@ export function buildFeedbackPrompt({
       lines.push(
         `- [${titles.get(c.artboardId) ?? c.artboardId}] (${c.selector}): ${c.body} [commentId: ${c.id}]`,
       );
+    }
+  }
+
+  if (auditByArtboardId) {
+    const auditLines: string[] = [];
+    for (const artboard of targetedArtboards) {
+      const report = auditByArtboardId[artboard.id];
+      if (!report || report.issues.length === 0) {
+        continue;
+      }
+      for (const issue of report.issues) {
+        auditLines.push(
+          `- [${artboard.title} (${artboard.id})] [${issue.severity.toUpperCase()} ${issue.ruleId}]${issue.selector ? ` (${issue.selector})` : ''}: ${issue.message} Hint: ${issue.fixHint}`,
+        );
+      }
+    }
+    if (auditLines.length > 0) {
+      lines.push('', `Open audit issues (${auditLines.length}):`, ...auditLines);
     }
   }
 

@@ -14,6 +14,7 @@ export default defineConfig({
     proxy: {
       '/api': 'http://127.0.0.1:4321',
       '/vendor': 'http://127.0.0.1:4321',
+      '/oc-assets': 'http://127.0.0.1:4321',
       '/mcp': 'http://127.0.0.1:4321',
       '/ws': {
         target: 'ws://127.0.0.1:4321',

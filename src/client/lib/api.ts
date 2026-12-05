@@ -1,11 +1,17 @@
 import type {
   Artboard,
+  ArtboardAuditReport,
   ArtboardVersion,
   Board,
+  BoardFont,
+  BoardFontStyle,
+  BoardReference,
+  BoardReferenceRole,
   Comment,
   CreateArtboardInput,
   CreateBoardInput,
   CreateCommentInput,
+  DesignPreset,
   InlineTextPatch,
   UpdateArtboardInput,
   UpdateArtboardLayoutInput,
@@ -220,4 +226,98 @@ export async function uploadImageAsset(dataUrl: string): Promise<UploadedImageAs
     body: JSON.stringify({ dataUrl }),
   });
   return data.asset;
+}
+
+export async function listDesignPresets(): Promise<DesignPreset[]> {
+  const data = await requestJson<{ presets: DesignPreset[] }>('/api/design-presets');
+  return data.presets;
+}
+
+export async function applyDesignPreset(boardId: string, presetId: string): Promise<Board> {
+  const data = await requestJson<{ board: Board }>(
+    `/api/boards/${encodeURIComponent(boardId)}/design-presets/${encodeURIComponent(presetId)}/apply`,
+    { method: 'POST' },
+  );
+  return data.board;
+}
+
+export async function importDesignTokens(
+  boardId: string,
+  input: { content?: string; format?: 'auto' | 'css' | 'tailwind' | 'json'; localPath?: string },
+): Promise<{ board: Board; importedCount: number }> {
+  return requestJson<{ board: Board; importedCount: number }>(
+    `/api/boards/${encodeURIComponent(boardId)}/design-tokens/import`,
+    {
+      method: 'POST',
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export async function listBoardReferences(boardId: string): Promise<BoardReference[]> {
+  const data = await requestJson<{ references: BoardReference[] }>(
+    `/api/boards/${encodeURIComponent(boardId)}/references`,
+  );
+  return data.references;
+}
+
+export async function uploadBoardReference(
+  boardId: string,
+  input: { filename: string; role?: BoardReferenceRole; dataUrl?: string; text?: string },
+): Promise<BoardReference> {
+  const data = await requestJson<{ reference: BoardReference }>(
+    `/api/boards/${encodeURIComponent(boardId)}/references`,
+    {
+      method: 'POST',
+      body: JSON.stringify(input),
+    },
+  );
+  return data.reference;
+}
+
+export async function deleteBoardReference(referenceId: string): Promise<void> {
+  await requestJson<{ deleted: boolean }>(
+    `/api/references/${encodeURIComponent(referenceId)}`,
+    { method: 'DELETE' },
+  );
+}
+
+export async function listBoardFonts(boardId: string): Promise<BoardFont[]> {
+  const data = await requestJson<{ fonts: BoardFont[] }>(
+    `/api/boards/${encodeURIComponent(boardId)}/fonts`,
+  );
+  return data.fonts;
+}
+
+export async function uploadBoardFont(
+  boardId: string,
+  input: {
+    filename: string;
+    family: string;
+    weight?: string;
+    style?: BoardFontStyle;
+    dataUrl: string;
+  },
+): Promise<BoardFont> {
+  const data = await requestJson<{ font: BoardFont }>(
+    `/api/boards/${encodeURIComponent(boardId)}/fonts`,
+    {
+      method: 'POST',
+      body: JSON.stringify(input),
+    },
+  );
+  return data.font;
+}
+
+export async function deleteBoardFont(fontId: string): Promise<void> {
+  await requestJson<{ deleted: boolean }>(`/api/fonts/${encodeURIComponent(fontId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function getArtboardAudit(artboardId: string): Promise<ArtboardAuditReport> {
+  const data = await requestJson<{ audit: ArtboardAuditReport }>(
+    `/api/artboards/${encodeURIComponent(artboardId)}/audit`,
+  );
+  return data.audit;
 }

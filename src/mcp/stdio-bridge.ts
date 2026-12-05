@@ -4,10 +4,16 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import {
+  CallToolRequestSchema,
+  GetPromptRequestSchema,
+  ListPromptsRequestSchema,
+  ListToolsRequestSchema,
+  McpError,
+} from '@modelcontextprotocol/sdk/types.js';
 import { DEFAULT_PORT } from '../shared/types.js';
 
-const BRIDGE_TIMEOUT_MS = 2500;
+const BRIDGE_TIMEOUT_MS = 30_000;
 
 /**
  * Resolves the target Open Canvas `/mcp` endpoint URL from CLI `--url`,
@@ -72,6 +78,9 @@ async function withUpstreamClient<T>(
     await client.connect(transport);
     return await fn(client);
   } catch (err) {
+    if (err instanceof McpError) {
+      throw err;
+    }
     const cause = err instanceof Error ? err.message : String(err);
     throw new Error(
       `Failed to connect to Open Canvas MCP server at ${targetUrl}. Ensure the local Open Canvas server is running (or pass --url / OPEN_CANVAS_URL). Cause: ${cause}`,
@@ -93,6 +102,7 @@ export async function runStdioBridge(targetUrl = resolveBridgeUrl(process.argv.s
     {
       capabilities: {
         tools: {},
+        prompts: {},
       },
     },
   );
@@ -104,6 +114,19 @@ export async function runStdioBridge(targetUrl = resolveBridgeUrl(process.argv.s
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     return await withUpstreamClient(targetUrl, (client) =>
       client.callTool({
+        name: request.params.name,
+        arguments: request.params.arguments,
+      }),
+    );
+  });
+
+  server.setRequestHandler(ListPromptsRequestSchema, async () => {
+    return await withUpstreamClient(targetUrl, (client) => client.listPrompts());
+  });
+
+  server.setRequestHandler(GetPromptRequestSchema, async (request) => {
+    return await withUpstreamClient(targetUrl, (client) =>
+      client.getPrompt({
         name: request.params.name,
         arguments: request.params.arguments,
       }),

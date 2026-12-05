@@ -7,6 +7,7 @@ import {
   readImageAsset,
   saveImageAsset,
 } from '../../src/server/assets.js';
+import { LocalDiskAssetStore } from '../../src/server/asset-store.js';
 import {
   ANIMATION_PAUSE_CSS,
   buildArtboardSrcdoc,
@@ -55,6 +56,31 @@ describe('Local binary image asset store', () => {
     expect(readImageAsset(assetsDir, '../secret.png')).toBeNull();
     expect(readImageAsset(assetsDir, 'not-a-hash.svg')).toBeNull();
     expect(readImageAsset(assetsDir, 'abcdef0123456789abcdef01.png')).toBeNull();
+  });
+
+  it('validates magic bytes for images, fonts, and PDFs in LocalDiskAssetStore and rejects spoofed headers', async () => {
+    const assetStore = new LocalDiskAssetStore(assetsDir);
+
+    const woff2Bytes = new Uint8Array([0x77, 0x4f, 0x46, 0x32, 0x00, 0x01, 0x00, 0x00]);
+    const storedFont = await assetStore.put(woff2Bytes, 'font/woff2', 'woff2');
+    expect(storedFont.assetKey).toMatch(/^[a-f0-9]{24}\.woff2$/);
+    expect(assetStore.getUrl(storedFont.assetKey)).toBe(`/oc-assets/${storedFont.assetKey}`);
+    const loadedFont = await assetStore.get(storedFont.assetKey);
+    expect(loadedFont?.mimeType).toBe('font/woff2');
+
+    const pdfBytes = new TextEncoder().encode('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n');
+    const storedPdf = await assetStore.put(pdfBytes, 'application/pdf', 'pdf');
+    expect(storedPdf.assetKey).toMatch(/^[a-f0-9]{24}\.pdf$/);
+
+    // Spoofed PNG bytes (actually plain text) must reject
+    await expect(
+      assetStore.put(new TextEncoder().encode('not really a png'), 'image/png', 'png'),
+    ).rejects.toThrow(AssetError);
+
+    // Spoofed WOFF2 bytes must reject even when dataUrl/mime claims woff2
+    await expect(
+      assetStore.put(new TextEncoder().encode('<html>fake</html>'), 'font/woff2', 'woff2'),
+    ).rejects.toThrow(AssetError);
   });
 });
 

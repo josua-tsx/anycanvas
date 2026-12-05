@@ -46,11 +46,14 @@ function mapOpenError(err: unknown, filePath: string): DesignMdFileError {
 }
 
 /**
- * Reads a linked local DESIGN.md file enforcing regular-file, <= 256 KB, and strict UTF-8 checks (FR-3).
+ * Reads a linked local UTF-8 text file enforcing regular-file, <= 256 KB, and strict UTF-8 checks (FR-3, AC-2).
  */
-export async function readValidatedDesignMdFile(filePath: string): Promise<string> {
+export async function readValidatedUtf8TextFile(
+  filePath: string,
+  label = 'DESIGN.md',
+): Promise<string> {
   if (typeof filePath !== 'string' || filePath.trim().length === 0) {
-    throw new DesignMdFileError('INVALID_PATH', 'DESIGN.md path must be a non-empty string');
+    throw new DesignMdFileError('INVALID_PATH', `${label} path must be a non-empty string`);
   }
   const trimmedPath = filePath.trim();
 
@@ -66,14 +69,14 @@ export async function readValidatedDesignMdFile(filePath: string): Promise<strin
     if (!stats.isFile()) {
       throw new DesignMdFileError(
         'NOT_REGULAR_FILE',
-        `DESIGN.md path must point to a regular file: ${trimmedPath}`,
+        `${label} path must point to a regular file: ${trimmedPath}`,
       );
     }
 
     if (stats.size > MAX_DESIGN_MD_BYTES) {
       throw new DesignMdFileError(
         'FILE_TOO_LARGE',
-        `DESIGN.md exceeds ${MAX_DESIGN_MD_BYTES} bytes (got ${stats.size} bytes)`,
+        `${label} exceeds ${MAX_DESIGN_MD_BYTES} bytes (got ${stats.size} bytes)`,
       );
     }
 
@@ -91,7 +94,7 @@ export async function readValidatedDesignMdFile(filePath: string): Promise<strin
       if (totalBytes > MAX_DESIGN_MD_BYTES) {
         throw new DesignMdFileError(
           'FILE_TOO_LARGE',
-          `DESIGN.md exceeds ${MAX_DESIGN_MD_BYTES} bytes`,
+          `${label} exceeds ${MAX_DESIGN_MD_BYTES} bytes`,
         );
       }
       chunks.push(buf.subarray(0, bytesRead));
@@ -103,7 +106,7 @@ export async function readValidatedDesignMdFile(filePath: string): Promise<strin
     } catch {
       throw new DesignMdFileError(
         'INVALID_UTF8',
-        `DESIGN.md file is not valid UTF-8: ${trimmedPath}`,
+        `${label} file is not valid UTF-8: ${trimmedPath}`,
       );
     }
   } catch (err) {
@@ -114,4 +117,8 @@ export async function readValidatedDesignMdFile(filePath: string): Promise<strin
   } finally {
     await fh.close();
   }
+}
+
+export async function readValidatedDesignMdFile(filePath: string): Promise<string> {
+  return readValidatedUtf8TextFile(filePath, 'DESIGN.md');
 }

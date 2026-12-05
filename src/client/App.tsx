@@ -47,12 +47,16 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
+import { auditArtboardStatic } from '../shared/artboard-audit.js';
 import {
   AUTO_STAGGER_GAP_PX,
   VIEWPORT_WIDTHS,
   type Artboard,
+  type ArtboardAuditReport,
   type ArtboardVersion,
   type Board,
+  type BoardFont,
+  type BoardReference,
   type Comment,
   type ViewportPreset,
 } from '../shared/types.js';
@@ -199,6 +203,8 @@ export function App() {
   const [showShortcutsModal, setShowShortcutsModal] = useState(false);
   const [showPresetMenu, setShowPresetMenu] = useState(false);
   const [runtimeErrors, setRuntimeErrors] = useState<Record<string, string>>({});
+  const [boardReferences, setBoardReferences] = useState<BoardReference[]>([]);
+  const [boardFonts, setBoardFonts] = useState<BoardFont[]>([]);
 
   const [boardMeta, setBoardMeta] = useState<BoardMeta>({
     lockedIds: [],
@@ -473,6 +479,32 @@ export function App() {
     }
   }, []);
 
+  const loadBoardReferences = useCallback(async (boardId: string | null) => {
+    if (!boardId) {
+      setBoardReferences([]);
+      return;
+    }
+    try {
+      const next = await api.listBoardReferences(boardId);
+      setBoardReferences(next);
+    } catch {
+      setBoardReferences([]);
+    }
+  }, []);
+
+  const loadBoardFonts = useCallback(async (boardId: string | null) => {
+    if (!boardId) {
+      setBoardFonts([]);
+      return;
+    }
+    try {
+      const next = await api.listBoardFonts(boardId);
+      setBoardFonts(next);
+    } catch {
+      setBoardFonts([]);
+    }
+  }, []);
+
   const loadVersions = useCallback(async (artboardId: string) => {
     setHistoryLoading(true);
     try {
@@ -496,6 +528,8 @@ export function App() {
     }
     void loadArtboards(activeBoardId);
     void loadComments(activeBoardId);
+    void loadBoardReferences(activeBoardId);
+    void loadBoardFonts(activeBoardId);
     setHistoryArtboardId(null);
     setRightDrawer(null);
     setPendingCommentPick(null);
@@ -515,7 +549,7 @@ export function App() {
     setContextMenu(null);
     setShowPresetMenu(false);
     setRuntimeErrors({});
-  }, [activeBoardId, loadArtboards, loadComments]);
+  }, [activeBoardId, loadArtboards, loadComments, loadBoardReferences, loadBoardFonts]);
 
   // Clear runtime errors when an artboard advances to a new version (e.g. after revert or fix).
   const versionKey = useMemo(
@@ -605,12 +639,26 @@ export function App() {
         ) {
           void loadComments(event.boardId);
         }
+        if (
+          (event.type === 'reference:changed' || event.type === 'reference:deleted') &&
+          event.boardId === activeBoardIdRef.current
+        ) {
+          void loadBoardReferences(event.boardId);
+        }
+        if (
+          (event.type === 'font:changed' || event.type === 'font:deleted') &&
+          event.boardId === activeBoardIdRef.current
+        ) {
+          void loadBoardFonts(event.boardId);
+        }
       },
       onReconnect: () => {
         void loadBoards();
         if (activeBoardIdRef.current) {
           void loadArtboards(activeBoardIdRef.current);
           void loadComments(activeBoardIdRef.current);
+          void loadBoardReferences(activeBoardIdRef.current);
+          void loadBoardFonts(activeBoardIdRef.current);
         }
       },
     });
@@ -1388,11 +1436,16 @@ export function App() {
         return;
       }
       const openComments = commentsRef.current.filter((c) => c.status === 'open');
+      const auditMap: Record<string, ArtboardAuditReport> = {};
+      for (const art of artboardsRef.current) {
+        auditMap[art.id] = auditArtboardStatic(art, board.tokensCss);
+      }
       const prompt = buildFeedbackPrompt({
         board,
         openComments,
         artboards: artboardsRef.current,
         scopedArtboardIds,
+        auditByArtboardId: auditMap,
       });
       await navigator.clipboard.writeText(prompt);
       if (!scopedArtboardIds || scopedArtboardIds.length === 0) {
@@ -3299,6 +3352,8 @@ export function App() {
                       key={artboard.id}
                       artboard={artboard}
                       boardTokensCss={activeBoard.tokensCss}
+                      boardFonts={boardFonts}
+                      auditReport={auditArtboardStatic(artboard, activeBoard.tokensCss)}
                       vendorBaseUrl={vendorBaseUrl}
                       zoom={camera.zoom}
                       toolMode={toolMode}
@@ -3964,6 +4019,8 @@ export function App() {
           {rightDrawer === 'design-system' && activeBoard && (
             <DesignSystemPanel
               board={activeBoard}
+              references={boardReferences}
+              fonts={boardFonts}
               onSaveDesignSystem={async (input) => {
                 const updated = await api.updateBoard(activeBoard.id, input);
                 setBoards((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
@@ -3977,6 +4034,31 @@ export function App() {
                   linkedDesignMdPath: null,
                 });
                 setBoards((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
+              }}
+              onApplyPreset={async (presetId) => {
+                const updated = await api.applyDesignPreset(activeBoard.id, presetId);
+                setBoards((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
+              }}
+              onImportTokens={async (input) => {
+                const res = await api.importDesignTokens(activeBoard.id, input);
+                setBoards((prev) => prev.map((b) => (b.id === res.board.id ? res.board : b)));
+                return res.importedCount;
+              }}
+              onUploadReference={async (input) => {
+                const created = await api.uploadBoardReference(activeBoard.id, input);
+                setBoardReferences((prev) => [...prev, created]);
+              }}
+              onDeleteReference={async (referenceId) => {
+                await api.deleteBoardReference(referenceId);
+                setBoardReferences((prev) => prev.filter((r) => r.id !== referenceId));
+              }}
+              onUploadFont={async (input) => {
+                const created = await api.uploadBoardFont(activeBoard.id, input);
+                setBoardFonts((prev) => [...prev, created]);
+              }}
+              onDeleteFont={async (fontId) => {
+                await api.deleteBoardFont(fontId);
+                setBoardFonts((prev) => prev.filter((f) => f.id !== fontId));
               }}
               onClose={() => setRightDrawer(null)}
             />
@@ -4091,6 +4173,7 @@ export function App() {
           left={comparePair.left}
           right={comparePair.right}
           boardTokensCss={activeBoard.tokensCss}
+          boardFonts={boardFonts}
           vendorBaseUrl={vendorBaseUrl}
           onClose={() => setShowCompareModal(false)}
         />
@@ -4101,6 +4184,7 @@ export function App() {
           artboards={artboards}
           activeArtboardId={singleViewArtboardId}
           boardTokensCss={activeBoard.tokensCss}
+          boardFonts={boardFonts}
           vendorBaseUrl={vendorBaseUrl}
           onSelectArtboard={setSingleViewArtboardId}
           onChangeViewport={handleChangeViewport}

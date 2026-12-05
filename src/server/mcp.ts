@@ -1,10 +1,33 @@
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
+import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import type { Hono } from 'hono';
 import { z } from 'zod';
-import { StoreError } from '../shared/types.js';
+import { auditArtboardStatic } from '../shared/artboard-audit.js';
+import { DESIGN_PRESETS } from '../shared/design-presets.js';
+import { DEFAULT_HOST, DEFAULT_PORT, StoreError } from '../shared/types.js';
+import { TokenImportError } from '../shared/token-importer.js';
+import { LocalDiskAssetStore, type AssetStore } from './asset-store.js';
+import { AssetError } from './assets.js';
+import { DesignMdFileError } from './design-md-file.js';
 import { buildHandoffPayload } from './handoff.js';
+import { PdfError } from './pdf.js';
+import {
+  applyPresetToBoard,
+  captureArtboardScreenshot,
+  importTokensIntoBoard,
+} from './quality-service.js';
+import { LocalChromiumRenderer, type ScreenshotRenderer } from './screenshot-renderer.js';
 import type { CanvasStore } from './store/canvas-store.js';
+
+export interface CanvasMcpDeps {
+  store: CanvasStore;
+  assetStore?: AssetStore;
+  screenshotRenderer?: ScreenshotRenderer;
+  getBaseUrl?: () => string;
+}
 
 const viewportPresetSchema = z.enum(['desktop', 'tablet', 'mobile']);
 
@@ -22,7 +45,13 @@ function okResult(data: unknown) {
 }
 
 function errorResult(err: unknown) {
-  if (err instanceof StoreError) {
+  if (
+    err instanceof StoreError ||
+    err instanceof AssetError ||
+    err instanceof TokenImportError ||
+    err instanceof DesignMdFileError ||
+    err instanceof PdfError
+  ) {
     return {
       isError: true,
       content: [{ type: 'text' as const, text: JSON.stringify({ error: err.message, code: err.code }) }],
@@ -35,13 +64,24 @@ function errorResult(err: unknown) {
   };
 }
 
+function isCanvasMcpDeps(input: CanvasStore | CanvasMcpDeps): input is CanvasMcpDeps {
+  return 'store' in input;
+}
+
 /**
- * Creates a stateless McpServer wired to the given CanvasStore with all v1 tools.
+ * Creates a stateless McpServer wired to the given CanvasStore + v2.0 Output Quality Engine deps.
  */
-export function createCanvasMcpServer(store: CanvasStore): McpServer {
+export function createCanvasMcpServer(storeOrDeps: CanvasStore | CanvasMcpDeps): McpServer {
+  const deps = isCanvasMcpDeps(storeOrDeps) ? storeOrDeps : { store: storeOrDeps };
+  const store = deps.store;
+  const assetStore =
+    deps.assetStore ?? new LocalDiskAssetStore(join(homedir(), '.open-canvas', 'assets'));
+  const screenshotRenderer = deps.screenshotRenderer ?? new LocalChromiumRenderer();
+  const getBaseUrl = deps.getBaseUrl ?? (() => `http://${DEFAULT_HOST}:${DEFAULT_PORT}`);
+
   const server = new McpServer({
     name: 'open-canvas',
-    version: '0.1.0',
+    version: '0.2.0',
   });
 
   server.registerTool(
@@ -202,7 +242,9 @@ export function createCanvasMcpServer(store: CanvasStore): McpServer {
     async (args) => {
       try {
         const artboard = await store.createArtboard(args);
-        return okResult({ artboard });
+        const board = await store.getBoard(artboard.boardId);
+        const audit = auditArtboardStatic(artboard, board?.tokensCss ?? '');
+        return okResult({ artboard, audit });
       } catch (err) {
         return errorResult(err);
       }
@@ -228,7 +270,9 @@ export function createCanvasMcpServer(store: CanvasStore): McpServer {
     async ({ artboardId, ...input }) => {
       try {
         const artboard = await store.updateArtboard(artboardId, input);
-        return okResult({ artboard });
+        const board = await store.getBoard(artboard.boardId);
+        const audit = auditArtboardStatic(artboard, board?.tokensCss ?? '');
+        return okResult({ artboard, audit });
       } catch (err) {
         return errorResult(err);
       }
@@ -279,11 +323,23 @@ export function createCanvasMcpServer(store: CanvasStore): McpServer {
             title: a.title,
             tokensCss: a.tokensCss,
           }));
+        const openAuditIssues = artboards
+          .map((a) => {
+            const report = auditArtboardStatic(a, board.tokensCss);
+            return {
+              artboardId: a.id,
+              title: a.title,
+              score: report.score,
+              issues: report.issues,
+            };
+          })
+          .filter((entry) => entry.issues.length > 0);
         return okResult({
           boardId: board.id,
           tokensCss: board.tokensCss,
           artboardTokenOverrides,
           openComments,
+          openAuditIssues,
         });
       } catch (err) {
         return errorResult(err);
@@ -328,15 +384,357 @@ export function createCanvasMcpServer(store: CanvasStore): McpServer {
     },
   );
 
+  server.registerTool(
+    'list_design_presets',
+    {
+      description: 'List all 6 bundled offline anti-slop studio design presets.',
+      inputSchema: {},
+    },
+    async () => {
+      return okResult({ presets: DESIGN_PRESETS });
+    },
+  );
+
+  server.registerTool(
+    'apply_design_preset',
+    {
+      description: 'Apply a curated offline studio preset DESIGN.md and :root tokens to a board.',
+      inputSchema: {
+        boardId: z.string().min(1),
+        presetId: z.string().min(1),
+      },
+    },
+    async ({ boardId, presetId }) => {
+      try {
+        const board = await applyPresetToBoard(store, boardId, presetId);
+        return okResult({ board });
+      } catch (err) {
+        return errorResult(err);
+      }
+    },
+  );
+
+  server.registerTool(
+    'import_design_tokens',
+    {
+      description:
+        'Import CSS :root, Tailwind v4 @theme CSS, or W3C/Figma JSON tokens into Board.tokensCss.',
+      inputSchema: {
+        boardId: z.string().min(1),
+        content: z.string().optional(),
+        format: z.enum(['auto', 'css', 'tailwind', 'json']).optional(),
+        localPath: z.string().optional(),
+      },
+    },
+    async ({ boardId, content, format, localPath }) => {
+      try {
+        const result = await importTokensIntoBoard(store, boardId, {
+          content,
+          format,
+          localPath,
+        });
+        return okResult(result);
+      } catch (err) {
+        return errorResult(err);
+      }
+    },
+  );
+
+  server.registerTool(
+    'list_board_references',
+    {
+      description: 'List multimodal reference metadata attached to a board.',
+      inputSchema: {
+        boardId: z.string().min(1),
+      },
+    },
+    async ({ boardId }) => {
+      try {
+        const board = await store.getBoard(boardId);
+        if (!board) {
+          throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
+        }
+        const references = await store.listBoardReferences(boardId);
+        return okResult({ references });
+      } catch (err) {
+        return errorResult(err);
+      }
+    },
+  );
+
+  server.registerTool(
+    'get_board_reference',
+    {
+      description:
+        'Fetch a board reference with native MCP image and/or text blocks (including rendered PDF page previews).',
+      inputSchema: {
+        referenceId: z.string().min(1),
+      },
+    },
+    async ({ referenceId }) => {
+      try {
+        const ref = await store.getBoardReference(referenceId);
+        if (!ref) {
+          throw new StoreError('NOT_FOUND', `Reference not found: ${referenceId}`);
+        }
+        const content: Array<
+          | { type: 'text'; text: string }
+          | { type: 'image'; data: string; mimeType: string }
+        > = [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              id: ref.id,
+              boardId: ref.boardId,
+              filename: ref.filename,
+              role: ref.role,
+              kind: ref.kind,
+              status: ref.status,
+              statusNote: ref.statusNote,
+              extractedText: ref.extractedText,
+            }),
+          },
+        ];
+
+        if (ref.kind === 'image' && ref.assetKey) {
+          const binary = await assetStore.get(ref.assetKey);
+          if (binary) {
+            content.push({
+              type: 'image',
+              data: Buffer.from(binary.bytes).toString('base64'),
+              mimeType: binary.mimeType,
+            });
+          }
+        } else if (ref.kind === 'pdf') {
+          for (const key of ref.previewAssetKeys) {
+            const pageBin = await assetStore.get(key);
+            if (pageBin) {
+              content.push({
+                type: 'image',
+                data: Buffer.from(pageBin.bytes).toString('base64'),
+                mimeType: pageBin.mimeType,
+              });
+            }
+          }
+        }
+
+        return { content };
+      } catch (err) {
+        return errorResult(err);
+      }
+    },
+  );
+
+  server.registerTool(
+    'audit_artboard',
+    {
+      description: 'Run the deterministic static anti-slop HTML/CSS audit on an artboard.',
+      inputSchema: {
+        artboardId: z.string().min(1),
+      },
+    },
+    async ({ artboardId }) => {
+      try {
+        const artboard = await store.getArtboard(artboardId);
+        if (!artboard) {
+          throw new StoreError('NOT_FOUND', `Artboard not found: ${artboardId}`);
+        }
+        const board = await store.getBoard(artboard.boardId);
+        const audit = auditArtboardStatic(artboard, board?.tokensCss ?? '');
+        return okResult({ artboardId: artboard.id, audit });
+      } catch (err) {
+        return errorResult(err);
+      }
+    },
+  );
+
+  server.registerTool(
+    'screenshot_artboard',
+    {
+      description:
+        'Render an artboard in headless Chromium and return a PNG screenshot plus computed DOM/WCAG audit metrics (degrading to static_fallback if Chromium is unavailable).',
+      inputSchema: {
+        artboardId: z.string().min(1),
+        fullPage: z.boolean().optional(),
+      },
+    },
+    async ({ artboardId, fullPage }) => {
+      try {
+        const { report, pngBytes } = await captureArtboardScreenshot(
+          store,
+          screenshotRenderer,
+          getBaseUrl,
+          artboardId,
+          fullPage ?? true,
+        );
+        const content: Array<
+          | { type: 'text'; text: string }
+          | { type: 'image'; data: string; mimeType: string }
+        > = [
+          {
+            type: 'text',
+            text: JSON.stringify({ artboardId, audit: report }),
+          },
+        ];
+        if (pngBytes) {
+          content.push({
+            type: 'image',
+            data: Buffer.from(pngBytes).toString('base64'),
+            mimeType: 'image/png',
+          });
+        }
+        return { content };
+      } catch (err) {
+        return errorResult(err);
+      }
+    },
+  );
+
+  server.registerPrompt(
+    'design_brief',
+    {
+      description:
+        'Hydrate a 4-step anti-slop Open Canvas design brief with the board DESIGN.md, CSS tokens, references, and variant guidance.',
+      argsSchema: {
+        boardId: z.string().min(1),
+        goal: z.string().optional(),
+        variantCount: z.string().optional(),
+      },
+    },
+    async ({ boardId, goal, variantCount }) => {
+      const board = await store.getBoard(boardId);
+      if (!board) {
+        throw new McpError(ErrorCode.InvalidParams, `Board not found: ${boardId}`);
+      }
+      let parsedVariants = 2;
+      if (variantCount !== undefined && variantCount.trim().length > 0) {
+        if (!/^[1-6]$/.test(variantCount.trim())) {
+          throw new McpError(
+            ErrorCode.InvalidParams,
+            `variantCount must be an integer string between "1" and "6" (got "${variantCount}")`,
+          );
+        }
+        parsedVariants = Number(variantCount.trim());
+      }
+      const refs = await store.listBoardReferences(boardId);
+      const fonts = await store.listBoardFonts(boardId);
+
+      const refLines =
+        refs.length > 0
+          ? refs
+              .map(
+                (r) =>
+                  `- ${r.filename} [id: ${r.id}, role: ${r.role}, kind: ${r.kind}, status: ${r.status}]`,
+              )
+              .join('\n')
+          : '- (none attached)';
+      const fontLines =
+        fonts.length > 0
+          ? fonts.map((f) => `- ${f.family} (${f.weight} ${f.style})`).join('\n')
+          : '- Bundled offline fonts: Plus Jakarta Sans, Instrument Serif, JetBrains Mono';
+
+      const promptText = [
+        `# Open Canvas Design Brief — ${board.name} (${board.id})`,
+        goal ? `Goal: ${goal}` : 'Goal: Design a high-craft UI mockup aligned to the board design system.',
+        `Variant count: ${parsedVariants} contrasting direction(s) via create_artboard.`,
+        '',
+        '## Workflow Contract',
+        '1. Inspect attached board references via `get_board_reference` before writing HTML.',
+        '2. Follow the board DESIGN.md and :root CSS tokens below (no hardcoded hex bypassing tokens, no purple gradients, no Inter/Roboto overrides, no lorem ipsum, include alt text).',
+        '3. Push artboards via `create_artboard`, then run `screenshot_artboard` (or `audit_artboard`) to inspect rendered PNG + DOM/WCAG metrics.',
+        '4. Self-fix every `error` issue via `update_artboard` before finishing.',
+        '',
+        '## DESIGN.md',
+        board.designMd || '(empty — call `list_design_presets` + `apply_design_preset` first)',
+        '',
+        '## Active :root Tokens',
+        board.tokensCss || '(empty)',
+        '',
+        '## Attached References',
+        refLines,
+        '',
+        '## Available Fonts',
+        fontLines,
+      ].join('\n');
+
+      return {
+        messages: [
+          {
+            role: 'user' as const,
+            content: {
+              type: 'text' as const,
+              text: promptText,
+            },
+          },
+        ],
+      };
+    },
+  );
+
+  server.registerPrompt(
+    'critique_artboard',
+    {
+      description:
+        'Generate a structured critique and self-fix instruction hydrated with an artboard’s open audit issues and comments.',
+      argsSchema: {
+        artboardId: z.string().min(1),
+      },
+    },
+    async ({ artboardId }) => {
+      const artboard = await store.getArtboard(artboardId);
+      if (!artboard) {
+        throw new McpError(ErrorCode.InvalidParams, `Artboard not found: ${artboardId}`);
+      }
+      const board = await store.getBoard(artboard.boardId);
+      const staticAudit = auditArtboardStatic(artboard, board?.tokensCss ?? '');
+      const openComments = await store.listComments(artboard.boardId, {
+        artboardId: artboard.id,
+        status: 'open',
+      });
+
+      const promptText = [
+        `# Critique & Refine Artboard — ${artboard.title} (${artboard.id})`,
+        `Board: ${board?.name ?? artboard.boardId} (${artboard.boardId})`,
+        `Static audit score: ${staticAudit.score}/100 (${staticAudit.issues.length} issue(s))`,
+        '',
+        '## Static Issues',
+        staticAudit.issues.length > 0
+          ? staticAudit.issues
+              .map((i) => `- [${i.severity.toUpperCase()} ${i.ruleId}] ${i.message} Hint: ${i.fixHint}`)
+              .join('\n')
+          : '- None',
+        '',
+        '## Open Comments',
+        openComments.length > 0
+          ? openComments.map((c) => `- (${c.selector}): ${c.body} [commentId: ${c.id}]`).join('\n')
+          : '- None',
+        '',
+        'Call `screenshot_artboard` on this artboardId to inspect rendered layout and WCAG contrast, fix issues with `update_artboard`, and mark completed pins via `resolve_comment`.',
+      ].join('\n');
+
+      return {
+        messages: [
+          {
+            role: 'user' as const,
+            content: {
+              type: 'text' as const,
+              text: promptText,
+            },
+          },
+        ],
+      };
+    },
+  );
+
   return server;
 }
 
 /**
  * Mounts the stateless Streamable HTTP MCP gateway at `/mcp`.
  */
-export function mountMcpRoutes(app: Hono, store: CanvasStore): void {
+export function mountMcpRoutes(app: Hono, storeOrDeps: CanvasStore | CanvasMcpDeps): void {
   app.post('/mcp', async (c) => {
-    const server = createCanvasMcpServer(store);
+    const server = createCanvasMcpServer(storeOrDeps);
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,

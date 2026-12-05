@@ -9,6 +9,7 @@ const { DatabaseSync } = require('node:sqlite') as typeof import('node:sqlite');
 import {
   AUTO_STAGGER_GAP_PX,
   MAX_ARTBOARD_HTML_BYTES,
+  MAX_BOARD_TEXT_BYTES,
   StoreError,
   VIEWPORT_WIDTHS,
   type StoreChangeEvent,
@@ -445,5 +446,111 @@ describe('SqliteCanvasStore contract', () => {
     const reopenedComments = await store.listComments(board.id);
     expect(reopenedComments).toHaveLength(1);
     expect(reopenedComments[0]?.status).toBe('resolved');
+  });
+
+  it('supports BoardReference and BoardFont CRUD, board cascade deletes, font validation, and 256 KB board text caps (AC-2, AC-3, AC-6, AC-12)', async () => {
+    const events: StoreChangeEvent[] = [];
+    const unsub = store.subscribe((ev) => events.push(ev));
+
+    const oversized = 'x'.repeat(MAX_BOARD_TEXT_BYTES + 1);
+    await expectStoreError(
+      store.createBoard({ name: 'Too Big Design', designMd: oversized }),
+      'PAYLOAD_TOO_LARGE',
+    );
+    await expectStoreError(
+      store.createBoard({ name: 'Too Big Tokens', tokensCss: oversized }),
+      'PAYLOAD_TOO_LARGE',
+    );
+
+    const board = await store.createBoard({ name: 'Ref & Font Board' });
+    await expectStoreError(
+      store.updateBoard(board.id, { tokensCss: oversized }),
+      'PAYLOAD_TOO_LARGE',
+    );
+
+    const ref = await store.createBoardReference({
+      boardId: board.id,
+      filename: 'brand-guide.pdf',
+      role: 'brand',
+      kind: 'pdf',
+      mimeType: 'application/pdf',
+      bytes: 2048,
+      assetKey: 'abcdef0123456789abcdef01.pdf',
+      extractedText: 'Primary ink #111111',
+      previewAssetKeys: ['111111111111111111111111.png'],
+      status: 'ready',
+    });
+    expect(ref.boardId).toBe(board.id);
+    expect(ref.previewAssetKeys).toEqual(['111111111111111111111111.png']);
+    expect((await store.listBoardReferences(board.id)).map((r) => r.id)).toEqual([ref.id]);
+    expect((await store.getBoardReference(ref.id))?.filename).toBe('brand-guide.pdf');
+
+    await expectStoreError(
+      store.createBoardReference({
+        boardId: 'missing-board',
+        filename: 'a.png',
+        kind: 'image',
+        mimeType: 'image/png',
+        bytes: 10,
+      }),
+      'NOT_FOUND',
+    );
+
+    const font = await store.createBoardFont({
+      boardId: board.id,
+      family: 'Acme Display',
+      format: 'woff2',
+      weight: '400 700',
+      style: 'normal',
+      assetKey: '222222222222222222222222.woff2',
+      bytes: 4096,
+    });
+    expect(font.family).toBe('Acme Display');
+    expect((await store.listBoardFonts(board.id)).map((f) => f.id)).toEqual([font.id]);
+
+    await expectStoreError(
+      store.createBoardFont({
+        boardId: board.id,
+        family: 'Bad;Font{}',
+        format: 'woff2',
+        weight: '400',
+        style: 'normal',
+        assetKey: '222222222222222222222222.woff2',
+        bytes: 100,
+      }),
+      'VALIDATION_ERROR',
+    );
+    await expectStoreError(
+      store.createBoardFont({
+        boardId: board.id,
+        family: 'Acme Display',
+        format: 'woff2',
+        weight: 'invalid-weight',
+        style: 'normal',
+        assetKey: '222222222222222222222222.woff2',
+        bytes: 100,
+      }),
+      'VALIDATION_ERROR',
+    );
+
+    await store.deleteBoardReference(ref.id);
+    expect(await store.getBoardReference(ref.id)).toBeNull();
+
+    // Cascade delete cleans up remaining references and fonts
+    await store.createBoardReference({
+      boardId: board.id,
+      filename: 'inspo.png',
+      kind: 'image',
+      mimeType: 'image/png',
+      bytes: 120,
+      assetKey: '333333333333333333333333.png',
+    });
+    await store.deleteBoard(board.id);
+    expect(await store.listBoardReferences(board.id)).toEqual([]);
+    expect(await store.listBoardFonts(board.id)).toEqual([]);
+    expect(events.some((e) => e.type === 'reference:changed')).toBe(true);
+    expect(events.some((e) => e.type === 'reference:deleted')).toBe(true);
+    expect(events.some((e) => e.type === 'font:changed')).toBe(true);
+    unsub();
   });
 });

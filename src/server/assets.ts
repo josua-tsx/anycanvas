@@ -3,6 +3,15 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Hono } from 'hono';
 
+import {
+  LocalDiskAssetStore,
+  MIME_FOR_ASSET_EXT,
+  SAFE_ANY_ASSET_FILENAME_RE,
+  validateBinaryMagicBytes,
+  type AssetStore,
+  type SupportedBinaryExt,
+} from './asset-store.js';
+
 export const MAX_IMAGE_ASSET_BYTES = 10 * 1024 * 1024;
 
 export type AssetErrorCode = 'INVALID_ASSET' | 'PAYLOAD_TOO_LARGE';
@@ -28,9 +37,8 @@ export interface SavedImageAsset {
 }
 
 const DATA_URL_RE = /^data:(image\/(?:png|jpeg|jpg|webp|gif));base64,([A-Za-z0-9+/=\s]+)$/i;
-const SAFE_ASSET_FILENAME_RE = /^[a-f0-9]{16,64}\.(png|jpe?g|webp|gif)$/i;
 
-const EXT_FOR_MIME: Record<string, string> = {
+const EXT_FOR_MIME: Record<string, SupportedBinaryExt> = {
   'image/png': 'png',
   'image/jpeg': 'jpg',
   'image/jpg': 'jpg',
@@ -38,16 +46,8 @@ const EXT_FOR_MIME: Record<string, string> = {
   'image/gif': 'gif',
 };
 
-const MIME_FOR_EXT: Record<string, string> = {
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  webp: 'image/webp',
-  gif: 'image/gif',
-};
-
 /**
- * Decodes a base64 image data URL, deduplicates by SHA-256 content hash,
+ * Decodes a base64 image data URL, validates magic bytes, deduplicates by SHA-256 content hash,
  * and writes it to `assetsDir`.
  */
 export function saveImageAsset(
@@ -67,17 +67,9 @@ export function saveImageAsset(
   const mimeType = match[1]!.toLowerCase();
   const base64Body = match[2]!.replace(/\s+/g, '');
   const buffer = Buffer.from(base64Body, 'base64');
-  if (buffer.byteLength === 0) {
-    throw new AssetError('INVALID_ASSET', 'Image payload is empty');
-  }
-  if (buffer.byteLength > MAX_IMAGE_ASSET_BYTES) {
-    throw new AssetError(
-      'PAYLOAD_TOO_LARGE',
-      `Image exceeds ${MAX_IMAGE_ASSET_BYTES} bytes (got ${buffer.byteLength} bytes)`,
-    );
-  }
+  const ext: SupportedBinaryExt = EXT_FOR_MIME[mimeType] ?? 'png';
+  validateBinaryMagicBytes(buffer, ext);
 
-  const ext = EXT_FOR_MIME[mimeType] ?? 'png';
   const hash = createHash('sha256').update(buffer).digest('hex').slice(0, 24);
   const filename = `${hash}.${ext}`;
   const filePath = join(assetsDir, filename);
@@ -97,13 +89,13 @@ export function saveImageAsset(
 }
 
 /**
- * Safely reads a saved binary image asset by validated hash filename.
+ * Safely reads a saved binary asset by validated hash filename.
  */
 export function readImageAsset(
   assetsDir: string,
   filename: string,
 ): { bytes: Buffer; mimeType: string } | null {
-  const match = SAFE_ASSET_FILENAME_RE.exec(filename);
+  const match = SAFE_ANY_ASSET_FILENAME_RE.exec(filename);
   if (!match) {
     return null;
   }
@@ -115,17 +107,22 @@ export function readImageAsset(
   const bytes = readFileSync(fullPath);
   return {
     bytes,
-    mimeType: MIME_FOR_EXT[ext] ?? 'application/octet-stream',
+    mimeType: MIME_FOR_ASSET_EXT[ext] ?? 'application/octet-stream',
   };
 }
 
 /**
- * Mounts `/oc-assets/:filename` static image serving with CORS headers
+ * Mounts `/oc-assets/:filename` static binary serving with CORS headers
  * for opaque-origin sandboxed artboard iframes.
  */
-export function mountAssetRoutes(app: Hono, assetsDir: string): void {
-  const serve = (filename: string, isHead: boolean): Response => {
-    const asset = readImageAsset(assetsDir, filename);
+export function mountAssetRoutes(app: Hono, assetsDirOrStore: string | AssetStore): void {
+  const assetStore =
+    typeof assetsDirOrStore === 'string'
+      ? new LocalDiskAssetStore(assetsDirOrStore)
+      : assetsDirOrStore;
+
+  const serve = async (filename: string, isHead: boolean): Promise<Response> => {
+    const asset = await assetStore.get(filename);
     if (!asset) {
       return new Response('Not Found', { status: 404 });
     }

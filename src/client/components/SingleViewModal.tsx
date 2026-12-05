@@ -1,12 +1,13 @@
 import { ChevronLeft, ChevronRight, Download, Image as ImageIcon, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { buildArtboardSrcdoc } from '../../shared/html-runtime.js';
-import type { Artboard, ViewportPreset } from '../../shared/types.js';
+import type { Artboard, BoardFont, ViewportPreset } from '../../shared/types.js';
 
 export interface SingleViewModalProps {
   artboards: Artboard[];
   activeArtboardId: string;
   boardTokensCss: string;
+  boardFonts?: BoardFont[];
   vendorBaseUrl: string;
   onSelectArtboard: (id: string) => void;
   onChangeViewport: (artboardId: string, preset: ViewportPreset) => void;
@@ -24,6 +25,7 @@ export function SingleViewModal({
   artboards,
   activeArtboardId,
   boardTokensCss,
+  boardFonts,
   vendorBaseUrl,
   onSelectArtboard,
   onChangeViewport,
@@ -81,9 +83,10 @@ export function SingleViewModal({
       html: artboard.html,
       boardTokensCss,
       artboardTokensCss: artboard.tokensCss,
+      boardFonts,
       vendorBaseUrl,
     });
-  }, [artboard, boardTokensCss, vendorBaseUrl]);
+  }, [artboard, boardTokensCss, boardFonts, vendorBaseUrl]);
 
   if (!artboard) {
     return null;

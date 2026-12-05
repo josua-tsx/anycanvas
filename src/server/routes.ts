@@ -2,6 +2,10 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { Hono, type Context } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
+import { auditArtboardStatic } from '../shared/artboard-audit.js';
+import { DESIGN_PRESETS } from '../shared/design-presets.js';
+import { buildArtboardSrcdoc } from '../shared/html-runtime.js';
+import { TokenImportError } from '../shared/token-importer.js';
 import {
   StoreError,
   type CommentStatus,
@@ -12,13 +16,21 @@ import {
   type UpdateArtboardLayoutInput,
   type UpdateBoardInput,
 } from '../shared/types.js';
-import { buildArtboardSrcdoc } from '../shared/html-runtime.js';
+import { LocalDiskAssetStore, type AssetStore } from './asset-store.js';
 import { AssetError, saveImageAsset } from './assets.js';
-import type { CanvasStore } from './store/canvas-store.js';
 import { DesignMdFileError, readValidatedDesignMdFile } from './design-md-file.js';
 import { buildHandoffPayload } from './handoff.js';
 import { buildHandoffZip, slugifyTitle } from './handoff-zip.js';
 import { applyInlineTextPatch, InlineTextPatchError } from './inline-text-patch.js';
+import { PdfError } from './pdf.js';
+import {
+  applyPresetToBoard,
+  importTokensIntoBoard,
+  ingestBoardFont,
+  ingestBoardReference,
+} from './quality-service.js';
+import { LocalChromiumRenderer, type ScreenshotRenderer } from './screenshot-renderer.js';
+import type { CanvasStore } from './store/canvas-store.js';
 
 class InvalidJsonError extends Error {
   readonly code = 'INVALID_JSON';
@@ -78,6 +90,12 @@ function handleError(c: Context, err: unknown): Response {
   if (err instanceof AssetError) {
     return c.json({ error: err.message, code: err.code }, err.status as ContentfulStatusCode);
   }
+  if (err instanceof TokenImportError) {
+    return c.json({ error: err.message, code: err.code }, err.status as ContentfulStatusCode);
+  }
+  if (err instanceof PdfError) {
+    return c.json({ error: err.message, code: err.code }, err.status as ContentfulStatusCode);
+  }
   const message = err instanceof Error ? err.message : 'Internal Server Error';
   return c.json({ error: message, code: 'INTERNAL_ERROR' }, 500);
 }
@@ -90,6 +108,8 @@ export function mountApiRoutes(
   store: CanvasStore,
   getPort: () => number,
   assetsDir: string = join(homedir(), '.open-canvas', 'assets'),
+  assetStore: AssetStore = new LocalDiskAssetStore(assetsDir),
+  screenshotRenderer: ScreenshotRenderer = new LocalChromiumRenderer(),
 ): void {
   app.get('/api/health', (c) => {
     return c.json({ status: 'ok', port: getPort() });
@@ -335,12 +355,14 @@ export function mountApiRoutes(
         throw new StoreError('NOT_FOUND', `Artboard not found: ${artboardId}`);
       }
       const board = await store.getBoard(artboard.boardId);
+      const boardFonts = await store.listBoardFonts(artboard.boardId);
       const vendorBaseUrl = new URL(c.req.url).origin;
       const html = buildArtboardSrcdoc({
         artboardId: artboard.id,
         html: artboard.html,
         boardTokensCss: board?.tokensCss ?? '',
         artboardTokensCss: artboard.tokensCss,
+        boardFonts,
         vendorBaseUrl,
       });
       const filename = `${slugifyTitle(artboard.title)}.html`;
@@ -434,6 +456,140 @@ export function mountApiRoutes(
     try {
       await store.deleteComment(c.req.param('commentId'));
       return c.json({ deleted: true });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.get('/api/design-presets', (c) => {
+    return c.json({ presets: DESIGN_PRESETS });
+  });
+
+  app.post('/api/boards/:boardId/design-presets/:presetId/apply', async (c) => {
+    try {
+      const board = await applyPresetToBoard(
+        store,
+        c.req.param('boardId'),
+        c.req.param('presetId'),
+      );
+      return c.json({ board });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.post('/api/boards/:boardId/design-tokens/import', async (c) => {
+    try {
+      const body = await readJsonBody<{
+        content?: unknown;
+        format?: unknown;
+        localPath?: unknown;
+      }>(c);
+      const result = await importTokensIntoBoard(store, c.req.param('boardId'), body);
+      return c.json(result);
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.get('/api/boards/:boardId/references', async (c) => {
+    try {
+      const boardId = c.req.param('boardId');
+      const board = await store.getBoard(boardId);
+      if (!board) {
+        throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
+      }
+      const references = await store.listBoardReferences(boardId);
+      return c.json({ references });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.post('/api/boards/:boardId/references', async (c) => {
+    try {
+      const body = await readJsonBody<{
+        dataUrl?: unknown;
+        text?: unknown;
+        filename?: unknown;
+        role?: unknown;
+      }>(c);
+      const reference = await ingestBoardReference(
+        store,
+        assetStore,
+        screenshotRenderer,
+        c.req.param('boardId'),
+        body,
+      );
+      return c.json({ reference }, 201);
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.delete('/api/references/:referenceId', async (c) => {
+    try {
+      await store.deleteBoardReference(c.req.param('referenceId'));
+      return c.json({ deleted: true });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.get('/api/boards/:boardId/fonts', async (c) => {
+    try {
+      const boardId = c.req.param('boardId');
+      const board = await store.getBoard(boardId);
+      if (!board) {
+        throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
+      }
+      const fonts = await store.listBoardFonts(boardId);
+      return c.json({ fonts });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.post('/api/boards/:boardId/fonts', async (c) => {
+    try {
+      const body = await readJsonBody<{
+        dataUrl?: unknown;
+        filename?: unknown;
+        family?: unknown;
+        weight?: unknown;
+        style?: unknown;
+      }>(c);
+      const font = await ingestBoardFont(
+        store,
+        assetStore,
+        c.req.param('boardId'),
+        body,
+      );
+      return c.json({ font }, 201);
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.delete('/api/fonts/:fontId', async (c) => {
+    try {
+      await store.deleteBoardFont(c.req.param('fontId'));
+      return c.json({ deleted: true });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.get('/api/artboards/:artboardId/audit', async (c) => {
+    try {
+      const artboardId = c.req.param('artboardId');
+      const artboard = await store.getArtboard(artboardId);
+      if (!artboard) {
+        throw new StoreError('NOT_FOUND', `Artboard not found: ${artboardId}`);
+      }
+      const board = await store.getBoard(artboard.boardId);
+      const audit = auditArtboardStatic(artboard, board?.tokensCss ?? '');
+      return c.json({ audit });
     } catch (err) {
       return handleError(c, err);
     }

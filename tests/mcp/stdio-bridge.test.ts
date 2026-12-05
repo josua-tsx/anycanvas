@@ -145,10 +145,43 @@ describe('Thin stdio MCP bridge (FR-14)', () => {
       );
       expect(handoff.artboards[0]?.versionNumber).toBe(2);
       expect(handoff.resolvedComments).toHaveLength(1);
+
+      // Prompts forwarding & upstream McpError preservation over stdio (AC-11)
+      const prompts = await client.listPrompts();
+      expect(prompts.prompts.map((p) => p.name)).toEqual(
+        expect.arrayContaining(['design_brief', 'critique_artboard']),
+      );
+
+      const brief = await client.getPrompt({
+        name: 'design_brief',
+        arguments: { boardId: board.id, goal: 'Hero screen', variantCount: '2' },
+      });
+      expect(JSON.stringify(brief.messages)).toContain('Stdio Board');
+
+      let invalidPromptMsg = '';
+      try {
+        await client.getPrompt({
+          name: 'design_brief',
+          arguments: { boardId: 'nonexistent-board-id' },
+        });
+        expect.fail('Expected McpError for unknown boardId');
+      } catch (err) {
+        invalidPromptMsg = err instanceof Error ? err.message : String(err);
+      }
+      expect(invalidPromptMsg).toContain('Board not found');
+      expect(invalidPromptMsg).not.toContain('Failed to connect to Open Canvas MCP server');
+
+      // screenshot_artboard works over stdio with raised 30s timeout (AC-9)
+      const shot = await client.callTool({
+        name: 'screenshot_artboard',
+        arguments: { artboardId: artboard.id },
+      });
+      expect(shot.isError).not.toBe(true);
+      expect((shot.content as Array<{ type: string }>).some((b) => b.type === 'image')).toBe(true);
     } finally {
       await client.close();
     }
-  });
+  }, 30_000);
 
   it('fails fast with an actionable error naming the unreachable URL when the local server is down', async () => {
     const unusedPort = await getUnusedPort();
