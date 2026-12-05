@@ -1,0 +1,217 @@
+import {
+  defaultTreeAdapter,
+  parse,
+  parseFragment,
+  serialize,
+  serializeOuter,
+  type DefaultTreeAdapterTypes,
+} from 'parse5';
+
+type Element = DefaultTreeAdapterTypes.Element;
+type ChildNode = DefaultTreeAdapterTypes.ChildNode;
+type ParentNode = DefaultTreeAdapterTypes.ParentNode;
+
+export interface BuildArtboardSrcdocOptions {
+  artboardId: string;
+  html: string;
+  boardTokensCss?: string;
+  artboardTokensCss?: string | null;
+  vendorBaseUrl: string;
+  bridgeScript?: string;
+}
+
+const FULL_DOC_RE = /^\s*(?:<!doctype\b|<html[\s>])/i;
+
+function isElement(node: ChildNode): node is Element {
+  return defaultTreeAdapter.isElementNode(node);
+}
+
+function getAttr(el: Element, name: string): string | undefined {
+  const lower = name.toLowerCase();
+  return el.attrs.find((a) => a.name.toLowerCase() === lower)?.value;
+}
+
+function isExternalCdnTailwindOrLucideScript(el: Element): boolean {
+  if (el.tagName.toLowerCase() !== 'script') {
+    return false;
+  }
+  const src = getAttr(el, 'src');
+  if (!src) {
+    return false;
+  }
+  const trimmed = src.trim();
+  const isRemote = /^https?:\/\//i.test(trimmed) || trimmed.startsWith('//');
+  if (!isRemote) {
+    return false;
+  }
+  return /(?:cdn\.tailwindcss\.com|@tailwindcss\/browser|tailwindcss|\/lucide\b|lucide(?:\.min)?\.js)/i.test(
+    trimmed,
+  );
+}
+
+function escapeAttr(value: string): string {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('"', '&quot;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;');
+}
+
+function escapeCssForStyleTag(css: string): string {
+  return css.replace(/<\/style/gi, '<\\/style');
+}
+
+function escapeInlineScript(js: string): string {
+  return js.replace(/<\/script/gi, '<\\/script');
+}
+
+function serializeAttrs(el: Element | undefined): string {
+  if (!el || el.attrs.length === 0) {
+    return '';
+  }
+  return (
+    ' ' +
+    el.attrs
+      .map((attr) =>
+        attr.value === '' ? attr.name : `${attr.name}="${escapeAttr(attr.value)}"`,
+      )
+      .join(' ')
+  );
+}
+
+function findDirectElement(parent: ParentNode, tagName: string): Element | undefined {
+  const lower = tagName.toLowerCase();
+  for (const child of parent.childNodes) {
+    if (isElement(child) && child.tagName.toLowerCase() === lower) {
+      return child;
+    }
+  }
+  return undefined;
+}
+
+function filterAndSerializeHeadNodes(nodes: ChildNode[]): {
+  headMetaAndLinks: string[];
+  artboardStyles: string[];
+  headScripts: string[];
+} {
+  const headMetaAndLinks: string[] = [];
+  const artboardStyles: string[] = [];
+  const headScripts: string[] = [];
+
+  for (const node of nodes) {
+    if (!isElement(node)) {
+      continue;
+    }
+    const tag = node.tagName.toLowerCase();
+    if (tag === 'script') {
+      if (!isExternalCdnTailwindOrLucideScript(node)) {
+        headScripts.push(serializeOuter(node));
+      }
+      continue;
+    }
+    if (tag === 'style') {
+      artboardStyles.push(serializeOuter(node));
+      continue;
+    }
+    if (tag === 'meta' && getAttr(node, 'charset') !== undefined) {
+      continue;
+    }
+    if (tag === 'link' || tag === 'meta' || tag === 'title' || tag === 'base') {
+      headMetaAndLinks.push(serializeOuter(node));
+    }
+  }
+
+  return { headMetaAndLinks, artboardStyles, headScripts };
+}
+
+function stripCdnScriptsRecursive(parent: ParentNode, extractedStyles: string[]): void {
+  const kept: ChildNode[] = [];
+  for (const child of parent.childNodes) {
+    if (isElement(child)) {
+      const tag = child.tagName.toLowerCase();
+      if (tag === 'script' && isExternalCdnTailwindOrLucideScript(child)) {
+        continue;
+      }
+      if (tag === 'style') {
+        extractedStyles.push(serializeOuter(child));
+        continue;
+      }
+      stripCdnScriptsRecursive(child, extractedStyles);
+    }
+    kept.push(child);
+  }
+  parent.childNodes = kept;
+}
+
+/**
+ * Normalizes a full HTML document or `<body>` fragment into a sandboxed offline-capable
+ * runtime srcdoc without mutating stored `Artboard.html` (FR-6, FR-9).
+ */
+export function buildArtboardSrcdoc(options: BuildArtboardSrcdocOptions): string {
+  const baseUrl = options.vendorBaseUrl.replace(/\/+$/, '');
+  const boardTokensCss = options.boardTokensCss ?? '';
+  const artboardTokensCss = options.artboardTokensCss ?? '';
+
+  let htmlAttrs = ' lang="en"';
+  let bodyAttrs = '';
+  let headMetaAndLinks: string[] = [];
+  let artboardStyles: string[] = [];
+  let headScripts: string[] = [];
+  let bodyInnerHtml = '';
+
+  if (FULL_DOC_RE.test(options.html)) {
+    const doc = parse(options.html);
+    const htmlEl = findDirectElement(doc, 'html');
+    if (htmlEl) {
+      const serializedHtmlAttrs = serializeAttrs(htmlEl);
+      if (serializedHtmlAttrs) {
+        htmlAttrs = serializedHtmlAttrs;
+      }
+      const headEl = findDirectElement(htmlEl, 'head');
+      if (headEl) {
+        const extracted = filterAndSerializeHeadNodes(headEl.childNodes);
+        headMetaAndLinks = extracted.headMetaAndLinks;
+        artboardStyles = extracted.artboardStyles;
+        headScripts = extracted.headScripts;
+      }
+      const bodyEl = findDirectElement(htmlEl, 'body');
+      if (bodyEl) {
+        bodyAttrs = serializeAttrs(bodyEl);
+        stripCdnScriptsRecursive(bodyEl, artboardStyles);
+        bodyInnerHtml = serialize(bodyEl);
+      }
+    }
+  } else {
+    const fragment = parseFragment(options.html);
+    stripCdnScriptsRecursive(fragment, artboardStyles);
+    bodyInnerHtml = serialize(fragment);
+  }
+
+  const lucideInitScript = `(function(){function initIcons(){if(window.lucide&&typeof window.lucide.createIcons==='function'){window.lucide.createIcons();}}if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',initIcons);}else{initIcons();}})();`;
+
+  const bridgeTag = options.bridgeScript
+    ? `\n  <script data-open-canvas-artboard="${escapeAttr(options.artboardId)}">\n${escapeInlineScript(options.bridgeScript)}\n  </script>`
+    : '';
+
+  return `<!DOCTYPE html>
+<html${htmlAttrs}>
+<head>
+  <meta charset="UTF-8" />
+  ${headMetaAndLinks.join('\n  ')}
+  <script src="${escapeAttr(baseUrl)}/vendor/tailwindcss-browser.js"></script>
+  <script src="${escapeAttr(baseUrl)}/vendor/lucide.min.js"></script>
+  ${headScripts.join('\n  ')}
+  ${artboardStyles.join('\n  ')}
+  <style data-open-canvas-layer="board-tokens">
+${escapeCssForStyleTag(boardTokensCss)}
+  </style>
+  <style data-open-canvas-layer="artboard-tokens">
+${escapeCssForStyleTag(artboardTokensCss)}
+  </style>
+</head>
+<body${bodyAttrs}>
+${bodyInnerHtml}
+  <script>${lucideInitScript}</script>${bridgeTag}
+</body>
+</html>`;
+}

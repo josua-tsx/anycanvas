@@ -12,6 +12,9 @@ import {
 } from '../shared/types.js';
 import type { CanvasStore } from './store/canvas-store.js';
 import { DesignMdFileError, readValidatedDesignMdFile } from './design-md-file.js';
+import { buildHandoffPayload } from './handoff.js';
+import { buildHandoffZip, slugifyTitle } from './handoff-zip.js';
+import { applyInlineTextPatch, InlineTextPatchError } from './inline-text-patch.js';
 
 class InvalidJsonError extends Error {
   readonly code = 'INVALID_JSON';
@@ -63,6 +66,9 @@ function handleError(c: Context, err: unknown): Response {
     return c.json({ error: err.message, code: err.code }, storeErrorStatus(err.code));
   }
   if (err instanceof DesignMdFileError) {
+    return c.json({ error: err.message, code: err.code }, err.status as ContentfulStatusCode);
+  }
+  if (err instanceof InlineTextPatchError) {
     return c.json({ error: err.message, code: err.code }, err.status as ContentfulStatusCode);
   }
   const message = err instanceof Error ? err.message : 'Internal Server Error';
@@ -269,6 +275,62 @@ export function mountApiRoutes(
       }
       const artboard = await store.revertArtboardVersion(artboardId, body.versionId);
       return c.json({ artboard });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.post('/api/artboards/:artboardId/inline-text-patch', async (c) => {
+    try {
+      const artboardId = c.req.param('artboardId');
+      const existing = await store.getArtboard(artboardId);
+      if (!existing) {
+        throw new StoreError('NOT_FOUND', `Artboard not found: ${artboardId}`);
+      }
+      const body = await readJsonBody<{
+        selector?: unknown;
+        nodePath?: unknown;
+        oldText?: unknown;
+        newText?: unknown;
+      }>(c);
+      const patchedHtml = applyInlineTextPatch(existing.html, {
+        selector: typeof body.selector === 'string' ? body.selector : undefined,
+        nodePath: Array.isArray(body.nodePath) ? (body.nodePath as number[]) : undefined,
+        oldText: body.oldText as string,
+        newText: body.newText as string,
+      });
+      const artboard = await store.updateArtboard(artboardId, {
+        html: patchedHtml,
+        note: 'Inline text edit',
+      });
+      return c.json({ artboard });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.get('/api/boards/:boardId/handoff.zip', async (c) => {
+    try {
+      const boardId = c.req.param('boardId');
+      const rawIds = c.req.query('artboardIds');
+      const artboardIds =
+        rawIds !== undefined && rawIds.trim().length > 0
+          ? rawIds
+              .split(',')
+              .map((s) => s.trim())
+              .filter(Boolean)
+          : undefined;
+      const payload = await buildHandoffPayload(store, { boardId, artboardIds });
+      const zipBytes = buildHandoffZip(payload);
+      const filename = `${slugifyTitle(payload.board.name)}-handoff.zip`;
+      return new Response(new Uint8Array(zipBytes), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/zip',
+          'Content-Disposition': `attachment; filename="${filename}"`,
+          'Content-Length': String(zipBytes.byteLength),
+        },
+      });
     } catch (err) {
       return handleError(c, err);
     }

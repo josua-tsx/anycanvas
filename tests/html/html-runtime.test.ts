@@ -1,0 +1,148 @@
+import { describe, expect, it } from 'vitest';
+import {
+  extractRootCssVariables,
+  resolveEffectiveTokens,
+  serializeRootTokensCss,
+  upsertRootCssVariables,
+} from '../../src/shared/css-tokens.js';
+import { buildArtboardSrcdoc } from '../../src/shared/html-runtime.js';
+
+describe('Sandboxed artboard HTML runtime shell (FR-6, FR-9)', () => {
+  it('wraps a body fragment into a full offline-capable document without mutating input', () => {
+    const sourceFragment = '<main class="p-6"><i data-lucide="sparkles"></i><h1>Hello</h1></main>';
+    const snapshot = sourceFragment;
+
+    const srcdoc = buildArtboardSrcdoc({
+      artboardId: 'art-1',
+      html: sourceFragment,
+      boardTokensCss: ':root { --brand: #4f46e5; }',
+      artboardTokensCss: ':root { --radius: 12px; }',
+      vendorBaseUrl: 'http://127.0.0.1:4321',
+    });
+
+    expect(sourceFragment).toBe(snapshot);
+    expect(srcdoc).toContain('<!DOCTYPE html>');
+    expect(srcdoc).toContain('http://127.0.0.1:4321/vendor/tailwindcss-browser.js');
+    expect(srcdoc).toContain('http://127.0.0.1:4321/vendor/lucide.min.js');
+    expect(srcdoc).toContain('lucide.createIcons');
+    expect(srcdoc).toContain('<main class="p-6">');
+    expect(srcdoc).toContain('--brand: #4f46e5;');
+    expect(srcdoc).toContain('--radius: 12px;');
+  });
+
+  it('extracts head styles/links, strips external Tailwind/Lucide CDN scripts, preserves inline scripts, and enforces token cascade order', () => {
+    const fullDoc = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Landing</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/@tailwindcss/browser@4"></script>
+  <script src="https://cdn.jsdelivr.net/npm/lucide@latest/dist/umd/lucide.min.js"></script>
+  <style>:root { --brand: #111111; --gap: 16px; }</style>
+</head>
+<body class="bg-slate-50 text-slate-900">
+  <div id="hero">Hero</div>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script>window.__inlineRan = true;</script>
+</body>
+</html>`;
+
+    const srcdoc = buildArtboardSrcdoc({
+      artboardId: 'art-2',
+      html: fullDoc,
+      boardTokensCss: ':root { --brand: #4f46e5; }',
+      artboardTokensCss: ':root { --brand: #ec4899; }',
+      vendorBaseUrl: 'http://127.0.0.1:4321',
+      bridgeScript: 'window.__bridgeLoaded = true;',
+    });
+
+    // External CDN Tailwind/Lucide scripts stripped
+    expect(srcdoc).not.toContain('cdn.tailwindcss.com');
+    expect(srcdoc).not.toContain('unpkg.com/@tailwindcss/browser');
+    expect(srcdoc).not.toContain('cdn.jsdelivr.net/npm/lucide');
+    expect(srcdoc).not.toContain('unpkg.com/lucide');
+
+    // Local vendor scripts, Google Font link, body attributes, inline script, and bridge script preserved
+    expect(srcdoc).toContain('http://127.0.0.1:4321/vendor/tailwindcss-browser.js');
+    expect(srcdoc).toContain('http://127.0.0.1:4321/vendor/lucide.min.js');
+    expect(srcdoc).toContain('fonts.googleapis.com');
+    expect(srcdoc).toContain('class="bg-slate-50 text-slate-900"');
+    expect(srcdoc).toContain('window.__inlineRan = true;');
+    expect(srcdoc).toContain('window.__bridgeLoaded = true;');
+
+    // Deterministic cascade order: artboard <style> -> Board.tokensCss -> Artboard.tokensCss
+    const artStyleIdx = srcdoc.indexOf('--brand: #111111');
+    const boardLayerIdx = srcdoc.indexOf('data-open-canvas-layer="board-tokens"');
+    const artLayerIdx = srcdoc.indexOf('data-open-canvas-layer="artboard-tokens"');
+    expect(artStyleIdx).toBeGreaterThan(-1);
+    expect(boardLayerIdx).toBeGreaterThan(artStyleIdx);
+    expect(artLayerIdx).toBeGreaterThan(boardLayerIdx);
+  });
+});
+
+describe(':root CSS token parsing, cascade resolution, and serialization (FR-9)', () => {
+  it('parses :root variables ignoring comments and classifies token kinds', () => {
+    const css = `
+      /* Brand palette */
+      :root {
+        --brand: #4f46e5;
+        --accent: rgb(14, 165, 233);
+        --surface: oklch(0.98 0.01 250);
+        --radius-md: 12px;
+        --space-lg: 1.5rem;
+        --font-scale: 1.125;
+        --font-display: "Inter", sans-serif;
+      }
+      .ignored { --not-root: 99px; }
+    `;
+
+    const parsed = extractRootCssVariables(css);
+    expect(parsed.map((t) => [t.name, t.value, t.kind])).toEqual([
+      ['--brand', '#4f46e5', 'color'],
+      ['--accent', 'rgb(14, 165, 233)', 'color'],
+      ['--surface', 'oklch(0.98 0.01 250)', 'color'],
+      ['--radius-md', '12px', 'length'],
+      ['--space-lg', '1.5rem', 'length'],
+      ['--font-scale', '1.125', 'number'],
+      ['--font-display', '"Inter", sans-serif', 'string'],
+    ]);
+  });
+
+  it('merges artboard <style>, Board.tokensCss, and Artboard.tokensCss in cascade order and updates tokens cleanly', () => {
+    const html = `
+      <style>
+        :root {
+          --brand: #111111;
+          --radius: 4px;
+          --gap: 8px;
+        }
+      </style>
+      <div>Hello</div>
+    `;
+    const boardTokens = ':root { --brand: #4f46e5; --radius: 8px; }';
+    const artboardTokens = ':root { --radius: 16px; }';
+
+    const effective = resolveEffectiveTokens(html, boardTokens, artboardTokens);
+    const byName = new Map(effective.map((t) => [t.name, t]));
+
+    expect(byName.get('--gap')).toMatchObject({ value: '8px', source: 'artboard-style' });
+    expect(byName.get('--brand')).toMatchObject({ value: '#4f46e5', source: 'board-tokens' });
+    expect(byName.get('--radius')).toMatchObject({ value: '16px', source: 'artboard-tokens' });
+
+    const serialized = serializeRootTokensCss({ '--brand': '#0ea5e9', '--radius': '12px' });
+    expect(serialized).toContain(':root {');
+    expect(serialized).toContain('--brand: #0ea5e9;');
+    expect(serialized).toContain('--radius: 12px;');
+
+    const upserted = upsertRootCssVariables(boardTokens, {
+      '--radius': '14px',
+      '--font-scale': '1.2',
+    });
+    const reparsed = new Map(extractRootCssVariables(upserted).map((t) => [t.name, t.value]));
+    expect(reparsed.get('--brand')).toBe('#4f46e5');
+    expect(reparsed.get('--radius')).toBe('14px');
+    expect(reparsed.get('--font-scale')).toBe('1.2');
+  });
+});

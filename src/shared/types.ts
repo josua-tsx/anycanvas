@@ -176,3 +176,19 @@ export interface HandoffPayload {
   artboards: HandoffArtboard[];
   resolvedComments: Comment[];
 }
+
+export type CssTokenKind = 'color' | 'length' | 'number' | 'string';
+
+export interface CssTokenEntry {
+  name: string;
+  value: string;
+  kind: CssTokenKind;
+  source: 'artboard-style' | 'board-tokens' | 'artboard-tokens';
+}
+
+export interface InlineTextPatch {
+  selector?: string;
+  nodePath?: number[];
+  oldText: string;
+  newText: string;
+}
