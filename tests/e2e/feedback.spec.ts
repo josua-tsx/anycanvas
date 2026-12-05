@@ -224,6 +224,54 @@ test('Inline text edit updates static HTML via parse5 and warns on dynamic JS-ge
   expect(await server.store.listArtboardVersions(artboard.id)).toHaveLength(2);
 });
 
+test('Single-click inline text edit works on generated screens without IDs, with <style> tags and icon+text buttons', async ({
+  page,
+}) => {
+  const board = await server.store.createBoard({ name: 'Generated Screen Board' });
+  const artboard = await server.store.createArtboard({
+    boardId: board.id,
+    title: 'Generated Hero',
+    html: `<style>:root { --brand: #4f46e5; }</style>
+<section class="p-8">
+  <div class="card"><h2>First Section</h2></div>
+  <div class="card">
+    <p>Original generated copy</p>
+    <button class="cta"><i data-lucide="arrow-right"></i> Get Started</button>
+  </div>
+</section>`,
+  });
+
+  await page.goto(server.url);
+  await page.getByRole('button', { name: 'Edit Text' }).click();
+
+  const frame = page.frameLocator(`iframe[data-artboard-id="${artboard.id}"]`);
+  const copyEl = frame.getByText('Original generated copy');
+  await expect(copyEl).toBeVisible();
+
+  // Single click (without dblclick!) starts editing and Enter persists it
+  await copyEl.click();
+  await page.keyboard.press('Meta+A');
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type('Edited generated copy');
+  await page.keyboard.press('Enter');
+
+  await expect
+    .poll(async () => (await server.store.getArtboard(artboard.id))?.html)
+    .toContain('Edited generated copy');
+
+  // Single-click edit on button containing icon + text preserves icon
+  const ctaBtn = frame.locator('button.cta');
+  await ctaBtn.click();
+  await page.keyboard.press('Meta+A');
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type('Launch Today');
+  await page.keyboard.press('Enter');
+
+  await expect
+    .poll(async () => (await server.store.getArtboard(artboard.id))?.html)
+    .toContain('<i data-lucide="arrow-right"></i> Launch Today');
+});
+
 test('Copy Feedback Prompt copies boardId, open comment count, Board.tokensCss, and per-artboard overrides (FR-11)', async ({
   page,
 }) => {
@@ -256,4 +304,69 @@ test('Copy Feedback Prompt copies boardId, open comment count, Board.tokensCss, 
   expect(clipboardText).toContain('--brand: #4f46e5;');
   expect(clipboardText).toContain('--radius: 20px;');
   expect(clipboardText).toContain('Checkout Override');
+});
+
+test('Board-wide All Comments panel navigates to pin popover and supports Resolve all', async ({
+  page,
+}) => {
+  const board = await server.store.createBoard({ name: 'Comments Nav Board' });
+  const art1 = await server.store.createArtboard({
+    boardId: board.id,
+    title: 'First Screen',
+    html: '<div class="p-8"><h1 id="title-1">First</h1></div>',
+  });
+  const art2 = await server.store.createArtboard({
+    boardId: board.id,
+    title: 'Far Screen',
+    html: '<div class="p-8"><h1 id="title-2">Second</h1></div>',
+    x: 2400,
+    y: 900,
+  });
+
+  const c1 = await server.store.createComment({
+    artboardId: art1.id,
+    selector: '#title-1',
+    elementSnippet: 'First',
+    xPct: 25,
+    yPct: 25,
+    body: 'Polish hero heading',
+  });
+  const c2 = await server.store.createComment({
+    artboardId: art2.id,
+    selector: '#title-2',
+    elementSnippet: 'Second',
+    xPct: 30,
+    yPct: 30,
+    body: 'Increase mobile margin',
+  });
+
+  await page.goto(server.url);
+  await page.getByRole('button', { name: 'Comments (2)' }).click();
+  const panel = page.getByTestId('comments-panel');
+  await expect(panel).toBeVisible();
+  await expect(panel.getByTestId(`comment-item-${c1.id}`)).toBeVisible();
+  await expect(panel.getByTestId(`comment-item-${c2.id}`)).toBeVisible();
+
+  // Clicking comment item navigates canvas camera to far screen & opens floating pin popover
+  const beforeTransform = await page
+    .getByTestId('canvas-surface')
+    .evaluate((el) => el.style.transform);
+  await panel.getByTestId(`comment-item-${c2.id}`).click();
+
+  await expect(page.getByTestId('comment-pin-popover')).toBeVisible();
+  await expect(page.getByTestId('comment-pin-popover')).toContainText('Increase mobile margin');
+  await expect
+    .poll(async () =>
+      page.getByTestId('canvas-surface').evaluate((el) => el.style.transform),
+    )
+    .not.toBe(beforeTransform);
+
+  // Resolve all marks every open comment as resolved
+  await panel.getByRole('button', { name: 'Resolve all' }).click();
+  await expect
+    .poll(async () => {
+      const list = await server.store.listComments(board.id, { status: 'open' });
+      return list.length;
+    })
+    .toBe(0);
 });

@@ -66,7 +66,12 @@ export function createSecurityMiddleware(): MiddlewareHandler {
     const path = c.req.path;
     const method = c.req.method.toUpperCase();
 
-    if (path === '/vendor' || path.startsWith('/vendor/')) {
+    if (
+      path === '/vendor' ||
+      path.startsWith('/vendor/') ||
+      path === '/oc-assets' ||
+      path.startsWith('/oc-assets/')
+    ) {
       if (method !== 'GET' && method !== 'HEAD') {
         return c.text('Method Not Allowed', 405, { Allow: 'GET, HEAD' });
       }

@@ -18,7 +18,11 @@ export interface BuildArtboardSrcdocOptions {
   artboardTokensCss?: string | null;
   vendorBaseUrl: string;
   bridgeScript?: string;
+  pauseAnimations?: boolean;
 }
+
+export const ANIMATION_PAUSE_CSS =
+  '*, *::before, *::after { animation-play-state: paused !important; animation-delay: -0.0001s !important; transition-duration: 0s !important; }';
 
 const FULL_DOC_RE = /^\s*(?:<!doctype\b|<html[\s>])/i;
 
@@ -207,6 +211,9 @@ ${escapeCssForStyleTag(boardTokensCss)}
   </style>
   <style data-open-canvas-layer="artboard-tokens">
 ${escapeCssForStyleTag(artboardTokensCss)}
+  </style>
+  <style data-open-canvas-layer="animation-control">
+${options.pauseAnimations ? ANIMATION_PAUSE_CSS : ''}
   </style>
 </head>
 <body${bodyAttrs}>

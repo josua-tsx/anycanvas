@@ -103,7 +103,11 @@ function buildParentMap(root: ParentNode): Map<Element, Element | null> {
   return map;
 }
 
-function findByNodePath(root: ParentNode, nodePath: number[]): Element | null {
+function findByNodePath(
+  root: ParentNode,
+  nodePath: number[],
+  excludeTags?: Set<string>,
+): Element | null {
   let current: ParentNode = root;
   let resolved: Element | null = null;
 
@@ -111,7 +115,9 @@ function findByNodePath(root: ParentNode, nodePath: number[]): Element | null {
     if (!Number.isInteger(index) || index < 0) {
       return null;
     }
-    const elementChildren = current.childNodes.filter(isElement);
+    const elementChildren = current.childNodes.filter(
+      (c): c is Element => isElement(c) && (!excludeTags || !excludeTags.has(c.tagName.toLowerCase())),
+    );
     const next = elementChildren[index];
     if (!next) {
       return null;
@@ -128,6 +134,8 @@ interface CompoundSelector {
   id?: string;
   classes: string[];
   attrs: Array<{ name: string; value?: string }>;
+  nthOfType?: number;
+  nthChild?: number;
 }
 
 interface SelectorPart {
@@ -158,6 +166,18 @@ function parseCompoundSelector(raw: string): CompoundSelector {
     return '';
   });
 
+  // Extract :nth-of-type(n) and :nth-child(n) pseudo-classes
+  rest = rest.replace(/:nth-of-type\(\s*(\d+)\s*\)/gi, (_full, num: string) => {
+    compound.nthOfType = Number.parseInt(num, 10);
+    return '';
+  });
+  rest = rest.replace(/:nth-child\(\s*(\d+)\s*\)/gi, (_full, num: string) => {
+    compound.nthChild = Number.parseInt(num, 10);
+    return '';
+  });
+  // Strip any other simple functional pseudo-classes without crashing compound parsing
+  rest = rest.replace(/:[a-zA-Z0-9_-]+(?:\([^)]*\))?/g, '');
+
   // Extract #id and .class tokens
   const tagMatch = /^[a-zA-Z0-9_-]+/.exec(rest);
   if (tagMatch) {
@@ -178,7 +198,24 @@ function parseCompoundSelector(raw: string): CompoundSelector {
   return compound;
 }
 
-function parseComplexSelector(selector: string): SelectorPart[] {
+function isBareBodyPart(part: SelectorPart): boolean {
+  const c = part.compound;
+  return (
+    c.tag === 'body' &&
+    c.id === undefined &&
+    c.classes.length === 0 &&
+    c.attrs.length === 0 &&
+    c.nthOfType === undefined &&
+    c.nthChild === undefined
+  );
+}
+
+interface ParsedSelector {
+  requireTopLevel: boolean;
+  parts: SelectorPart[];
+}
+
+function parseComplexSelector(selector: string): ParsedSelector | null {
   const normalized = selector.trim().replace(/\s*>\s*/g, ' > ').replace(/\s+/g, ' ');
   const tokens = normalized.split(' ').filter((t) => t.length > 0);
   const parts: SelectorPart[] = [];
@@ -195,10 +232,28 @@ function parseComplexSelector(selector: string): SelectorPart[] {
     });
     pendingCombinator = null;
   }
-  return parts;
+
+  if (parts.length === 0) {
+    return null;
+  }
+
+  let requireTopLevel = false;
+  if (parts.length > 1 && isBareBodyPart(parts[0]!)) {
+    const nextPart = parts[1]!;
+    requireTopLevel = nextPart.combinator === '>';
+    parts.shift();
+    parts[0] = { ...parts[0]!, combinator: null };
+  }
+
+  return { requireTopLevel, parts };
 }
 
-function matchesCompound(el: Element, compound: CompoundSelector): boolean {
+function matchesCompound(
+  el: Element,
+  compound: CompoundSelector,
+  root: ParentNode,
+  parentMap: Map<Element, Element | null>,
+): boolean {
   if (compound.tag && compound.tag !== '*' && el.tagName.toLowerCase() !== compound.tag) {
     return false;
   }
@@ -226,19 +281,37 @@ function matchesCompound(el: Element, compound: CompoundSelector): boolean {
       return false;
     }
   }
+  if (compound.nthChild !== undefined || compound.nthOfType !== undefined) {
+    const parent = parentMap.get(el) ?? root;
+    const siblingEls = parent.childNodes.filter(isElement);
+    if (compound.nthChild !== undefined) {
+      if (siblingEls.indexOf(el) + 1 !== compound.nthChild) {
+        return false;
+      }
+    }
+    if (compound.nthOfType !== undefined) {
+      const targetTag = el.tagName.toLowerCase();
+      const sameType = siblingEls.filter((s) => s.tagName.toLowerCase() === targetTag);
+      if (sameType.indexOf(el) + 1 !== compound.nthOfType) {
+        return false;
+      }
+    }
+  }
   return true;
 }
 
 function matchesComplexSelector(
   el: Element,
-  parts: SelectorPart[],
+  parsed: ParsedSelector,
+  root: ParentNode,
   parentMap: Map<Element, Element | null>,
 ): boolean {
+  const { parts, requireTopLevel } = parsed;
   if (parts.length === 0) {
     return false;
   }
   let idx = parts.length - 1;
-  if (!matchesCompound(el, parts[idx]!.compound)) {
+  if (!matchesCompound(el, parts[idx]!.compound, root, parentMap)) {
     return false;
   }
 
@@ -248,13 +321,13 @@ function matchesComplexSelector(
     const prevPart = parts[idx - 1]!;
     if (combinator === '>') {
       const parent = parentMap.get(current) ?? null;
-      if (!parent || !matchesCompound(parent, prevPart.compound)) {
+      if (!parent || !matchesCompound(parent, prevPart.compound, root, parentMap)) {
         return false;
       }
       current = parent;
     } else {
       let ancestor = parentMap.get(current) ?? null;
-      while (ancestor && !matchesCompound(ancestor, prevPart.compound)) {
+      while (ancestor && !matchesCompound(ancestor, prevPart.compound, root, parentMap)) {
         ancestor = parentMap.get(ancestor) ?? null;
       }
       if (!ancestor) {
@@ -263,6 +336,10 @@ function matchesComplexSelector(
       current = ancestor;
     }
     idx -= 1;
+  }
+
+  if (requireTopLevel && (parentMap.get(current) ?? null) !== null) {
+    return false;
   }
 
   return true;
@@ -277,7 +354,7 @@ function querySelectorAllSimple(
   const groups = selector
     .split(',')
     .map((s) => parseComplexSelector(s))
-    .filter((parts) => parts.length > 0);
+    .filter((parsed): parsed is ParsedSelector => parsed !== null);
 
   if (groups.length === 0) {
     return candidates;
@@ -286,7 +363,7 @@ function querySelectorAllSimple(
   function visit(node: ParentNode) {
     for (const child of node.childNodes) {
       if (isElement(child)) {
-        if (groups.some((parts) => matchesComplexSelector(child, parts, parentMap))) {
+        if (groups.some((parsed) => matchesComplexSelector(child, parsed, root, parentMap))) {
           candidates.push(child);
         }
         visit(child);
@@ -297,7 +374,45 @@ function querySelectorAllSimple(
   return candidates;
 }
 
-function patchStaticElementText(html: string, target: Element, newText: string): string {
+function findMatchingDirectTextNode(target: Element, expectedOld?: string): TextNode | null {
+  const nonEmpty = target.childNodes.filter(
+    (c): c is TextNode => isTextNode(c) && normalizeWhitespace(c.value).length > 0,
+  );
+  if (nonEmpty.length === 0) {
+    return null;
+  }
+  if (expectedOld !== undefined) {
+    const exact = nonEmpty.filter((tn) => normalizeWhitespace(tn.value) === expectedOld);
+    if (exact.length === 1) {
+      return exact[0]!;
+    }
+    return null;
+  }
+  return nonEmpty.length === 1 ? nonEmpty[0]! : null;
+}
+
+function canPatchStaticElement(target: Element, expectedOld: string): boolean {
+  const tag = target.tagName.toLowerCase();
+  if (tag === 'script' || tag === 'style') {
+    return false;
+  }
+  const hasChildElements = target.childNodes.some(isElement);
+  const directTextNodes = target.childNodes.filter(isTextNode);
+  if (!hasChildElements && directTextNodes.length > 0) {
+    return normalizeWhitespace(getElementText(target)) === expectedOld;
+  }
+  if (hasChildElements) {
+    return findMatchingDirectTextNode(target, expectedOld) !== null;
+  }
+  return false;
+}
+
+function patchStaticElementText(
+  html: string,
+  target: Element,
+  newText: string,
+  expectedOld?: string,
+): string {
   const hasChildElements = target.childNodes.some(isElement);
   const directTextNodes = target.childNodes.filter(isTextNode);
 
@@ -313,6 +428,24 @@ function patchStaticElementText(html: string, target: Element, newText: string):
     }
   }
 
+  // Element contains child elements (e.g., an icon beside direct text): patch the unique matching direct text node.
+  if (hasChildElements) {
+    const matchingNode = findMatchingDirectTextNode(target, expectedOld);
+    const loc = matchingNode?.sourceCodeLocation;
+    if (matchingNode && loc) {
+      const leadingWs = /^(\s*)/.exec(matchingNode.value)?.[1] ?? '';
+      const trailingWs = /(\s*)$/.exec(matchingNode.value)?.[1] ?? '';
+      const coreNew = newText.trim();
+      const replaced =
+        coreNew.length > 0
+          ? (newText.startsWith(leadingWs) ? '' : leadingWs) +
+            escapeHtmlText(newText) +
+            (newText.endsWith(trailingWs) ? '' : trailingWs)
+          : escapeHtmlText(newText);
+      return html.slice(0, loc.startOffset) + replaced + html.slice(loc.endOffset);
+    }
+  }
+
   // Empty static element (e.g., <p></p> populated dynamically by JS)
   if (directTextNodes.length === 0 && !hasChildElements) {
     throw new InlineTextPatchError(
@@ -325,6 +458,29 @@ function patchStaticElementText(html: string, target: Element, newText: string):
     'DYNAMIC_NODE',
     'Target element contains nested markup or dynamically generated content that cannot be mapped safely to a static text node.',
   );
+}
+
+function collectPatchableElementsByText(root: ParentNode, expectedOld: string): Element[] {
+  const found: Element[] = [];
+  if (!expectedOld) {
+    return found;
+  }
+  function visit(node: ParentNode) {
+    for (const child of node.childNodes) {
+      if (isElement(child)) {
+        const tag = child.tagName.toLowerCase();
+        if (tag === 'script' || tag === 'style') {
+          continue;
+        }
+        if (canPatchStaticElement(child, expectedOld)) {
+          found.push(child);
+        }
+        visit(child);
+      }
+    }
+  }
+  visit(root);
+  return found;
 }
 
 /**
@@ -352,13 +508,19 @@ export function applyInlineTextPatch(html: string, patch: InlineTextPatch): stri
 
   // 1. Prefer nodePath when it resolves to an element whose static text matches oldText.
   if (hasNodePath) {
-    const byPath = findByNodePath(root, patch.nodePath!);
-    if (byPath) {
-      const actualText = normalizeWhitespace(getElementText(byPath));
-      if (actualText === expectedOld) {
-        return patchStaticElementText(html, byPath, patch.newText);
+    const pathCandidates = [
+      findByNodePath(root, patch.nodePath!),
+      findByNodePath(root, patch.nodePath!, new Set(['style', 'script'])),
+    ];
+    for (const byPath of pathCandidates) {
+      if (!byPath) {
+        continue;
+      }
+      if (canPatchStaticElement(byPath, expectedOld)) {
+        return patchStaticElementText(html, byPath, patch.newText, expectedOld);
       }
       if (!hasSelector) {
+        const actualText = normalizeWhitespace(getElementText(byPath));
         if (actualText.length === 0) {
           throw new InlineTextPatchError(
             'DYNAMIC_NODE',
@@ -376,18 +538,32 @@ export function applyInlineTextPatch(html: string, patch: InlineTextPatch): stri
   // 2. Fall back to CSS selector matching in static source HTML.
   if (hasSelector) {
     const matches = querySelectorAllSimple(root, patch.selector!, parentMap);
+    const exactMatch = matches.find((el) => canPatchStaticElement(el, expectedOld));
+    if (exactMatch) {
+      return patchStaticElementText(html, exactMatch, patch.newText, expectedOld);
+    }
+
+    // 3. Unique static text fallback when selector/nodePath drifted (e.g. fragment wrappers).
+    if (expectedOld.length > 0) {
+      const byText = collectPatchableElementsByText(root, expectedOld);
+      if (byText.length === 1) {
+        return patchStaticElementText(html, byText[0]!, patch.newText, expectedOld);
+      }
+      const parsedSel = parseComplexSelector(patch.selector!.split(',')[0] ?? '');
+      const targetTag = parsedSel?.parts[parsedSel.parts.length - 1]?.compound.tag;
+      if (targetTag) {
+        const byTagAndText = byText.filter((el) => el.tagName.toLowerCase() === targetTag);
+        if (byTagAndText.length === 1) {
+          return patchStaticElementText(html, byTagAndText[0]!, patch.newText, expectedOld);
+        }
+      }
+    }
+
     if (matches.length === 0) {
       throw new InlineTextPatchError(
         'DYNAMIC_NODE',
         `Selector "${patch.selector}" was not found in static source HTML; node was likely generated dynamically by JS.`,
       );
-    }
-
-    const exactMatch = matches.find(
-      (el) => normalizeWhitespace(getElementText(el)) === expectedOld,
-    );
-    if (exactMatch) {
-      return patchStaticElementText(html, exactMatch, patch.newText);
     }
 
     const allEmpty = matches.every((el) => normalizeWhitespace(getElementText(el)).length === 0);

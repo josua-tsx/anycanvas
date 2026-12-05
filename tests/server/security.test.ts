@@ -373,4 +373,49 @@ describe('Server Host & route-aware Origin security middleware (NFR-Sec-Server)'
       valid.ws.close();
     }
   });
+
+  it('serves uploaded /oc-assets/:filename to opaque-origin iframes and blocks non-localhost Hosts', async () => {
+    const host = `127.0.0.1:${handle.port}`;
+    const origin = `http://127.0.0.1:${handle.port}`;
+    const tinyPng =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+
+    const uploadRes = await rawRequest(handle.port, {
+      method: 'POST',
+      path: '/api/assets',
+      headers: {
+        Host: host,
+        Origin: origin,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ dataUrl: tinyPng }),
+    });
+    expect(uploadRes.status).toBe(201);
+    const { asset } = JSON.parse(uploadRes.body) as { asset: { url: string } };
+    expect(asset.url).toMatch(/^\/oc-assets\/[a-f0-9]+\.png$/);
+
+    const iframeGet = await rawRequest(handle.port, {
+      method: 'GET',
+      path: asset.url,
+      headers: { Host: host, Origin: 'null' },
+    });
+    expect(iframeGet.status).toBe(200);
+    expect(iframeGet.headers['access-control-allow-origin']).toBe('*');
+    expect(iframeGet.headers['cross-origin-resource-policy']).toBe('cross-origin');
+    expect(iframeGet.headers['content-type']).toBe('image/png');
+
+    const badHost = await rawRequest(handle.port, {
+      method: 'GET',
+      path: asset.url,
+      headers: { Host: 'evil.com', Origin: 'null' },
+    });
+    expect(badHost.status).toBe(403);
+
+    const postAsset = await rawRequest(handle.port, {
+      method: 'POST',
+      path: asset.url,
+      headers: { Host: host, Origin: origin },
+    });
+    expect(postAsset.status).toBe(405);
+  });
 });

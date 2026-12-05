@@ -1,4 +1,11 @@
-export type ToolMode = 'select' | 'comment' | 'edit';
+export type ToolMode =
+  | 'select'
+  | 'hand'
+  | 'artboard'
+  | 'section'
+  | 'comment'
+  | 'edit'
+  | 'interact';
 
 export interface ResolvedPinPosition {
   id: string;
@@ -37,12 +44,32 @@ export type IframeBridgeEvent =
       type: 'oc:pin-positions';
       artboardId: string;
       positions: ResolvedPinPosition[];
+    }
+  | {
+      type: 'oc:wheel-zoom';
+      artboardId: string;
+      deltaY: number;
+      deltaMode: number;
+      clientX: number;
+      clientY: number;
+    }
+  | {
+      type: 'oc:space-key';
+      artboardId: string;
+      pressed: boolean;
+    }
+  | {
+      type: 'oc:export-png-result';
+      artboardId: string;
+      requestId: string;
+      dataUrl?: string;
+      error?: string;
     };
 
 /**
  * Generates the runtime bridge script injected inside each sandboxed artboard iframe.
  * Handles error reporting, comment picking, inline text editing, live token preview,
- * and pin position resolution.
+ * wheel-zoom forwarding, and pin position resolution.
  */
 export function buildIframeBridgeScript(artboardId: string): string {
   return `(function () {
@@ -50,6 +77,9 @@ export function buildIframeBridgeScript(artboardId: string): string {
   var mode = 'select';
   var pendingPins = [];
   var hoverEl = null;
+  var activeEditEl = null;
+  var activeEditCleanup = null;
+  var ANIMATION_PAUSE_CSS = '*, *::before, *::after { animation-play-state: paused !important; animation-delay: -0.0001s !important; transition-duration: 0s !important; }';
 
   function post(payload) {
     try {
@@ -224,17 +254,176 @@ export function buildIframeBridgeScript(artboardId: string): string {
     post({ type: 'oc:pin-positions', artboardId: artboardId, positions: positions });
   }
 
+  function isIgnoredTag(el) {
+    var tag = el.tagName ? el.tagName.toUpperCase() : '';
+    return tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT' || tag === 'BR' || tag === 'HR' || tag === 'IMG';
+  }
+
+  function getDirectNonEmptyTextNodes(el) {
+    var out = [];
+    for (var i = 0; i < el.childNodes.length; i += 1) {
+      var child = el.childNodes[i];
+      if (child.nodeType === 3 && (child.nodeValue || '').trim().length > 0) {
+        out.push(child);
+      }
+    }
+    return out;
+  }
+
+  function findEditableTarget(rawTarget) {
+    var curr = rawTarget instanceof Element
+      ? rawTarget
+      : (rawTarget && rawTarget.parentElement ? rawTarget.parentElement : null);
+    while (curr && curr !== document.body && curr !== document.documentElement) {
+      if (curr.hasAttribute('data-open-canvas-overlay') || curr.hasAttribute('data-oc-inline-edit')) {
+        return null;
+      }
+      var tag = curr.tagName ? curr.tagName.toUpperCase() : '';
+      if (tag === 'SVG' || (curr.closest && curr.closest('svg')) || (tag === 'I' && curr.hasAttribute('data-lucide'))) {
+        curr = curr.parentElement;
+        continue;
+      }
+      if (isIgnoredTag(curr)) {
+        return null;
+      }
+      if (curr.children.length === 0) {
+        if ((curr.textContent || '').trim().length === 0) {
+          return null;
+        }
+        return { element: curr, textNode: null };
+      }
+      var textNodes = getDirectNonEmptyTextNodes(curr);
+      if (textNodes.length === 1) {
+        return { element: curr, textNode: textNodes[0] };
+      }
+      return null;
+    }
+    return null;
+  }
+
+  function startInlineEdit(match) {
+    var target = match.element;
+    var textNode = match.textNode;
+    if (activeEditEl) {
+      if (activeEditEl === target || activeEditEl.contains(target) || target.contains(activeEditEl)) {
+        return;
+      }
+      if (activeEditCleanup) {
+        activeEditCleanup(true);
+      }
+    }
+
+    hideHover();
+    var selector = computeSelector(target);
+    var nodePath = computeNodePath(target);
+    var editHost = target;
+    var rawOld = textNode ? (textNode.nodeValue || '') : (target.textContent || '');
+    var leadingWsMatch = /^(\\s*)/.exec(rawOld);
+    var trailingWsMatch = /(\\s*)$/.exec(rawOld);
+    var leadingWs = textNode && leadingWsMatch ? leadingWsMatch[1] : '';
+    var trailingWs = textNode && trailingWsMatch ? trailingWsMatch[1] : '';
+    var oldText = textNode ? rawOld.trim() : rawOld;
+    var spanWrapper = null;
+
+    if (textNode && textNode.parentNode === target) {
+      spanWrapper = document.createElement('span');
+      spanWrapper.setAttribute('data-oc-inline-edit', 'true');
+      spanWrapper.textContent = oldText;
+      var frag = document.createDocumentFragment();
+      if (leadingWs) {
+        frag.appendChild(document.createTextNode(leadingWs));
+      }
+      frag.appendChild(spanWrapper);
+      if (trailingWs) {
+        frag.appendChild(document.createTextNode(trailingWs));
+      }
+      target.replaceChild(frag, textNode);
+      editHost = spanWrapper;
+    }
+
+    var finished = false;
+    activeEditEl = editHost;
+    editHost.setAttribute('contenteditable', 'true');
+    editHost.style.outline = '2px solid #6ea8ff';
+    editHost.style.outlineOffset = '2px';
+    editHost.focus();
+
+    function cleanup(commit) {
+      if (finished) {
+        return;
+      }
+      finished = true;
+      editHost.removeEventListener('keydown', onKeyDown, true);
+      editHost.removeEventListener('blur', onBlur, true);
+      editHost.removeAttribute('contenteditable');
+      editHost.style.outline = '';
+      editHost.style.outlineOffset = '';
+      if (activeEditEl === editHost) {
+        activeEditEl = null;
+        activeEditCleanup = null;
+      }
+
+      if (!commit) {
+        if (spanWrapper && spanWrapper.parentNode) {
+          spanWrapper.parentNode.replaceChild(document.createTextNode(oldText), spanWrapper);
+          target.normalize();
+        } else {
+          editHost.textContent = oldText;
+        }
+        return;
+      }
+
+      var newText = editHost.textContent || '';
+      if (spanWrapper && spanWrapper.parentNode) {
+        spanWrapper.parentNode.replaceChild(document.createTextNode(newText), spanWrapper);
+        target.normalize();
+      }
+      if (newText !== oldText) {
+        post({
+          type: 'oc:inline-text-commit',
+          artboardId: artboardId,
+          selector: selector,
+          nodePath: nodePath,
+          oldText: oldText,
+          newText: newText
+        });
+      }
+    }
+
+    activeEditCleanup = cleanup;
+
+    function onKeyDown(ev) {
+      if (ev.key === 'Enter' && !ev.shiftKey) {
+        ev.preventDefault();
+        cleanup(true);
+      } else if (ev.key === 'Escape') {
+        ev.preventDefault();
+        cleanup(false);
+      }
+    }
+
+    function onBlur() {
+      cleanup(true);
+    }
+
+    editHost.addEventListener('keydown', onKeyDown, true);
+    editHost.addEventListener('blur', onBlur, true);
+  }
+
   document.addEventListener('mousemove', function (e) {
-    if (mode === 'select') {
+    if ((mode !== 'comment' && mode !== 'edit') || activeEditEl) {
       hideHover();
       return;
     }
-    var target = e.target;
-    if (!(target instanceof Element) || target === document.body || target === document.documentElement || target.hasAttribute('data-open-canvas-overlay')) {
-      hideHover();
-      return;
-    }
-    if (mode === 'edit' && target.children.length > 0) {
+    var hoverTarget = e.target;
+    if (mode === 'edit') {
+      var editMatch = findEditableTarget(e.target);
+      if (!editMatch) {
+        hideHover();
+        return;
+      }
+      hoverTarget = editMatch.element;
+    } else if (!(hoverTarget instanceof Element) || hoverTarget === document.body || hoverTarget === document.documentElement || hoverTarget.hasAttribute('data-open-canvas-overlay')) {
       hideHover();
       return;
     }
@@ -242,7 +431,7 @@ export function buildIframeBridgeScript(artboardId: string): string {
     if (!overlay) {
       return;
     }
-    var rect = target.getBoundingClientRect();
+    var rect = hoverTarget.getBoundingClientRect();
     overlay.style.left = rect.left + 'px';
     overlay.style.top = rect.top + 'px';
     overlay.style.width = rect.width + 'px';
@@ -253,6 +442,22 @@ export function buildIframeBridgeScript(artboardId: string): string {
   document.addEventListener('mouseleave', hideHover, true);
 
   document.addEventListener('click', function (e) {
+    if (mode === 'edit') {
+      if (activeEditEl && (e.target === activeEditEl || (e.target instanceof Node && activeEditEl.contains(e.target)))) {
+        return;
+      }
+      var editMatch = findEditableTarget(e.target);
+      if (!editMatch) {
+        if (activeEditCleanup) {
+          activeEditCleanup(true);
+        }
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      startInlineEdit(editMatch);
+      return;
+    }
     if (mode !== 'comment') {
       return;
     }
@@ -280,71 +485,114 @@ export function buildIframeBridgeScript(artboardId: string): string {
   }, true);
 
   document.addEventListener('dblclick', function (e) {
-    if (mode !== 'edit') {
+    if (mode !== 'edit' || activeEditEl) {
       return;
     }
-    var target = e.target;
-    if (!(target instanceof Element) || target === document.body || target === document.documentElement || target.hasAttribute('data-open-canvas-overlay')) {
-      return;
-    }
-    if (target.children.length > 0) {
+    var editMatch = findEditableTarget(e.target);
+    if (!editMatch) {
       return;
     }
     e.preventDefault();
     e.stopPropagation();
-    hideHover();
-
-    var oldText = target.textContent || '';
-    var selector = computeSelector(target);
-    var nodePath = computeNodePath(target);
-    var finished = false;
-
-    target.setAttribute('contenteditable', 'true');
-    target.focus();
-
-    function cleanup(commit) {
-      if (finished) {
-        return;
-      }
-      finished = true;
-      target.removeEventListener('keydown', onKeyDown, true);
-      target.removeEventListener('blur', onBlur, true);
-      target.removeAttribute('contenteditable');
-
-      if (!commit) {
-        target.textContent = oldText;
-        return;
-      }
-      var newText = target.textContent || '';
-      if (newText !== oldText) {
-        post({
-          type: 'oc:inline-text-commit',
-          artboardId: artboardId,
-          selector: selector,
-          nodePath: nodePath,
-          oldText: oldText,
-          newText: newText
-        });
-      }
-    }
-
-    function onKeyDown(ev) {
-      if (ev.key === 'Enter' && !ev.shiftKey) {
-        ev.preventDefault();
-        cleanup(true);
-      } else if (ev.key === 'Escape') {
-        ev.preventDefault();
-        cleanup(false);
-      }
-    }
-
-    function onBlur() {
-      cleanup(true);
-    }
-
-    target.addEventListener('keydown', onKeyDown, true);
-    target.addEventListener('blur', onBlur, true);
+    startInlineEdit(editMatch);
   }, true);
+
+  window.addEventListener('wheel', function (e) {
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      post({
+        type: 'oc:wheel-zoom',
+        artboardId: artboardId,
+        deltaY: e.deltaY,
+        deltaMode: e.deltaMode,
+        clientX: e.clientX,
+        clientY: e.clientY
+      });
+    }
+  }, { passive: false });
+
+  window.addEventListener('gesturestart', function (e) { e.preventDefault(); }, { passive: false });
+  window.addEventListener('gesturechange', function (e) { e.preventDefault(); }, { passive: false });
+
+  function isTypingTarget(t) {
+    if (!t || !(t instanceof HTMLElement)) {
+      return false;
+    }
+    var tag = t.tagName;
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || t.isContentEditable;
+  }
+
+  window.addEventListener('keydown', function (e) {
+    if (e.code === 'Space' && !isTypingTarget(e.target)) {
+      post({ type: 'oc:space-key', artboardId: artboardId, pressed: true });
+    }
+  });
+  window.addEventListener('keyup', function (e) {
+    if (e.code === 'Space') {
+      post({ type: 'oc:space-key', artboardId: artboardId, pressed: false });
+    }
+  });
+
+  function renderCanvasSnapshot(resultType, requestId, width, height, scale, mimeType, quality) {
+    try {
+      var w = Math.max(1, Math.round(width || window.innerWidth || 1280));
+      var h = Math.max(1, Math.round(height || window.innerHeight || 800));
+      var styleBlocks = document.querySelectorAll('style');
+      var cssText = '';
+      for (var i = 0; i < styleBlocks.length; i += 1) {
+        cssText += (styleBlocks[i].textContent || '') + '\\n';
+      }
+      var cloned = document.body.cloneNode(true);
+      var unwanted = cloned.querySelectorAll('script, [data-open-canvas-overlay]');
+      for (var j = 0; j < unwanted.length; j += 1) {
+        if (unwanted[j].parentNode) {
+          unwanted[j].parentNode.removeChild(unwanted[j]);
+        }
+      }
+      var serializer = new XMLSerializer();
+      var bodyChildrenXml = '';
+      for (var k = 0; k < cloned.childNodes.length; k += 1) {
+        bodyChildrenXml += serializer.serializeToString(cloned.childNodes[k]);
+      }
+      var bodyClass = (document.body.getAttribute('class') || '').replace(/"/g, '&quot;');
+      var bodyStyle = (document.body.getAttribute('style') || '').replace(/"/g, '&quot;');
+      var safeCss = cssText.replace(/]]>/g, ']]]]><![CDATA[>');
+      var svgMarkup = '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '">' +
+        '<foreignObject width="100%" height="100%">' +
+        '<div xmlns="http://www.w3.org/1999/xhtml" class="' + bodyClass + '" style="width:' + w + 'px;min-height:' + h + 'px;background:#ffffff;' + bodyStyle + '">' +
+        '<style><![CDATA[' + safeCss + ']]></style>' +
+        bodyChildrenXml +
+        '</div></foreignObject></svg>';
+
+      var img = new Image();
+      img.onload = function () {
+        try {
+          var canvas = document.createElement('canvas');
+          canvas.width = Math.round(w * scale);
+          canvas.height = Math.round(h * scale);
+          var ctx = canvas.getContext('2d');
+          if (!ctx) {
+            post({ type: resultType, artboardId: artboardId, requestId: requestId, error: 'Canvas context unavailable' });
+            return;
+          }
+          ctx.scale(scale, scale);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          var dataUrl = quality !== undefined ? canvas.toDataURL(mimeType, quality) : canvas.toDataURL(mimeType);
+          post({ type: resultType, artboardId: artboardId, requestId: requestId, dataUrl: dataUrl });
+        } catch (err) {
+          post({ type: resultType, artboardId: artboardId, requestId: requestId, error: err && err.message ? err.message : 'Snapshot failed' });
+        }
+      };
+      img.onerror = function () {
+        post({ type: resultType, artboardId: artboardId, requestId: requestId, error: 'Failed to rasterize SVG snapshot' });
+      };
+      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgMarkup);
+    } catch (err) {
+      post({ type: resultType, artboardId: artboardId, requestId: requestId, error: err && err.message ? err.message : 'Snapshot failed' });
+    }
+  }
 
   window.addEventListener('message', function (event) {
     if (event.source !== window.parent) {
@@ -356,8 +604,16 @@ export function buildIframeBridgeScript(artboardId: string): string {
     }
     if (msg.type === 'oc:set-mode' && typeof msg.mode === 'string') {
       mode = msg.mode;
-      if (mode === 'select') {
+      if (mode !== 'edit' && activeEditCleanup) {
+        activeEditCleanup(true);
+      }
+      if (mode !== 'comment' && mode !== 'edit') {
         hideHover();
+      }
+    } else if (msg.type === 'oc:set-animations') {
+      var animStyle = document.querySelector('style[data-open-canvas-layer="animation-control"]');
+      if (animStyle) {
+        animStyle.textContent = msg.playing ? '' : ANIMATION_PAUSE_CSS;
       }
     } else if (msg.type === 'oc:preview-tokens') {
       var layerName = msg.layer === 'artboard' ? 'artboard-tokens' : 'board-tokens';
@@ -368,6 +624,8 @@ export function buildIframeBridgeScript(artboardId: string): string {
     } else if (msg.type === 'oc:resolve-pins') {
       pendingPins = Array.isArray(msg.pins) ? msg.pins : [];
       resolvePins();
+    } else if (msg.type === 'oc:export-png' && typeof msg.requestId === 'string') {
+      renderCanvasSnapshot('oc:export-png-result', msg.requestId, msg.width, msg.height, 2, 'image/png');
     }
   });
 

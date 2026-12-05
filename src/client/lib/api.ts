@@ -205,3 +205,19 @@ export async function applyInlineTextPatch(
   );
   return data.artboard;
 }
+
+export interface UploadedImageAsset {
+  filename: string;
+  url: string;
+  filePath: string;
+  mimeType: string;
+  bytes: number;
+}
+
+export async function uploadImageAsset(dataUrl: string): Promise<UploadedImageAsset> {
+  const data = await requestJson<{ asset: UploadedImageAsset }>('/api/assets', {
+    method: 'POST',
+    body: JSON.stringify({ dataUrl }),
+  });
+  return data.asset;
+}

@@ -71,6 +71,44 @@ describe('parse5 inline text patching (FR-10)', () => {
     );
   });
 
+  it('supports body > ... :nth-of-type selectors and fragment <style>-shifted nodePaths', () => {
+    const html = `<style>:root { --brand: #e85d04; }</style>
+<div><p>First card</p></div>
+<div><p>Second card copy</p></div>`;
+
+    // Inside iframe srcdoc, <style> was extracted to <head>, so nodePath skips <style> ([1, 0])
+    const patchedByNth = applyInlineTextPatch(html, {
+      nodePath: [99, 0],
+      selector: 'body > div:nth-of-type(2) > p:nth-of-type(1)',
+      oldText: 'Second card copy',
+      newText: 'Updated second card',
+    });
+    expect(patchedByNth).toContain('<div><p>Updated second card</p></div>');
+
+    const patchedByShiftedPath = applyInlineTextPatch(html, {
+      nodePath: [1, 0],
+      selector: 'body > div:nth-of-type(2) > p',
+      oldText: 'Second card copy',
+      newText: 'Path shifted edit',
+    });
+    expect(patchedByShiftedPath).toContain('<div><p>Path shifted edit</p></div>');
+  });
+
+  it('patches direct text inside elements containing icons without destroying child markup', () => {
+    const html = `<nav><button class="cta"><i data-lucide="arrow-right"></i> Get Started</button></nav>`;
+
+    const patched = applyInlineTextPatch(html, {
+      nodePath: [0, 0],
+      selector: 'body > nav > button.cta',
+      oldText: 'Get Started',
+      newText: 'Launch Now',
+    });
+
+    expect(patched).toBe(
+      `<nav><button class="cta"><i data-lucide="arrow-right"></i> Launch Now</button></nav>`,
+    );
+  });
+
   it('rejects dynamically JS-generated nodes and mismatched text without mutating source HTML', () => {
     const html = `<!DOCTYPE html>
 <html>

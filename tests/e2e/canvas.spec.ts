@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -76,8 +76,10 @@ test('Board CRUD, DESIGN.md editing, and linked local file refresh with error pr
     '# Synced From Disk\nPrimary Sky',
   );
 
-  // Delete Marketing Renamed and verify Product Beta remains
+  // Delete Marketing Renamed shows confirmation dialog first, then deletes
   await page.getByRole('button', { name: 'Delete Marketing Renamed' }).click({ force: true });
+  await expect(page.getByTestId('confirm-dialog')).toBeVisible();
+  await page.getByTestId('confirm-dialog-confirm').click();
   await expect(page.getByTestId('active-board-title')).toHaveText('Product Beta');
 });
 
@@ -160,18 +162,53 @@ test('Live WS sync, offline Tailwind/Lucide sandboxed rendering, badges, auto-st
   await expect(page.getByTestId(`artboard-frame-${art2.id}`)).toBeVisible();
   expect(art2.x).toBe(art1.width + 64);
 
-  // Switch viewport preset on art1 to Mobile (390px)
-  await page.getByRole('button', { name: 'Mobile viewport for Hero Card' }).click();
+  // Switch viewport preset via Single View (artboard headers stay uncluttered)
+  await page.getByRole('button', { name: 'Open Single View for Hero Card' }).click();
+  const singleViewModal = page.getByTestId('single-view-modal');
+  await expect(singleViewModal).toBeVisible();
+  await singleViewModal.getByRole('button', { name: 'Mobile viewport for Hero Card' }).click();
+  await expect(singleViewModal.locator(`iframe[data-single-view-artboard-id="${art1.id}"]`)).toHaveCSS(
+    'width',
+    '390px',
+  );
+  await singleViewModal.getByRole('button', { name: 'Close Single View' }).click();
+  await expect(singleViewModal).toBeHidden();
+
   await expect(iframe1).toHaveCSS('width', '390px');
   const updatedArt1 = await server.store.getArtboard(art1.id);
   expect(updatedArt1?.viewportPreset).toBe('mobile');
   expect(updatedArt1?.width).toBe(390);
 
-  // Zoom controls update transform
+  // Per-artboard HTML download works
+  const artDownloadPromise = page.waitForEvent('download');
+  await page.getByRole('link', { name: 'Download Hero Card HTML' }).click();
+  const artDownload = await artDownloadPromise;
+  expect(artDownload.suggestedFilename()).toBe('hero-card.html');
+  const downloadedHtmlPath = await artDownload.path();
+  expect(readFileSync(downloadedHtmlPath!, 'utf8')).toContain('Offline Ready');
+
+  // Zoom controls & Ctrl+wheel zoom update transform
   await page.getByRole('button', { name: 'Zoom out' }).click();
   await expect(page.getByTestId('zoom-percent')).toHaveText('65%');
   const transform = await page.getByTestId('canvas-surface').evaluate((el) => el.style.transform);
   expect(transform).toContain('scale(0.65)');
+
+  const viewportBox = await page.getByTestId('canvas-viewport').boundingBox();
+  expect(viewportBox).not.toBeNull();
+  await page.mouse.move(viewportBox!.x + viewportBox!.width - 80, viewportBox!.y + viewportBox!.height - 120);
+  await page.keyboard.down('Control');
+  await page.mouse.wheel(0, -100);
+  await page.keyboard.up('Control');
+  await expect(page.getByTestId('zoom-percent')).not.toHaveText('65%');
+
+  // Marquee selection across canvas selects intersecting artboards
+  await page.getByRole('button', { name: 'Reset zoom' }).click();
+  await page.mouse.move(viewportBox!.x + 12, viewportBox!.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(viewportBox!.x + 500, viewportBox!.y + 400, { steps: 6 });
+  await expect(page.getByTestId('marquee-selection-box')).toBeVisible();
+  await page.mouse.up();
+  await expect(frame1).toHaveAttribute('data-selected', 'true');
 
   // Drag art1 handle and verify persisted layout update
   const handleBox = await page.getByTestId(`artboard-drag-handle-${art1.id}`).boundingBox();
@@ -293,4 +330,295 @@ test('Virtualizes off-screen iframes when board exceeds 12 artboards (NFR-Perf-V
   const placeholderCount = await page.locator('[data-testid^="artboard-placeholder-"]').count();
   expect(placeholderCount).toBeGreaterThan(0);
   expect(iframeCount + placeholderCount).toBe(15);
+});
+
+test('Pro canvas interactions: Undo/Redo move, delete confirmation cancel+confirm, context menus, draw artboard, and keyboard shortcuts', async ({
+  page,
+}) => {
+  const board = await server.store.createBoard({ name: 'Pro Interaction Board' });
+  const art1 = await server.store.createArtboard({
+    boardId: board.id,
+    title: 'Home Screen',
+    html: '<main class="p-8"><h1>Home Screen</h1></main>',
+  });
+
+  await page.goto(server.url);
+  const frame1 = page.getByTestId(`artboard-frame-${art1.id}`);
+  await expect(frame1).toBeVisible();
+
+  // Drag screen using body interaction shield in Select mode, then Undo (Control+Z / Meta+Z)
+  const shield = page.getByTestId(`artboard-shield-${art1.id}`);
+  const box = await shield.boundingBox();
+  expect(box).not.toBeNull();
+  await page.mouse.move(box!.x + 80, box!.y + 80);
+  await page.mouse.down();
+  await page.mouse.move(box!.x + 200, box!.y + 140, { steps: 5 });
+  await page.mouse.up();
+
+  await expect
+    .poll(async () => (await server.store.getArtboard(art1.id))?.x)
+    .toBeGreaterThan(0);
+
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect
+    .poll(async () => (await server.store.getArtboard(art1.id))?.x)
+    .toBe(0);
+
+  await page.getByRole('button', { name: 'Redo' }).click();
+  await expect
+    .poll(async () => (await server.store.getArtboard(art1.id))?.x)
+    .toBeGreaterThan(0);
+
+  // Right-click screen opens context menu -> Duplicate creates second artboard
+  await shield.click({ button: 'right' });
+  const menu = page.getByTestId('context-menu');
+  await expect(menu).toBeVisible();
+  await menu.getByRole('menuitem', { name: /Duplicate/ }).click();
+  await expect
+    .poll(async () => (await server.store.listArtboards(board.id)).length)
+    .toBe(2);
+
+  // Delete requires confirmation: Cancel preserves artboard, Confirm deletes it
+  await page.getByRole('button', { name: `Delete ${art1.title}`, exact: true }).click();
+  await expect(page.getByTestId('confirm-dialog')).toBeVisible();
+  await page.getByTestId('confirm-dialog-cancel').click();
+  await expect(page.getByTestId('confirm-dialog')).toBeHidden();
+  expect(await server.store.listArtboards(board.id)).toHaveLength(2);
+
+  await page.getByRole('button', { name: `Delete ${art1.title}`, exact: true }).click();
+  await page.getByTestId('confirm-dialog-confirm').click();
+  await expect
+    .poll(async () => (await server.store.listArtboards(board.id)).length)
+    .toBe(1);
+
+  // Keyboard shortcuts: T -> Edit Text, C -> Comment, V -> Select, ? -> Shortcuts, Cmd/Ctrl+K -> Command Palette
+  await page.keyboard.press('t');
+  await expect(page.getByRole('button', { name: 'Edit Text' })).toHaveAttribute('data-active', 'true');
+  await page.keyboard.press('c');
+  await expect(page.getByRole('button', { name: 'Comment', exact: true })).toHaveAttribute(
+    'data-active',
+    'true',
+  );
+  await page.keyboard.press('v');
+  await expect(page.getByRole('button', { name: 'Select', exact: true })).toHaveAttribute(
+    'data-active',
+    'true',
+  );
+
+  // Draw new blank artboard with A tool
+  await page.keyboard.press('a');
+  const vpBox = await page.getByTestId('canvas-viewport').boundingBox();
+  expect(vpBox).not.toBeNull();
+  await page.mouse.move(vpBox!.x + 40, vpBox!.y + 420);
+  await page.mouse.down();
+  await page.mouse.move(vpBox!.x + 280, vpBox!.y + 620, { steps: 4 });
+  await expect(page.getByTestId('draw-artboard-preview')).toBeVisible();
+  await page.mouse.up();
+  await expect
+    .poll(async () => (await server.store.listArtboards(board.id)).length)
+    .toBe(2);
+
+  // Command palette & Shortcuts modal
+  await page.getByRole('button', { name: 'Command Palette' }).click();
+  await expect(page.getByTestId('command-palette')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('command-palette')).toBeHidden();
+
+  await page.keyboard.press('?');
+  await expect(page.getByTestId('shortcuts-modal')).toBeVisible();
+  await page.keyboard.press('Escape');
+});
+
+test('Animations pause by default, Jump toast navigates camera, and board text notes drag & undo', async ({
+  page,
+}) => {
+  const board = await server.store.createBoard({ name: 'Motion & Notes Board' });
+  const primary = await server.store.createArtboard({
+    boardId: board.id,
+    title: 'Primary Screen',
+    html: '<style>@keyframes spin { to { transform: rotate(360deg); } } .spinner { animation: spin 1s linear infinite; }</style><div id="spin" class="spinner">Spin</div>',
+    width: 400,
+    height: 300,
+    x: 0,
+    y: 0,
+  });
+
+  await page.goto(server.url);
+  const frame = page.frameLocator(`iframe[data-artboard-id="${primary.id}"]`);
+  await expect
+    .poll(async () =>
+      frame.locator('#spin').evaluate((el) => getComputedStyle(el).animationPlayState),
+    )
+    .toBe('paused');
+
+  await page.getByRole('button', { name: 'Toggle animations' }).click();
+  await expect
+    .poll(async () =>
+      frame.locator('#spin').evaluate((el) => getComputedStyle(el).animationPlayState),
+    )
+    .toBe('running');
+
+  await page.getByRole('button', { name: 'Toggle animations' }).click();
+  await expect
+    .poll(async () =>
+      frame.locator('#spin').evaluate((el) => getComputedStyle(el).animationPlayState),
+    )
+    .toBe('paused');
+
+  const createRes = await page.request.post(`${server.url}/api/boards/${board.id}/artboards`, {
+    headers: { Origin: server.url },
+    data: {
+      title: 'Far Blank Desktop',
+      html: '<div>Far screen</div>',
+      width: 1280,
+      height: 800,
+      x: 4000,
+      y: 2000,
+    },
+  });
+  expect(createRes.status()).toBe(201);
+
+  const toast = page.getByTestId('canvas-toast');
+  await expect(toast).toBeVisible();
+  const beforeJumpTransform = await page
+    .getByTestId('canvas-surface')
+    .evaluate((el) => el.style.transform);
+
+  await toast.getByRole('button', { name: 'Jump' }).click();
+  await expect(toast).toBeHidden();
+  await expect
+    .poll(async () =>
+      page.getByTestId('canvas-surface').evaluate((el) => el.style.transform),
+    )
+    .not.toBe(beforeJumpTransform);
+
+  // Reset zoom to (32, 32, 1) so (600, 200) inside viewport is guaranteed empty canvas
+  await page.getByRole('button', { name: 'Reset zoom' }).click();
+  const vpBox = await page.getByTestId('canvas-viewport').boundingBox();
+  expect(vpBox).not.toBeNull();
+
+  await page.keyboard.press('t');
+  await page.mouse.click(vpBox!.x + 600, vpBox!.y + 200);
+
+  const note = page.locator('[data-text-note-id]').first();
+  await expect(note).toBeVisible();
+  const noteInput = note.locator('textarea');
+  await expect(noteInput).toBeVisible();
+  await noteInput.fill('Hero Flow');
+  await noteInput.press('Enter');
+  await expect(note).toContainText('Hero Flow');
+
+  const origLeft = await note.evaluate((el) => el.style.left);
+  const noteBox = await note.boundingBox();
+  expect(noteBox).not.toBeNull();
+  await page.mouse.move(noteBox!.x + noteBox!.width / 2, noteBox!.y + noteBox!.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(
+    noteBox!.x + noteBox!.width / 2 + 120,
+    noteBox!.y + noteBox!.height / 2 + 60,
+    { steps: 6 },
+  );
+  await page.mouse.up();
+
+  await expect
+    .poll(async () => note.evaluate((el) => el.style.left))
+    .not.toBe(origLeft);
+
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect
+    .poll(async () => note.evaluate((el) => el.style.left))
+    .toBe(origLeft);
+});
+
+test('Uploaded local screenshot asset renders inside sandboxed artboard iframe', async ({
+  page,
+}) => {
+  const tinyPng =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+  const uploadRes = await page.request.post(`${server.url}/api/assets`, {
+    headers: { Origin: server.url },
+    data: { dataUrl: tinyPng },
+  });
+  expect(uploadRes.status()).toBe(201);
+  const { asset } = (await uploadRes.json()) as { asset: { url: string } };
+
+  const board = await server.store.createBoard({ name: 'Assets Board' });
+  const shotArt = await server.store.createArtboard({
+    boardId: board.id,
+    title: 'Screenshot 1',
+    html: `<div class="p-4"><img id="shot" src="${server.url}${asset.url}" crossorigin="anonymous" /></div>`,
+  });
+
+  await page.goto(server.url);
+  const frame = page.frameLocator(`iframe[data-artboard-id="${shotArt.id}"]`);
+  await expect
+    .poll(async () =>
+      frame.locator('#shot').evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth === 1),
+    )
+    .toBe(true);
+});
+
+test('Zooming out with mid-gesture React state updates stays monotonic without snapping back', async ({
+  page,
+}) => {
+  const board = await server.store.createBoard({ name: 'Zoom Stability Board' });
+  const art = await server.store.createArtboard({
+    boardId: board.id,
+    title: 'Zoom Screen',
+    html: '<div id="box">Zoom test</div>',
+  });
+
+  await page.goto(server.url);
+  await page.getByRole('button', { name: 'Reset zoom' }).click();
+  await expect(page.getByTestId('zoom-percent')).toHaveText('100%');
+
+  const vpBox = await page.getByTestId('canvas-viewport').boundingBox();
+  expect(vpBox).not.toBeNull();
+  await page.mouse.move(vpBox!.x + vpBox!.width / 2, vpBox!.y + vpBox!.height / 2);
+
+  await page.evaluate(() => {
+    const surface = document.querySelector('[data-testid="canvas-surface"]') as HTMLElement;
+    const scales: number[] = [];
+    const readScale = () => {
+      const m = /scale\(([\d.]+)\)/.exec(surface.style.transform);
+      if (m) {
+        scales.push(Number(m[1]));
+      }
+    };
+    readScale();
+    const obs = new MutationObserver(() => readScale());
+    obs.observe(surface, { attributes: true, attributeFilter: ['style'] });
+    (window as unknown as { __zoomScales: number[]; __zoomObs: MutationObserver }).__zoomScales = scales;
+    (window as unknown as { __zoomObs: MutationObserver }).__zoomObs = obs;
+  });
+
+  await page.keyboard.down('Control');
+  await page.mouse.wheel(0, 60);
+  await page.mouse.wheel(0, 60);
+  // Trigger unrelated React re-render mid-wheel-burst via WebSocket comment creation
+  await server.store.createComment({
+    artboardId: art.id,
+    selector: '#box',
+    elementSnippet: 'Zoom test',
+    xPct: 50,
+    yPct: 50,
+    body: 'Mid-zoom state update',
+  });
+  await page.mouse.wheel(0, 60);
+  await page.mouse.wheel(0, 60);
+  await page.keyboard.up('Control');
+
+  await page.waitForTimeout(180);
+
+  const recordedScales = await page.evaluate(() => {
+    const w = window as unknown as { __zoomScales: number[]; __zoomObs: MutationObserver };
+    w.__zoomObs.disconnect();
+    return w.__zoomScales;
+  });
+
+  expect(recordedScales.length).toBeGreaterThanOrEqual(2);
+  expect(recordedScales[recordedScales.length - 1]!).toBeLessThan(0.95);
+  for (let i = 1; i < recordedScales.length; i += 1) {
+    expect(recordedScales[i]!).toBeLessThanOrEqual(recordedScales[i - 1]! + 0.001);
+  }
 });

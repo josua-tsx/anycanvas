@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import { dirname, extname, join, resolve, sep } from 'node:path';
 import { Hono } from 'hono';
 import { DEFAULT_HOST, DEFAULT_PORT } from '../shared/types.js';
+import { mountAssetRoutes } from './assets.js';
 import { mountApiRoutes } from './routes.js';
 import { mountMcpRoutes } from './mcp.js';
 import { createSecurityMiddleware, isAllowedLocalhostHost } from './security.js';
@@ -57,6 +58,7 @@ export function resolveServerPort(
 
 export interface CreateCanvasAppOptions {
   store: CanvasStore;
+  assetsDir?: string;
   getPort?: () => number;
   mountMcp?: (app: Hono) => void;
 }
@@ -100,6 +102,8 @@ function mountStaticClientRoutes(app: Hono): void {
       reqPath.startsWith('/mcp/') ||
       reqPath === '/vendor' ||
       reqPath.startsWith('/vendor/') ||
+      reqPath === '/oc-assets' ||
+      reqPath.startsWith('/oc-assets/') ||
       reqPath === '/ws'
     ) {
       return next();
@@ -153,9 +157,11 @@ function mountStaticClientRoutes(app: Hono): void {
  */
 export function createCanvasApp(options: CreateCanvasAppOptions): Hono {
   const app = new Hono();
+  const assetsDir = options.assetsDir ?? join(homedir(), '.open-canvas', 'assets');
   app.use('*', createSecurityMiddleware());
   mountVendorRoutes(app);
-  mountApiRoutes(app, options.store, options.getPort ?? (() => DEFAULT_PORT));
+  mountAssetRoutes(app, assetsDir);
+  mountApiRoutes(app, options.store, options.getPort ?? (() => DEFAULT_PORT), assetsDir);
   if (options.mountMcp) {
     options.mountMcp(app);
   } else {
@@ -169,6 +175,7 @@ export interface StartCanvasServerOptions {
   port?: number;
   host?: string;
   dbPath?: string;
+  assetsDir?: string;
   store?: CanvasStore;
   mountMcp?: (app: Hono) => void;
 }
@@ -191,11 +198,13 @@ export async function startCanvasServer(
   const requestedPort = resolveServerPort(options.port);
   const ownsStore = options.store === undefined;
   const dbPath = options.dbPath ?? join(homedir(), '.open-canvas', 'canvas.db');
+  const assetsDir = options.assetsDir ?? join(dirname(dbPath), 'assets');
   const store = options.store ?? new SqliteCanvasStore(dbPath);
 
   let boundPort = requestedPort;
   const app = createCanvasApp({
     store,
+    assetsDir,
     getPort: () => boundPort,
     mountMcp: options.mountMcp,
   });

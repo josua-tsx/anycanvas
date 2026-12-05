@@ -1,3 +1,5 @@
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { Hono, type Context } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import {
@@ -10,6 +12,8 @@ import {
   type UpdateArtboardLayoutInput,
   type UpdateBoardInput,
 } from '../shared/types.js';
+import { buildArtboardSrcdoc } from '../shared/html-runtime.js';
+import { AssetError, saveImageAsset } from './assets.js';
 import type { CanvasStore } from './store/canvas-store.js';
 import { DesignMdFileError, readValidatedDesignMdFile } from './design-md-file.js';
 import { buildHandoffPayload } from './handoff.js';
@@ -71,6 +75,9 @@ function handleError(c: Context, err: unknown): Response {
   if (err instanceof InlineTextPatchError) {
     return c.json({ error: err.message, code: err.code }, err.status as ContentfulStatusCode);
   }
+  if (err instanceof AssetError) {
+    return c.json({ error: err.message, code: err.code }, err.status as ContentfulStatusCode);
+  }
   const message = err instanceof Error ? err.message : 'Internal Server Error';
   return c.json({ error: message, code: 'INTERNAL_ERROR' }, 500);
 }
@@ -82,9 +89,20 @@ export function mountApiRoutes(
   app: Hono,
   store: CanvasStore,
   getPort: () => number,
+  assetsDir: string = join(homedir(), '.open-canvas', 'assets'),
 ): void {
   app.get('/api/health', (c) => {
     return c.json({ status: 'ok', port: getPort() });
+  });
+
+  app.post('/api/assets', async (c) => {
+    try {
+      const body = await readJsonBody<{ dataUrl?: unknown }>(c);
+      const asset = saveImageAsset(assetsDir, { dataUrl: body.dataUrl });
+      return c.json({ asset }, 201);
+    } catch (err) {
+      return handleError(c, err);
+    }
   });
 
   app.get('/api/boards', async (c) => {
@@ -304,6 +322,36 @@ export function mountApiRoutes(
         note: 'Inline text edit',
       });
       return c.json({ artboard });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.get('/api/artboards/:artboardId/export.html', async (c) => {
+    try {
+      const artboardId = c.req.param('artboardId');
+      const artboard = await store.getArtboard(artboardId);
+      if (!artboard) {
+        throw new StoreError('NOT_FOUND', `Artboard not found: ${artboardId}`);
+      }
+      const board = await store.getBoard(artboard.boardId);
+      const vendorBaseUrl = new URL(c.req.url).origin;
+      const html = buildArtboardSrcdoc({
+        artboardId: artboard.id,
+        html: artboard.html,
+        boardTokensCss: board?.tokensCss ?? '',
+        artboardTokensCss: artboard.tokensCss,
+        vendorBaseUrl,
+      });
+      const filename = `${slugifyTitle(artboard.title)}.html`;
+      return new Response(html, {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Content-Disposition': `attachment; filename="${filename}"`,
+          'X-Content-Type-Options': 'nosniff',
+        },
+      });
     } catch (err) {
       return handleError(c, err);
     }
