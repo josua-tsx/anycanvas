@@ -1,0 +1,182 @@
+import { createServer } from 'node:net';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { resolveBridgeUrl } from '../../src/mcp/stdio-bridge.js';
+import { startCanvasServer, type CanvasServerHandle } from '../../src/server/server.js';
+import type { Artboard, Board, HandoffPayload } from '../../src/shared/types.js';
+
+function parseToolJson<T>(result: Awaited<ReturnType<Client['callTool']>>): T {
+  const content = result.content as Array<{ type: string; text?: string }>;
+  const firstText = content.find((c) => c.type === 'text')?.text;
+  if (!firstText) {
+    throw new Error(`Expected text tool content, got: ${JSON.stringify(result)}`);
+  }
+  return JSON.parse(firstText) as T;
+}
+
+async function getUnusedPort(): Promise<number> {
+  return await new Promise((resolvePort, rejectPort) => {
+    const srv = createServer();
+    srv.on('error', rejectPort);
+    srv.listen(0, '127.0.0.1', () => {
+      const addr = srv.address();
+      if (!addr || typeof addr === 'string') {
+        srv.close();
+        rejectPort(new Error('Could not determine ephemeral port'));
+        return;
+      }
+      const port = addr.port;
+      srv.close((err) => {
+        if (err) rejectPort(err);
+        else resolvePort(port);
+      });
+    });
+  });
+}
+
+let tempDir = '';
+let handle: CanvasServerHandle | undefined;
+const bridgeScript = resolve(process.cwd(), 'src/mcp/stdio-bridge.ts');
+
+beforeEach(() => {
+  tempDir = mkdtempSync(join(tmpdir(), 'open-canvas-stdio-'));
+});
+
+afterEach(async () => {
+  if (handle) {
+    await handle.close();
+    handle = undefined;
+  }
+  rmSync(tempDir, { recursive: true, force: true });
+});
+
+describe('Thin stdio MCP bridge (FR-14)', () => {
+  it('resolves target URL from --url, OPEN_CANVAS_URL, PORT, and default 4321', () => {
+    expect(resolveBridgeUrl([], {})).toBe('http://127.0.0.1:4321/mcp');
+    expect(resolveBridgeUrl([], { PORT: '4322' })).toBe('http://127.0.0.1:4322/mcp');
+    expect(resolveBridgeUrl([], { OPEN_CANVAS_URL: 'http://127.0.0.1:5000/mcp', PORT: '4322' })).toBe(
+      'http://127.0.0.1:5000/mcp',
+    );
+    expect(
+      resolveBridgeUrl(['--url', 'http://localhost:6001/mcp'], {
+        OPEN_CANVAS_URL: 'http://127.0.0.1:5000/mcp',
+      }),
+    ).toBe('http://localhost:6001/mcp');
+    expect(resolveBridgeUrl(['--url=http://localhost:6002/mcp'], {})).toBe(
+      'http://localhost:6002/mcp',
+    );
+  });
+
+  it('bridges stdio tool calls end-to-end against the live local HTTP /mcp server', async () => {
+    handle = await startCanvasServer({
+      port: 0,
+      dbPath: join(tempDir, 'canvas.db'),
+    });
+
+    const transport = new StdioClientTransport({
+      command: process.execPath,
+      args: ['--import', 'tsx', bridgeScript, '--url', `${handle.url}/mcp`],
+      stderr: 'pipe',
+    });
+    const client = new Client({ name: 'test-stdio-client', version: '1.0.0' });
+    await client.connect(transport);
+
+    try {
+      const tools = await client.listTools();
+      expect(tools.tools.map((t) => t.name)).toContain('export_handoff');
+
+      const board = parseToolJson<{ board: Board }>(
+        await client.callTool({
+          name: 'create_board',
+          arguments: { name: 'Stdio Board', designMd: '# Stdio' },
+        }),
+      ).board;
+
+      const artboard = parseToolJson<{ artboard: Artboard }>(
+        await client.callTool({
+          name: 'create_artboard',
+          arguments: {
+            boardId: board.id,
+            title: 'Hero',
+            html: '<div>Initial</div>',
+          },
+        }),
+      ).artboard;
+
+      const comment = await handle.store.createComment({
+        artboardId: artboard.id,
+        selector: 'div',
+        elementSnippet: 'Initial',
+        xPct: 10,
+        yPct: 10,
+        body: 'Make it pop',
+      });
+
+      const feedback = parseToolJson<{ openComments: Array<{ id: string }> }>(
+        await client.callTool({
+          name: 'get_board_feedback',
+          arguments: { boardId: board.id },
+        }),
+      );
+      expect(feedback.openComments.map((c) => c.id)).toEqual([comment.id]);
+
+      await client.callTool({
+        name: 'update_artboard',
+        arguments: {
+          artboardId: artboard.id,
+          html: '<div class="font-bold">Updated</div>',
+        },
+      });
+
+      await client.callTool({
+        name: 'resolve_comment',
+        arguments: { commentId: comment.id },
+      });
+
+      const handoff = parseToolJson<HandoffPayload>(
+        await client.callTool({
+          name: 'export_handoff',
+          arguments: { boardId: board.id },
+        }),
+      );
+      expect(handoff.artboards[0]?.versionNumber).toBe(2);
+      expect(handoff.resolvedComments).toHaveLength(1);
+    } finally {
+      await client.close();
+    }
+  });
+
+  it('fails fast with an actionable error naming the unreachable URL when the local server is down', async () => {
+    const unusedPort = await getUnusedPort();
+    const unreachableUrl = `http://127.0.0.1:${unusedPort}/mcp`;
+
+    const transport = new StdioClientTransport({
+      command: process.execPath,
+      args: ['--import', 'tsx', bridgeScript, '--url', unreachableUrl],
+      stderr: 'pipe',
+    });
+    const client = new Client({ name: 'test-stdio-down', version: '1.0.0' });
+    await client.connect(transport);
+
+    try {
+      const start = performance.now();
+      let caughtMessage = '';
+      try {
+        await client.listTools();
+        expect.fail('Expected listTools to fail when target server is unreachable');
+      } catch (err) {
+        caughtMessage = err instanceof Error ? err.message : String(err);
+      }
+      const elapsed = performance.now() - start;
+
+      expect(elapsed).toBeLessThan(3000);
+      expect(caughtMessage).toContain(unreachableUrl);
+    } finally {
+      await client.close();
+    }
+  });
+});

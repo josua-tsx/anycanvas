@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { Hono } from 'hono';
 import { DEFAULT_HOST, DEFAULT_PORT } from '../shared/types.js';
 import { mountApiRoutes } from './routes.js';
+import { mountMcpRoutes } from './mcp.js';
 import { createSecurityMiddleware, isAllowedLocalhostHost } from './security.js';
 import type { CanvasStore } from './store/canvas-store.js';
 import { SqliteCanvasStore } from './store/sqlite-canvas-store.js';
@@ -70,6 +71,8 @@ export function createCanvasApp(options: CreateCanvasAppOptions): Hono {
   mountApiRoutes(app, options.store, options.getPort ?? (() => DEFAULT_PORT));
   if (options.mountMcp) {
     options.mountMcp(app);
+  } else {
+    mountMcpRoutes(app, options.store);
   }
   return app;
 }

@@ -159,3 +159,20 @@ export interface CreateCommentInput {
   yPct: number;
   body: string;
 }
+
+export interface HandoffArtboard {
+  id: string;
+  title: string;
+  html: string;
+  tokensCss: string | null;
+  source: ArtboardSource;
+  versionNumber: number;
+}
+
+export interface HandoffPayload {
+  board: Board;
+  designMd: string;
+  tokensCss: string;
+  artboards: HandoffArtboard[];
+  resolvedComments: Comment[];
+}
