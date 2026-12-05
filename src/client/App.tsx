@@ -91,21 +91,15 @@ import {
   type HistoryCommand,
   type HistoryStack,
 } from './lib/history.js';
+import { clampZoom, useCamera } from './hooks/useCamera.js';
 import type { IframeBridgeEvent, ResolvedPinPosition, ToolMode } from './lib/iframe-bridge.js';
 import { computeSnapPosition, type SnapGuide } from './lib/snap-guides.js';
 import { connectCanvasWs } from './lib/ws.js';
 
 const VIRTUALIZATION_THRESHOLD = 12;
 const VIRTUALIZATION_OVERSCAN_PX = 200;
-const MIN_ZOOM = 0.1;
-const MAX_ZOOM = 4.0;
 const EMPTY_COMMENTS: Comment[] = [];
 const EMPTY_PIN_POSITIONS: ResolvedPinPosition[] = [];
-
-function clampZoom(value: number, decimals = 3): number {
-  const mult = 10 ** decimals;
-  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(value * mult) / mult));
-}
 
 function isEditableKeyboardTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) {
@@ -147,8 +141,26 @@ export function App() {
   const [activeBoardId, setActiveBoardId] = useState<string | null>(null);
   const [artboards, setArtboards] = useState<Artboard[]>([]);
   const [comments, setComments] = useState<Comment[]>([]);
-  const [camera, setCamera] = useState({ panX: 32, panY: 32, zoom: 0.75 });
   const [viewportSize, setViewportSize] = useState({ width: 1280, height: 800 });
+  const viewportSizeRef = useRef(viewportSize);
+  viewportSizeRef.current = viewportSize;
+
+  const {
+    camera,
+    setCamera,
+    cameraRef,
+    zoomRef,
+    canvasViewportRef,
+    canvasSurfaceRef,
+    zoomPercentRef,
+    cancelCameraAnimationRef,
+    applyCameraToDom,
+    commitCamera,
+    animateCameraTo,
+    fitArtboards,
+    applyZoomAtClientPoint,
+    scheduleWheelFlush,
+  } = useCamera(viewportSizeRef);
 
   const [toolMode, setToolMode] = useState<ToolMode>('select');
   const [rightDrawer, setRightDrawer] = useState<
@@ -298,23 +310,10 @@ export function App() {
     | null
   >(null);
 
-  const canvasViewportRef = useRef<HTMLDivElement | null>(null);
-  const canvasSurfaceRef = useRef<HTMLDivElement | null>(null);
-  const zoomPercentRef = useRef<HTMLSpanElement | null>(null);
   const iframeRefs = useRef<Map<string, HTMLIFrameElement>>(new Map());
   const activeBoardIdRef = useRef<string | null>(null);
   const historyArtboardIdRef = useRef<string | null>(null);
   const dragCleanupRef = useRef<(() => void) | null>(null);
-  const cancelCameraAnimationRef = useRef<(() => void) | null>(null);
-  const wheelRafRef = useRef<number | null>(null);
-  const wheelCommitTimerRef = useRef<number | null>(null);
-  const pendingWheelRef = useRef<{
-    panDx: number;
-    panDy: number;
-    zoomFactor: number;
-    clientX: number;
-    clientY: number;
-  } | null>(null);
   const autoFittedBoardsRef = useRef<Set<string>>(new Set());
   const recentLocalMutationRef = useRef<Map<string, number>>(new Map());
   const pendingLocalCreateCountRef = useRef(0);
@@ -323,9 +322,6 @@ export function App() {
   >(new Map());
   const toastTimerRef = useRef<number | null>(null);
 
-  const cameraRef = useRef(camera);
-  const zoomRef = useRef(camera.zoom);
-  const viewportSizeRef = useRef(viewportSize);
   const toolModeRef = useRef<ToolMode>(toolMode);
   const artboardsRef = useRef<Artboard[]>(artboards);
   const commentsRef = useRef<Comment[]>(comments);
@@ -341,7 +337,6 @@ export function App() {
 
   activeBoardIdRef.current = activeBoardId;
   historyArtboardIdRef.current = historyArtboardId;
-  viewportSizeRef.current = viewportSize;
   toolModeRef.current = toolMode;
   artboardsRef.current = artboards;
   commentsRef.current = comments;
@@ -361,33 +356,6 @@ export function App() {
   activeBoardRef.current = activeBoard;
 
   const lockedSet = useMemo(() => new Set(boardMeta.lockedIds), [boardMeta.lockedIds]);
-
-  const applyCameraToDom = useCallback(
-    (next: { panX: number; panY: number; zoom: number }) => {
-      cameraRef.current = next;
-      zoomRef.current = next.zoom;
-      if (canvasSurfaceRef.current) {
-        canvasSurfaceRef.current.style.transform = `translate3d(${next.panX}px, ${next.panY}px, 0) scale(${next.zoom})`;
-        canvasSurfaceRef.current.style.setProperty(
-          '--oc-inv-zoom',
-          String(1 / Math.max(next.zoom, 0.1)),
-        );
-      }
-      if (zoomPercentRef.current) {
-        zoomPercentRef.current.textContent = `${Math.round(next.zoom * 100)}%`;
-      }
-    },
-    [],
-  );
-
-  const commitCamera = useCallback(
-    (next: { panX: number; panY: number; zoom: number }) => {
-      cancelCameraAnimationRef.current?.();
-      applyCameraToDom(next);
-      setCamera(next);
-    },
-    [applyCameraToDom],
-  );
 
   const showToast = useCallback(
     (
@@ -428,78 +396,6 @@ export function App() {
   const recordHistory = useCallback((cmd: HistoryCommand) => {
     setHistoryStack((prev) => pushHistory(prev, cmd));
   }, []);
-
-  const animateCameraTo = useCallback(
-    (target: { panX: number; panY: number; zoom: number }, durationMs = 240) => {
-      cancelCameraAnimationRef.current?.();
-      if (durationMs <= 0) {
-        commitCamera({
-          panX: target.panX,
-          panY: target.panY,
-          zoom: clampZoom(target.zoom),
-        });
-        return;
-      }
-      const start = { ...cameraRef.current };
-      const startTime = performance.now();
-      let rafId = 0;
-
-      const step = (now: number) => {
-        const raw = Math.min(1, (now - startTime) / durationMs);
-        const eased = 1 - Math.pow(1 - raw, 3);
-        const next = {
-          panX: start.panX + (target.panX - start.panX) * eased,
-          panY: start.panY + (target.panY - start.panY) * eased,
-          zoom: clampZoom(start.zoom + (target.zoom - start.zoom) * eased),
-        };
-        applyCameraToDom(next);
-        if (raw < 1) {
-          rafId = window.requestAnimationFrame(step);
-        } else {
-          cancelCameraAnimationRef.current = null;
-          setCamera(next);
-        }
-      };
-
-      cancelCameraAnimationRef.current = () => {
-        window.cancelAnimationFrame(rafId);
-        cancelCameraAnimationRef.current = null;
-      };
-      rafId = window.requestAnimationFrame(step);
-    },
-    [applyCameraToDom, commitCamera],
-  );
-
-  const fitArtboards = useCallback(
-    (targets: Artboard[], animate = true) => {
-      if (targets.length === 0) {
-        animateCameraTo({ panX: 32, panY: 32, zoom: 0.75 }, animate ? 220 : 0);
-        return;
-      }
-      let minX = Infinity;
-      let minY = Infinity;
-      let maxX = -Infinity;
-      let maxY = -Infinity;
-      for (const a of targets) {
-        minX = Math.min(minX, a.x);
-        minY = Math.min(minY, a.y);
-        maxX = Math.max(maxX, a.x + a.width);
-        maxY = Math.max(maxY, a.y + a.height);
-      }
-      const vw = canvasViewportRef.current?.clientWidth || viewportSizeRef.current.width || 1280;
-      const vh = canvasViewportRef.current?.clientHeight || viewportSizeRef.current.height || 800;
-      const pad = 64;
-      const boxW = Math.max(1, maxX - minX);
-      const boxH = Math.max(1, maxY - minY);
-      const nextZoom = clampZoom(
-        Math.min(1, (vw - pad * 2) / boxW, (vh - pad * 2) / boxH),
-      );
-      const panX = (vw - boxW * nextZoom) / 2 - minX * nextZoom;
-      const panY = (vh - boxH * nextZoom) / 2 - minY * nextZoom;
-      animateCameraTo({ panX, panY, zoom: nextZoom }, animate ? 240 : 0);
-    },
-    [animateCameraTo],
-  );
 
   const loadBoards = useCallback(async (preferredBoardId?: string | null) => {
     const nextBoards = await api.listBoards();
@@ -754,165 +650,6 @@ export function App() {
       syncIframeState(artboardId, iframeEl);
     }
   }, [toolMode, comments, artboards, globalPlayAnimations, playingAnimationIds, syncIframeState]);
-
-  const computeZoomCamera = useCallback(
-    (base: { panX: number; panY: number; zoom: number }, clientX: number, clientY: number, factor: number) => {
-      const nextZoom = clampZoom(base.zoom * factor);
-      if (nextZoom === base.zoom) {
-        return base;
-      }
-      const viewport = canvasViewportRef.current;
-      if (!viewport) {
-        return { ...base, zoom: nextZoom };
-      }
-      const rect = viewport.getBoundingClientRect();
-      const px = clientX - rect.left;
-      const py = clientY - rect.top;
-      const worldX = (px - base.panX) / base.zoom;
-      const worldY = (py - base.panY) / base.zoom;
-      return {
-        panX: px - worldX * nextZoom,
-        panY: py - worldY * nextZoom,
-        zoom: nextZoom,
-      };
-    },
-    [],
-  );
-
-  const applyZoomAtClientPoint = useCallback(
-    (clientX: number, clientY: number, factor: number) => {
-      const next = computeZoomCamera(cameraRef.current, clientX, clientY, factor);
-      commitCamera(next);
-    },
-    [commitCamera, computeZoomCamera],
-  );
-
-  // Flush batched wheel pan/zoom updates via direct GPU DOM transform at 60-120fps; commit React state on idle.
-  const scheduleWheelFlush = useCallback(
-    (deltaPanX: number, deltaPanY: number, zoomFactor: number, clientX: number, clientY: number) => {
-      cancelCameraAnimationRef.current?.();
-      const existing = pendingWheelRef.current;
-      if (existing) {
-        existing.panDx += deltaPanX;
-        existing.panDy += deltaPanY;
-        existing.zoomFactor *= zoomFactor;
-        existing.clientX = clientX;
-        existing.clientY = clientY;
-      } else {
-        pendingWheelRef.current = {
-          panDx: deltaPanX,
-          panDy: deltaPanY,
-          zoomFactor,
-          clientX,
-          clientY,
-        };
-      }
-      if (wheelRafRef.current !== null) {
-        return;
-      }
-      wheelRafRef.current = window.requestAnimationFrame(() => {
-        wheelRafRef.current = null;
-        const batch = pendingWheelRef.current;
-        pendingWheelRef.current = null;
-        if (!batch) {
-          return;
-        }
-        let next = cameraRef.current;
-        if (batch.zoomFactor !== 1) {
-          next = computeZoomCamera(next, batch.clientX, batch.clientY, batch.zoomFactor);
-        }
-        if (batch.panDx !== 0 || batch.panDy !== 0) {
-          next = {
-            ...next,
-            panX: next.panX - batch.panDx,
-            panY: next.panY - batch.panDy,
-          };
-        }
-        applyCameraToDom(next);
-        if (wheelCommitTimerRef.current !== null) {
-          window.clearTimeout(wheelCommitTimerRef.current);
-        }
-        wheelCommitTimerRef.current = window.setTimeout(() => {
-          wheelCommitTimerRef.current = null;
-          setCamera({ ...cameraRef.current });
-        }, 80);
-      });
-    },
-    [applyCameraToDom, computeZoomCamera],
-  );
-
-  useEffect(() => {
-    return () => {
-      if (wheelRafRef.current !== null) {
-        window.cancelAnimationFrame(wheelRafRef.current);
-      }
-      if (wheelCommitTimerRef.current !== null) {
-        window.clearTimeout(wheelCommitTimerRef.current);
-      }
-      cancelCameraAnimationRef.current?.();
-    };
-  }, []);
-
-  // Non-passive wheel and Safari gesture handling.
-  useEffect(() => {
-    const viewport = canvasViewportRef.current;
-    if (!viewport) {
-      return;
-    }
-
-    let lastGestureScale = 1;
-
-    const onWheel = (e: WheelEvent) => {
-      if (e.ctrlKey || e.metaKey) {
-        e.preventDefault();
-        const deltaPx =
-          e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 100 : e.deltaY;
-        const clamped = Math.max(-100, Math.min(100, deltaPx));
-        const sensitivity = e.deltaMode === 0 ? 0.007 : 0.0045;
-        const factor = Math.exp(-clamped * sensitivity);
-        scheduleWheelFlush(0, 0, factor, e.clientX, e.clientY);
-      } else {
-        e.preventDefault();
-        scheduleWheelFlush(e.deltaX, e.deltaY, 1, e.clientX, e.clientY);
-      }
-    };
-
-    const onGestureStart = (e: Event) => {
-      e.preventDefault();
-      const ge = e as Event & { scale?: number };
-      lastGestureScale = typeof ge.scale === 'number' && ge.scale > 0 ? ge.scale : 1;
-    };
-
-    const onGestureChange = (e: Event) => {
-      e.preventDefault();
-      const ge = e as Event & { scale?: number; clientX?: number; clientY?: number };
-      if (typeof ge.scale === 'number' && ge.scale > 0 && lastGestureScale > 0) {
-        const factor = ge.scale / lastGestureScale;
-        lastGestureScale = ge.scale;
-        const rect = viewport.getBoundingClientRect();
-        const cx = typeof ge.clientX === 'number' ? ge.clientX : rect.left + rect.width / 2;
-        const cy = typeof ge.clientY === 'number' ? ge.clientY : rect.top + rect.height / 2;
-        scheduleWheelFlush(0, 0, factor, cx, cy);
-      }
-    };
-
-    const onGestureEnd = (e: Event) => {
-      e.preventDefault();
-      lastGestureScale = 1;
-    };
-
-    viewport.addEventListener('wheel', onWheel, { passive: false });
-    viewport.addEventListener('gesturestart', onGestureStart, { passive: false } as AddEventListenerOptions);
-    viewport.addEventListener('gesturechange', onGestureChange, { passive: false } as AddEventListenerOptions);
-    viewport.addEventListener('gestureend', onGestureEnd, { passive: false } as AddEventListenerOptions);
-
-    return () => {
-      viewport.removeEventListener('wheel', onWheel);
-      viewport.removeEventListener('gesturestart', onGestureStart);
-      viewport.removeEventListener('gesturechange', onGestureChange);
-      viewport.removeEventListener('gestureend', onGestureEnd);
-    };
-  }, [scheduleWheelFlush]);
 
   // Verified postMessage handler for sandboxed iframes.
   useEffect(() => {

@@ -36,7 +36,9 @@ beforeEach(async () => {
     dbPath,
   });
   client = new Client({ name: 'test-http-client', version: '1.0.0' });
-  const transport = new StreamableHTTPClientTransport(new URL(`${handle.url}/mcp`));
+  const transport = new StreamableHTTPClientTransport(new URL(`${handle.url}/mcp`), {
+    requestInit: { headers: { Connection: 'close' } },
+  });
   await client.connect(transport);
 });
 

@@ -9,6 +9,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "build": "vite build",
+    "check": "pnpm typecheck && pnpm build && pnpm test:all",
     "dev:server": "tsx src/server/index.ts",
     "dev:client": "vite",
     "test:probe": "playwright test tests/probe",
