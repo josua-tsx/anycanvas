@@ -335,7 +335,7 @@ export function createCanvasMcpServer(store: CanvasStore): McpServer {
  * Mounts the stateless Streamable HTTP MCP gateway at `/mcp`.
  */
 export function mountMcpRoutes(app: Hono, store: CanvasStore): void {
-  app.all('/mcp', async (c) => {
+  app.post('/mcp', async (c) => {
     const server = createCanvasMcpServer(store);
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
@@ -349,4 +349,7 @@ export function mountMcpRoutes(app: Hono, store: CanvasStore): void {
       await server.close().catch(() => {});
     }
   });
+
+  app.get('/mcp', (c) => c.text('Method Not Allowed', 405, { Allow: 'POST' }));
+  app.delete('/mcp', (c) => c.text('Method Not Allowed', 405, { Allow: 'POST' }));
 }

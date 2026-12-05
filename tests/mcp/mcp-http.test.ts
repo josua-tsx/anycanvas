@@ -397,4 +397,19 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
     }>(getRes);
     expect(details.versions).toHaveLength(2);
   });
+
+  it('returns 405 Allow: POST on GET and DELETE /mcp for stateless Streamable HTTP compliance', async () => {
+    const getRes = await fetch(`${handle.url}/mcp`, {
+      method: 'GET',
+      headers: { Accept: 'text/event-stream' },
+    });
+    expect(getRes.status).toBe(405);
+    expect(getRes.headers.get('allow')).toBe('POST');
+
+    const delRes = await fetch(`${handle.url}/mcp`, {
+      method: 'DELETE',
+    });
+    expect(delRes.status).toBe(405);
+    expect(delRes.headers.get('allow')).toBe('POST');
+  });
 });
