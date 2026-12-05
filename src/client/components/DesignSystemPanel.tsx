@@ -76,21 +76,34 @@ export function DesignSystemPanel({
   return (
     <aside
       data-testid="design-system-panel"
-      className="w-96 shrink-0 border-l border-slate-800 bg-slate-900/95 flex flex-col h-full"
+      className="w-[340px] shrink-0 flex flex-col h-full"
+      style={{ borderLeft: '1px solid var(--oc-hair)', background: 'var(--oc-panel)' }}
     >
-      <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <FileText className="w-4 h-4 text-indigo-400" />
-          <h2 className="text-sm font-semibold text-slate-100">Design System</h2>
+      <div className="px-3 h-10 flex items-center justify-between" style={{ borderBottom: '1px solid var(--oc-hair)' }}>
+        <div className="flex items-center gap-3 text-[12px]">
+          <FileText className="w-3.5 h-3.5" style={{ color: 'var(--oc-mute)' }} />
+          <span>DESIGN.md</span>
         </div>
+        <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => void handleSave()}
+          disabled={saving}
+          className="h-7 px-2 rounded text-[11px] font-medium cursor-pointer"
+          style={{ color: 'var(--oc-dock-mute)', border: '1px solid var(--oc-hair)' }}
+        >
+          {saving ? 'Saving...' : 'Save'}
+        </button>
         <button
           type="button"
           aria-label="Close Design System panel"
           onClick={onClose}
-          className="p-1 text-slate-400 hover:text-slate-100 rounded cursor-pointer"
+          className="p-1 rounded cursor-pointer"
+          style={{ color: 'var(--oc-mute)' }}
         >
           <X className="w-4 h-4" />
         </button>
+        </div>
       </div>
 
       <div className="flex-1 overflow-y-auto p-4 space-y-4">

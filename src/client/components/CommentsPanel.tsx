@@ -67,12 +67,13 @@ export function CommentsPanel({
   return (
     <aside
       data-testid="comments-panel"
-      className="w-80 shrink-0 border-l border-slate-800 bg-slate-900/95 flex flex-col h-full"
+      className="w-[340px] shrink-0 flex flex-col h-full"
+      style={{ borderLeft: '1px solid var(--oc-hair)', background: 'var(--oc-panel)' }}
     >
       <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <MessageSquare className="w-4 h-4 text-indigo-400" />
-          <h2 className="text-sm font-semibold text-slate-100">
+          <MessageSquare className="w-4 h-4" style={{ color: 'var(--oc-mute)' }} />
+          <h2 className="text-sm font-semibold">
             Comments ({openComments.length} open)
           </h2>
         </div>

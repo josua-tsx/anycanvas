@@ -21,6 +21,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type PointerEvent as ReactPointerEvent,
   type WheelEvent as ReactWheelEvent,
 } from 'react';
@@ -668,9 +669,13 @@ export function App() {
   );
 
   const vendorBaseUrl = window.location.origin;
+  const dockShifted = rightDrawer !== null;
 
   return (
-    <div className="h-screen w-screen flex bg-slate-950 text-slate-100 overflow-hidden">
+    <div
+      className="h-screen w-screen flex overflow-hidden"
+      style={{ background: '#100e0c', color: 'var(--oc-ink)' }}
+    >
       <Sidebar
         boards={boards}
         activeBoardId={activeBoardId}
@@ -681,197 +686,47 @@ export function App() {
       />
 
       <div className="flex-1 flex flex-col min-w-0 h-full">
-        <header className="h-12 shrink-0 border-b border-slate-800 bg-slate-900/90 px-4 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-3 min-w-0">
-            <h2 data-testid="active-board-title" className="text-sm font-semibold truncate">
+        <header
+          className="h-10 px-3 flex items-center justify-between shrink-0 gap-2"
+          style={{ borderBottom: '1px solid var(--oc-hair)' }}
+        >
+          <div className="flex items-center gap-2 min-w-0 text-[13px]">
+            <h2 data-testid="active-board-title" className="font-medium truncate">
               {activeBoard ? activeBoard.name : 'No board selected'}
             </h2>
             {activeBoard && (
-              <span className="text-xs text-slate-400 shrink-0">
+              <span className="text-[12px] shrink-0" style={{ color: 'var(--oc-mute)' }}>
                 {artboards.length} {artboards.length === 1 ? 'artboard' : 'artboards'}
               </span>
             )}
           </div>
-
-          <div className="flex items-center gap-1.5 overflow-x-auto">
-            {activeBoard && (
-              <div
-                role="group"
-                aria-label="Canvas tool mode"
-                className="flex items-center rounded-md border border-slate-700 bg-slate-950/70 p-0.5"
-              >
-                {(
-                  [
-                    { id: 'select', label: 'Select', icon: MousePointer2 },
-                    { id: 'comment', label: 'Comment', icon: MessageSquare },
-                    { id: 'edit', label: 'Edit Text', icon: Type },
-                  ] as const
-                ).map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => {
-                        setToolMode(item.id);
-                        setInlineEditWarning(null);
-                      }}
-                      className={`inline-flex items-center gap-1 rounded px-2 py-1 text-xs cursor-pointer ${
-                        toolMode === item.id
-                          ? 'bg-indigo-600 text-white font-medium'
-                          : 'text-slate-300 hover:text-white'
-                      }`}
-                    >
-                      <Icon className="w-3.5 h-3.5" />
-                      {item.label}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            <div className="flex items-center rounded-md border border-slate-700 bg-slate-950/70">
-              <button
-                type="button"
-                aria-label="Zoom out"
-                onClick={() => setCamera((c) => ({ ...c, zoom: clampZoom(c.zoom - 0.1) }))}
-                className="p-1.5 text-slate-300 hover:text-white cursor-pointer"
-              >
-                <Minus className="w-3.5 h-3.5" />
-              </button>
-              <span data-testid="zoom-percent" className="px-2 text-xs font-mono text-slate-200">
-                {Math.round(camera.zoom * 100)}%
-              </span>
-              <button
-                type="button"
-                aria-label="Zoom in"
-                onClick={() => setCamera((c) => ({ ...c, zoom: clampZoom(c.zoom + 0.1) }))}
-                className="p-1.5 text-slate-300 hover:text-white cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                aria-label="Reset zoom"
-                onClick={() => setCamera({ panX: 32, panY: 32, zoom: 1 })}
-                className="p-1.5 text-slate-400 hover:text-white border-l border-slate-700 cursor-pointer"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            {activeBoard && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => void handleCreateArtboard()}
-                  className="inline-flex items-center gap-1 rounded-md bg-indigo-600 hover:bg-indigo-500 px-2.5 py-1.5 text-xs font-medium text-white cursor-pointer shrink-0"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  New Artboard
-                </button>
-
-                <button
-                  type="button"
-                  disabled={!comparePair}
-                  onClick={() => setShowCompareModal(true)}
-                  className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 px-2.5 py-1.5 text-xs font-medium text-slate-100 cursor-pointer shrink-0"
-                >
-                  <Columns2 className="w-3.5 h-3.5" />
-                  Compare ({compareIds.length}/2)
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    setRightDrawer((curr) => (curr === 'tweaks' ? null : 'tweaks'))
-                  }
-                  className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium cursor-pointer shrink-0 ${
-                    rightDrawer === 'tweaks'
-                      ? 'border-indigo-500 bg-indigo-600/20 text-indigo-200'
-                      : 'border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-100'
-                  }`}
-                >
-                  <SlidersHorizontal className="w-3.5 h-3.5" />
-                  Tweaks
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    setRightDrawer((curr) => (curr === 'comments' ? null : 'comments'))
-                  }
-                  className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium cursor-pointer shrink-0 ${
-                    rightDrawer === 'comments'
-                      ? 'border-indigo-500 bg-indigo-600/20 text-indigo-200'
-                      : 'border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-100'
-                  }`}
-                >
-                  <MessageSquare className="w-3.5 h-3.5" />
-                  Comments ({openCommentCount})
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => void handleCopyFeedbackPrompt()}
-                  className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800 hover:bg-slate-700 px-2.5 py-1.5 text-xs font-medium text-slate-100 cursor-pointer shrink-0"
-                >
-                  {copiedPrompt ? (
-                    <>
-                      <Check className="w-3.5 h-3.5 text-emerald-400" />
-                      Copied!
-                    </>
-                  ) : (
-                    <>
-                      <ClipboardCopy className="w-3.5 h-3.5" />
-                      Copy Feedback Prompt
-                    </>
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRightDrawer((curr) =>
-                      curr === 'design-system' ? null : 'design-system',
-                    );
-                    setHistoryArtboardId(null);
-                  }}
-                  className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium cursor-pointer shrink-0 ${
-                    rightDrawer === 'design-system'
-                      ? 'border-indigo-500 bg-indigo-600/20 text-indigo-200'
-                      : 'border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-100'
-                  }`}
-                >
-                  <FileText className="w-3.5 h-3.5" />
-                  Design System
-                </button>
-
-                <a
-                  href={`/api/boards/${encodeURIComponent(activeBoard.id)}/handoff.zip`}
-                  download
-                  className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800 hover:bg-slate-700 px-2.5 py-1.5 text-xs font-medium text-slate-100 cursor-pointer shrink-0"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  Export Handoff
-                </a>
-              </>
-            )}
-
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="text-[11px] font-mono" style={{ color: 'var(--oc-mute)' }}>
+              {window.location.host}
+            </span>
             <button
               type="button"
+              aria-label="Connect Agent"
               onClick={() =>
                 setRightDrawer((curr) => (curr === 'connect-agent' ? null : 'connect-agent'))
               }
-              className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium cursor-pointer shrink-0 ${
-                rightDrawer === 'connect-agent'
-                  ? 'border-indigo-500 bg-indigo-600/20 text-indigo-200'
-                  : 'border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-100'
-              }`}
+              className="w-8 h-8 rounded-md flex items-center justify-center cursor-pointer"
+              style={{ color: rightDrawer === 'connect-agent' ? 'var(--oc-brand)' : 'var(--oc-mute)' }}
             >
-              <Plug className="w-3.5 h-3.5" />
-              Connect Agent
+              <Plug className="w-4 h-4" />
             </button>
+            {activeBoard && (
+              <button
+                type="button"
+                aria-label="Copy Feedback Prompt"
+                onClick={() => void handleCopyFeedbackPrompt()}
+                className="inline-flex items-center gap-1.5 h-8 rounded-md px-2.5 text-[12px] font-medium text-white cursor-pointer"
+                style={{ background: 'var(--oc-brand)' }}
+              >
+                {copiedPrompt ? <Check className="w-3.5 h-3.5" /> : <ClipboardCopy className="w-3.5 h-3.5" />}
+                {copiedPrompt ? 'Copied!' : 'Copy feedback'}
+              </button>
+            )}
           </div>
         </header>
 
@@ -882,6 +737,12 @@ export function App() {
             onPointerDown={handleCanvasPointerDown}
             onWheel={handleWheel}
             className="flex-1 relative overflow-hidden canvas-grid-bg select-none"
+            style={
+              {
+                '--oc-light-x': `${50 + (camera.panX / Math.max(viewportSize.width, 1)) * 10}%`,
+                '--oc-light-y': `${42 + (camera.panY / Math.max(viewportSize.height, 1)) * 10}%`,
+              } as CSSProperties
+            }
           >
             {inlineEditWarning && (
               <div
@@ -949,6 +810,141 @@ export function App() {
                     />
                   );
                 })}
+              </div>
+            )}
+
+            {activeBoard && (
+              <div
+                className={`absolute bottom-5 z-20 flex items-center gap-2 ${
+                  dockShifted ? 'left-6' : 'left-1/2 -translate-x-1/2'
+                }`}
+                onPointerDown={(e) => e.stopPropagation()}
+              >
+                <div className="oc-dock flex items-center h-11 pl-1.5 pr-1.5 gap-0.5">
+                  <div role="group" aria-label="Canvas tool mode" className="flex items-center gap-0.5">
+                    {(
+                      [
+                        { id: 'select', label: 'Select', icon: MousePointer2 },
+                        { id: 'comment', label: 'Comment', icon: MessageSquare },
+                        { id: 'edit', label: 'Edit Text', icon: Type },
+                      ] as const
+                    ).map((item) => {
+                      const Icon = item.icon;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          aria-label={item.label}
+                          onClick={() => {
+                            setToolMode(item.id);
+                            setInlineEditWarning(null);
+                          }}
+                          className="oc-dock-btn"
+                          data-active={toolMode === item.id ? 'true' : 'false'}
+                        >
+                          <Icon className="w-4 h-4" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <span className="w-px h-4 mx-1" style={{ background: 'var(--oc-dock-line)' }} />
+                  <button
+                    type="button"
+                    disabled={!comparePair}
+                    onClick={() => setShowCompareModal(true)}
+                    className="oc-dock-btn disabled:opacity-40"
+                    aria-label={`Compare (${compareIds.length}/2)`}
+                  >
+                    <Columns2 className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Tweaks"
+                    onClick={() => setRightDrawer((curr) => (curr === 'tweaks' ? null : 'tweaks'))}
+                    className="oc-dock-btn"
+                    data-lit={rightDrawer === 'tweaks' ? 'true' : 'false'}
+                  >
+                    <SlidersHorizontal className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Comments (${openCommentCount})`}
+                    onClick={() =>
+                      setRightDrawer((curr) => (curr === 'comments' ? null : 'comments'))
+                    }
+                    className="oc-dock-btn"
+                    data-lit={rightDrawer === 'comments' ? 'true' : 'false'}
+                  >
+                    <MessageSquare className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Design System"
+                    onClick={() => {
+                      setRightDrawer((curr) => (curr === 'design-system' ? null : 'design-system'));
+                      setHistoryArtboardId(null);
+                    }}
+                    className="oc-dock-btn"
+                    data-lit={rightDrawer === 'design-system' ? 'true' : 'false'}
+                  >
+                    <FileText className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="New Artboard"
+                    onClick={() => void handleCreateArtboard()}
+                    className="oc-dock-btn"
+                  >
+                    <Plus className="w-4 h-4" />
+                  </button>
+                  <a
+                    href={`/api/boards/${encodeURIComponent(activeBoard.id)}/handoff.zip`}
+                    download
+                    aria-label="Export Handoff"
+                    className="oc-dock-btn"
+                  >
+                    <Download className="w-4 h-4" />
+                  </a>
+                  <span className="w-px h-4 mx-1" style={{ background: 'var(--oc-dock-line)' }} />
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyFeedbackPrompt()}
+                    className="h-8 px-2.5 rounded-md text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    style={{ background: 'var(--oc-cream)', color: '#1e1914' }}
+                  >
+                    <ClipboardCopy className="w-3.5 h-3.5" />
+                    Copy
+                  </button>
+                </div>
+                <div className="oc-dock h-11 px-1.5 flex items-center gap-0.5 font-mono text-[11px]" style={{ color: 'var(--oc-dock-mute)' }}>
+                  <button
+                    type="button"
+                    aria-label="Zoom out"
+                    onClick={() => setCamera((c) => ({ ...c, zoom: clampZoom(c.zoom - 0.1) }))}
+                    className="p-1 cursor-pointer"
+                  >
+                    <Minus className="w-3.5 h-3.5" />
+                  </button>
+                  <span data-testid="zoom-percent" className="px-1">
+                    {Math.round(camera.zoom * 100)}%
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="Zoom in"
+                    onClick={() => setCamera((c) => ({ ...c, zoom: clampZoom(c.zoom + 0.1) }))}
+                    className="p-1 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Reset zoom"
+                    onClick={() => setCamera({ panX: 32, panY: 32, zoom: 1 })}
+                    className="p-1 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
             )}
           </main>

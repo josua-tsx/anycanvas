@@ -21,11 +21,12 @@ export function VersionHistoryDrawer({
   return (
     <aside
       data-testid="version-history-drawer"
-      className="w-80 shrink-0 border-l border-slate-800 bg-slate-900/95 flex flex-col h-full"
+      className="w-[340px] shrink-0 flex flex-col h-full"
+      style={{ borderLeft: '1px solid var(--oc-hair)', background: 'var(--oc-panel)' }}
     >
       <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
         <div className="flex items-center gap-2 min-w-0">
-          <History className="w-4 h-4 text-indigo-400 shrink-0" />
+          <History className="w-4 h-4 shrink-0" style={{ color: 'var(--oc-mute)' }} />
           <div className="min-w-0">
             <h2 className="text-sm font-semibold text-slate-100 truncate">Version History</h2>
             <p className="text-[11px] text-slate-400 truncate">{artboard.title}</p>
