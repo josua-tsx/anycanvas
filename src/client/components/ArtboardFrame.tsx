@@ -1,8 +1,8 @@
 import { AlertTriangle, Check, History, RotateCcw, Trash2 } from 'lucide-react';
 import { useMemo, type PointerEvent } from 'react';
 import { buildArtboardSrcdoc } from '../../shared/html-runtime.js';
-import type { Artboard, ViewportPreset } from '../../shared/types.js';
-import { buildIframeBridgeScript } from '../lib/iframe-bridge.js';
+import type { Artboard, Comment, ViewportPreset } from '../../shared/types.js';
+import { buildIframeBridgeScript, type ResolvedPinPosition } from '../lib/iframe-bridge.js';
 
 export interface ArtboardFrameProps {
   artboard: Artboard;
@@ -11,6 +11,8 @@ export interface ArtboardFrameProps {
   isVirtualized: boolean;
   isInteracting: boolean;
   isSelectedForCompare: boolean;
+  openComments: Comment[];
+  pinPositions: ResolvedPinPosition[];
   runtimeError?: string;
   registerIframe: (artboardId: string, el: HTMLIFrameElement | null) => void;
   onStartDrag: (artboard: Artboard, event: PointerEvent<HTMLDivElement>) => void;
@@ -19,6 +21,7 @@ export interface ArtboardFrameProps {
   onOpenHistory: (artboard: Artboard) => void;
   onRevertPrevious: (artboard: Artboard) => void;
   onDelete: (artboardId: string) => void;
+  onSelectPin?: (comment: Comment) => void;
 }
 
 const PRESETS: Array<{ id: ViewportPreset; label: string }> = [
@@ -34,6 +37,8 @@ export function ArtboardFrame({
   isVirtualized,
   isInteracting,
   isSelectedForCompare,
+  openComments,
+  pinPositions,
   runtimeError,
   registerIframe,
   onStartDrag,
@@ -42,7 +47,12 @@ export function ArtboardFrame({
   onOpenHistory,
   onRevertPrevious,
   onDelete,
+  onSelectPin,
 }: ArtboardFrameProps) {
+  const pinPosMap = useMemo(
+    () => new Map(pinPositions.map((p) => [p.id, p])),
+    [pinPositions],
+  );
   const srcdoc = useMemo(() => {
     if (isVirtualized) {
       return '';
@@ -182,15 +192,44 @@ export function ArtboardFrame({
           <span>Off-screen artboard (virtualized)</span>
         </div>
       ) : (
-        <iframe
-          ref={(el) => registerIframe(artboard.id, el)}
-          title={artboard.title}
-          data-artboard-id={artboard.id}
-          sandbox="allow-scripts"
-          srcDoc={srcdoc}
+        <div
+          className="relative"
           style={{ width: `${artboard.width}px`, height: `${artboard.height}px` }}
-          className={`block bg-white border-0 ${isInteracting ? 'pointer-events-none' : ''}`}
-        />
+        >
+          <iframe
+            ref={(el) => registerIframe(artboard.id, el)}
+            title={artboard.title}
+            data-artboard-id={artboard.id}
+            sandbox="allow-scripts"
+            srcDoc={srcdoc}
+            style={{ width: `${artboard.width}px`, height: `${artboard.height}px` }}
+            className={`block bg-white border-0 ${isInteracting ? 'pointer-events-none' : ''}`}
+          />
+          {openComments.length > 0 && (
+            <div className="pointer-events-none absolute inset-0 overflow-hidden">
+              {openComments.map((comment, idx) => {
+                const resolved = pinPosMap.get(comment.id);
+                const left = resolved ? resolved.left : (comment.xPct / 100) * artboard.width;
+                const top = resolved ? resolved.top : (comment.yPct / 100) * artboard.height;
+                const resolvedBy = resolved ? resolved.resolvedBy : 'fallback';
+                return (
+                  <button
+                    key={comment.id}
+                    type="button"
+                    data-testid={`comment-pin-${comment.id}`}
+                    data-resolved-by={resolvedBy}
+                    title={comment.body}
+                    onClick={() => onSelectPin?.(comment)}
+                    style={{ left: `${left}px`, top: `${top}px` }}
+                    className="pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 h-6 w-6 rounded-full bg-indigo-600 text-white text-[11px] font-bold shadow-lg ring-2 ring-white flex items-center justify-center cursor-pointer hover:bg-indigo-500"
+                  >
+                    {idx + 1}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
       )}
     </div>
   );

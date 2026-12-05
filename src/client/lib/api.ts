@@ -2,8 +2,11 @@ import type {
   Artboard,
   ArtboardVersion,
   Board,
+  Comment,
   CreateArtboardInput,
   CreateBoardInput,
+  CreateCommentInput,
+  InlineTextPatch,
   UpdateArtboardInput,
   UpdateArtboardLayoutInput,
   UpdateBoardInput,
@@ -147,6 +150,57 @@ export async function revertArtboardVersion(
     {
       method: 'POST',
       body: JSON.stringify({ versionId }),
+    },
+  );
+  return data.artboard;
+}
+
+export async function listComments(boardId: string): Promise<Comment[]> {
+  const data = await requestJson<{ comments: Comment[] }>(
+    `/api/boards/${encodeURIComponent(boardId)}/comments`,
+  );
+  return data.comments;
+}
+
+export async function createComment(
+  artboardId: string,
+  input: Omit<CreateCommentInput, 'artboardId'>,
+): Promise<Comment> {
+  const data = await requestJson<{ comment: Comment }>(
+    `/api/artboards/${encodeURIComponent(artboardId)}/comments`,
+    {
+      method: 'POST',
+      body: JSON.stringify(input),
+    },
+  );
+  return data.comment;
+}
+
+export async function resolveComment(commentId: string): Promise<Comment> {
+  const data = await requestJson<{ comment: Comment }>(
+    `/api/comments/${encodeURIComponent(commentId)}/resolve`,
+    {
+      method: 'POST',
+    },
+  );
+  return data.comment;
+}
+
+export async function deleteComment(commentId: string): Promise<void> {
+  await requestJson<{ deleted: boolean }>(`/api/comments/${encodeURIComponent(commentId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function applyInlineTextPatch(
+  artboardId: string,
+  patch: InlineTextPatch,
+): Promise<Artboard> {
+  const data = await requestJson<{ artboard: Artboard }>(
+    `/api/artboards/${encodeURIComponent(artboardId)}/inline-text-patch`,
+    {
+      method: 'POST',
+      body: JSON.stringify(patch),
     },
   );
   return data.artboard;

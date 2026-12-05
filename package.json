@@ -16,7 +16,8 @@
     "test:server": "vitest run tests/server",
     "test:mcp": "vitest run tests/mcp",
     "test:html": "vitest run tests/html",
-    "test:e2e:canvas": "playwright test tests/e2e/canvas.spec.ts"
+    "test:e2e:canvas": "playwright test tests/e2e/canvas.spec.ts",
+    "test:e2e:feedback": "playwright test tests/e2e/feedback.spec.ts"
   },
   "dependencies": {
     "@hono/node-server": "^1.13.0",
