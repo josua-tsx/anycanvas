@@ -1,4 +1,7 @@
 export const MAX_ARTBOARD_HTML_BYTES = 512 * 1024;
+export const MAX_DESIGN_MD_BYTES = 256 * 1024;
+export const DEFAULT_PORT = 4321;
+export const DEFAULT_HOST = '127.0.0.1';
 export const AUTO_STAGGER_GAP_PX = 64;
 export const DEFAULT_ARTBOARD_HEIGHT = 800;
 
@@ -81,6 +84,11 @@ export interface StoreChangeEvent {
   boardId: string;
   entityId: string;
   timestamp: string;
+}
+
+export interface StoreWsMessage {
+  type: 'store:event';
+  event: StoreChangeEvent;
 }
 
 export type StoreErrorCode = 'VALIDATION_ERROR' | 'NOT_FOUND' | 'PAYLOAD_TOO_LARGE';

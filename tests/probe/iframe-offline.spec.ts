@@ -175,4 +175,22 @@ test('/vendor/* security contract allows opaque iframes and blocks bad Host/meth
     },
   });
   expect(badMethodRes.statusCode).toBe(405);
+
+  const protoRes = await sendRawRequest(server.port, {
+    method: 'GET',
+    path: '/vendor/constructor',
+    headers: {
+      Host: `127.0.0.1:${server.port}`,
+    },
+  });
+  expect(protoRes.statusCode).toBe(404);
+
+  const nestedBadHostRes = await sendRawRequest(server.port, {
+    method: 'GET',
+    path: '/vendor/a/b',
+    headers: {
+      Host: 'evil.example',
+    },
+  });
+  expect(nestedBadHostRes.statusCode).toBe(403);
 });

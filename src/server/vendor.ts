@@ -1,15 +1,16 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { Hono } from 'hono';
+import { isAllowedLocalhostHost } from './security.js';
 
-const LOCALHOST_HOST_RE = /^(127\.0\.0\.1|localhost|\[::1\])(:\d{1,5})?$/i;
+export { isAllowedLocalhostHost };
 
-const VENDOR_ASSETS: Record<string, string> = {
-  'tailwindcss-browser.js': 'node_modules/@tailwindcss/browser/dist/index.global.js',
-  'lucide.min.js': 'node_modules/lucide/dist/umd/lucide.min.js',
-};
+const VENDOR_ASSETS = new Map<string, string>([
+  ['tailwindcss-browser.js', 'node_modules/@tailwindcss/browser/dist/index.global.js'],
+  ['lucide.min.js', 'node_modules/lucide/dist/umd/lucide.min.js'],
+]);
 
-const assetCache = new Map<string, Buffer>();
+const assetCache = new Map<string, Uint8Array<ArrayBuffer>>();
 
 function findProjectRoot(startDir: string): string {
   let current = resolve(startDir);
@@ -27,8 +28,8 @@ function findProjectRoot(startDir: string): string {
 
 const PROJECT_ROOT = findProjectRoot(import.meta.dirname);
 
-function loadVendorAsset(filename: string): Buffer | null {
-  const relativePath = VENDOR_ASSETS[filename];
+function loadVendorAsset(filename: string): Uint8Array<ArrayBuffer> | null {
+  const relativePath = VENDOR_ASSETS.get(filename);
   if (!relativePath) {
     return null;
   }
@@ -37,28 +38,9 @@ function loadVendorAsset(filename: string): Buffer | null {
     return cached;
   }
   const fullPath = join(PROJECT_ROOT, relativePath);
-  const content = readFileSync(fullPath);
+  const content = new Uint8Array(readFileSync(fullPath));
   assetCache.set(filename, content);
   return content;
-}
-
-/**
- * Validates that an HTTP Host header names localhost (127.0.0.1, localhost, or [::1])
- * with an optional numeric TCP port.
- */
-export function isAllowedLocalhostHost(hostHeader: string | undefined): boolean {
-  if (!hostHeader) {
-    return false;
-  }
-  const match = LOCALHOST_HOST_RE.exec(hostHeader.trim());
-  if (!match) {
-    return false;
-  }
-  if (match[2]) {
-    const port = Number(match[2].slice(1));
-    return Number.isInteger(port) && port >= 1 && port <= 65535;
-  }
-  return true;
 }
 
 /**
@@ -69,7 +51,7 @@ export function isAllowedLocalhostHost(hostHeader: string | undefined): boolean 
 export function createVendorRoutes(): Hono {
   const vendor = new Hono();
 
-  vendor.all('/:filename', (c) => {
+  vendor.use('*', async (c, next) => {
     if (!isAllowedLocalhostHost(c.req.header('host'))) {
       return c.text('Forbidden: non-localhost Host', 403);
     }
@@ -79,6 +61,10 @@ export function createVendorRoutes(): Hono {
       return c.text('Method Not Allowed', 405, { Allow: 'GET, HEAD' });
     }
 
+    await next();
+  });
+
+  vendor.get('/:filename', (c) => {
     const filename = c.req.param('filename');
     const content = loadVendorAsset(filename);
     if (!content) {
@@ -93,7 +79,7 @@ export function createVendorRoutes(): Hono {
       'Cache-Control': 'public, max-age=3600',
     };
 
-    return new Response(method === 'HEAD' ? null : new Uint8Array(content), {
+    return new Response(content, {
       status: 200,
       headers,
     });

@@ -1,0 +1,331 @@
+import { Hono, type Context } from 'hono';
+import type { ContentfulStatusCode } from 'hono/utils/http-status';
+import {
+  StoreError,
+  type CommentStatus,
+  type CreateArtboardInput,
+  type CreateBoardInput,
+  type CreateCommentInput,
+  type UpdateArtboardInput,
+  type UpdateArtboardLayoutInput,
+  type UpdateBoardInput,
+} from '../shared/types.js';
+import type { CanvasStore } from './store/canvas-store.js';
+import { DesignMdFileError, readValidatedDesignMdFile } from './design-md-file.js';
+
+class InvalidJsonError extends Error {
+  readonly code = 'INVALID_JSON';
+  constructor() {
+    super('Request body must be valid JSON');
+    this.name = 'InvalidJsonError';
+  }
+}
+
+async function readJsonBody<T extends Record<string, unknown>>(
+  c: Context,
+  allowEmpty = false,
+): Promise<T> {
+  const raw = await c.req.text();
+  if (raw.trim().length === 0) {
+    if (allowEmpty) {
+      return {} as T;
+    }
+    throw new InvalidJsonError();
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new InvalidJsonError();
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new InvalidJsonError();
+  }
+  return parsed as T;
+}
+
+function storeErrorStatus(code: StoreError['code']): ContentfulStatusCode {
+  switch (code) {
+    case 'VALIDATION_ERROR':
+      return 400;
+    case 'NOT_FOUND':
+      return 404;
+    case 'PAYLOAD_TOO_LARGE':
+      return 413;
+  }
+}
+
+function handleError(c: Context, err: unknown): Response {
+  if (err instanceof InvalidJsonError) {
+    return c.json({ error: err.message, code: err.code }, 400);
+  }
+  if (err instanceof StoreError) {
+    return c.json({ error: err.message, code: err.code }, storeErrorStatus(err.code));
+  }
+  if (err instanceof DesignMdFileError) {
+    return c.json({ error: err.message, code: err.code }, err.status as ContentfulStatusCode);
+  }
+  const message = err instanceof Error ? err.message : 'Internal Server Error';
+  return c.json({ error: message, code: 'INTERNAL_ERROR' }, 500);
+}
+
+/**
+ * Mounts local browser REST API routes under `/api/*`.
+ */
+export function mountApiRoutes(
+  app: Hono,
+  store: CanvasStore,
+  getPort: () => number,
+): void {
+  app.get('/api/health', (c) => {
+    return c.json({ status: 'ok', port: getPort() });
+  });
+
+  app.get('/api/boards', async (c) => {
+    try {
+      const boards = await store.listBoards();
+      return c.json({ boards });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.post('/api/boards', async (c) => {
+    try {
+      const body = await readJsonBody<Record<string, unknown>>(c);
+      const board = await store.createBoard(body as unknown as CreateBoardInput);
+      return c.json({ board }, 201);
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.get('/api/boards/:boardId', async (c) => {
+    try {
+      const board = await store.getBoard(c.req.param('boardId'));
+      if (!board) {
+        throw new StoreError('NOT_FOUND', `Board not found: ${c.req.param('boardId')}`);
+      }
+      return c.json({ board });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.patch('/api/boards/:boardId', async (c) => {
+    try {
+      const body = await readJsonBody<Record<string, unknown>>(c);
+      const board = await store.updateBoard(
+        c.req.param('boardId'),
+        body as unknown as UpdateBoardInput,
+      );
+      return c.json({ board });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.delete('/api/boards/:boardId', async (c) => {
+    try {
+      await store.deleteBoard(c.req.param('boardId'));
+      return c.json({ deleted: true });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.post('/api/boards/:boardId/design-md/refresh', async (c) => {
+    try {
+      const boardId = c.req.param('boardId');
+      const board = await store.getBoard(boardId);
+      if (!board) {
+        throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
+      }
+
+      const body = await readJsonBody<{ path?: unknown }>(c, true);
+      let targetPath: string | null;
+      if (body.path !== undefined) {
+        if (typeof body.path !== 'string') {
+          throw new DesignMdFileError('INVALID_PATH', 'DESIGN.md path must be a string');
+        }
+        targetPath = body.path;
+      } else {
+        targetPath = board.linkedDesignMdPath;
+      }
+
+      if (targetPath === null) {
+        throw new DesignMdFileError(
+          'INVALID_PATH',
+          'Board has no linked DESIGN.md path and no path was provided',
+        );
+      }
+
+      const designMd = await readValidatedDesignMdFile(targetPath);
+      const updated = await store.updateBoard(boardId, {
+        designMd,
+        linkedDesignMdPath: targetPath.trim(),
+      });
+      return c.json({ board: updated });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.get('/api/boards/:boardId/artboards', async (c) => {
+    try {
+      const boardId = c.req.param('boardId');
+      const board = await store.getBoard(boardId);
+      if (!board) {
+        throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
+      }
+      const artboards = await store.listArtboards(boardId);
+      return c.json({ artboards });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.post('/api/boards/:boardId/artboards', async (c) => {
+    try {
+      const boardId = c.req.param('boardId');
+      const body = await readJsonBody<Record<string, unknown>>(c);
+      const artboard = await store.createArtboard({
+        ...(body as unknown as Omit<CreateArtboardInput, 'boardId'>),
+        boardId,
+      });
+      return c.json({ artboard }, 201);
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.get('/api/artboards/:artboardId', async (c) => {
+    try {
+      const artboard = await store.getArtboard(c.req.param('artboardId'));
+      if (!artboard) {
+        throw new StoreError('NOT_FOUND', `Artboard not found: ${c.req.param('artboardId')}`);
+      }
+      return c.json({ artboard });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.patch('/api/artboards/:artboardId', async (c) => {
+    try {
+      const body = await readJsonBody<Record<string, unknown>>(c);
+      const artboard = await store.updateArtboard(
+        c.req.param('artboardId'),
+        body as unknown as UpdateArtboardInput,
+      );
+      return c.json({ artboard });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.patch('/api/artboards/:artboardId/layout', async (c) => {
+    try {
+      const body = await readJsonBody<Record<string, unknown>>(c);
+      const artboard = await store.updateArtboardLayout(
+        c.req.param('artboardId'),
+        body as unknown as UpdateArtboardLayoutInput,
+      );
+      return c.json({ artboard });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.delete('/api/artboards/:artboardId', async (c) => {
+    try {
+      await store.deleteArtboard(c.req.param('artboardId'));
+      return c.json({ deleted: true });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.get('/api/artboards/:artboardId/versions', async (c) => {
+    try {
+      const artboardId = c.req.param('artboardId');
+      const artboard = await store.getArtboard(artboardId);
+      if (!artboard) {
+        throw new StoreError('NOT_FOUND', `Artboard not found: ${artboardId}`);
+      }
+      const versions = await store.listArtboardVersions(artboardId);
+      return c.json({ versions });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.post('/api/artboards/:artboardId/revert', async (c) => {
+    try {
+      const artboardId = c.req.param('artboardId');
+      const body = await readJsonBody<{ versionId?: unknown }>(c);
+      if (typeof body.versionId !== 'string' || body.versionId.trim().length === 0) {
+        throw new StoreError('VALIDATION_ERROR', 'versionId must be a non-empty string');
+      }
+      const artboard = await store.revertArtboardVersion(artboardId, body.versionId);
+      return c.json({ artboard });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.get('/api/boards/:boardId/comments', async (c) => {
+    try {
+      const boardId = c.req.param('boardId');
+      const board = await store.getBoard(boardId);
+      if (!board) {
+        throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
+      }
+      const artboardId = c.req.query('artboardId');
+      const statusParam = c.req.query('status');
+      let status: CommentStatus | undefined;
+      if (statusParam !== undefined) {
+        if (statusParam !== 'open' && statusParam !== 'resolved') {
+          throw new StoreError('VALIDATION_ERROR', `Invalid comment status: ${statusParam}`);
+        }
+        status = statusParam;
+      }
+      const comments = await store.listComments(boardId, { artboardId, status });
+      return c.json({ comments });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.post('/api/artboards/:artboardId/comments', async (c) => {
+    try {
+      const artboardId = c.req.param('artboardId');
+      const body = await readJsonBody<Record<string, unknown>>(c);
+      const comment = await store.createComment({
+        ...(body as unknown as Omit<CreateCommentInput, 'artboardId'>),
+        artboardId,
+      });
+      return c.json({ comment }, 201);
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.post('/api/comments/:commentId/resolve', async (c) => {
+    try {
+      const comment = await store.resolveComment(c.req.param('commentId'));
+      return c.json({ comment });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.delete('/api/comments/:commentId', async (c) => {
+    try {
+      await store.deleteComment(c.req.param('commentId'));
+      return c.json({ deleted: true });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+}

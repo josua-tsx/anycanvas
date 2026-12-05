@@ -223,12 +223,13 @@ export class SqliteCanvasStore implements CanvasStore {
   constructor(dbPath: string) {
     mkdirSync(dirname(dbPath), { recursive: true });
     this.db = new DatabaseSync(dbPath);
-    this.db.exec(`
-      PRAGMA journal_mode = WAL;
-      PRAGMA foreign_keys = ON;
-      PRAGMA busy_timeout = 5000;
+    try {
+      this.db.exec(`
+        PRAGMA busy_timeout = 5000;
+        PRAGMA journal_mode = WAL;
+        PRAGMA foreign_keys = ON;
 
-      CREATE TABLE IF NOT EXISTS boards (
+        CREATE TABLE IF NOT EXISTS boards (
         id TEXT PRIMARY KEY,
         name TEXT NOT NULL,
         design_md TEXT NOT NULL,
@@ -281,7 +282,11 @@ export class SqliteCanvasStore implements CanvasStore {
         created_at TEXT NOT NULL,
         resolved_at TEXT
       );
-    `);
+      `);
+    } catch (err) {
+      this.db.close();
+      throw err;
+    }
   }
 
   private withTransaction<T>(fn: () => T): T {
@@ -308,7 +313,11 @@ export class SqliteCanvasStore implements CanvasStore {
   ): void {
     const event: StoreChangeEvent = { type, boardId, entityId, timestamp };
     for (const listener of this.listeners) {
-      listener(event);
+      try {
+        listener(event);
+      } catch {
+        // Isolate subscriber failures so committed writes still return and other listeners fire.
+      }
     }
   }
 

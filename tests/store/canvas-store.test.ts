@@ -149,6 +149,15 @@ describe('SqliteCanvasStore contract', () => {
     expect(moved.width).toBe(VIEWPORT_WIDTHS.tablet);
     expect(moved.currentVersionId).toBe(first.currentVersionId);
     expect(await store.listArtboardVersions(first.id)).toHaveLength(1);
+
+    // Preset-only update should resize width automatically without creating a version.
+    const presetResized = await store.updateArtboardLayout(first.id, {
+      viewportPreset: 'mobile',
+    });
+    expect(presetResized.viewportPreset).toBe('mobile');
+    expect(presetResized.width).toBe(VIEWPORT_WIDTHS.mobile);
+    expect(presetResized.currentVersionId).toBe(first.currentVersionId);
+    expect(await store.listArtboardVersions(first.id)).toHaveLength(1);
   });
 
   it('tracks immutable versions and supports 1-click revert without overwriting history (FR-12)', async () => {
@@ -206,6 +215,11 @@ describe('SqliteCanvasStore contract', () => {
     expect(v3List[2]?.versionNumber).toBe(3);
     expect(v3List[2]?.html).toBe('<div>Version 1</div>');
 
+    const fetchedVersion = await store.getArtboardVersion(created.currentVersionId);
+    expect(fetchedVersion?.id).toBe(created.currentVersionId);
+    expect(fetchedVersion?.html).toBe('<div>Version 1</div>');
+    expect(await store.getArtboardVersion('missing-version')).toBeNull();
+
     await expectStoreError(store.revertArtboardVersion(created.id, 'unknown-version'), 'NOT_FOUND');
     await expectStoreError(
       store.revertArtboardVersion(created.id, otherArtboard.currentVersionId),
@@ -217,18 +231,24 @@ describe('SqliteCanvasStore contract', () => {
     const boardA = await store.createBoard({ name: 'Board A' });
     const boardB = await store.createBoard({ name: 'Board B' });
 
+    const events: StoreChangeEvent[] = [];
+    const unsubscribe = store.subscribe((event) => events.push(event));
+
     const first = await store.createArtboard({
       boardId: boardA.id,
       idempotencyKey: 'hero-screen',
       title: 'Hero',
       html: '<div>First</div>',
     });
+    const eventCountAfterCreate = events.length;
     const retry = await store.createArtboard({
       boardId: boardA.id,
       idempotencyKey: 'hero-screen',
       title: 'Hero Retry With Different Payload',
       html: '<div>Should Not Overwrite</div>',
     });
+    expect(events).toHaveLength(eventCountAfterCreate);
+    unsubscribe();
 
     expect(retry.id).toBe(first.id);
     expect(retry.title).toBe('Hero');
@@ -312,6 +332,7 @@ describe('SqliteCanvasStore contract', () => {
       'NOT_FOUND',
     );
     await expectStoreError(store.resolveComment('missing-comment'), 'NOT_FOUND');
+    await expectStoreError(store.deleteComment('missing-comment'), 'NOT_FOUND');
 
     await store.deleteComment(c2.id);
     expect(await store.listComments(board.id)).toHaveLength(1);
@@ -399,6 +420,19 @@ describe('SqliteCanvasStore contract', () => {
     unsubscribe();
     await store.resolveComment(comment.id);
     expect(events).toHaveLength(4);
+
+    // Throwing subscriber must not fail committed writes or prevent subsequent listeners from running.
+    const secondaryEvents: StoreChangeEvent[] = [];
+    const unsubThrow = store.subscribe(() => {
+      throw new Error('subscriber failure');
+    });
+    const unsubSecondary = store.subscribe((e) => secondaryEvents.push(e));
+    const resilientBoard = await store.createBoard({ name: 'Resilient Event Board' });
+    expect(resilientBoard.name).toBe('Resilient Event Board');
+    expect(secondaryEvents).toHaveLength(1);
+    expect(secondaryEvents[0]?.entityId).toBe(resilientBoard.id);
+    unsubThrow();
+    unsubSecondary();
 
     store.close();
     store = new SqliteCanvasStore(dbPath);
