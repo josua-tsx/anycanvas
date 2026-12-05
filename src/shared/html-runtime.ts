@@ -196,7 +196,7 @@ export function buildArtboardSrcdoc(options: BuildArtboardSrcdocOptions): string
   return `<!DOCTYPE html>
 <html${htmlAttrs}>
 <head>
-  <meta charset="UTF-8" />
+  <meta charset="UTF-8" />${bridgeTag}
   ${headMetaAndLinks.join('\n  ')}
   <script src="${escapeAttr(baseUrl)}/vendor/tailwindcss-browser.js"></script>
   <script src="${escapeAttr(baseUrl)}/vendor/lucide.min.js"></script>
@@ -211,7 +211,7 @@ ${escapeCssForStyleTag(artboardTokensCss)}
 </head>
 <body${bodyAttrs}>
 ${bodyInnerHtml}
-  <script>${lucideInitScript}</script>${bridgeTag}
+  <script>${lucideInitScript}</script>
 </body>
 </html>`;
 }

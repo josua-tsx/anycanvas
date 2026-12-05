@@ -1,7 +1,8 @@
 import { getRequestListener } from '@hono/node-server';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, extname, join, resolve, sep } from 'node:path';
 import { Hono } from 'hono';
 import { DEFAULT_HOST, DEFAULT_PORT } from '../shared/types.js';
 import { mountApiRoutes } from './routes.js';
@@ -60,9 +61,95 @@ export interface CreateCanvasAppOptions {
   mountMcp?: (app: Hono) => void;
 }
 
+const STATIC_MIME_TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+};
+
+function findClientDistDir(): string {
+  let current = resolve(import.meta.dirname);
+  while (true) {
+    if (existsSync(join(current, 'package.json'))) {
+      return join(current, 'dist', 'client');
+    }
+    const parent = dirname(current);
+    if (parent === current) {
+      return join(process.cwd(), 'dist', 'client');
+    }
+    current = parent;
+  }
+}
+
+function mountStaticClientRoutes(app: Hono): void {
+  const clientDir = resolve(findClientDistDir());
+  const clientDirPrefix = clientDir.endsWith(sep) ? clientDir : `${clientDir}${sep}`;
+
+  app.get('*', (c, next) => {
+    const reqPath = c.req.path;
+    if (
+      reqPath === '/api' ||
+      reqPath.startsWith('/api/') ||
+      reqPath === '/mcp' ||
+      reqPath.startsWith('/mcp/') ||
+      reqPath === '/vendor' ||
+      reqPath.startsWith('/vendor/') ||
+      reqPath === '/ws'
+    ) {
+      return next();
+    }
+
+    if (!existsSync(clientDir)) {
+      return next();
+    }
+
+    const rel = reqPath === '/' ? 'index.html' : reqPath.replace(/^\/+/, '');
+    const candidate = resolve(clientDir, rel);
+    let targetFile: string | null = null;
+
+    if (candidate.startsWith(clientDirPrefix) && existsSync(candidate)) {
+      try {
+        if (statSync(candidate).isFile()) {
+          targetFile = candidate;
+        }
+      } catch {
+        targetFile = null;
+      }
+    }
+
+    if (!targetFile) {
+      const indexFile = join(clientDir, 'index.html');
+      if (existsSync(indexFile)) {
+        targetFile = indexFile;
+      }
+    }
+
+    if (!targetFile) {
+      return next();
+    }
+
+    const content = readFileSync(targetFile);
+    const mime = STATIC_MIME_TYPES[extname(targetFile).toLowerCase()] ?? 'application/octet-stream';
+    return new Response(new Uint8Array(content), {
+      status: 200,
+      headers: {
+        'Content-Type': mime,
+        'Content-Length': String(content.byteLength),
+        'X-Content-Type-Options': 'nosniff',
+      },
+    });
+  });
+}
+
 /**
  * Builds the Hono application with route-aware localhost security middleware,
- * `/vendor/*` CORS assets, `/api/*` REST routes, and optional `/mcp` routes.
+ * `/vendor/*` CORS assets, `/api/*` REST routes, optional `/mcp` routes, and SPA static fallback.
  */
 export function createCanvasApp(options: CreateCanvasAppOptions): Hono {
   const app = new Hono();
@@ -74,6 +161,7 @@ export function createCanvasApp(options: CreateCanvasAppOptions): Hono {
   } else {
     mountMcpRoutes(app, options.store);
   }
+  mountStaticClientRoutes(app);
   return app;
 }
 
