@@ -117,10 +117,11 @@ test('Live Tweak Panel slider updates < 50ms without iframe reload and saves to 
     () => (window as unknown as { __bootMarker: string }).__bootMarker,
   );
 
-  // Open Tweak Panel
+  // Open Tweak Panel and ensure Primary Card (art1) is selected
   await page.getByRole('button', { name: 'Tweaks' }).click();
   const tweakPanel = page.getByTestId('tweak-panel');
   await expect(tweakPanel).toBeVisible();
+  await tweakPanel.getByLabel('Target Artboard').selectOption(art1.id);
   await expect(tweakPanel.getByTestId('tweak-token---brand')).toBeVisible();
   await expect(tweakPanel.getByTestId('tweak-token---radius')).toBeVisible();
   await expect(tweakPanel.getByTestId('tweak-token---font-scale')).toBeVisible();

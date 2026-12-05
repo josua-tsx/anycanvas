@@ -3,10 +3,12 @@ import {
   Check,
   ClipboardCopy,
   Columns2,
+  Download,
   FileText,
   MessageSquare,
   Minus,
   MousePointer2,
+  Plug,
   Plus,
   RotateCcw,
   SlidersHorizontal,
@@ -26,6 +28,7 @@ import type { Artboard, ArtboardVersion, Board, Comment, ViewportPreset } from '
 import { ArtboardFrame } from './components/ArtboardFrame.js';
 import { CommentsPanel, type PendingCommentPick } from './components/CommentsPanel.js';
 import { CompareModal } from './components/CompareModal.js';
+import { ConnectAgentDrawer } from './components/ConnectAgentDrawer.js';
 import { DesignSystemPanel } from './components/DesignSystemPanel.js';
 import { Sidebar } from './components/Sidebar.js';
 import { TweakPanel } from './components/TweakPanel.js';
@@ -54,7 +57,7 @@ export function App() {
 
   const [toolMode, setToolMode] = useState<ToolMode>('select');
   const [rightDrawer, setRightDrawer] = useState<
-    'design-system' | 'history' | 'tweaks' | 'comments' | null
+    'design-system' | 'history' | 'tweaks' | 'comments' | 'connect-agent' | null
   >(null);
   const [tweakArtboardId, setTweakArtboardId] = useState<string | null>(null);
   const [pendingCommentPick, setPendingCommentPick] = useState<PendingCommentPick | null>(null);
@@ -843,8 +846,32 @@ export function App() {
                   <FileText className="w-3.5 h-3.5" />
                   Design System
                 </button>
+
+                <a
+                  href={`/api/boards/${encodeURIComponent(activeBoard.id)}/handoff.zip`}
+                  download
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800 hover:bg-slate-700 px-2.5 py-1.5 text-xs font-medium text-slate-100 cursor-pointer shrink-0"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Export Handoff
+                </a>
               </>
             )}
+
+            <button
+              type="button"
+              onClick={() =>
+                setRightDrawer((curr) => (curr === 'connect-agent' ? null : 'connect-agent'))
+              }
+              className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium cursor-pointer shrink-0 ${
+                rightDrawer === 'connect-agent'
+                  ? 'border-indigo-500 bg-indigo-600/20 text-indigo-200'
+                  : 'border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-100'
+              }`}
+            >
+              <Plug className="w-3.5 h-3.5" />
+              Connect Agent
+            </button>
           </div>
         </header>
 
@@ -1007,6 +1034,13 @@ export function App() {
                 await api.deleteComment(commentId);
                 setComments((prev) => prev.filter((c) => c.id !== commentId));
               }}
+              onClose={() => setRightDrawer(null)}
+            />
+          )}
+
+          {rightDrawer === 'connect-agent' && (
+            <ConnectAgentDrawer
+              serverOrigin={vendorBaseUrl}
               onClose={() => setRightDrawer(null)}
             />
           )}

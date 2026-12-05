@@ -184,4 +184,4 @@ None.
 - [x] **Slice 4** `[tdd]` — FR-6, FR-9, FR-10, FR-13 (`pnpm typecheck && pnpm test:html`)
 - [x] **Slice 5** `[normal]` — FR-1..FR-7, FR-12, NFR-Sec-Iframe, NFR-Error-Recovery, NFR-Perf-Virt, NFR-Offline (`pnpm typecheck && pnpm build && pnpm test:e2e:canvas`)
 - [x] **Slice 6** `[normal]` — FR-8..FR-11, NFR-Perf-Slider (`pnpm typecheck && pnpm build && pnpm test:e2e:feedback`)
-- [ ] **Slice 7** `[normal]` — FR-13, FR-16 (`pnpm typecheck && pnpm build && pnpm test:all`)
+- [x] **Slice 7** `[normal]` — FR-13, FR-16 (`pnpm typecheck && pnpm build && pnpm test:all`)

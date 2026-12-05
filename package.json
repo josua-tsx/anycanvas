@@ -17,7 +17,9 @@
     "test:mcp": "vitest run tests/mcp",
     "test:html": "vitest run tests/html",
     "test:e2e:canvas": "playwright test tests/e2e/canvas.spec.ts",
-    "test:e2e:feedback": "playwright test tests/e2e/feedback.spec.ts"
+    "test:e2e:feedback": "playwright test tests/e2e/feedback.spec.ts",
+    "test:e2e:handoff": "playwright test tests/e2e/onboarding-handoff.spec.ts",
+    "test:all": "pnpm test:probe && pnpm test:store && pnpm test:server && pnpm test:mcp && pnpm test:html && pnpm test:e2e:canvas && pnpm test:e2e:feedback && pnpm test:e2e:handoff"
   },
   "dependencies": {
     "@hono/node-server": "^1.13.0",
