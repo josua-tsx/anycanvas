@@ -1,0 +1,30 @@
+{
+  "name": "open-canvas",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test:probe": "playwright test tests/probe",
+    "test:store": "vitest run tests/store",
+    "test:server": "vitest run tests/server",
+    "test:mcp": "vitest run tests/mcp",
+    "test:html": "vitest run tests/html"
+  },
+  "dependencies": {
+    "@hono/node-server": "^1.13.0",
+    "@tailwindcss/browser": "^4.0.0",
+    "hono": "^4.6.0",
+    "lucide": "^0.460.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.49.0",
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0",
+    "vitest": "^2.1.0"
+  }
+}

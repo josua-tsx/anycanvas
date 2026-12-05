@@ -1,0 +1,50 @@
+import type {
+  Artboard,
+  ArtboardVersion,
+  Board,
+  Comment,
+  CommentStatus,
+  CreateArtboardInput,
+  CreateBoardInput,
+  CreateCommentInput,
+  StoreChangeEvent,
+  UpdateArtboardInput,
+  UpdateArtboardLayoutInput,
+  UpdateBoardInput,
+} from '../../shared/types.js';
+
+export interface ListCommentsOptions {
+  artboardId?: string;
+  status?: CommentStatus;
+}
+
+/**
+ * Convex-shaped persistence boundary for Open Canvas.
+ * All durable state reads, atomic writes, and change subscriptions flow through this contract.
+ */
+export interface CanvasStore {
+  listBoards(): Promise<Board[]>;
+  getBoard(boardId: string): Promise<Board | null>;
+  createBoard(input: CreateBoardInput): Promise<Board>;
+  updateBoard(boardId: string, input: UpdateBoardInput): Promise<Board>;
+  deleteBoard(boardId: string): Promise<void>;
+
+  listArtboards(boardId: string): Promise<Artboard[]>;
+  getArtboard(artboardId: string): Promise<Artboard | null>;
+  createArtboard(input: CreateArtboardInput): Promise<Artboard>;
+  updateArtboard(artboardId: string, input: UpdateArtboardInput): Promise<Artboard>;
+  updateArtboardLayout(artboardId: string, input: UpdateArtboardLayoutInput): Promise<Artboard>;
+  deleteArtboard(artboardId: string): Promise<void>;
+
+  listArtboardVersions(artboardId: string): Promise<ArtboardVersion[]>;
+  getArtboardVersion(versionId: string): Promise<ArtboardVersion | null>;
+  revertArtboardVersion(artboardId: string, versionId: string): Promise<Artboard>;
+
+  listComments(boardId: string, options?: ListCommentsOptions): Promise<Comment[]>;
+  createComment(input: CreateCommentInput): Promise<Comment>;
+  resolveComment(commentId: string): Promise<Comment>;
+  deleteComment(commentId: string): Promise<void>;
+
+  subscribe(listener: (event: StoreChangeEvent) => void): () => void;
+  close(): void;
+}

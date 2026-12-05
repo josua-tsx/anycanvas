@@ -1,0 +1,415 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+const require = createRequire(import.meta.url);
+const { DatabaseSync } = require('node:sqlite') as typeof import('node:sqlite');
+import {
+  AUTO_STAGGER_GAP_PX,
+  MAX_ARTBOARD_HTML_BYTES,
+  StoreError,
+  VIEWPORT_WIDTHS,
+  type StoreChangeEvent,
+  type ViewportPreset,
+} from '../../src/shared/types.js';
+import { SqliteCanvasStore } from '../../src/server/store/sqlite-canvas-store.js';
+
+let tempDir = '';
+let dbPath = '';
+let store: SqliteCanvasStore;
+
+beforeEach(() => {
+  tempDir = mkdtempSync(join(tmpdir(), 'open-canvas-store-'));
+  dbPath = join(tempDir, 'canvas.db');
+  store = new SqliteCanvasStore(dbPath);
+});
+
+afterEach(() => {
+  store.close();
+  rmSync(tempDir, { recursive: true, force: true });
+});
+
+async function expectStoreError(promise: Promise<unknown>, code: StoreError['code']): Promise<void> {
+  try {
+    await promise;
+    expect.fail(`Expected StoreError(${code}) but promise resolved`);
+  } catch (err) {
+    expect(err).toBeInstanceOf(StoreError);
+    expect((err as StoreError).code).toBe(code);
+  }
+}
+
+describe('SqliteCanvasStore contract', () => {
+  it('supports Board CRUD, design system updates, validation, and atomic cascade deletes (FR-1, FR-2)', async () => {
+    const board = await store.createBoard({
+      name: 'Landing Exploration',
+      designMd: '# Tokens\nPrimary indigo',
+      tokensCss: ':root { --brand: #4f46e5; }',
+      linkedDesignMdPath: '/tmp/repo/DESIGN.md',
+    });
+
+    expect(board.name).toBe('Landing Exploration');
+    expect(board.designMd).toBe('# Tokens\nPrimary indigo');
+    expect(board.tokensCss).toBe(':root { --brand: #4f46e5; }');
+    expect(board.linkedDesignMdPath).toBe('/tmp/repo/DESIGN.md');
+
+    const boards = await store.listBoards();
+    expect(boards).toHaveLength(1);
+    expect(boards[0]?.id).toBe(board.id);
+
+    const updated = await store.updateBoard(board.id, {
+      name: 'Pricing Exploration',
+      tokensCss: ':root { --brand: #0ea5e9; }',
+      linkedDesignMdPath: null,
+    });
+    expect(updated.name).toBe('Pricing Exploration');
+    expect(updated.tokensCss).toBe(':root { --brand: #0ea5e9; }');
+    expect(updated.linkedDesignMdPath).toBeNull();
+
+    await expectStoreError(store.createBoard({ name: '   ' }), 'VALIDATION_ERROR');
+    await expectStoreError(store.updateBoard(board.id, { name: '' }), 'VALIDATION_ERROR');
+    await expectStoreError(store.updateBoard('missing-board', { name: 'X' }), 'NOT_FOUND');
+    await expectStoreError(store.deleteBoard('missing-board'), 'NOT_FOUND');
+
+    const artboard = await store.createArtboard({
+      boardId: board.id,
+      title: 'Hero',
+      html: '<div>Hero</div>',
+    });
+    await store.createComment({
+      artboardId: artboard.id,
+      selector: 'div',
+      elementSnippet: 'Hero',
+      xPct: 10,
+      yPct: 20,
+      body: 'Make bigger',
+    });
+
+    await store.deleteBoard(board.id);
+    expect(await store.getBoard(board.id)).toBeNull();
+    expect(await store.listArtboards(board.id)).toEqual([]);
+    expect(await store.listArtboardVersions(artboard.id)).toEqual([]);
+    expect(await store.listComments(board.id)).toEqual([]);
+  });
+
+  it('auto-staggers new artboards by 64px and updates layout without creating versions (FR-4)', async () => {
+    const board = await store.createBoard({ name: 'Layout Board' });
+
+    const first = await store.createArtboard({
+      boardId: board.id,
+      title: 'Desktop 1',
+      html: '<div>1</div>',
+    });
+    expect(first.x).toBe(0);
+    expect(first.y).toBe(0);
+    expect(first.viewportPreset).toBe('desktop');
+    expect(first.width).toBe(VIEWPORT_WIDTHS.desktop);
+
+    const second = await store.createArtboard({
+      boardId: board.id,
+      title: 'Mobile 2',
+      html: '<div>2</div>',
+      viewportPreset: 'mobile',
+    });
+    expect(second.x).toBe(VIEWPORT_WIDTHS.desktop + AUTO_STAGGER_GAP_PX);
+    expect(second.y).toBe(0);
+    expect(second.width).toBe(VIEWPORT_WIDTHS.mobile);
+
+    const third = await store.createArtboard({
+      boardId: board.id,
+      title: 'Tablet 3',
+      html: '<div>3</div>',
+      viewportPreset: 'tablet',
+    });
+    expect(third.x).toBe(
+      VIEWPORT_WIDTHS.desktop + AUTO_STAGGER_GAP_PX + VIEWPORT_WIDTHS.mobile + AUTO_STAGGER_GAP_PX,
+    );
+
+    const explicit = await store.createArtboard({
+      boardId: board.id,
+      title: 'Pinned',
+      html: '<div>4</div>',
+      x: 50,
+      y: 900,
+    });
+    expect(explicit.x).toBe(50);
+    expect(explicit.y).toBe(900);
+
+    const moved = await store.updateArtboardLayout(first.id, {
+      x: 120,
+      y: 240,
+      viewportPreset: 'tablet',
+      width: VIEWPORT_WIDTHS.tablet,
+    });
+    expect(moved.x).toBe(120);
+    expect(moved.y).toBe(240);
+    expect(moved.viewportPreset).toBe('tablet');
+    expect(moved.width).toBe(VIEWPORT_WIDTHS.tablet);
+    expect(moved.currentVersionId).toBe(first.currentVersionId);
+    expect(await store.listArtboardVersions(first.id)).toHaveLength(1);
+  });
+
+  it('tracks immutable versions and supports 1-click revert without overwriting history (FR-12)', async () => {
+    const board = await store.createBoard({ name: 'Versions Board' });
+    const otherArtboard = await store.createArtboard({
+      boardId: board.id,
+      title: 'Other',
+      html: '<div>Other</div>',
+    });
+
+    const created = await store.createArtboard({
+      boardId: board.id,
+      title: 'V1',
+      html: '<div>Version 1</div>',
+      source: { agent: 'cursor', model: 'gpt-5' },
+      note: 'Initial draft',
+    });
+
+    const v1List = await store.listArtboardVersions(created.id);
+    expect(v1List).toHaveLength(1);
+    expect(v1List[0]?.id).toBe(created.currentVersionId);
+    expect(v1List[0]?.versionNumber).toBe(1);
+    expect(v1List[0]?.html).toBe('<div>Version 1</div>');
+
+    // Updating metadata/tokens without changing html should not create a redundant version.
+    const metaUpdated = await store.updateArtboard(created.id, {
+      title: 'Renamed Title',
+      tokensCss: ':root { --radius: 12px; }',
+    });
+    expect(metaUpdated.title).toBe('Renamed Title');
+    expect(metaUpdated.tokensCss).toBe(':root { --radius: 12px; }');
+    expect(metaUpdated.currentVersionId).toBe(created.currentVersionId);
+    expect(await store.listArtboardVersions(created.id)).toHaveLength(1);
+
+    const updated = await store.updateArtboard(created.id, {
+      html: '<div>Version 2</div>',
+      source: { agent: 'antigravity', model: 'gemini-4' },
+      note: 'Second pass',
+    });
+    expect(updated.html).toBe('<div>Version 2</div>');
+    expect(updated.currentVersionId).not.toBe(created.currentVersionId);
+
+    const v2List = await store.listArtboardVersions(created.id);
+    expect(v2List).toHaveLength(2);
+    expect(v2List[0]?.html).toBe('<div>Version 1</div>');
+    expect(v2List[1]?.html).toBe('<div>Version 2</div>');
+
+    const reverted = await store.revertArtboardVersion(created.id, created.currentVersionId);
+    expect(reverted.html).toBe('<div>Version 1</div>');
+    expect(reverted.currentVersionId).not.toBe(created.currentVersionId);
+    expect(reverted.currentVersionId).not.toBe(updated.currentVersionId);
+
+    const v3List = await store.listArtboardVersions(created.id);
+    expect(v3List).toHaveLength(3);
+    expect(v3List[2]?.versionNumber).toBe(3);
+    expect(v3List[2]?.html).toBe('<div>Version 1</div>');
+
+    await expectStoreError(store.revertArtboardVersion(created.id, 'unknown-version'), 'NOT_FOUND');
+    await expectStoreError(
+      store.revertArtboardVersion(created.id, otherArtboard.currentVersionId),
+      'NOT_FOUND',
+    );
+  });
+
+  it('enforces strict (boardId, idempotencyKey) idempotency without duplicating versions', async () => {
+    const boardA = await store.createBoard({ name: 'Board A' });
+    const boardB = await store.createBoard({ name: 'Board B' });
+
+    const first = await store.createArtboard({
+      boardId: boardA.id,
+      idempotencyKey: 'hero-screen',
+      title: 'Hero',
+      html: '<div>First</div>',
+    });
+    const retry = await store.createArtboard({
+      boardId: boardA.id,
+      idempotencyKey: 'hero-screen',
+      title: 'Hero Retry With Different Payload',
+      html: '<div>Should Not Overwrite</div>',
+    });
+
+    expect(retry.id).toBe(first.id);
+    expect(retry.title).toBe('Hero');
+    expect(retry.html).toBe('<div>First</div>');
+    expect(retry.currentVersionId).toBe(first.currentVersionId);
+    expect(await store.listArtboards(boardA.id)).toHaveLength(1);
+    expect(await store.listArtboardVersions(first.id)).toHaveLength(1);
+
+    // Same key on a different board creates its own artboard.
+    const onBoardB = await store.createArtboard({
+      boardId: boardB.id,
+      idempotencyKey: 'hero-screen',
+      title: 'Hero B',
+      html: '<div>Board B</div>',
+    });
+    expect(onBoardB.id).not.toBe(first.id);
+
+    // Null/omitted idempotency keys do not collide.
+    const anon1 = await store.createArtboard({ boardId: boardA.id, title: 'A1', html: '<div>A1</div>' });
+    const anon2 = await store.createArtboard({ boardId: boardA.id, title: 'A2', html: '<div>A2</div>' });
+    expect(anon1.id).not.toBe(anon2.id);
+    expect(await store.listArtboards(boardA.id)).toHaveLength(3);
+  });
+
+  it('manages comments, filtering, resolution, validation, and artboard cascade delete (FR-8)', async () => {
+    const board = await store.createBoard({ name: 'Comments Board' });
+    const artboard = await store.createArtboard({
+      boardId: board.id,
+      title: 'Card',
+      html: '<button class="cta">Buy</button>',
+    });
+
+    const c1 = await store.createComment({
+      artboardId: artboard.id,
+      selector: 'button.cta',
+      elementSnippet: 'Buy',
+      xPct: 50,
+      yPct: 75,
+      body: 'Increase contrast',
+    });
+    expect(c1.status).toBe('open');
+    expect(c1.resolvedAt).toBeNull();
+
+    const resolved = await store.resolveComment(c1.id);
+    expect(resolved.status).toBe('resolved');
+    expect(resolved.resolvedAt).not.toBeNull();
+
+    const c2 = await store.createComment({
+      artboardId: artboard.id,
+      selector: 'h1',
+      elementSnippet: 'Title',
+      xPct: 20,
+      yPct: 10,
+      body: 'Shorten headline',
+    });
+
+    expect(await store.listComments(board.id, { status: 'open' })).toHaveLength(1);
+    expect(await store.listComments(board.id, { status: 'resolved' })).toHaveLength(1);
+    expect(await store.listComments(board.id, { artboardId: artboard.id })).toHaveLength(2);
+
+    await expectStoreError(
+      store.createComment({
+        artboardId: artboard.id,
+        selector: 'h1',
+        elementSnippet: 'Title',
+        xPct: 10,
+        yPct: 10,
+        body: '   \n\t  ',
+      }),
+      'VALIDATION_ERROR',
+    );
+    await expectStoreError(
+      store.createComment({
+        artboardId: 'missing-artboard',
+        selector: 'h1',
+        elementSnippet: 'Title',
+        xPct: 10,
+        yPct: 10,
+        body: 'Valid comment',
+      }),
+      'NOT_FOUND',
+    );
+    await expectStoreError(store.resolveComment('missing-comment'), 'NOT_FOUND');
+
+    await store.deleteComment(c2.id);
+    expect(await store.listComments(board.id)).toHaveLength(1);
+
+    await store.deleteArtboard(artboard.id);
+    expect(await store.listArtboardVersions(artboard.id)).toEqual([]);
+    expect(await store.listComments(board.id)).toEqual([]);
+  });
+
+  it('rejects oversized >512KB HTML payloads, invalid viewports, and unknown IDs (FR-15)', async () => {
+    const board = await store.createBoard({ name: 'Validation Board' });
+
+    const exactHtml = 'a'.repeat(MAX_ARTBOARD_HTML_BYTES);
+    const exactArtboard = await store.createArtboard({
+      boardId: board.id,
+      title: 'Exact 512KB',
+      html: exactHtml,
+    });
+    expect(Buffer.byteLength(exactArtboard.html, 'utf8')).toBe(MAX_ARTBOARD_HTML_BYTES);
+
+    const overHtml = 'a'.repeat(MAX_ARTBOARD_HTML_BYTES + 1);
+    await expectStoreError(
+      store.createArtboard({ boardId: board.id, title: 'Too Big', html: overHtml }),
+      'PAYLOAD_TOO_LARGE',
+    );
+
+    // Multi-byte UTF-8 character test: length < 512KB chars, byteLength > 512KB bytes.
+    const multibyteOver = 'é'.repeat(MAX_ARTBOARD_HTML_BYTES / 2 + 1);
+    await expectStoreError(
+      store.updateArtboard(exactArtboard.id, { html: multibyteOver }),
+      'PAYLOAD_TOO_LARGE',
+    );
+
+    await expectStoreError(
+      store.createArtboard({
+        boardId: board.id,
+        title: 'Bad Viewport',
+        html: '<div/>',
+        viewportPreset: 'watch' as ViewportPreset,
+      }),
+      'VALIDATION_ERROR',
+    );
+    await expectStoreError(
+      store.createArtboard({ boardId: 'missing-board', title: 'Missing', html: '<div/>' }),
+      'NOT_FOUND',
+    );
+    await expectStoreError(
+      store.updateArtboard('missing-artboard', { html: '<div/>' }),
+      'NOT_FOUND',
+    );
+  });
+
+  it('persists durable WAL state across close and reopen and emits change events (NFR-Durable)', async () => {
+    const rawDb = new DatabaseSync(dbPath);
+    const modeRow = rawDb.prepare('PRAGMA journal_mode').get() as { journal_mode: string };
+    rawDb.close();
+    expect(modeRow.journal_mode.toLowerCase()).toBe('wal');
+
+    const events: StoreChangeEvent[] = [];
+    const unsubscribe = store.subscribe((event) => events.push(event));
+
+    const board = await store.createBoard({ name: 'Restart Test' });
+    const artboard = await store.createArtboard({
+      boardId: board.id,
+      title: 'Screen',
+      html: '<main>v1</main>',
+    });
+    await store.updateArtboard(artboard.id, { html: '<main>v2</main>' });
+    const comment = await store.createComment({
+      artboardId: artboard.id,
+      selector: 'main',
+      elementSnippet: 'v2',
+      xPct: 50,
+      yPct: 50,
+      body: 'Looks good',
+    });
+
+    expect(events.map((e) => e.type)).toEqual([
+      'board:changed',
+      'artboard:changed',
+      'artboard:changed',
+      'comment:changed',
+    ]);
+
+    unsubscribe();
+    await store.resolveComment(comment.id);
+    expect(events).toHaveLength(4);
+
+    store.close();
+    store = new SqliteCanvasStore(dbPath);
+
+    const reopenedBoard = await store.getBoard(board.id);
+    expect(reopenedBoard?.name).toBe('Restart Test');
+    const reopenedArtboard = await store.getArtboard(artboard.id);
+    expect(reopenedArtboard?.html).toBe('<main>v2</main>');
+    expect(await store.listArtboardVersions(artboard.id)).toHaveLength(2);
+    const reopenedComments = await store.listComments(board.id);
+    expect(reopenedComments).toHaveLength(1);
+    expect(reopenedComments[0]?.status).toBe('resolved');
+  });
+});
