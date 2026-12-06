@@ -18,9 +18,7 @@ export interface AssignedArtboardFile {
  * Assigns deterministic `<artboard-slug>.html` filenames, appending `-<short-id>`
  * whenever a slug appears more than once (FR-13).
  */
-export function assignArtboardFilenames(
-  artboards: HandoffArtboard[],
-): AssignedArtboardFile[] {
+export function assignArtboardFilenames(artboards: HandoffArtboard[]): AssignedArtboardFile[] {
   const used = new Set<string>();
   return artboards.map((artboard) => {
     const baseSlug = slugifyTitle(artboard.title);

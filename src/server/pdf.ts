@@ -45,7 +45,9 @@ export async function extractPdfText(
     );
   }
 
-  const header = Buffer.from(pdfBytes.subarray(0, Math.min(pdfBytes.byteLength, 32))).toString('latin1');
+  const header = Buffer.from(pdfBytes.subarray(0, Math.min(pdfBytes.byteLength, 32))).toString(
+    'latin1',
+  );
   if (!/^\s*%PDF-/.test(header)) {
     throw new PdfError('INVALID_PDF', 'File does not start with a valid %PDF- header');
   }
@@ -61,7 +63,7 @@ export async function extractPdfText(
     pdf = await getDocumentProxy(new Uint8Array(pdfBytes));
     const { text, totalPages } = await extractText(pdf, { mergePages: true });
     const rawText = Array.isArray(text) ? text.join('\n\n') : String(text ?? '');
-    const normalized = rawText.replace(/\u0000/g, '').trim();
+    const normalized = rawText.replaceAll('\u0000', '').trim();
     return {
       text: truncateUtf8ToMaxBytes(normalized, MAX_BOARD_TEXT_BYTES),
       pageCount: totalPages,
@@ -74,7 +76,10 @@ export async function extractPdfText(
     }
     throw new PdfError('INVALID_PDF', `Failed to parse PDF: ${msg}`);
   } finally {
-    const disposable = pdf as { destroy?: () => Promise<void>; cleanup?: () => Promise<void> } | null;
+    const disposable = pdf as {
+      destroy?: () => Promise<void>;
+      cleanup?: () => Promise<void>;
+    } | null;
     await (disposable?.destroy?.() ?? disposable?.cleanup?.())?.catch(() => {});
   }
 }

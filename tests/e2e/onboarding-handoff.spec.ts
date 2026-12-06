@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { strFromU8, unzipSync } from 'fflate';
-import { startCanvasServer, type CanvasServerHandle } from '../../src/server/server.js';
+import { type CanvasServerHandle, startCanvasServer } from '../../src/server/server.js';
 
 let tempDir = '';
 let server: CanvasServerHandle;
@@ -99,7 +99,8 @@ test('1-click Export Handoff downloads .zip archive with DESIGN.md, tokens.css, 
     true,
   );
   for (const entry of heroEntries) {
-    const expectedHtml = entry.id === hero1.id ? '<section>Hero A</section>' : '<section>Hero B</section>';
+    const expectedHtml =
+      entry.id === hero1.id ? '<section>Hero A</section>' : '<section>Hero B</section>';
     expect(strFromU8(files[entry.filename]!)).toBe(expectedHtml);
   }
 });

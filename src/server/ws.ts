@@ -2,8 +2,8 @@ import type { Server } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocket, WebSocketServer } from 'ws';
 import type { StoreWsMessage } from '../shared/types.js';
-import type { CanvasStore } from './store/canvas-store.js';
 import { validateWsUpgradeRequest } from './security.js';
+import type { CanvasStore } from './store/canvas-store.js';
 
 function rejectUpgrade(socket: Duplex, status: number, statusText: string, body: string): void {
   const payload =
@@ -25,10 +25,7 @@ export interface WebSocketServerHandle {
  * Attaches the `/ws` WebSocket server to an HTTP server and broadcasts CanvasStore
  * change events to connected clients scoped by optional `?boardId=` query param.
  */
-export function attachWebSocketServer(
-  server: Server,
-  store: CanvasStore,
-): WebSocketServerHandle {
+export function attachWebSocketServer(server: Server, store: CanvasStore): WebSocketServerHandle {
   const wss = new WebSocketServer({ noServer: true });
   const clients = new Map<WebSocket, string | null>();
 

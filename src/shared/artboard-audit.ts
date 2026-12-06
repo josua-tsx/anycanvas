@@ -1,9 +1,4 @@
-import {
-  defaultTreeAdapter,
-  parse,
-  parseFragment,
-  type DefaultTreeAdapterTypes,
-} from 'parse5';
+import { type DefaultTreeAdapterTypes, defaultTreeAdapter, parse, parseFragment } from 'parse5';
 import { extractStyleBlocksFromHtml, resolveEffectiveTokens } from './css-tokens.js';
 import type {
   Artboard,
@@ -24,11 +19,13 @@ const RULE_PENALTY: Record<AuditSeverity, number> = {
 };
 
 const LOREM_RE = /\b(?:lorem ipsum|dolor sit amet|consectetur adipiscing|sed do eiusmod)\b/i;
-const PLACEHOLDER_RE = /\b(?:acme corp|john doe|jane doe|coming soon placeholder|tbd\s*\/\s*tbd)\b/i;
+const PLACEHOLDER_RE =
+  /\b(?:acme corp|john doe|jane doe|coming soon placeholder|tbd\s*\/\s*tbd)\b/i;
 const HEX_COLOR_RE = /#(?:[0-9a-f]{3}|[0-9a-f]{6})\b/gi;
 const SLOP_GRADIENT_RE =
   /linear-gradient\([^)]*(?:#6366f1|#8b5cf6|#a855f7|#ec4899|indigo|purple|violet)[^)]*(?:#6366f1|#8b5cf6|#a855f7|#ec4899|indigo|purple|violet)/i;
-const CLICHE_FONT_RE = /font-family\s*:\s*['"]?(?:Inter|Roboto|Arial)['"]?(?:\s*,\s*(?:Inter|Roboto|Arial|sans-serif))*\s*(?:;|}|$)/i;
+const CLICHE_FONT_RE =
+  /font-family\s*:\s*['"]?(?:Inter|Roboto|Arial)['"]?(?:\s*,\s*(?:Inter|Roboto|Arial|sans-serif))*\s*(?:;|}|$)/i;
 
 function isElement(node: ChildNode): node is Element {
   return defaultTreeAdapter.isElementNode(node);
@@ -131,11 +128,7 @@ export function auditArtboardStatic(
     issues.push({ ruleId, severity, message, selector, fixHint });
   };
 
-  const effectiveTokens = resolveEffectiveTokens(
-    artboard.html,
-    boardTokensCss,
-    artboard.tokensCss,
-  );
+  const effectiveTokens = resolveEffectiveTokens(artboard.html, boardTokensCss, artboard.tokensCss);
   const hasAnyTokens = effectiveTokens.length > 0;
   const hasFontToken = effectiveTokens.some((t) => /font/i.test(t.name));
 
@@ -152,9 +145,7 @@ export function auditArtboardStatic(
     ? parse(artboard.html)
     : parseFragment(artboard.html);
 
-  const nonRootStyleCss = extractStyleBlocksFromHtml(artboard.html)
-    .map(stripRootBlocks)
-    .join('\n');
+  const nonRootStyleCss = extractStyleBlocksFromHtml(artboard.html).map(stripRootBlocks).join('\n');
 
   if (SLOP_GRADIENT_RE.test(nonRootStyleCss) || SLOP_GRADIENT_RE.test(artboard.html)) {
     pushUnique(
@@ -327,7 +318,8 @@ export function foldDomAuditMetrics(
       ruleId: 'VIEWPORT_UNDERFILL',
       severity: 'warn',
       message: `Visible content fills only ${Math.round(domMetrics.contentFillRatio * 100)}% of the viewport height, leaving a collapsed vertical void.`,
-      fixHint: 'Distribute sections, cards, or vertical rhythm so meaningful content balances the viewport height (>= 45% fill).',
+      fixHint:
+        'Distribute sections, cards, or vertical rhythm so meaningful content balances the viewport height (>= 45% fill).',
     });
   }
 
@@ -336,7 +328,8 @@ export function foldDomAuditMetrics(
       ruleId: 'FLAT_TYPOGRAPHY',
       severity: 'warn',
       message: `Typography hierarchy is flat (max/median font-size ratio ${domMetrics.typographyScaleRatio.toFixed(2)}x < 1.25x).`,
-      fixHint: 'Increase display/heading scale relative to body copy (>= 1.25x ratio) to establish clear visual hierarchy.',
+      fixHint:
+        'Increase display/heading scale relative to body copy (>= 1.25x ratio) to establish clear visual hierarchy.',
     });
   }
 

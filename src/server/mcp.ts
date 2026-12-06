@@ -8,15 +8,15 @@ import { z } from 'zod';
 import { auditArtboardStatic } from '../shared/artboard-audit.js';
 import { DESIGN_PRESETS } from '../shared/design-presets.js';
 import { OPEN_CANVAS_MCP_INSTRUCTIONS } from '../shared/mcp-instructions.js';
+import { TokenImportError } from '../shared/token-importer.js';
 import {
+  type Artboard,
+  type BoardReference,
   DEFAULT_HOST,
   DEFAULT_PORT,
   StoreError,
-  type Artboard,
-  type BoardReference,
 } from '../shared/types.js';
-import { TokenImportError } from '../shared/token-importer.js';
-import { LocalDiskAssetStore, type AssetStore } from './asset-store.js';
+import { type AssetStore, LocalDiskAssetStore } from './asset-store.js';
 import { AssetError } from './assets.js';
 import { CodebaseScanError, scanCodebaseDesignSystem } from './codebase-scanner.js';
 import { DesignMdFileError } from './design-md-file.js';
@@ -68,13 +68,17 @@ function errorResult(err: unknown) {
   ) {
     return {
       isError: true,
-      content: [{ type: 'text' as const, text: JSON.stringify({ error: err.message, code: err.code }) }],
+      content: [
+        { type: 'text' as const, text: JSON.stringify({ error: err.message, code: err.code }) },
+      ],
     };
   }
   const message = err instanceof Error ? err.message : String(err);
   return {
     isError: true,
-    content: [{ type: 'text' as const, text: JSON.stringify({ error: message, code: 'INTERNAL_ERROR' }) }],
+    content: [
+      { type: 'text' as const, text: JSON.stringify({ error: message, code: 'INTERNAL_ERROR' }) },
+    ],
   };
 }
 
@@ -138,8 +142,7 @@ export function createCanvasMcpServer(storeOrDeps: CanvasStore | CanvasMcpDeps):
     });
 
     const content: Array<
-      | { type: 'text'; text: string }
-      | { type: 'image'; data: string; mimeType: string }
+      { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }
     > = [
       {
         type: 'text',
@@ -196,7 +199,8 @@ export function createCanvasMcpServer(storeOrDeps: CanvasStore | CanvasMcpDeps):
   server.registerTool(
     'create_board',
     {
-      description: 'Create a new board with optional DESIGN.md text, shared CSS tokens, and linked path.',
+      description:
+        'Create a new board with optional DESIGN.md text, shared CSS tokens, and linked path.',
       inputSchema: {
         name: z.string().min(1),
         designMd: z.string().optional(),
@@ -650,8 +654,7 @@ export function createCanvasMcpServer(storeOrDeps: CanvasStore | CanvasMcpDeps):
           throw new StoreError('NOT_FOUND', `Reference not found: ${referenceId}`);
         }
         const content: Array<
-          | { type: 'text'; text: string }
-          | { type: 'image'; data: string; mimeType: string }
+          { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }
         > = [
           {
             type: 'text',
@@ -740,8 +743,7 @@ export function createCanvasMcpServer(storeOrDeps: CanvasStore | CanvasMcpDeps):
           fullPage ?? true,
         );
         const content: Array<
-          | { type: 'text'; text: string }
-          | { type: 'image'; data: string; mimeType: string }
+          { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }
         > = [
           {
             type: 'text',
@@ -810,7 +812,9 @@ export function createCanvasMcpServer(storeOrDeps: CanvasStore | CanvasMcpDeps):
 
       const promptText = [
         `# Open Canvas Design Brief — ${board.name} (${board.id})`,
-        goal ? `Goal: ${goal}` : 'Goal: Design a high-craft UI mockup aligned to the board design system.',
+        goal
+          ? `Goal: ${goal}`
+          : 'Goal: Design a high-craft UI mockup aligned to the board design system.',
         `Variant count: ${parsedVariants} contrasting direction(s) via create_artboard.`,
         `Decided artboard ID: ${board.decidedArtboardId ?? 'none'}`,
         `Decided artboard title: ${decidedArtboard?.title ?? 'none'}`,
@@ -829,7 +833,8 @@ export function createCanvasMcpServer(storeOrDeps: CanvasStore | CanvasMcpDeps):
           : []),
         '',
         '## DESIGN.md',
-        board.designMd || '(empty — run `scan_codebase_design_system`, `extract_design_system`, or `apply_design_preset` first)',
+        board.designMd ||
+          '(empty — run `scan_codebase_design_system`, `extract_design_system`, or `apply_design_preset` first)',
         '',
         '## Active :root Tokens',
         board.tokensCss || '(empty)',
@@ -884,7 +889,10 @@ export function createCanvasMcpServer(storeOrDeps: CanvasStore | CanvasMcpDeps):
         '## Static Issues',
         staticAudit.issues.length > 0
           ? staticAudit.issues
-              .map((i) => `- [${i.severity.toUpperCase()} ${i.ruleId}] ${i.message} Hint: ${i.fixHint}`)
+              .map(
+                (i) =>
+                  `- [${i.severity.toUpperCase()} ${i.ruleId}] ${i.message} Hint: ${i.fixHint}`,
+              )
               .join('\n')
           : '- None',
         '',
@@ -987,9 +995,7 @@ export function createCanvasMcpServer(storeOrDeps: CanvasStore | CanvasMcpDeps):
 
       const messages: Array<{
         role: 'user';
-        content:
-          | { type: 'text'; text: string }
-          | { type: 'image'; data: string; mimeType: string };
+        content: { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string };
       }> = [
         {
           role: 'user',
@@ -1102,9 +1108,7 @@ export function createCanvasMcpServer(storeOrDeps: CanvasStore | CanvasMcpDeps):
       const refs = await store.listBoardReferences(boardId);
       const messages: Array<{
         role: 'user';
-        content:
-          | { type: 'text'; text: string }
-          | { type: 'image'; data: string; mimeType: string };
+        content: { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string };
       }> = [];
       const refWarnings: string[] = [];
       const docSummaries: string[] = [];
@@ -1198,7 +1202,9 @@ export function createCanvasMcpServer(storeOrDeps: CanvasStore | CanvasMcpDeps):
               `### Extracted Codebase :root Tokens (${codebaseScan.tokenCount})\n${codebaseScan.tokensCss || '(none)'}`,
             ]
           : []),
-        ...(docSummaries.length > 0 ? ['', '## Attached Text & PDF Extracts', ...docSummaries] : []),
+        ...(docSummaries.length > 0
+          ? ['', '## Attached Text & PDF Extracts', ...docSummaries]
+          : []),
         ...(refWarnings.length > 0 ? ['', '## Reference Warnings', ...refWarnings] : []),
         '',
         '## Synthesis Instructions',

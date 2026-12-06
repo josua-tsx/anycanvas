@@ -6,16 +6,12 @@ import type { DatabaseSync as DatabaseSyncType } from 'node:sqlite';
 
 const require = createRequire(import.meta.url);
 const { DatabaseSync } = require('node:sqlite') as typeof import('node:sqlite');
+
 import {
-  AUTO_STAGGER_GAP_PX,
-  DEFAULT_ARTBOARD_HEIGHT,
-  MAX_ARTBOARD_HTML_BYTES,
-  MAX_BOARD_TEXT_BYTES,
-  StoreError,
-  VIEWPORT_WIDTHS,
   type Artboard,
   type ArtboardSource,
   type ArtboardVersion,
+  AUTO_STAGGER_GAP_PX,
   type Board,
   type BoardFont,
   type BoardFontFormat,
@@ -31,10 +27,15 @@ import {
   type CreateBoardInput,
   type CreateBoardReferenceInput,
   type CreateCommentInput,
+  DEFAULT_ARTBOARD_HEIGHT,
+  MAX_ARTBOARD_HTML_BYTES,
+  MAX_BOARD_TEXT_BYTES,
   type StoreChangeEvent,
+  StoreError,
   type UpdateArtboardInput,
   type UpdateArtboardLayoutInput,
   type UpdateBoardInput,
+  VIEWPORT_WIDTHS,
   type ViewportPreset,
 } from '../../shared/types.js';
 import type { CanvasStore, ListCommentsOptions } from './canvas-store.js';
@@ -433,7 +434,9 @@ export class SqliteCanvasStore implements CanvasStore {
       CREATE INDEX IF NOT EXISTS idx_board_fonts_board ON board_fonts(board_id, created_at);
       `);
 
-      const boardCols = this.db.prepare('PRAGMA table_info(boards)').all() as Array<{ name: string }>;
+      const boardCols = this.db.prepare('PRAGMA table_info(boards)').all() as Array<{
+        name: string;
+      }>;
       if (!boardCols.some((c) => c.name === 'decided_artboard_id')) {
         this.db.exec('ALTER TABLE boards ADD COLUMN decided_artboard_id TEXT;');
       }
@@ -518,7 +521,9 @@ export class SqliteCanvasStore implements CanvasStore {
            VALUES (?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(id, name, designMd, linkedDesignMdPath, tokensCss, ts, ts);
-      const row = this.db.prepare('SELECT * FROM boards WHERE id = ?').get(id) as unknown as BoardRow;
+      const row = this.db
+        .prepare('SELECT * FROM boards WHERE id = ?')
+        .get(id) as unknown as BoardRow;
       return mapBoard(row);
     });
 
@@ -536,8 +541,7 @@ export class SqliteCanvasStore implements CanvasStore {
         throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
       }
 
-      const name =
-        input.name !== undefined ? validateNonEmpty(input.name, 'name') : existing.name;
+      const name = input.name !== undefined ? validateNonEmpty(input.name, 'name') : existing.name;
       const designMd =
         input.designMd !== undefined
           ? validateBoardTextSize(input.designMd, 'designMd')
@@ -659,10 +663,7 @@ export class SqliteCanvasStore implements CanvasStore {
         const rightRow = this.db
           .prepare('SELECT MAX(x + width) AS max_right FROM artboards WHERE board_id = ?')
           .get(input.boardId) as { max_right: number | null } | undefined;
-        x =
-          rightRow && rightRow.max_right !== null
-            ? rightRow.max_right + AUTO_STAGGER_GAP_PX
-            : 0;
+        x = rightRow && rightRow.max_right !== null ? rightRow.max_right + AUTO_STAGGER_GAP_PX : 0;
       }
 
       const y = input.y !== undefined ? validateFinite(input.y, 'y') : 0;
@@ -743,8 +744,7 @@ export class SqliteCanvasStore implements CanvasStore {
             : existing.width;
       const height =
         input.height !== undefined ? validatePositive(input.height, 'height') : existing.height;
-      const tokensCss =
-        input.tokensCss !== undefined ? input.tokensCss : existing.tokens_css;
+      const tokensCss = input.tokensCss !== undefined ? input.tokensCss : existing.tokens_css;
       const sourceJson =
         input.source !== undefined
           ? JSON.stringify(normalizeSource(input.source))
@@ -756,7 +756,9 @@ export class SqliteCanvasStore implements CanvasStore {
       if (input.html !== undefined) {
         html = input.html;
         const maxRow = this.db
-          .prepare('SELECT MAX(version_number) AS max_ver FROM artboard_versions WHERE artboard_id = ?')
+          .prepare(
+            'SELECT MAX(version_number) AS max_ver FROM artboard_versions WHERE artboard_id = ?',
+          )
           .get(artboardId) as { max_ver: number | null };
         const nextVersionNumber = (maxRow.max_ver ?? 0) + 1;
         currentVersionId = randomUUID();
@@ -886,9 +888,9 @@ export class SqliteCanvasStore implements CanvasStore {
   }
 
   async getArtboardVersion(versionId: string): Promise<ArtboardVersion | null> {
-    const row = this.db
-      .prepare('SELECT * FROM artboard_versions WHERE id = ?')
-      .get(versionId) as ArtboardVersionRow | undefined;
+    const row = this.db.prepare('SELECT * FROM artboard_versions WHERE id = ?').get(versionId) as
+      | ArtboardVersionRow
+      | undefined;
     return row ? mapVersion(row) : null;
   }
 
@@ -913,7 +915,9 @@ export class SqliteCanvasStore implements CanvasStore {
       }
 
       const maxRow = this.db
-        .prepare('SELECT MAX(version_number) AS max_ver FROM artboard_versions WHERE artboard_id = ?')
+        .prepare(
+          'SELECT MAX(version_number) AS max_ver FROM artboard_versions WHERE artboard_id = ?',
+        )
         .get(artboardId) as { max_ver: number | null };
       const nextVersionNumber = (maxRow.max_ver ?? 0) + 1;
       const newVersionId = randomUUID();
@@ -994,7 +998,17 @@ export class SqliteCanvasStore implements CanvasStore {
              x_pct, y_pct, body, status, created_at, resolved_at
            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, NULL)`,
         )
-        .run(id, artboard.board_id, input.artboardId, selector, elementSnippet, xPct, yPct, body, ts);
+        .run(
+          id,
+          artboard.board_id,
+          input.artboardId,
+          selector,
+          elementSnippet,
+          xPct,
+          yPct,
+          body,
+          ts,
+        );
 
       const row = this.db
         .prepare('SELECT * FROM comments WHERE id = ?')
@@ -1068,9 +1082,9 @@ export class SqliteCanvasStore implements CanvasStore {
   }
 
   async getBoardReference(referenceId: string): Promise<BoardReference | null> {
-    const row = this.db
-      .prepare('SELECT * FROM board_references WHERE id = ?')
-      .get(referenceId) as BoardReferenceRow | undefined;
+    const row = this.db.prepare('SELECT * FROM board_references WHERE id = ?').get(referenceId) as
+      | BoardReferenceRow
+      | undefined;
     if (!row) {
       return null;
     }

@@ -4,7 +4,10 @@ import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
 import { extractPdfText, PdfError } from '../../src/server/pdf.js';
 import { captureArtboardScreenshot } from '../../src/server/quality-service.js';
-import { LocalChromiumRenderer, type ScreenshotRenderer } from '../../src/server/screenshot-renderer.js';
+import {
+  LocalChromiumRenderer,
+  type ScreenshotRenderer,
+} from '../../src/server/screenshot-renderer.js';
 import { foldDomAuditMetrics } from '../../src/shared/artboard-audit.js';
 import { buildArtboardSrcdoc } from '../../src/shared/html-runtime.js';
 
@@ -26,14 +29,14 @@ function buildMinimalPdf(pageTexts: string[]): Uint8Array {
   objects.push(
     `2 0 obj\n<< /Type /Pages /Kids [${pageObjNums.map((n) => `${n} 0 R`).join(' ')}] /Count ${pageTexts.length} >>\nendobj\n`,
   );
-  objects.push(
-    '3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
-  );
+  objects.push('3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n');
 
   for (let i = 0; i < pageTexts.length; i += 1) {
     const pageNum = 4 + i * 2;
     const contentNum = pageNum + 1;
-    const escaped = pageTexts[i]!.replaceAll('\\', '\\\\').replaceAll('(', '\\(').replaceAll(')', '\\)');
+    const escaped = pageTexts[i]!.replaceAll('\\', '\\\\')
+      .replaceAll('(', '\\(')
+      .replaceAll(')', '\\)');
     const stream = `BT /F1 24 Tf 72 700 Td (${escaped}) Tj ET`;
     objects.push(
       `${pageNum} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${contentNum} 0 R >>\nendobj\n`,
@@ -132,7 +135,11 @@ describe('Pure-JS PDF extraction & headless Chromium ScreenshotRenderer (AC-4, A
     const dir = mkdtempSync(join(tmpdir(), 'oc-renderer-test-'));
     const store = new SqliteCanvasStore(join(dir, 'canvas.db'));
     let boundPort = 0;
-    const app = createCanvasApp({ store, assetsDir: join(dir, 'assets'), getPort: () => boundPort });
+    const app = createCanvasApp({
+      store,
+      assetsDir: join(dir, 'assets'),
+      getPort: () => boundPort,
+    });
     const { getRequestListener } = await import('@hono/node-server');
     const appServer = createServer(getRequestListener(app.fetch));
     await new Promise<void>((resolve) => appServer.listen(0, '127.0.0.1', () => resolve()));
@@ -206,7 +213,7 @@ describe('Pure-JS PDF extraction & headless Chromium ScreenshotRenderer (AC-4, A
       'const renderer = new LocalChromiumRenderer();',
       'try {',
       '  const cap = await renderer.captureHtml({',
-      "    html: '<!DOCTYPE html><html><body style=\"background:#fff;color:#111\"><main style=\"padding:16px\">Hello</main></body></html>',",
+      '    html: \'<!DOCTYPE html><html><body style="background:#fff;color:#111"><main style="padding:16px">Hello</main></body></html>\',',
       '    width: 640,',
       '    height: 480,',
       "    serverOrigin: 'http://127.0.0.1:1',",
@@ -334,9 +341,9 @@ describe('Pure-JS PDF extraction & headless Chromium ScreenshotRenderer (AC-4, A
       serverOrigin: 'http://127.0.0.1:1',
     });
     expect(failRes.mode).toBe('chromium');
-    expect(failRes.domMetrics?.lowContrastSelectors.some((item) => item.selector === '#lime-bad')).toBe(
-      true,
-    );
+    expect(
+      failRes.domMetrics?.lowContrastSelectors.some((item) => item.selector === '#lime-bad'),
+    ).toBe(true);
   }, 30_000);
 
   it('measures contentFillRatio excluding viewport wrappers and typographyScaleRatio across >= 4 text elements (AC-6)', async () => {
@@ -366,7 +373,9 @@ describe('Pure-JS PDF extraction & headless Chromium ScreenshotRenderer (AC-4, A
       underfillRes.domMetrics!,
     );
     expect(
-      foldedUnderfill.issues.some((i) => i.ruleId === 'VIEWPORT_UNDERFILL' && i.severity === 'warn'),
+      foldedUnderfill.issues.some(
+        (i) => i.ruleId === 'VIEWPORT_UNDERFILL' && i.severity === 'warn',
+      ),
     ).toBe(true);
 
     // 2. Empty body omits contentFillRatio

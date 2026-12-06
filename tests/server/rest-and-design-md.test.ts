@@ -3,10 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ScreenshotRenderer } from '../../src/server/screenshot-renderer.js';
-import { startCanvasServer, type CanvasServerHandle } from '../../src/server/server.js';
+import { type CanvasServerHandle, startCanvasServer } from '../../src/server/server.js';
 import {
-  MAX_ARTBOARD_HTML_BYTES,
-  MAX_DESIGN_MD_BYTES,
   type Artboard,
   type ArtboardAuditReport,
   type ArtboardVersion,
@@ -14,6 +12,8 @@ import {
   type BoardFont,
   type BoardReference,
   type DesignPreset,
+  MAX_ARTBOARD_HTML_BYTES,
+  MAX_DESIGN_MD_BYTES,
 } from '../../src/shared/types.js';
 
 let tempDir = '';
@@ -207,10 +207,10 @@ describe('REST API CRUD, versioning, and linked DESIGN.md reads', () => {
 
     // Update file on disk and refresh using stored linkedDesignMdPath (no body path)
     writeFileSync(designFile, '# Updated From Disk', 'utf8');
-    const secondRefresh = await api<{ board: Board }>(
-      `/api/boards/${board.id}/design-md/refresh`,
-      { method: 'POST', body: {} },
-    );
+    const secondRefresh = await api<{ board: Board }>(`/api/boards/${board.id}/design-md/refresh`, {
+      method: 'POST',
+      body: {},
+    });
     expect(secondRefresh.status).toBe(200);
     expect(secondRefresh.data.board.designMd).toBe('# Updated From Disk');
 
@@ -244,13 +244,10 @@ describe('REST API CRUD, versioning, and linked DESIGN.md reads', () => {
 
     // Non-regular device (/dev/null on POSIX)
     if (process.platform !== 'win32') {
-      const devNullRes = await api<{ error: string }>(
-        `/api/boards/${board.id}/design-md/refresh`,
-        {
-          method: 'POST',
-          body: { path: '/dev/null' },
-        },
-      );
+      const devNullRes = await api<{ error: string }>(`/api/boards/${board.id}/design-md/refresh`, {
+        method: 'POST',
+        body: { path: '/dev/null' },
+      });
       expect(devNullRes.status).toBe(422);
       await assertPreserved();
     }
@@ -261,13 +258,10 @@ describe('REST API CRUD, versioning, and linked DESIGN.md reads', () => {
       writeFileSync(unreadable, '# Secret', 'utf8');
       chmodSync(unreadable, 0o000);
       try {
-        const permRes = await api<{ error: string }>(
-          `/api/boards/${board.id}/design-md/refresh`,
-          {
-            method: 'POST',
-            body: { path: unreadable },
-          },
-        );
+        const permRes = await api<{ error: string }>(`/api/boards/${board.id}/design-md/refresh`, {
+          method: 'POST',
+          body: { path: unreadable },
+        });
         expect(permRes.status).toBe(422);
         await assertPreserved();
       } finally {
@@ -353,42 +347,36 @@ describe('REST API CRUD, versioning, and linked DESIGN.md reads', () => {
     expect(tokenImportRes.data.board.tokensCss).toContain('--brand-accent: #0f766e;');
     expect(tokenImportRes.data.board.tokensCss).toContain('--space-unit');
 
-    const badImport = await api<{ error: string }>(
-      `/api/boards/${boardId}/design-tokens/import`,
-      { method: 'POST', body: { format: 'json', content: '{bad' } },
-    );
+    const badImport = await api<{ error: string }>(`/api/boards/${boardId}/design-tokens/import`, {
+      method: 'POST',
+      body: { format: 'json', content: '{bad' },
+    });
     expect(badImport.status).toBe(400);
 
     const localCssPath = join(tempDir, 'tokens.css');
     writeFileSync(localCssPath, ':root { --local-surface: #fafaf9; }', 'utf8');
-    const localImport = await api<{ board: Board }>(
-      `/api/boards/${boardId}/design-tokens/import`,
-      { method: 'POST', body: { localPath: localCssPath } },
-    );
+    const localImport = await api<{ board: Board }>(`/api/boards/${boardId}/design-tokens/import`, {
+      method: 'POST',
+      body: { localPath: localCssPath },
+    });
     expect(localImport.status).toBe(200);
     expect(localImport.data.board.tokensCss).toContain('--local-surface: #fafaf9;');
 
     // Attach image + doc references
     const tinyPng =
       'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
-    const imgRef = await api<{ reference: BoardReference }>(
-      `/api/boards/${boardId}/references`,
-      {
-        method: 'POST',
-        body: { filename: 'inspo.png', role: 'inspiration', dataUrl: tinyPng },
-      },
-    );
+    const imgRef = await api<{ reference: BoardReference }>(`/api/boards/${boardId}/references`, {
+      method: 'POST',
+      body: { filename: 'inspo.png', role: 'inspiration', dataUrl: tinyPng },
+    });
     expect(imgRef.status).toBe(201);
     expect(imgRef.data.reference.kind).toBe('image');
     expect(imgRef.data.reference.status).toBe('ready');
 
-    const docRef = await api<{ reference: BoardReference }>(
-      `/api/boards/${boardId}/references`,
-      {
-        method: 'POST',
-        body: { filename: 'copy.md', role: 'spec', text: '# Product Copy\nReal metrics.' },
-      },
-    );
+    const docRef = await api<{ reference: BoardReference }>(`/api/boards/${boardId}/references`, {
+      method: 'POST',
+      body: { filename: 'copy.md', role: 'spec', text: '# Product Copy\nReal metrics.' },
+    });
     expect(docRef.status).toBe(201);
     expect(docRef.data.reference.kind).toBe('doc');
 
@@ -453,10 +441,9 @@ describe('REST API CRUD, versioning, and linked DESIGN.md reads', () => {
     expect(auditRes.data.audit.issues.some((i) => i.ruleId === 'LOREM_IPSUM')).toBe(true);
 
     // Delete reference & font
-    const delRef = await api<{ deleted: boolean }>(
-      `/api/references/${docRef.data.reference.id}`,
-      { method: 'DELETE' },
-    );
+    const delRef = await api<{ deleted: boolean }>(`/api/references/${docRef.data.reference.id}`, {
+      method: 'DELETE',
+    });
     expect(delRef.status).toBe(200);
     const delFont = await api<{ deleted: boolean }>(`/api/fonts/${fontRes.data.font.id}`, {
       method: 'DELETE',
@@ -549,7 +536,11 @@ describe('REST API CRUD, versioning, and linked DESIGN.md reads', () => {
     // 2. Codebase scan endpoint: dryRun: true default leaves board unchanged; dryRun: false commits
     const scanDir = join(tempDir, 'scan-app');
     mkdirSync(scanDir, { recursive: true });
-    writeFileSync(join(scanDir, 'DESIGN.md'), '# Scanned Repo\n\n## Brand\n- Mint `#10b981`', 'utf8');
+    writeFileSync(
+      join(scanDir, 'DESIGN.md'),
+      '# Scanned Repo\n\n## Brand\n- Mint `#10b981`',
+      'utf8',
+    );
     writeFileSync(join(scanDir, 'tokens.css'), ':root { --mint-brand: #10b981; }', 'utf8');
 
     const dryScan = await api<{

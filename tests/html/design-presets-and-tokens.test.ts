@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { mergeDesignMd } from '../../src/server/quality-service.js';
 import { DESIGN_PRESETS, getDesignPreset } from '../../src/shared/design-presets.js';
-import { mergeImportedTokens, parseDesignTokens, TokenImportError } from '../../src/shared/token-importer.js';
+import {
+  mergeImportedTokens,
+  parseDesignTokens,
+  TokenImportError,
+} from '../../src/shared/token-importer.js';
 import { MAX_BOARD_TEXT_BYTES, StoreError } from '../../src/shared/types.js';
 
 describe('Output-Type blueprints, design.md merge, & token importer (AC-1, AC-2)', () => {
@@ -112,9 +116,9 @@ describe('Output-Type blueprints, design.md merge, & token importer (AC-1, AC-2)
     expect(() =>
       parseDesignTokens('export default { theme: { extend: { colors: { a: "#fff" } } } }', 'auto'),
     ).toThrow(TokenImportError);
-    expect(() =>
-      parseDesignTokens('module.exports = { theme: {} }', 'tailwind'),
-    ).toThrow(TokenImportError);
+    expect(() => parseDesignTokens('module.exports = { theme: {} }', 'tailwind')).toThrow(
+      TokenImportError,
+    );
 
     const oversized = `:root {\n  --big: ${'a'.repeat(260 * 1024)};\n}`;
     expect(() => parseDesignTokens(oversized, 'css')).toThrow(TokenImportError);

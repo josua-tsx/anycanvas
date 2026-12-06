@@ -1,11 +1,4 @@
-export type ToolMode =
-  | 'select'
-  | 'hand'
-  | 'artboard'
-  | 'section'
-  | 'comment'
-  | 'edit'
-  | 'interact';
+export type ToolMode = 'select' | 'hand' | 'artboard' | 'section' | 'comment' | 'edit' | 'interact';
 
 export interface ResolvedPinPosition {
   id: string;

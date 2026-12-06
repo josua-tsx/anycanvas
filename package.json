@@ -7,9 +7,12 @@
     "node": ">=22.13.0"
   },
   "scripts": {
+    "prepare": "git rev-parse --is-inside-work-tree >/dev/null 2>&1 && git config core.hooksPath .githooks || true",
     "typecheck": "tsc --noEmit",
+    "lint": "biome check .",
+    "format": "biome check --write .",
     "build": "vite build",
-    "check": "pnpm typecheck && pnpm build && pnpm test:all",
+    "check": "pnpm typecheck && pnpm lint && pnpm build && pnpm test:all",
     "dev:server": "tsx src/server/index.ts",
     "dev:client": "vite",
     "test:probe": "playwright test tests/probe",
@@ -17,11 +20,10 @@
     "test:server": "vitest run tests/server",
     "test:mcp": "vitest run tests/mcp",
     "test:html": "vitest run tests/html",
-    "test:e2e:canvas": "playwright test tests/e2e/canvas.spec.ts",
-    "test:e2e:feedback": "playwright test tests/e2e/feedback.spec.ts",
-    "test:e2e:handoff": "playwright test tests/e2e/onboarding-handoff.spec.ts",
-    "test:e2e:quality": "playwright test tests/e2e/output-quality.spec.ts",
-    "test:all": "pnpm test:probe && pnpm test:store && pnpm test:server && pnpm test:mcp && pnpm test:html && pnpm test:e2e:canvas && pnpm test:e2e:feedback && pnpm test:e2e:handoff && pnpm test:e2e:quality"
+    "test:unit": "vitest run tests/store tests/html tests/unit",
+    "test:integration": "vitest run tests/server tests/mcp",
+    "test:e2e": "playwright test tests/probe tests/e2e",
+    "test:all": "pnpm test:unit && pnpm test:integration && pnpm test:e2e"
   },
   "dependencies": {
     "@fontsource/instrument-serif": "^5.3.0",
@@ -43,6 +45,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.10",
     "@playwright/test": "^1.49.0",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^22.10.0",

@@ -75,7 +75,9 @@ describe('Artboard static anti-slop audit & DOM metric folding (AC-7, AC-9)', ()
       tokensCss: null,
     });
     const report = auditArtboardStatic(artboard, '');
-    expect(report.issues.some((i) => i.ruleId === 'MISSING_TOKENS' && i.severity === 'warn')).toBe(true);
+    expect(report.issues.some((i) => i.ruleId === 'MISSING_TOKENS' && i.severity === 'warn')).toBe(
+      true,
+    );
     expect(report.score).toBe(92);
   });
 
@@ -170,10 +172,34 @@ describe('Artboard static anti-slop audit & DOM metric folding (AC-7, AC-9)', ()
 
   it('builds structured artboard critique payload prioritizing errors, warnings, design system, and visual references', () => {
     const refs = [
-      { id: 'ref-img', kind: 'image' as const, status: 'ready' as const, assetKey: 'k1.png', previewAssetKeys: [] },
-      { id: 'ref-pdf-ready', kind: 'pdf' as const, status: 'ready' as const, assetKey: 'k2.pdf', previewAssetKeys: ['p1.png'] },
-      { id: 'ref-pdf-degraded', kind: 'pdf' as const, status: 'degraded' as const, assetKey: 'k3.pdf', previewAssetKeys: [] },
-      { id: 'ref-doc', kind: 'doc' as const, status: 'ready' as const, assetKey: null, previewAssetKeys: [] },
+      {
+        id: 'ref-img',
+        kind: 'image' as const,
+        status: 'ready' as const,
+        assetKey: 'k1.png',
+        previewAssetKeys: [],
+      },
+      {
+        id: 'ref-pdf-ready',
+        kind: 'pdf' as const,
+        status: 'ready' as const,
+        assetKey: 'k2.pdf',
+        previewAssetKeys: ['p1.png'],
+      },
+      {
+        id: 'ref-pdf-degraded',
+        kind: 'pdf' as const,
+        status: 'degraded' as const,
+        assetKey: 'k3.pdf',
+        previewAssetKeys: [],
+      },
+      {
+        id: 'ref-doc',
+        kind: 'doc' as const,
+        status: 'ready' as const,
+        assetKey: null,
+        previewAssetKeys: [],
+      },
     ];
 
     const withErrors = buildArtboardCritique({

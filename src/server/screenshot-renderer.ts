@@ -2,9 +2,9 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import type { Browser, BrowserContext } from 'playwright-core';
 import {
+  type DomAuditMetrics,
   MAX_PDF_PREVIEW_PAGES,
   MAX_SCREENSHOT_HEIGHT_PX,
-  type DomAuditMetrics,
 } from '../shared/types.js';
 
 export interface RenderCaptureInput {

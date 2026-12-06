@@ -1,12 +1,5 @@
-import {
-  CheckCheck,
-  CheckCircle2,
-  ClipboardCopy,
-  MessageSquare,
-  Trash2,
-  X,
-} from 'lucide-react';
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { CheckCheck, CheckCircle2, ClipboardCopy, MessageSquare, Trash2, X } from 'lucide-react';
+import { type FormEvent, useEffect, useMemo, useState } from 'react';
 import type { Comment } from '../../shared/types.js';
 
 export interface PendingCommentPick {
@@ -94,10 +87,7 @@ export function CommentsPanel({
     }
   };
 
-  const openComments = useMemo(
-    () => comments.filter((c) => c.status === 'open'),
-    [comments],
-  );
+  const openComments = useMemo(() => comments.filter((c) => c.status === 'open'), [comments]);
   const resolvedComments = useMemo(
     () => comments.filter((c) => c.status === 'resolved'),
     [comments],
@@ -115,7 +105,9 @@ export function CommentsPanel({
 
   const openIndexMap = useMemo(() => {
     const map = new Map<string, number>();
-    openComments.forEach((c, idx) => map.set(c.id, idx + 1));
+    openComments.forEach((c, idx) => {
+      map.set(c.id, idx + 1);
+    });
     return map;
   }, [openComments]);
 
@@ -262,7 +254,8 @@ export function CommentsPanel({
 
         {visibleComments.length === 0 && !pendingPick && (
           <p className="text-xs text-center py-8" style={{ color: 'var(--oc-mute)' }}>
-            Press <kbd className="font-mono">C</kbd> or pick Comment, then click any element on a screen to leave feedback.
+            Press <kbd className="font-mono">C</kbd> or pick Comment, then click any element on a
+            screen to leave feedback.
           </p>
         )}
 
@@ -281,9 +274,7 @@ export function CommentsPanel({
               } ${!isOpen ? 'opacity-65' : ''}`}
               style={{
                 background: isActive ? '#26201a' : '#15120f',
-                border: isActive
-                  ? '1px solid var(--oc-accent)'
-                  : '1px solid var(--oc-hair)',
+                border: isActive ? '1px solid var(--oc-accent)' : '1px solid var(--oc-hair)',
               }}
             >
               <div className="flex items-center justify-between gap-2">
@@ -344,7 +335,9 @@ export function CommentsPanel({
                 </div>
               </div>
 
-              <p className={`leading-relaxed ${isOpen ? 'text-[#f3ece3]' : 'text-[#8a847c] line-through'}`}>
+              <p
+                className={`leading-relaxed ${isOpen ? 'text-[#f3ece3]' : 'text-[#8a847c] line-through'}`}
+              >
                 {comment.body}
               </p>
 

@@ -17,7 +17,6 @@
     "src/**/*.tsx",
     "tests/**/*.ts",
     "playwright.config.ts",
-    "vitest.config.ts",
     "vite.config.ts"
   ]
 }

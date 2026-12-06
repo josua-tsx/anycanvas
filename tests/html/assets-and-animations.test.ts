@@ -2,16 +2,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import {
-  AssetError,
-  readImageAsset,
-  saveImageAsset,
-} from '../../src/server/assets.js';
 import { LocalDiskAssetStore } from '../../src/server/asset-store.js';
-import {
-  ANIMATION_PAUSE_CSS,
-  buildArtboardSrcdoc,
-} from '../../src/shared/html-runtime.js';
+import { AssetError, readImageAsset, saveImageAsset } from '../../src/server/assets.js';
+import { ANIMATION_PAUSE_CSS, buildArtboardSrcdoc } from '../../src/shared/html-runtime.js';
 
 const TINY_PNG_DATA_URL =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';

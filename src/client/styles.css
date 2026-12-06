@@ -48,7 +48,8 @@ body.oc-space-pan iframe {
 }
 
 @keyframes oc-pin-pulse {
-  0%, 100% {
+  0%,
+  100% {
     box-shadow: 0 0 0 0 rgba(110, 168, 255, 0.7);
   }
   50% {

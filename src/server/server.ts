@@ -1,14 +1,14 @@
-import { getRequestListener } from '@hono/node-server';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { homedir } from 'node:os';
 import { dirname, extname, join, resolve, sep } from 'node:path';
+import { getRequestListener } from '@hono/node-server';
 import { Hono } from 'hono';
 import { DEFAULT_HOST, DEFAULT_PORT } from '../shared/types.js';
-import { LocalDiskAssetStore, type AssetStore } from './asset-store.js';
+import { type AssetStore, LocalDiskAssetStore } from './asset-store.js';
 import { mountAssetRoutes } from './assets.js';
-import { mountApiRoutes } from './routes.js';
 import { mountMcpRoutes } from './mcp.js';
+import { mountApiRoutes } from './routes.js';
 import { LocalChromiumRenderer, type ScreenshotRenderer } from './screenshot-renderer.js';
 import { createSecurityMiddleware, isAllowedLocalhostHost } from './security.js';
 import type { CanvasStore } from './store/canvas-store.js';
@@ -40,7 +40,9 @@ export function resolveServerPort(
 ): number {
   if (explicitPort !== undefined) {
     if (!Number.isInteger(explicitPort) || explicitPort < 0 || explicitPort > 65535) {
-      throw new RangeError(`Invalid port: ${explicitPort}. Expected an integer between 0 and 65535.`);
+      throw new RangeError(
+        `Invalid port: ${explicitPort}. Expected an integer between 0 and 65535.`,
+      );
     }
     return explicitPort;
   }

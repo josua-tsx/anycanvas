@@ -42,7 +42,10 @@ function mapOpenError(err: unknown, filePath: string): DesignMdFileError {
     return new DesignMdFileError('FILE_UNREADABLE', `DESIGN.md file is not readable: ${filePath}`);
   }
   const detail = err instanceof Error ? err.message : String(err);
-  return new DesignMdFileError('FILE_UNREADABLE', `Failed to read DESIGN.md (${filePath}): ${detail}`);
+  return new DesignMdFileError(
+    'FILE_UNREADABLE',
+    `Failed to read DESIGN.md (${filePath}): ${detail}`,
+  );
 }
 
 /**

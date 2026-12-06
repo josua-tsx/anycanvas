@@ -78,7 +78,7 @@ export function useCamera(viewportSizeRef: { current: { width: number; height: n
 
       const step = (now: number) => {
         const raw = Math.min(1, (now - startTime) / durationMs);
-        const eased = 1 - Math.pow(1 - raw, 3);
+        const eased = 1 - (1 - raw) ** 3;
         const next: CameraState = {
           panX: start.panX + (target.panX - start.panX) * eased,
           panY: start.panY + (target.panY - start.panY) * eased,
@@ -123,9 +123,7 @@ export function useCamera(viewportSizeRef: { current: { width: number; height: n
       const pad = 64;
       const boxW = Math.max(1, maxX - minX);
       const boxH = Math.max(1, maxY - minY);
-      const nextZoom = clampZoom(
-        Math.min(1, (vw - pad * 2) / boxW, (vh - pad * 2) / boxH),
-      );
+      const nextZoom = clampZoom(Math.min(1, (vw - pad * 2) / boxW, (vh - pad * 2) / boxH));
       const panX = (vw - boxW * nextZoom) / 2 - minX * nextZoom;
       const panY = (vh - boxH * nextZoom) / 2 - minY * nextZoom;
       animateCameraTo({ panX, panY, zoom: nextZoom }, animate ? 240 : 0);
@@ -166,7 +164,13 @@ export function useCamera(viewportSizeRef: { current: { width: number; height: n
   );
 
   const scheduleWheelFlush = useCallback(
-    (deltaPanX: number, deltaPanY: number, zoomFactor: number, clientX: number, clientY: number) => {
+    (
+      deltaPanX: number,
+      deltaPanY: number,
+      zoomFactor: number,
+      clientX: number,
+      clientY: number,
+    ) => {
       cancelCameraAnimationRef.current?.();
       const existing = pendingWheelRef.current;
       if (existing) {
@@ -278,9 +282,15 @@ export function useCamera(viewportSizeRef: { current: { width: number; height: n
     };
 
     viewport.addEventListener('wheel', onWheel, { passive: false });
-    viewport.addEventListener('gesturestart', onGestureStart, { passive: false } as AddEventListenerOptions);
-    viewport.addEventListener('gesturechange', onGestureChange, { passive: false } as AddEventListenerOptions);
-    viewport.addEventListener('gestureend', onGestureEnd, { passive: false } as AddEventListenerOptions);
+    viewport.addEventListener('gesturestart', onGestureStart, {
+      passive: false,
+    } as AddEventListenerOptions);
+    viewport.addEventListener('gesturechange', onGestureChange, {
+      passive: false,
+    } as AddEventListenerOptions);
+    viewport.addEventListener('gestureend', onGestureEnd, {
+      passive: false,
+    } as AddEventListenerOptions);
 
     return () => {
       viewport.removeEventListener('wheel', onWheel);

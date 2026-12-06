@@ -4,15 +4,7 @@ import { join } from 'node:path';
 import { MAX_BINARY_ASSET_BYTES } from '../shared/types.js';
 import { AssetError } from './assets.js';
 
-export type SupportedBinaryExt =
-  | 'png'
-  | 'jpg'
-  | 'webp'
-  | 'gif'
-  | 'woff2'
-  | 'ttf'
-  | 'otf'
-  | 'pdf';
+export type SupportedBinaryExt = 'png' | 'jpg' | 'webp' | 'gif' | 'woff2' | 'ttf' | 'otf' | 'pdf';
 
 export interface StoredAsset {
   assetKey: string;
@@ -123,7 +115,9 @@ export function validateBinaryMagicBytes(bytes: Uint8Array, ext: SupportedBinary
       return;
     case 'pdf': {
       // Allow optional leading whitespace before %PDF-
-      const head = Buffer.from(bytes.subarray(0, Math.min(bytes.byteLength, 32))).toString('latin1');
+      const head = Buffer.from(bytes.subarray(0, Math.min(bytes.byteLength, 32))).toString(
+        'latin1',
+      );
       if (!/^\s*%PDF-/.test(head)) {
         throw new AssetError('INVALID_ASSET', 'Invalid PDF file signature');
       }

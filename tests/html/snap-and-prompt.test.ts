@@ -1,16 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { buildOpenCanvasSkillMd } from '../../src/client/lib/agent-snippets.js';
-import { buildFeedbackPrompt, buildSingleCommentPrompt } from '../../src/client/lib/feedback-prompt.js';
-import { EMPTY_HISTORY, pushHistory, type HistoryStack } from '../../src/client/lib/history.js';
+import {
+  buildFeedbackPrompt,
+  buildSingleCommentPrompt,
+} from '../../src/client/lib/feedback-prompt.js';
+import { EMPTY_HISTORY, type HistoryStack, pushHistory } from '../../src/client/lib/history.js';
 import { computeSnapPosition } from '../../src/client/lib/snap-guides.js';
 import { OPEN_CANVAS_MCP_INSTRUCTIONS } from '../../src/shared/mcp-instructions.js';
 import type { Artboard, ArtboardAuditReport, Board, Comment } from '../../src/shared/types.js';
 
 describe('Canvas snap guides, scoped prompts, and undo stack helpers', () => {
   it('snaps moving artboard edges and 64px gaps against sibling frames', () => {
-    const siblings = [
-      { id: 'a1', x: 0, y: 0, width: 1280, height: 800 },
-    ];
+    const siblings = [{ id: 'a1', x: 0, y: 0, width: 1280, height: 800 }];
 
     // Near left-edge alignment (x=5) and 64px below bottom (y=860 near 864)
     const snapped = computeSnapPosition(

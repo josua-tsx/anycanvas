@@ -2,10 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import {
-  applyInlineTextPatch,
-  InlineTextPatchError,
-} from '../../src/server/inline-text-patch.js';
+import { applyInlineTextPatch, InlineTextPatchError } from '../../src/server/inline-text-patch.js';
 import { createCanvasApp } from '../../src/server/server.js';
 import { SqliteCanvasStore } from '../../src/server/store/sqlite-canvas-store.js';
 import type { Artboard } from '../../src/shared/types.js';
@@ -24,7 +21,9 @@ describe('parse5 inline text patching (FR-10)', () => {
       newText: 'Ship Designs & Specs <Today>',
     });
 
-    expect(patched).toContain('<h1 id="headline" class="text-4xl font-bold">Ship Designs &amp; Specs &lt;Today&gt;</h1>');
+    expect(patched).toContain(
+      '<h1 id="headline" class="text-4xl font-bold">Ship Designs &amp; Specs &lt;Today&gt;</h1>',
+    );
     expect(patched).toContain('<p class="subtitle">Build <strong>real</strong> prototypes.</p>');
   });
 
@@ -217,6 +216,6 @@ describe('POST /api/artboards/:artboardId/inline-text-patch', () => {
     expect(failRes.status).toBe(422);
     const failJson = (await failRes.json()) as { error: string; code: string };
     expect(failJson.code).toBe('DYNAMIC_NODE');
-    expect((await store.listArtboardVersions(artboard.id))).toHaveLength(2);
+    expect(await store.listArtboardVersions(artboard.id)).toHaveLength(2);
   });
 });

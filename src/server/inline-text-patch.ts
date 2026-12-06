@@ -1,9 +1,4 @@
-import {
-  defaultTreeAdapter,
-  parse,
-  parseFragment,
-  type DefaultTreeAdapterTypes,
-} from 'parse5';
+import { type DefaultTreeAdapterTypes, defaultTreeAdapter, parse, parseFragment } from 'parse5';
 import type { InlineTextPatch } from '../shared/types.js';
 
 type Element = DefaultTreeAdapterTypes.Element;
@@ -46,10 +41,7 @@ function normalizeWhitespace(value: string): string {
 }
 
 function escapeHtmlText(text: string): string {
-  return text
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;');
+  return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }
 
 function getElementText(node: ParentNode): string {
@@ -116,7 +108,8 @@ function findByNodePath(
       return null;
     }
     const elementChildren = current.childNodes.filter(
-      (c): c is Element => isElement(c) && (!excludeTags || !excludeTags.has(c.tagName.toLowerCase())),
+      (c): c is Element =>
+        isElement(c) && (!excludeTags || !excludeTags.has(c.tagName.toLowerCase())),
     );
     const next = elementChildren[index];
     if (!next) {
@@ -186,8 +179,7 @@ function parseCompoundSelector(raw: string): CompoundSelector {
   }
 
   const tokenRe = /([#.])([a-zA-Z0-9_-]+)/g;
-  let m: RegExpExecArray | null;
-  while ((m = tokenRe.exec(rest)) !== null) {
+  for (const m of rest.matchAll(tokenRe)) {
     if (m[1] === '#') {
       compound.id = m[2];
     } else if (m[1] === '.') {
@@ -216,7 +208,10 @@ interface ParsedSelector {
 }
 
 function parseComplexSelector(selector: string): ParsedSelector | null {
-  const normalized = selector.trim().replace(/\s*>\s*/g, ' > ').replace(/\s+/g, ' ');
+  const normalized = selector
+    .trim()
+    .replace(/\s*>\s*/g, ' > ')
+    .replace(/\s+/g, ' ');
   const tokens = normalized.split(' ').filter((t) => t.length > 0);
   const parts: SelectorPart[] = [];
   let pendingCombinator: ' ' | '>' | null = null;

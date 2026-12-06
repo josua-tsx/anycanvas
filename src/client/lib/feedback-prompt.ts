@@ -21,9 +21,7 @@ export function buildFeedbackPrompt({
 }: BuildFeedbackPromptInput): string {
   const scopeSet =
     scopedArtboardIds && scopedArtboardIds.length > 0 ? new Set(scopedArtboardIds) : null;
-  const targetedArtboards = scopeSet
-    ? artboards.filter((a) => scopeSet.has(a.id))
-    : artboards;
+  const targetedArtboards = scopeSet ? artboards.filter((a) => scopeSet.has(a.id)) : artboards;
   const scopedComments = scopeSet
     ? openComments.filter((c) => scopeSet.has(c.artboardId))
     : openComments;

@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { startCanvasServer, type CanvasServerHandle } from '../../src/server/server.js';
+import { type CanvasServerHandle, startCanvasServer } from '../../src/server/server.js';
 
 let tempDir = '';
 let server: CanvasServerHandle;
@@ -113,9 +113,9 @@ test('Live Tweak Panel slider updates < 50ms without iframe reload and saves to 
 
   // Verify initial cascade: Board.tokensCss (--radius: 8px) overrides artboard <style> (--radius: 4px)
   await expect(frame1.locator('#card')).toHaveCSS('border-radius', '8px');
-  const initialBootMarker = await frame1.locator('#card').evaluate(
-    () => (window as unknown as { __bootMarker: string }).__bootMarker,
-  );
+  const initialBootMarker = await frame1
+    .locator('#card')
+    .evaluate(() => (window as unknown as { __bootMarker: string }).__bootMarker);
 
   // Open Tweak Panel and ensure Primary Card (art1) is selected
   await page.getByRole('button', { name: 'Tweaks' }).click();
@@ -149,9 +149,9 @@ test('Live Tweak Panel slider updates < 50ms without iframe reload and saves to 
 
   // Restore slider to 24px and confirm zero iframe reload occurred
   await slider.fill('24');
-  const afterDragBootMarker = await frame1.locator('#card').evaluate(
-    () => (window as unknown as { __bootMarker: string }).__bootMarker,
-  );
+  const afterDragBootMarker = await frame1
+    .locator('#card')
+    .evaluate(() => (window as unknown as { __bootMarker: string }).__bootMarker);
   expect(afterDragBootMarker).toBe(initialBootMarker);
 
   // Save to Artboard -> persists Artboard.tokensCss without changing Board.tokensCss
@@ -356,9 +356,7 @@ test('Board-wide All Comments panel navigates to pin popover and supports Resolv
   await expect(page.getByTestId('comment-pin-popover')).toBeVisible();
   await expect(page.getByTestId('comment-pin-popover')).toContainText('Increase mobile margin');
   await expect
-    .poll(async () =>
-      page.getByTestId('canvas-surface').evaluate((el) => el.style.transform),
-    )
+    .poll(async () => page.getByTestId('canvas-surface').evaluate((el) => el.style.transform))
     .not.toBe(beforeTransform);
 
   // Resolve all marks every open comment as resolved

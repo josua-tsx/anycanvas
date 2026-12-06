@@ -15,10 +15,6 @@ import {
   type TokenImportFormat,
 } from '../shared/token-importer.js';
 import {
-  MAX_BINARY_ASSET_BYTES,
-  MAX_BOARD_TEXT_BYTES,
-  MAX_PDF_PREVIEW_PAGES,
-  StoreError,
   type ArtboardAuditReport,
   type ArtboardCritiquePayload,
   type Board,
@@ -29,7 +25,11 @@ import {
   type BoardReferenceRole,
   type CodebaseScanResult,
   type DesignSystemApplyMode,
+  MAX_BINARY_ASSET_BYTES,
+  MAX_BOARD_TEXT_BYTES,
+  MAX_PDF_PREVIEW_PAGES,
   type PromotedSystemPreview,
+  StoreError,
 } from '../shared/types.js';
 import type { AssetStore, SupportedBinaryExt } from './asset-store.js';
 import { AssetError } from './assets.js';
@@ -213,7 +213,8 @@ export async function applyPresetToBoard(
   if (!board) {
     throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
   }
-  const designMd = mode === 'merge' ? mergeDesignMd(board.designMd, preset.designMd) : preset.designMd;
+  const designMd =
+    mode === 'merge' ? mergeDesignMd(board.designMd, preset.designMd) : preset.designMd;
   const tokensCss =
     mode === 'merge' ? mergeTokensStrings(board.tokensCss, preset.tokensCss) : preset.tokensCss;
   return store.updateBoard(boardId, {
@@ -231,7 +232,9 @@ export async function scanCodebaseIntoBoard(
   if (!board) {
     throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
   }
-  const scan = await scanCodebaseDesignSystem(typeof input.rootPath === 'string' ? input.rootPath : '');
+  const scan = await scanCodebaseDesignSystem(
+    typeof input.rootPath === 'string' ? input.rootPath : '',
+  );
   const dryRun = input.dryRun ?? true;
   if (dryRun) {
     return { scan, board };
@@ -304,7 +307,9 @@ export async function setDecidedArtboard(
       `- Promoted from artboard \`${artboard.title}\` (\`${artboard.id}\`, ${artboard.viewportPreset} ${artboard.width}x${artboard.height}).`,
       ...(tokenCount > 0
         ? [`- Extracted ${tokenCount} \`:root\` CSS token(s) into board tokens.`]
-        : ['- No inline `:root` tokens declared on the decided artboard; preserve existing board palette tokens.']),
+        : [
+            '- No inline `:root` tokens declared on the decided artboard; preserve existing board palette tokens.',
+          ]),
     ].join('\n');
 
     promotedPreview = {
@@ -458,10 +463,7 @@ export async function ingestBoardReference(
   }
 
   if (typeof input.dataUrl !== 'string') {
-    throw new AssetError(
-      'INVALID_ASSET',
-      'Image and PDF references require a base64 `dataUrl`',
-    );
+    throw new AssetError('INVALID_ASSET', 'Image and PDF references require a base64 `dataUrl`');
   }
   const decoded = decodeBase64DataUrl(input.dataUrl);
 
@@ -577,7 +579,10 @@ export async function ingestBoardFont(
     family: input.family,
     format: fontInfo.format,
     weight: typeof input.weight === 'string' ? input.weight : undefined,
-    style: input.style === 'italic' || input.style === 'normal' ? (input.style as BoardFontStyle) : undefined,
+    style:
+      input.style === 'italic' || input.style === 'normal'
+        ? (input.style as BoardFontStyle)
+        : undefined,
     assetKey: stored.assetKey,
     bytes: stored.bytes,
   });
@@ -611,7 +616,7 @@ export async function captureArtboardScreenshot(
     pauseAnimations: true,
   });
 
-  let result;
+  let result: Awaited<ReturnType<typeof screenshotRenderer.captureHtml>>;
   try {
     result = await screenshotRenderer.captureHtml({
       html: srcdoc,

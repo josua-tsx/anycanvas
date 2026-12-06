@@ -59,7 +59,10 @@ export function computeSnapPosition(
     for (const mx of movingXEdges) {
       for (const ox of otherXEdges) {
         const delta = ox - mx;
-        if (Math.abs(delta) <= thresholdWorldPx && (!bestX || Math.abs(delta) < Math.abs(bestX.delta))) {
+        if (
+          Math.abs(delta) <= thresholdWorldPx &&
+          (!bestX || Math.abs(delta) < Math.abs(bestX.delta))
+        ) {
           bestX = {
             delta,
             guidePos: ox,
@@ -103,7 +106,10 @@ export function computeSnapPosition(
     for (const my of movingYEdges) {
       for (const oy of otherYEdges) {
         const delta = oy - my;
-        if (Math.abs(delta) <= thresholdWorldPx && (!bestY || Math.abs(delta) < Math.abs(bestY.delta))) {
+        if (
+          Math.abs(delta) <= thresholdWorldPx &&
+          (!bestY || Math.abs(delta) < Math.abs(bestY.delta))
+        ) {
           bestY = {
             delta,
             guidePos: oy,

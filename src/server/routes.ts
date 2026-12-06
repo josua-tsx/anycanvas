@@ -1,23 +1,23 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { Hono, type Context } from 'hono';
+import type { Context, Hono } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { auditArtboardStatic } from '../shared/artboard-audit.js';
 import { DESIGN_PRESETS } from '../shared/design-presets.js';
 import { buildArtboardSrcdoc } from '../shared/html-runtime.js';
 import { TokenImportError } from '../shared/token-importer.js';
 import {
-  StoreError,
   type CommentStatus,
   type CreateArtboardInput,
   type CreateBoardInput,
   type CreateCommentInput,
   type DesignSystemApplyMode,
+  StoreError,
   type UpdateArtboardInput,
   type UpdateArtboardLayoutInput,
   type UpdateBoardInput,
 } from '../shared/types.js';
-import { LocalDiskAssetStore, type AssetStore } from './asset-store.js';
+import { type AssetStore, LocalDiskAssetStore } from './asset-store.js';
 import { AssetError, saveImageAsset } from './assets.js';
 import { CodebaseScanError } from './codebase-scanner.js';
 import { DesignMdFileError, readValidatedDesignMdFile } from './design-md-file.js';
@@ -635,12 +635,7 @@ export function mountApiRoutes(
         weight?: unknown;
         style?: unknown;
       }>(c);
-      const font = await ingestBoardFont(
-        store,
-        assetStore,
-        c.req.param('boardId'),
-        body,
-      );
+      const font = await ingestBoardFont(store, assetStore, c.req.param('boardId'), body);
       return c.json({ font }, 201);
     } catch (err) {
       return handleError(c, err);

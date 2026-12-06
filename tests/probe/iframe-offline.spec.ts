@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { expect, test } from '@playwright/test';
-import { startProbeServer, type ProbeServerHandle } from '../../src/server/probe-server.js';
+import { type ProbeServerHandle, startProbeServer } from '../../src/server/probe-server.js';
 
 interface ProbeReadyEntry {
   bgColor: string;
@@ -97,9 +97,9 @@ test('offline Tailwind + Lucide + 12 sandboxed iframes + event.source postMessag
     return state && Object.keys(state.readyFrames).length === 12;
   });
 
-  const sandboxAttrs = await page.locator('iframe[data-artboard-id]').evaluateAll((els) =>
-    els.map((el) => el.getAttribute('sandbox')),
-  );
+  const sandboxAttrs = await page
+    .locator('iframe[data-artboard-id]')
+    .evaluateAll((els) => els.map((el) => el.getAttribute('sandbox')));
   expect(sandboxAttrs).toHaveLength(12);
   for (const attr of sandboxAttrs) {
     expect(attr).toBe('allow-scripts');

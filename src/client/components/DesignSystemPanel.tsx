@@ -113,15 +113,16 @@ export function DesignSystemPanel({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const isBoardPopulated =
-    board.designMd.trim().length > 0 || board.tokensCss.trim().length > 0;
+  const isBoardPopulated = board.designMd.trim().length > 0 || board.tokensCss.trim().length > 0;
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset editor drafts when switching boards even if fields match
   useEffect(() => {
     setDesignMd(board.designMd);
     setTokensCss(board.tokensCss);
     setLinkedPath(board.linkedDesignMdPath ?? '');
   }, [board.id, board.designMd, board.tokensCss, board.linkedDesignMdPath]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: clear transient messages when switching boards
   useEffect(() => {
     setErrorMessage(null);
     setStatusMessage(null);
@@ -367,9 +368,7 @@ export function DesignSystemPanel({
             </div>
             {pendingPreview.kind === 'scan' ? (
               <div className="text-[11px] text-slate-300 space-y-1">
-                <div>
-                  Files: {pendingPreview.scan.scannedFiles.join(', ') || 'none'}
-                </div>
+                <div>Files: {pendingPreview.scan.scannedFiles.join(', ') || 'none'}</div>
                 {pendingPreview.scan.detectedStack.length > 0 && (
                   <div>Stack: {pendingPreview.scan.detectedStack.join(', ')}</div>
                 )}
@@ -451,7 +450,8 @@ export function DesignSystemPanel({
               </button>
             </div>
             <p className="text-[11px]" style={{ color: 'var(--oc-mute)' }}>
-              Reads DESIGN.md, CSS :root/@theme, *tokens.json, and package.json without executing JS.
+              Reads DESIGN.md, CSS :root/@theme, *tokens.json, and package.json without executing
+              JS.
             </p>
           </div>
         )}
@@ -574,7 +574,10 @@ export function DesignSystemPanel({
         )}
 
         <div className="space-y-1.5">
-          <label className="block text-xs font-medium text-slate-300" htmlFor="linked-design-md-path">
+          <label
+            className="block text-xs font-medium text-slate-300"
+            htmlFor="linked-design-md-path"
+          >
             Linked local DESIGN.md path
           </label>
           <input

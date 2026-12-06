@@ -9,13 +9,7 @@ import {
   ShieldAlert,
   Trash2,
 } from 'lucide-react';
-import {
-  memo,
-  useMemo,
-  useState,
-  type MouseEvent,
-  type PointerEvent,
-} from 'react';
+import { type MouseEvent, memo, type PointerEvent, useMemo, useState } from 'react';
 import { buildArtboardSrcdoc } from '../../shared/html-runtime.js';
 import type { Artboard, ArtboardAuditReport, BoardFont, Comment } from '../../shared/types.js';
 import {
@@ -99,10 +93,7 @@ export const ArtboardFrame = memo(function ArtboardFrame({
   const [titleDraft, setTitleDraft] = useState(artboard.title);
   const [showAuditDrawer, setShowAuditDrawer] = useState(false);
 
-  const pinPosMap = useMemo(
-    () => new Map(pinPositions.map((p) => [p.id, p])),
-    [pinPositions],
-  );
+  const pinPosMap = useMemo(() => new Map(pinPositions.map((p) => [p.id, p])), [pinPositions]);
   const srcdoc = useMemo(() => {
     if (isVirtualized) {
       return '';
@@ -131,8 +122,7 @@ export const ArtboardFrame = memo(function ArtboardFrame({
   const invScale = 1 / Math.max(zoom, 0.1);
   const ringPx = Math.max(2, Math.round(2.5 * invScale * 10) / 10);
   const cornerSize = Math.max(7, Math.round(8 * invScale));
-  const titleFontSize =
-    zoom < 0.7 ? Math.round(12 * Math.min(2.6, 0.7 / Math.max(zoom, 0.1))) : 12;
+  const titleFontSize = zoom < 0.7 ? Math.round(12 * Math.min(2.6, 0.7 / Math.max(zoom, 0.1))) : 12;
   const useShield =
     isInteracting ||
     toolMode === 'select' ||
@@ -322,7 +312,10 @@ export const ArtboardFrame = memo(function ArtboardFrame({
           className="px-3 py-2 bg-[#1a1512] border-b border-amber-500/30 text-[11px] text-amber-100 space-y-1.5"
         >
           <div className="flex items-center justify-between font-medium">
-            <span>Audit Score: {auditReport.score}/100 ({auditReport.issues.length} issue{auditReport.issues.length === 1 ? '' : 's'})</span>
+            <span>
+              Audit Score: {auditReport.score}/100 ({auditReport.issues.length} issue
+              {auditReport.issues.length === 1 ? '' : 's'})
+            </span>
             <button
               type="button"
               onClick={() => setShowAuditDrawer(false)}
@@ -332,13 +325,21 @@ export const ArtboardFrame = memo(function ArtboardFrame({
             </button>
           </div>
           <ul className="space-y-1 max-h-40 overflow-y-auto">
-            {auditReport.issues.map((issue, idx) => (
-              <li key={`${issue.ruleId}-${idx}`} className="rounded bg-black/30 px-2 py-1">
-                <span className={issue.severity === 'error' ? 'text-rose-300 font-semibold' : 'text-amber-300 font-semibold'}>
+            {auditReport.issues.map((issue) => (
+              <li
+                key={`${issue.ruleId}-${issue.message}-${issue.fixHint}`}
+                className="rounded bg-black/30 px-2 py-1"
+              >
+                <span
+                  className={
+                    issue.severity === 'error'
+                      ? 'text-rose-300 font-semibold'
+                      : 'text-amber-300 font-semibold'
+                  }
+                >
                   [{issue.ruleId}]
                 </span>{' '}
-                {issue.message}{' '}
-                <span className="text-slate-400">({issue.fixHint})</span>
+                {issue.message} <span className="text-slate-400">({issue.fixHint})</span>
               </li>
             ))}
           </ul>
@@ -425,19 +426,19 @@ export const ArtboardFrame = memo(function ArtboardFrame({
           >
             {isSelected &&
               [
-                { top: -cornerSize / 2, left: -cornerSize / 2 },
-                { top: -cornerSize / 2, right: -cornerSize / 2 },
-                { bottom: -cornerSize / 2, left: -cornerSize / 2 },
-                { bottom: -cornerSize / 2, right: -cornerSize / 2 },
-              ].map((cornerPos, idx) => (
+                { id: 'tl', style: { top: -cornerSize / 2, left: -cornerSize / 2 } },
+                { id: 'tr', style: { top: -cornerSize / 2, right: -cornerSize / 2 } },
+                { id: 'bl', style: { bottom: -cornerSize / 2, left: -cornerSize / 2 } },
+                { id: 'br', style: { bottom: -cornerSize / 2, right: -cornerSize / 2 } },
+              ].map((corner) => (
                 <span
-                  key={idx}
+                  key={corner.id}
                   className="absolute rounded-[2px] bg-white"
                   style={{
                     width: `${cornerSize}px`,
                     height: `${cornerSize}px`,
                     border: `${Math.max(1.5, Math.round(1.5 * invScale))}px solid var(--oc-accent)`,
-                    ...cornerPos,
+                    ...corner.style,
                   }}
                 />
               ))}

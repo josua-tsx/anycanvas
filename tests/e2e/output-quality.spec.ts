@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { startCanvasServer, type CanvasServerHandle } from '../../src/server/server.js';
+import { type CanvasServerHandle, startCanvasServer } from '../../src/server/server.js';
 
 let tempDir = '';
 let server: CanvasServerHandle;
@@ -146,8 +146,12 @@ test('supports offline presets, token import, references, bundled & custom fonts
     await document.fonts.ready;
     return Array.from(document.fonts).map((f) => `${f.family}:${f.status}`);
   });
-  expect(fontStatus.some((entry) => entry.includes('Plus Jakarta Sans') && entry.endsWith(':loaded'))).toBe(true);
-  expect(fontStatus.some((entry) => entry.includes('Studio Custom Serif') && entry.endsWith(':loaded'))).toBe(true);
+  expect(
+    fontStatus.some((entry) => entry.includes('Plus Jakarta Sans') && entry.endsWith(':loaded')),
+  ).toBe(true);
+  expect(
+    fontStatus.some((entry) => entry.includes('Studio Custom Serif') && entry.endsWith(':loaded')),
+  ).toBe(true);
   expect(consoleErrors).toEqual([]);
 
   // Reload and confirm preset + references + custom font persisted

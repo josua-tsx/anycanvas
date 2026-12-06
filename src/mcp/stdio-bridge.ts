@@ -20,10 +20,7 @@ const BRIDGE_TIMEOUT_MS = 30_000;
  * Resolves the target Open Canvas `/mcp` endpoint URL from CLI `--url`,
  * `OPEN_CANVAS_URL`, `PORT`, or the default `http://127.0.0.1:4321/mcp`.
  */
-export function resolveBridgeUrl(
-  argv: string[],
-  env: NodeJS.ProcessEnv = process.env,
-): string {
+export function resolveBridgeUrl(argv: string[], env: NodeJS.ProcessEnv = process.env): string {
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--url' && i + 1 < argv.length) {
@@ -94,7 +91,9 @@ async function withUpstreamClient<T>(
 /**
  * Starts the stdio-to-Streamable-HTTP MCP bridge targeting the configured `/mcp` URL.
  */
-export async function runStdioBridge(targetUrl = resolveBridgeUrl(process.argv.slice(2))): Promise<void> {
+export async function runStdioBridge(
+  targetUrl = resolveBridgeUrl(process.argv.slice(2)),
+): Promise<void> {
   const server = new Server(
     {
       name: 'open-canvas-stdio-bridge',
@@ -140,8 +139,7 @@ export async function runStdioBridge(targetUrl = resolveBridgeUrl(process.argv.s
 }
 
 const isEntrypoint =
-  process.argv[1] !== undefined &&
-  fileURLToPath(import.meta.url) === resolve(process.argv[1]);
+  process.argv[1] !== undefined && fileURLToPath(import.meta.url) === resolve(process.argv[1]);
 
 if (isEntrypoint) {
   runStdioBridge().catch((err) => {

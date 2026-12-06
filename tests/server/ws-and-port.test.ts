@@ -4,10 +4,10 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
 import {
+  type CanvasServerHandle,
   PortInUseError,
   resolveServerPort,
   startCanvasServer,
-  type CanvasServerHandle,
 } from '../../src/server/server.js';
 import { DEFAULT_PORT, type StoreWsMessage } from '../../src/shared/types.js';
 
@@ -37,7 +37,9 @@ async function waitForCount(messages: StoreWsMessage[], expectedCount: number): 
   const start = performance.now();
   while (messages.length < expectedCount) {
     if (performance.now() - start > 1000) {
-      throw new Error(`Timed out waiting for ${expectedCount} WS messages (got ${messages.length})`);
+      throw new Error(
+        `Timed out waiting for ${expectedCount} WS messages (got ${messages.length})`,
+      );
     }
     await new Promise((r) => setTimeout(r, 5));
   }

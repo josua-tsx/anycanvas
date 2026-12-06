@@ -16,8 +16,7 @@ export class TokenImportError extends Error {
   }
 }
 
-const JS_CONFIG_RE =
-  /\b(?:module\.exports|export\s+default|require\s*\(|import\s+[\w*{])/m;
+const JS_CONFIG_RE = /\b(?:module\.exports|export\s+default|require\s*\(|import\s+[\w*{])/m;
 const THEME_BLOCK_RE = /@theme(?:\s+[a-zA-Z0-9_-]+)?\s*\{([\s\S]*?)\}/gi;
 const DECL_RE = /(--[a-zA-Z0-9_-]+)\s*:\s*([^;]+);?/g;
 
@@ -31,9 +30,7 @@ function sanitizeCssVarSegment(segment: string): string {
 
 function extractCssVarDeclarations(body: string, out: Record<string, string>): void {
   const cleaned = body.replace(/\/\*[\s\S]*?\*\//g, '');
-  DECL_RE.lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = DECL_RE.exec(cleaned)) !== null) {
+  for (const match of cleaned.matchAll(DECL_RE)) {
     const name = match[1]!.trim();
     const value = match[2]!.trim();
     if (name.startsWith('--') && value.length > 0) {
@@ -42,22 +39,14 @@ function extractCssVarDeclarations(body: string, out: Record<string, string>): v
   }
 }
 
-function collectJsonTokens(
-  node: unknown,
-  path: string[],
-  out: Record<string, string>,
-): void {
+function collectJsonTokens(node: unknown, path: string[], out: Record<string, string>): void {
   if (!node || typeof node !== 'object' || Array.isArray(node)) {
     return;
   }
   const record = node as Record<string, unknown>;
   const rawVal = record.$value ?? record.value;
   if (rawVal !== undefined && rawVal !== null) {
-    if (
-      typeof rawVal === 'string' ||
-      typeof rawVal === 'number' ||
-      typeof rawVal === 'boolean'
-    ) {
+    if (typeof rawVal === 'string' || typeof rawVal === 'number' || typeof rawVal === 'boolean') {
       const varName = path.map(sanitizeCssVarSegment).filter(Boolean).join('-');
       if (varName.length > 0) {
         out[`--${varName}`] = String(rawVal).trim();
@@ -144,9 +133,7 @@ export function parseDesignTokens(
     for (const entry of extractRootCssVariables(trimmed)) {
       tokens[entry.name] = entry.value;
     }
-    THEME_BLOCK_RE.lastIndex = 0;
-    let themeMatch: RegExpExecArray | null;
-    while ((themeMatch = THEME_BLOCK_RE.exec(trimmed)) !== null) {
+    for (const themeMatch of trimmed.matchAll(THEME_BLOCK_RE)) {
       extractCssVarDeclarations(themeMatch[1] ?? '', tokens);
     }
   }

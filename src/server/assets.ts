@@ -4,12 +4,12 @@ import { join } from 'node:path';
 import type { Hono } from 'hono';
 
 import {
+  type AssetStore,
   LocalDiskAssetStore,
   MIME_FOR_ASSET_EXT,
   SAFE_ANY_ASSET_FILENAME_RE,
-  validateBinaryMagicBytes,
-  type AssetStore,
   type SupportedBinaryExt,
+  validateBinaryMagicBytes,
 } from './asset-store.js';
 
 export const MAX_IMAGE_ASSET_BYTES = 10 * 1024 * 1024;
@@ -50,10 +50,7 @@ const EXT_FOR_MIME: Record<string, SupportedBinaryExt> = {
  * Decodes a base64 image data URL, validates magic bytes, deduplicates by SHA-256 content hash,
  * and writes it to `assetsDir`.
  */
-export function saveImageAsset(
-  assetsDir: string,
-  input: { dataUrl: unknown },
-): SavedImageAsset {
+export function saveImageAsset(assetsDir: string, input: { dataUrl: unknown }): SavedImageAsset {
   if (typeof input.dataUrl !== 'string') {
     throw new AssetError('INVALID_ASSET', 'dataUrl must be a base64 image data URL string');
   }

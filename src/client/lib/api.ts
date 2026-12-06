@@ -243,9 +243,7 @@ export async function applyDesignPreset(
 ): Promise<Board> {
   const data = await requestJson<{ board: Board }>(
     `/api/boards/${encodeURIComponent(boardId)}/design-presets/${encodeURIComponent(presetId)}/apply`,
-    mode
-      ? { method: 'POST', body: JSON.stringify({ mode }) }
-      : { method: 'POST' },
+    mode ? { method: 'POST', body: JSON.stringify({ mode }) } : { method: 'POST' },
   );
   return data.board;
 }
@@ -316,10 +314,9 @@ export async function uploadBoardReference(
 }
 
 export async function deleteBoardReference(referenceId: string): Promise<void> {
-  await requestJson<{ deleted: boolean }>(
-    `/api/references/${encodeURIComponent(referenceId)}`,
-    { method: 'DELETE' },
-  );
+  await requestJson<{ deleted: boolean }>(`/api/references/${encodeURIComponent(referenceId)}`, {
+    method: 'DELETE',
+  });
 }
 
 export async function listBoardFonts(boardId: string): Promise<BoardFont[]> {

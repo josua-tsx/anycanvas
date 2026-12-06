@@ -74,11 +74,7 @@ describe('Static codebase design system scanner (AC-3, AC-4)', () => {
       ':root { --should-be-ignored: #ff00ff; }',
       'utf8',
     );
-    writeFileSync(
-      join(repo, 'dist', 'bundle.css'),
-      ':root { --dist-ignored: #ff0000; }',
-      'utf8',
-    );
+    writeFileSync(join(repo, 'dist', 'bundle.css'), ':root { --dist-ignored: #ff0000; }', 'utf8');
 
     const scan = await scanCodebaseDesignSystem(repo);
     expect(scan.rootPath).toBe(repo);
@@ -104,7 +100,10 @@ describe('Static codebase design system scanner (AC-3, AC-4)', () => {
 
   it('rejects invalid paths, missing/non-directory paths, unreadable paths, and signal-empty folders (AC-4)', async () => {
     await expectScanError(scanCodebaseDesignSystem('   '), 'INVALID_PATH');
-    await expectScanError(scanCodebaseDesignSystem(join(tempDir, 'does-not-exist')), 'PATH_NOT_FOUND');
+    await expectScanError(
+      scanCodebaseDesignSystem(join(tempDir, 'does-not-exist')),
+      'PATH_NOT_FOUND',
+    );
 
     const regularFile = join(tempDir, 'file.txt');
     writeFileSync(regularFile, 'hello', 'utf8');

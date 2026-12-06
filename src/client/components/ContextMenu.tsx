@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 export type ContextMenuEntry =
   | {
@@ -27,6 +27,7 @@ export function ContextMenu({ x, y, entries, onClose }: ContextMenuProps) {
   const menuRef = useRef<HTMLDivElement | null>(null);
   const [pos, setPos] = useState({ left: x, top: y });
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-clamp menu position when entry count changes
   useLayoutEffect(() => {
     const el = menuRef.current;
     if (!el) {

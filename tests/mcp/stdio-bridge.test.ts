@@ -1,12 +1,12 @@
-import { createServer } from 'node:net';
 import { mkdtempSync, rmSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { resolveBridgeUrl } from '../../src/mcp/stdio-bridge.js';
-import { startCanvasServer, type CanvasServerHandle } from '../../src/server/server.js';
+import { type CanvasServerHandle, startCanvasServer } from '../../src/server/server.js';
 import { OPEN_CANVAS_MCP_INSTRUCTIONS } from '../../src/shared/mcp-instructions.js';
 import type { Artboard, Board, HandoffPayload } from '../../src/shared/types.js';
 
@@ -59,9 +59,9 @@ describe('Thin stdio MCP bridge (FR-14)', () => {
   it('resolves target URL from --url, OPEN_CANVAS_URL, PORT, and default 4321', () => {
     expect(resolveBridgeUrl([], {})).toBe('http://127.0.0.1:4321/mcp');
     expect(resolveBridgeUrl([], { PORT: '4322' })).toBe('http://127.0.0.1:4322/mcp');
-    expect(resolveBridgeUrl([], { OPEN_CANVAS_URL: 'http://127.0.0.1:5000/mcp', PORT: '4322' })).toBe(
-      'http://127.0.0.1:5000/mcp',
-    );
+    expect(
+      resolveBridgeUrl([], { OPEN_CANVAS_URL: 'http://127.0.0.1:5000/mcp', PORT: '4322' }),
+    ).toBe('http://127.0.0.1:5000/mcp');
     expect(
       resolveBridgeUrl(['--url', 'http://localhost:6001/mcp'], {
         OPEN_CANVAS_URL: 'http://127.0.0.1:5000/mcp',

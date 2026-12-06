@@ -41,13 +41,9 @@ export function extractRootCssVariables(
   const cleaned = stripCssComments(css);
   const byName = new Map<string, CssTokenEntry>();
 
-  ROOT_BLOCK_RE.lastIndex = 0;
-  let blockMatch: RegExpExecArray | null;
-  while ((blockMatch = ROOT_BLOCK_RE.exec(cleaned)) !== null) {
+  for (const blockMatch of cleaned.matchAll(ROOT_BLOCK_RE)) {
     const body = blockMatch[1] ?? '';
-    DECL_RE.lastIndex = 0;
-    let declMatch: RegExpExecArray | null;
-    while ((declMatch = DECL_RE.exec(body)) !== null) {
+    for (const declMatch of body.matchAll(DECL_RE)) {
       const name = declMatch[1]!.trim();
       const value = declMatch[2]!.trim();
       byName.set(name, {
@@ -67,9 +63,7 @@ export function extractRootCssVariables(
  */
 export function extractStyleBlocksFromHtml(html: string): string[] {
   const blocks: string[] = [];
-  STYLE_TAG_RE.lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = STYLE_TAG_RE.exec(html)) !== null) {
+  for (const match of html.matchAll(STYLE_TAG_RE)) {
     if (match[1] !== undefined) {
       blocks.push(match[1]);
     }

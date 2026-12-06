@@ -30,7 +30,10 @@ function toColorPickerHex(value: string): string {
   return '#6366f1';
 }
 
-function getSliderConfig(token: CssTokenEntry, currentValue: string): {
+function getSliderConfig(
+  token: CssTokenEntry,
+  currentValue: string,
+): {
   min: number;
   max: number;
   step: number;
@@ -93,6 +96,7 @@ export function TweakPanel({
   const [saving, setSaving] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset dirty token drafts when selected artboard changes
   useEffect(() => {
     const next: Record<string, string> = {};
     for (const token of effectiveTokens) {
@@ -147,28 +151,34 @@ export function TweakPanel({
       className="w-[340px] shrink-0 flex flex-col h-full"
       style={{ borderLeft: '1px solid var(--oc-hair)', background: 'var(--oc-panel)' }}
     >
-      <div className="px-3 h-10 flex items-center justify-between" style={{ borderBottom: '1px solid var(--oc-hair)' }}>
+      <div
+        className="px-3 h-10 flex items-center justify-between"
+        style={{ borderBottom: '1px solid var(--oc-hair)' }}
+      >
         <div className="flex items-center gap-3 text-[12px]">
           <span>Tokens</span>
           <SlidersHorizontal className="w-3.5 h-3.5" style={{ color: 'var(--oc-mute)' }} />
         </div>
         <div className="flex items-center gap-2">
-        <button
-          type="button"
-          aria-label="Close Tweak Panel"
-          onClick={onClose}
-          className="p-1 rounded cursor-pointer"
-          style={{ color: 'var(--oc-mute)' }}
-        >
-          <X className="w-4 h-4" />
-        </button>
+          <button
+            type="button"
+            aria-label="Close Tweak Panel"
+            onClick={onClose}
+            className="p-1 rounded cursor-pointer"
+            style={{ color: 'var(--oc-mute)' }}
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
       </div>
 
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
         {artboards.length > 0 && selectedArtboard && (
           <div className="space-y-1">
-            <label htmlFor="tweak-artboard-select" className="block text-xs font-medium text-slate-300">
+            <label
+              htmlFor="tweak-artboard-select"
+              className="block text-xs font-medium text-slate-300"
+            >
               Target Artboard
             </label>
             <select

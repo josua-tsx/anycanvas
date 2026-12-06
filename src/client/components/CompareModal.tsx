@@ -1,7 +1,12 @@
 import { X } from 'lucide-react';
 import { useState } from 'react';
 import { buildArtboardSrcdoc } from '../../shared/html-runtime.js';
-import { VIEWPORT_WIDTHS, type Artboard, type BoardFont, type ViewportPreset } from '../../shared/types.js';
+import {
+  type Artboard,
+  type BoardFont,
+  VIEWPORT_WIDTHS,
+  type ViewportPreset,
+} from '../../shared/types.js';
 
 export interface CompareModalProps {
   left: Artboard;
@@ -69,7 +74,9 @@ export function CompareModal({
       <div className="flex-1 overflow-auto p-6">
         <div className="flex items-start justify-center gap-8 min-w-max">
           {[left, right].map((artboard) => {
-            const badge = [artboard.source.agent, artboard.source.model].filter(Boolean).join(' / ');
+            const badge = [artboard.source.agent, artboard.source.model]
+              .filter(Boolean)
+              .join(' / ');
             const srcdoc = buildArtboardSrcdoc({
               artboardId: artboard.id,
               html: artboard.html,

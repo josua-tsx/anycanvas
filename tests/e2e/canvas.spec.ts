@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { startCanvasServer, type CanvasServerHandle } from '../../src/server/server.js';
+import { type CanvasServerHandle, startCanvasServer } from '../../src/server/server.js';
 
 let tempDir = '';
 let server: CanvasServerHandle;
@@ -167,10 +167,9 @@ test('Live WS sync, offline Tailwind/Lucide sandboxed rendering, badges, auto-st
   const singleViewModal = page.getByTestId('single-view-modal');
   await expect(singleViewModal).toBeVisible();
   await singleViewModal.getByRole('button', { name: 'Mobile viewport for Hero Card' }).click();
-  await expect(singleViewModal.locator(`iframe[data-single-view-artboard-id="${art1.id}"]`)).toHaveCSS(
-    'width',
-    '390px',
-  );
+  await expect(
+    singleViewModal.locator(`iframe[data-single-view-artboard-id="${art1.id}"]`),
+  ).toHaveCSS('width', '390px');
   await singleViewModal.getByRole('button', { name: 'Close Single View' }).click();
   await expect(singleViewModal).toBeHidden();
 
@@ -195,7 +194,10 @@ test('Live WS sync, offline Tailwind/Lucide sandboxed rendering, badges, auto-st
 
   const viewportBox = await page.getByTestId('canvas-viewport').boundingBox();
   expect(viewportBox).not.toBeNull();
-  await page.mouse.move(viewportBox!.x + viewportBox!.width - 80, viewportBox!.y + viewportBox!.height - 120);
+  await page.mouse.move(
+    viewportBox!.x + viewportBox!.width - 80,
+    viewportBox!.y + viewportBox!.height - 120,
+  );
   await page.keyboard.down('Control');
   await page.mouse.wheel(0, -100);
   await page.keyboard.up('Control');
@@ -276,9 +278,9 @@ test('Captures runtime JS errors in sandboxed iframe and recovers via 1-click Re
   });
 
   await page.goto(server.url);
-  await expect(page.frameLocator(`iframe[data-artboard-id="${art.id}"]`).locator('#status')).toHaveText(
-    'Healthy v1',
-  );
+  await expect(
+    page.frameLocator(`iframe[data-artboard-id="${art.id}"]`).locator('#status'),
+  ).toHaveText('Healthy v1');
 
   // Push broken JS update (v2)
   await server.store.updateArtboard(art.id, {
@@ -294,9 +296,9 @@ test('Captures runtime JS errors in sandboxed iframe and recovers via 1-click Re
   await banner.getByRole('button', { name: 'Revert to Previous Version' }).click();
 
   await expect(banner).toBeHidden();
-  await expect(page.frameLocator(`iframe[data-artboard-id="${art.id}"]`).locator('#status')).toHaveText(
-    'Healthy v1',
-  );
+  await expect(
+    page.frameLocator(`iframe[data-artboard-id="${art.id}"]`).locator('#status'),
+  ).toHaveText('Healthy v1');
 
   // Open Version History drawer and confirm v3 revert snapshot was recorded
   await page.getByRole('button', { name: 'Version history for Checkout' }).click();
@@ -355,28 +357,20 @@ test('Pro canvas interactions: Undo/Redo move, delete confirmation cancel+confir
   await page.mouse.move(box!.x + 200, box!.y + 140, { steps: 5 });
   await page.mouse.up();
 
-  await expect
-    .poll(async () => (await server.store.getArtboard(art1.id))?.x)
-    .toBeGreaterThan(0);
+  await expect.poll(async () => (await server.store.getArtboard(art1.id))?.x).toBeGreaterThan(0);
 
   await page.getByRole('button', { name: 'Undo' }).click();
-  await expect
-    .poll(async () => (await server.store.getArtboard(art1.id))?.x)
-    .toBe(0);
+  await expect.poll(async () => (await server.store.getArtboard(art1.id))?.x).toBe(0);
 
   await page.getByRole('button', { name: 'Redo' }).click();
-  await expect
-    .poll(async () => (await server.store.getArtboard(art1.id))?.x)
-    .toBeGreaterThan(0);
+  await expect.poll(async () => (await server.store.getArtboard(art1.id))?.x).toBeGreaterThan(0);
 
   // Right-click screen opens context menu -> Duplicate creates second artboard
   await shield.click({ button: 'right' });
   const menu = page.getByTestId('context-menu');
   await expect(menu).toBeVisible();
   await menu.getByRole('menuitem', { name: /Duplicate/ }).click();
-  await expect
-    .poll(async () => (await server.store.listArtboards(board.id)).length)
-    .toBe(2);
+  await expect.poll(async () => (await server.store.listArtboards(board.id)).length).toBe(2);
 
   // Delete requires confirmation: Cancel preserves artboard, Confirm deletes it
   await page.getByRole('button', { name: `Delete ${art1.title}`, exact: true }).click();
@@ -387,13 +381,14 @@ test('Pro canvas interactions: Undo/Redo move, delete confirmation cancel+confir
 
   await page.getByRole('button', { name: `Delete ${art1.title}`, exact: true }).click();
   await page.getByTestId('confirm-dialog-confirm').click();
-  await expect
-    .poll(async () => (await server.store.listArtboards(board.id)).length)
-    .toBe(1);
+  await expect.poll(async () => (await server.store.listArtboards(board.id)).length).toBe(1);
 
   // Keyboard shortcuts: T -> Edit Text, C -> Comment, V -> Select, ? -> Shortcuts, Cmd/Ctrl+K -> Command Palette
   await page.keyboard.press('t');
-  await expect(page.getByRole('button', { name: 'Edit Text' })).toHaveAttribute('data-active', 'true');
+  await expect(page.getByRole('button', { name: 'Edit Text' })).toHaveAttribute(
+    'data-active',
+    'true',
+  );
   await page.keyboard.press('c');
   await expect(page.getByRole('button', { name: 'Comment', exact: true })).toHaveAttribute(
     'data-active',
@@ -414,9 +409,7 @@ test('Pro canvas interactions: Undo/Redo move, delete confirmation cancel+confir
   await page.mouse.move(vpBox!.x + 280, vpBox!.y + 620, { steps: 4 });
   await expect(page.getByTestId('draw-artboard-preview')).toBeVisible();
   await page.mouse.up();
-  await expect
-    .poll(async () => (await server.store.listArtboards(board.id)).length)
-    .toBe(2);
+  await expect.poll(async () => (await server.store.listArtboards(board.id)).length).toBe(2);
 
   // Command palette & Shortcuts modal
   await page.getByRole('button', { name: 'Command Palette' }).click();
@@ -487,9 +480,7 @@ test('Animations pause by default, Jump toast navigates camera, and board text n
   await toast.getByRole('button', { name: 'Jump' }).click();
   await expect(toast).toBeHidden();
   await expect
-    .poll(async () =>
-      page.getByTestId('canvas-surface').evaluate((el) => el.style.transform),
-    )
+    .poll(async () => page.getByTestId('canvas-surface').evaluate((el) => el.style.transform))
     .not.toBe(beforeJumpTransform);
 
   // Reset zoom to (32, 32, 1) so (600, 200) inside viewport is guaranteed empty canvas
@@ -520,14 +511,10 @@ test('Animations pause by default, Jump toast navigates camera, and board text n
   );
   await page.mouse.up();
 
-  await expect
-    .poll(async () => note.evaluate((el) => el.style.left))
-    .not.toBe(origLeft);
+  await expect.poll(async () => note.evaluate((el) => el.style.left)).not.toBe(origLeft);
 
   await page.getByRole('button', { name: 'Undo' }).click();
-  await expect
-    .poll(async () => note.evaluate((el) => el.style.left))
-    .toBe(origLeft);
+  await expect.poll(async () => note.evaluate((el) => el.style.left)).toBe(origLeft);
 });
 
 test('Uploaded local screenshot asset renders inside sandboxed artboard iframe', async ({
@@ -553,7 +540,9 @@ test('Uploaded local screenshot asset renders inside sandboxed artboard iframe',
   const frame = page.frameLocator(`iframe[data-artboard-id="${shotArt.id}"]`);
   await expect
     .poll(async () =>
-      frame.locator('#shot').evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth === 1),
+      frame
+        .locator('#shot')
+        .evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth === 1),
     )
     .toBe(true);
 });
@@ -588,7 +577,8 @@ test('Zooming out with mid-gesture React state updates stays monotonic without s
     readScale();
     const obs = new MutationObserver(() => readScale());
     obs.observe(surface, { attributes: true, attributeFilter: ['style'] });
-    (window as unknown as { __zoomScales: number[]; __zoomObs: MutationObserver }).__zoomScales = scales;
+    (window as unknown as { __zoomScales: number[]; __zoomObs: MutationObserver }).__zoomScales =
+      scales;
     (window as unknown as { __zoomObs: MutationObserver }).__zoomObs = obs;
   });
 

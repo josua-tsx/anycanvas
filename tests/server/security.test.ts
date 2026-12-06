@@ -1,10 +1,10 @@
-import http from 'node:http';
 import { mkdtempSync, rmSync } from 'node:fs';
+import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
-import { startCanvasServer, type CanvasServerHandle } from '../../src/server/server.js';
+import { type CanvasServerHandle, startCanvasServer } from '../../src/server/server.js';
 
 interface RawResponse {
   status: number;
@@ -176,7 +176,11 @@ describe('Server Host & route-aware Origin security middleware (NFR-Sec-Server)'
     });
     expect(nullOrigin.status).toBe(403);
 
-    for (const origin of ['https://evil.com', 'http://localhost.evil.com', 'http://127.0.0.1.evil.com']) {
+    for (const origin of [
+      'https://evil.com',
+      'http://localhost.evil.com',
+      'http://127.0.0.1.evil.com',
+    ]) {
       const badOrigin = await rawRequest(handle.port, {
         method: 'GET',
         path: '/api/boards',

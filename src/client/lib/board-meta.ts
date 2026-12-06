@@ -31,21 +31,9 @@ const DEFAULT_META: BoardMeta = {
   textNotes: [],
 };
 
-export const SECTION_COLORS = [
-  '#6ea8ff',
-  '#e85d04',
-  '#10b981',
-  '#a855f7',
-  '#f59e0b',
-] as const;
+export const SECTION_COLORS = ['#6ea8ff', '#e85d04', '#10b981', '#a855f7', '#f59e0b'] as const;
 
-export const TEXT_NOTE_COLORS = [
-  '#ece7df',
-  '#6ea8ff',
-  '#f59e0b',
-  '#10b981',
-  '#f43f5e',
-] as const;
+export const TEXT_NOTE_COLORS = ['#ece7df', '#6ea8ff', '#f59e0b', '#10b981', '#f43f5e'] as const;
 
 export function loadBoardMeta(boardId: string): BoardMeta {
   if (!boardId || typeof window === 'undefined' || !window.localStorage) {

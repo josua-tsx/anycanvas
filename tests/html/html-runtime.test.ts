@@ -173,9 +173,15 @@ describe(':root CSS token parsing, cascade resolution, and serialization (FR-9)'
 
     expect(rawHtml).toBe(snapshot);
     expect(srcdoc).toContain('data-open-canvas-layer="bundled-fonts"');
-    expect(srcdoc).toContain('http://127.0.0.1:4399/vendor/fonts/plus-jakarta-sans-latin-400-normal.woff2');
-    expect(srcdoc).toContain('http://127.0.0.1:4399/vendor/fonts/instrument-serif-latin-400-normal.woff2');
-    expect(srcdoc).toContain('http://127.0.0.1:4399/vendor/fonts/jetbrains-mono-latin-400-normal.woff2');
+    expect(srcdoc).toContain(
+      'http://127.0.0.1:4399/vendor/fonts/plus-jakarta-sans-latin-400-normal.woff2',
+    );
+    expect(srcdoc).toContain(
+      'http://127.0.0.1:4399/vendor/fonts/instrument-serif-latin-400-normal.woff2',
+    );
+    expect(srcdoc).toContain(
+      'http://127.0.0.1:4399/vendor/fonts/jetbrains-mono-latin-400-normal.woff2',
+    );
     expect(srcdoc).toContain('data-open-canvas-layer="board-fonts"');
     expect(srcdoc).toContain("font-family: 'Acme Sans'");
     expect(srcdoc).toContain('http://127.0.0.1:4399/oc-assets/333333333333333333333333.woff2');

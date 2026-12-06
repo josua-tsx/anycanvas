@@ -1,4 +1,4 @@
-import { StoreError, type HandoffArtboard, type HandoffPayload } from '../shared/types.js';
+import { type HandoffArtboard, type HandoffPayload, StoreError } from '../shared/types.js';
 import type { CanvasStore } from './store/canvas-store.js';
 
 export interface BuildHandoffInput {
@@ -28,10 +28,7 @@ export async function buildHandoffPayload(
     for (const id of input.artboardIds) {
       const found = byId.get(id);
       if (!found) {
-        throw new StoreError(
-          'NOT_FOUND',
-          `Artboard ${id} not found on board ${input.boardId}`,
-        );
+        throw new StoreError('NOT_FOUND', `Artboard ${id} not found on board ${input.boardId}`);
       }
       if (!seen.has(id)) {
         seen.add(id);

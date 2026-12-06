@@ -1,10 +1,10 @@
 import {
+  type DefaultTreeAdapterTypes,
   defaultTreeAdapter,
   parse,
   parseFragment,
   serialize,
   serializeOuter,
-  type DefaultTreeAdapterTypes,
 } from 'parse5';
 import { BUNDLED_FONT_FACES } from './bundled-fonts.js';
 import type { BoardFont } from './types.js';
@@ -79,9 +79,7 @@ function serializeAttrs(el: Element | undefined): string {
   return (
     ' ' +
     el.attrs
-      .map((attr) =>
-        attr.value === '' ? attr.name : `${attr.name}="${escapeAttr(attr.value)}"`,
-      )
+      .map((attr) => (attr.value === '' ? attr.name : `${attr.name}="${escapeAttr(attr.value)}"`))
       .join(' ')
   );
 }
@@ -132,7 +130,10 @@ function filterAndSerializeHeadNodes(nodes: ChildNode[]): {
 }
 
 function escapeCssString(value: string): string {
-  return value.replaceAll('\\', '\\\\').replaceAll("'", "\\'").replace(/[\r\n]/g, '');
+  return value
+    .replaceAll('\\', '\\\\')
+    .replaceAll("'", "\\'")
+    .replace(/[\r\n]/g, '');
 }
 
 function rewriteOcAssetUrlsInCss(css: string, baseUrl: string): string {
@@ -144,7 +145,10 @@ function rewriteOcAssetUrlsInCss(css: string, baseUrl: string): string {
 function rewriteOcAssetUrlsInElement(el: Element, baseUrl: string): void {
   for (const attr of el.attrs) {
     const lower = attr.name.toLowerCase();
-    if ((lower === 'src' || lower === 'href' || lower === 'poster') && attr.value.startsWith('/oc-assets/')) {
+    if (
+      (lower === 'src' || lower === 'href' || lower === 'poster') &&
+      attr.value.startsWith('/oc-assets/')
+    ) {
       attr.value = `${baseUrl}${attr.value}`;
     } else if (lower === 'style' && attr.value.includes('/oc-assets/')) {
       attr.value = rewriteOcAssetUrlsInCss(attr.value, baseUrl);

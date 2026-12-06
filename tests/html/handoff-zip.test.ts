@@ -77,11 +77,7 @@ describe('Handoff .zip archive builder & endpoint (FR-13)', () => {
     };
     expect(manifest.board.id).toBe(board.id);
     expect(manifest.artboards.map((a) => a.filename).sort()).toEqual(
-      [
-        'hero-section.html',
-        `hero-section-${secondHeroShortId}.html`,
-        'pricing-plans.html',
-      ].sort(),
+      ['hero-section.html', `hero-section-${secondHeroShortId}.html`, 'pricing-plans.html'].sort(),
     );
     expect(manifest.resolvedComments.map((c) => c.id)).toEqual([comment.id]);
 

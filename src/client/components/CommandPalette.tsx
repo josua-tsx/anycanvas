@@ -1,5 +1,5 @@
 import { Search, X } from 'lucide-react';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
 
 export interface CommandPaletteAction {
   id: string;
@@ -33,6 +33,7 @@ export function CommandPalette({ actions, onClose }: CommandPaletteProps) {
     );
   }, [actions, query]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset selection highlight whenever search query changes
   useEffect(() => {
     setActiveIndex(0);
   }, [query]);

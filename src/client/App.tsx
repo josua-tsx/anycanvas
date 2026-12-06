@@ -38,27 +38,27 @@ import {
   X,
 } from 'lucide-react';
 import {
+  type CSSProperties,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
   useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
-  type MouseEvent as ReactMouseEvent,
-  type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { auditArtboardStatic } from '../shared/artboard-audit.js';
 import {
-  AUTO_STAGGER_GAP_PX,
-  VIEWPORT_WIDTHS,
   type Artboard,
   type ArtboardAuditReport,
   type ArtboardVersion,
+  AUTO_STAGGER_GAP_PX,
   type Board,
   type BoardFont,
   type BoardReference,
   type Comment,
   type PromotedSystemPreview,
+  VIEWPORT_WIDTHS,
   type ViewportPreset,
 } from '../shared/types.js';
 import { ArtboardFrame } from './components/ArtboardFrame.js';
@@ -76,27 +76,27 @@ import { Sidebar } from './components/Sidebar.js';
 import { SingleViewModal } from './components/SingleViewModal.js';
 import { TweakPanel } from './components/TweakPanel.js';
 import { VersionHistoryDrawer } from './components/VersionHistoryDrawer.js';
+import { clampZoom, useCamera } from './hooks/useCamera.js';
 import * as api from './lib/api.js';
 import {
-  loadBoardMeta,
-  saveBoardMeta,
-  SECTION_COLORS,
-  TEXT_NOTE_COLORS,
   type BoardMeta,
   type CanvasSection,
   type CanvasTextNote,
+  loadBoardMeta,
+  SECTION_COLORS,
+  saveBoardMeta,
+  TEXT_NOTE_COLORS,
 } from './lib/board-meta.js';
 import { buildFeedbackPrompt, buildSingleCommentPrompt } from './lib/feedback-prompt.js';
 import {
+  type ArtboardSnapshot,
   EMPTY_HISTORY,
+  type HistoryCommand,
+  type HistoryStack,
   pushHistory,
   remapHistoryArtboardId,
   snapshotArtboard,
-  type ArtboardSnapshot,
-  type HistoryCommand,
-  type HistoryStack,
 } from './lib/history.js';
-import { clampZoom, useCamera } from './hooks/useCamera.js';
 import type { IframeBridgeEvent, ResolvedPinPosition, ToolMode } from './lib/iframe-bridge.js';
 import { computeSnapPosition, type SnapGuide } from './lib/snap-guides.js';
 import { connectCanvasWs } from './lib/ws.js';
@@ -111,12 +111,7 @@ function isEditableKeyboardTarget(target: EventTarget | null): boolean {
     return false;
   }
   const tag = target.tagName;
-  return (
-    tag === 'INPUT' ||
-    tag === 'TEXTAREA' ||
-    tag === 'SELECT' ||
-    target.isContentEditable
-  );
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
 }
 
 function readHashBoardId(): string | null {
@@ -233,9 +228,7 @@ export function App() {
   } | null>(null);
 
   const [confirmDelete, setConfirmDelete] = useState<
-    | { type: 'board'; board: Board }
-    | { type: 'artboards'; artboards: Artboard[] }
-    | null
+    { type: 'board'; board: Board } | { type: 'artboards'; artboards: Artboard[] } | null
   >(null);
 
   const [dragState, setDragState] = useState<
@@ -373,7 +366,12 @@ export function App() {
   const showToast = useCallback(
     (
       text: string,
-      opts?: { actionLabel?: string; artboardId?: string; artboard?: Artboard; durationMs?: number },
+      opts?: {
+        actionLabel?: string;
+        artboardId?: string;
+        artboard?: Artboard;
+        durationMs?: number;
+      },
     ) => {
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
@@ -415,8 +413,7 @@ export function App() {
     setBoards(nextBoards);
     setActiveBoardId((prev) => {
       const hashTarget = prev === null ? readHashBoardId() : null;
-      const target =
-        preferredBoardId !== undefined ? preferredBoardId : (prev ?? hashTarget);
+      const target = preferredBoardId !== undefined ? preferredBoardId : (prev ?? hashTarget);
       if (target && nextBoards.some((b) => b.id === target)) {
         return target;
       }
@@ -424,6 +421,7 @@ export function App() {
     });
   }, []);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: canvasViewportRef is a stable React ref returned by useCamera
   const loadArtboards = useCallback(
     async (boardId: string | null) => {
       if (!boardId) {
@@ -435,9 +433,7 @@ export function App() {
         setArtboards(next);
         setCompareIds((prev) => prev.filter((id) => next.some((a) => a.id === id)));
         setSelectedArtboardIds((prev) => prev.filter((id) => next.some((a) => a.id === id)));
-        setSingleViewArtboardId((prev) =>
-          prev && next.some((a) => a.id === prev) ? prev : null,
-        );
+        setSingleViewArtboardId((prev) => (prev && next.some((a) => a.id === prev) ? prev : null));
         setTweakArtboardId((prev) =>
           prev && next.some((a) => a.id === prev) ? prev : (next[0]?.id ?? null),
         );
@@ -445,8 +441,10 @@ export function App() {
         // Auto-fit once per board switch only if the board already has artboards that overflow default 75% framing
         if (next.length > 0 && !autoFittedBoardsRef.current.has(boardId)) {
           autoFittedBoardsRef.current.add(boardId);
-          const vw = canvasViewportRef.current?.clientWidth || viewportSizeRef.current.width || 1280;
-          const vh = canvasViewportRef.current?.clientHeight || viewportSizeRef.current.height || 800;
+          const vw =
+            canvasViewportRef.current?.clientWidth || viewportSizeRef.current.width || 1280;
+          const vh =
+            canvasViewportRef.current?.clientHeight || viewportSizeRef.current.height || 800;
           let maxX = -Infinity;
           let maxY = -Infinity;
           let minX = Infinity;
@@ -559,10 +557,6 @@ export function App() {
   }, [activeBoardId, loadArtboards, loadComments, loadBoardReferences, loadBoardFonts]);
 
   // Clear runtime errors when an artboard advances to a new version (e.g. after revert or fix).
-  const versionKey = useMemo(
-    () => artboards.map((a) => `${a.id}:${a.currentVersionId}`).join('|'),
-    [artboards],
-  );
   const prevVersionMapRef = useRef<Map<string, string>>(new Map());
   useEffect(() => {
     const prev = prevVersionMapRef.current;
@@ -585,7 +579,7 @@ export function App() {
         return copy;
       });
     }
-  }, [versionKey, artboards]);
+  }, [artboards]);
 
   // Live WebSocket synchronization (FR-5) + MCP activity toast.
   useEffect(() => {
@@ -600,7 +594,11 @@ export function App() {
         ) {
           const localAt = recentLocalMutationRef.current.get(event.entityId);
           let isLocal = localAt !== undefined && Date.now() - localAt < 2500;
-          if (!isLocal && event.type === 'artboard:changed' && pendingLocalCreateCountRef.current > 0) {
+          if (
+            !isLocal &&
+            event.type === 'artboard:changed' &&
+            pendingLocalCreateCountRef.current > 0
+          ) {
             pendingLocalCreateCountRef.current -= 1;
             markLocalMutation(event.entityId);
             isLocal = true;
@@ -669,7 +667,16 @@ export function App() {
         }
       },
     });
-  }, [loadBoards, loadArtboards, loadComments, loadVersions, showToast]);
+  }, [
+    loadBoards,
+    loadArtboards,
+    loadComments,
+    loadVersions,
+    loadBoardReferences,
+    loadBoardFonts,
+    markLocalMutation,
+    showToast,
+  ]);
 
   const isArtboardAnimating = useCallback((artboardId: string): boolean => {
     return (
@@ -700,6 +707,7 @@ export function App() {
     [isArtboardAnimating],
   );
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-sync iframes whenever mode, comments, artboards, or animation state changes
   useEffect(() => {
     for (const [artboardId, iframeEl] of iframeRefs.current) {
       syncIframeState(artboardId, iframeEl);
@@ -707,6 +715,7 @@ export function App() {
   }, [toolMode, comments, artboards, globalPlayAnimations, playingAnimationIds, syncIframeState]);
 
   // Verified postMessage handler for sandboxed iframes.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: zoomRef is a stable React ref returned by useCamera
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       const msg = event.data as Partial<IframeBridgeEvent> | null;
@@ -726,10 +735,7 @@ export function App() {
         document.body.classList.toggle('oc-space-pan', msg.pressed);
         return;
       }
-      if (
-        msg.type === 'oc:export-png-result' &&
-        typeof msg.requestId === 'string'
-      ) {
+      if (msg.type === 'oc:export-png-result' && typeof msg.requestId === 'string') {
         const resolver = pendingPngRequestsRef.current.get(msg.requestId);
         if (resolver) {
           pendingPngRequestsRef.current.delete(msg.requestId);
@@ -839,6 +845,7 @@ export function App() {
   }, [loadArtboards, markLocalMutation, recordHistory, scheduleWheelFlush, syncIframeState]);
 
   // Measure canvas container for off-screen virtualization (NFR-Perf-Virt).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: canvasViewportRef is a stable ref and activeBoardId re-attaches observer when board mounts
   useEffect(() => {
     const el = canvasViewportRef.current;
     if (!el) {
@@ -1004,7 +1011,10 @@ export function App() {
       }));
       recordHistory({
         type: 'delete',
-        label: deletable.length === 1 ? `Delete ${deletable[0]!.title}` : `Delete ${deletable.length} artboards`,
+        label:
+          deletable.length === 1
+            ? `Delete ${deletable[0]!.title}`
+            : `Delete ${deletable.length} artboards`,
         snapshots,
       });
       for (const a of deletable) {
@@ -1032,7 +1042,10 @@ export function App() {
   );
 
   const createPresetArtboard = useCallback(
-    async (preset: ViewportPreset, position?: { x: number; y: number; width?: number; height?: number }) => {
+    async (
+      preset: ViewportPreset,
+      position?: { x: number; y: number; width?: number; height?: number },
+    ) => {
       const boardId = activeBoardIdRef.current;
       if (!boardId) {
         return;
@@ -1092,7 +1105,10 @@ export function App() {
           img.onload = () => {
             try {
               const maxDim = 1920;
-              const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+              const scale = Math.min(
+                1,
+                maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1),
+              );
               const w = Math.max(1, Math.round((img.naturalWidth || 800) * scale));
               const h = Math.max(1, Math.round((img.naturalHeight || 600) * scale));
               const canvas = document.createElement('canvas');
@@ -1390,6 +1406,7 @@ export function App() {
     }
   }, [loadArtboards, markLocalMutation, showToast, updateBoardMeta]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: cameraRef and canvasViewportRef are stable React refs returned by useCamera
   const navigateToComment = useCallback(
     (comment: Comment) => {
       const art = artboardsRef.current.find((a) => a.id === comment.artboardId);
@@ -1507,9 +1524,7 @@ export function App() {
         cursorX += art.width + AUTO_STAGGER_GAP_PX;
       }
       recordHistory({ type: 'move', label: 'Tidy Row', before, after });
-      setArtboards((prev) =>
-        prev.map((a) => (after[a.id] ? { ...a, ...after[a.id]! } : a)),
-      );
+      setArtboards((prev) => prev.map((a) => (after[a.id] ? { ...a, ...after[a.id]! } : a)));
       await Promise.all(
         Object.entries(after).map(([id, pos]) => {
           markLocalMutation(id);
@@ -1560,6 +1575,7 @@ export function App() {
   );
 
   // Global keyboard shortcuts (tools, zoom, undo/redo, clipboard, command palette, help).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: canvasViewportRef is a stable React ref returned by useCamera
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -1915,10 +1931,7 @@ export function App() {
             const hitIds = artboardsRef.current
               .filter(
                 (a) =>
-                  a.x <= maxX &&
-                  a.x + a.width >= minX &&
-                  a.y <= maxY &&
-                  a.y + a.height >= minY,
+                  a.x <= maxX && a.x + a.width >= minX && a.y <= maxY && a.y + a.height >= minY,
               )
               .map((a) => a.id);
             if (latest.additive) {
@@ -1964,9 +1977,7 @@ export function App() {
           before: initialPositions,
           after,
         });
-        setArtboards((prev) =>
-          prev.map((a) => (after[a.id] ? { ...a, ...after[a.id]! } : a)),
-        );
+        setArtboards((prev) => prev.map((a) => (after[a.id] ? { ...a, ...after[a.id]! } : a)));
         void Promise.all(
           Object.entries(after).map(([id, pos]) => {
             markLocalMutation(id);
@@ -2000,14 +2011,21 @@ export function App() {
         const isClick = rawW < 24 && rawH < 24;
         const width = isClick ? VIEWPORT_WIDTHS.desktop : Math.max(240, rawW);
         const height = isClick ? 800 : Math.max(200, rawH);
-        const preset: ViewportPreset = width <= 460 ? 'mobile' : width <= 900 ? 'tablet' : 'desktop';
+        const preset: ViewportPreset =
+          width <= 460 ? 'mobile' : width <= 900 ? 'tablet' : 'desktop';
         setToolMode('select');
         void createPresetArtboard(preset, { x, y, width, height });
       } else if (latest.type === 'draw-section') {
         const x = Math.round(Math.min(latest.startWorldX, latest.currentWorldX));
         const y = Math.round(Math.min(latest.startWorldY, latest.currentWorldY));
-        const width = Math.max(240, Math.round(Math.abs(latest.currentWorldX - latest.startWorldX)));
-        const height = Math.max(200, Math.round(Math.abs(latest.currentWorldY - latest.startWorldY)));
+        const width = Math.max(
+          240,
+          Math.round(Math.abs(latest.currentWorldX - latest.startWorldX)),
+        );
+        const height = Math.max(
+          200,
+          Math.round(Math.abs(latest.currentWorldY - latest.startWorldY)),
+        );
         const prevSections = boardMetaRef.current.sections;
         const nextSection: CanvasSection = {
           id: `sec-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -2028,12 +2046,17 @@ export function App() {
         updateBoardMeta((prev) => ({ ...prev, sections: nextSections }));
         setToolMode('select');
       } else if (latest.type === 'drag-section' && (latest.dx !== 0 || latest.dy !== 0)) {
-        const { sectionId, origSectionX, origSectionY, childOrigPositions, dx: worldDx, dy: worldDy } = latest;
+        const {
+          sectionId,
+          origSectionX,
+          origSectionY,
+          childOrigPositions,
+          dx: worldDx,
+          dy: worldDy,
+        } = latest;
         const prevSections = boardMetaRef.current.sections;
         const nextSections = prevSections.map((s) =>
-          s.id === sectionId
-            ? { ...s, x: origSectionX + worldDx, y: origSectionY + worldDy }
-            : s,
+          s.id === sectionId ? { ...s, x: origSectionX + worldDx, y: origSectionY + worldDy } : s,
         );
         const afterChildren: Record<string, { x: number; y: number }> = {};
         for (const [id, init] of Object.entries(childOrigPositions)) {
@@ -2098,7 +2121,10 @@ export function App() {
     setShowPresetMenu(false);
     setActivePinCommentId(null);
 
-    if (e.button === 1 || (e.button === 0 && (isSpacePressedRef.current || toolModeRef.current === 'hand'))) {
+    if (
+      e.button === 1 ||
+      (e.button === 0 && (isSpacePressedRef.current || toolModeRef.current === 'hand'))
+    ) {
       e.preventDefault();
       beginDrag(
         {
@@ -2195,15 +2221,15 @@ export function App() {
     );
   };
 
-  const handleStartArtboardDrag = (
-    artboard: Artboard,
-    e: ReactPointerEvent<HTMLDivElement>,
-  ) => {
+  const handleStartArtboardDrag = (artboard: Artboard, e: ReactPointerEvent<HTMLDivElement>) => {
     setContextMenu(null);
     setShowPresetMenu(false);
     setActivePinCommentId(null);
 
-    if (e.button === 1 || (e.button === 0 && (isSpacePressedRef.current || toolModeRef.current === 'hand'))) {
+    if (
+      e.button === 1 ||
+      (e.button === 0 && (isSpacePressedRef.current || toolModeRef.current === 'hand'))
+    ) {
       e.preventDefault();
       e.stopPropagation();
       beginDrag(
@@ -2341,10 +2367,7 @@ export function App() {
     );
   };
 
-  const handleStartSectionDrag = (
-    section: CanvasSection,
-    e: ReactPointerEvent<HTMLDivElement>,
-  ) => {
+  const handleStartSectionDrag = (section: CanvasSection, e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || isSpacePressedRef.current || toolModeRef.current === 'hand') {
       return;
     }
@@ -2570,6 +2593,7 @@ export function App() {
     ],
   );
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: cameraRef is a stable React ref returned by useCamera
   const handleCanvasContextMenu = useCallback(
     (e: ReactMouseEvent<HTMLDivElement>) => {
       if (!activeBoardIdRef.current) {
@@ -2581,8 +2605,12 @@ export function App() {
       }
       e.preventDefault();
       const rect = e.currentTarget.getBoundingClientRect();
-      const worldX = Math.round((e.clientX - rect.left - cameraRef.current.panX) / cameraRef.current.zoom);
-      const worldY = Math.round((e.clientY - rect.top - cameraRef.current.panY) / cameraRef.current.zoom);
+      const worldX = Math.round(
+        (e.clientX - rect.left - cameraRef.current.panX) / cameraRef.current.zoom,
+      );
+      const worldY = Math.round(
+        (e.clientY - rect.top - cameraRef.current.panY) / cameraRef.current.zoom,
+      );
 
       setContextMenu({
         x: e.clientX,
@@ -2748,9 +2776,7 @@ export function App() {
 
   const handleRevertPrevious = async (artboard: Artboard) => {
     const versions = await api.listArtboardVersions(artboard.id);
-    const previous = [...versions]
-      .reverse()
-      .find((v) => v.id !== artboard.currentVersionId);
+    const previous = [...versions].reverse().find((v) => v.id !== artboard.currentVersionId);
     if (!previous) {
       return;
     }
@@ -2844,6 +2870,7 @@ export function App() {
     };
   }, [selectedDisplayedArtboards]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: canvasViewportRef is a stable ref and viewportSize triggers recomputation on resize
   const selectionActionScreenPos = useMemo(() => {
     if (!selectionGroupBox || dragState !== null) {
       return null;
@@ -2861,6 +2888,7 @@ export function App() {
     };
   }, [camera, dragState, selectionGroupBox, viewportSize]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: canvasViewportRef is a stable React ref returned by useCamera
   const activePinPopoverData = useMemo(() => {
     if (!activePinCommentId) {
       return null;
@@ -2892,7 +2920,12 @@ export function App() {
     const map: Record<string, Comment[]> = {};
     for (const c of comments) {
       if (c.status === 'open') {
-        (map[c.artboardId] ??= []).push(c);
+        const list = map[c.artboardId];
+        if (list) {
+          list.push(c);
+        } else {
+          map[c.artboardId] = [c];
+        }
       }
     }
     return map;
@@ -3568,7 +3601,10 @@ export function App() {
                             if (e.key === 'Escape') {
                               e.stopPropagation();
                               setEditingTextNoteId(null);
-                            } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey || !e.shiftKey)) {
+                            } else if (
+                              e.key === 'Enter' &&
+                              (e.metaKey || e.ctrlKey || !e.shiftKey)
+                            ) {
                               e.preventDefault();
                               e.stopPropagation();
                               e.currentTarget.blur();
@@ -3588,7 +3624,9 @@ export function App() {
                             fontSize: `${note.fontSize}px`,
                             lineHeight: 1.25,
                             color: note.color,
-                            outline: isSelected ? `${Math.max(1.5, 1.5 * invZoom)}px solid var(--oc-accent)` : 'none',
+                            outline: isSelected
+                              ? `${Math.max(1.5, 1.5 * invZoom)}px solid var(--oc-accent)`
+                              : 'none',
                             outlineOffset: '3px',
                           }}
                           className="whitespace-pre-wrap font-medium rounded-sm"
@@ -3614,10 +3652,10 @@ export function App() {
                   />
                 )}
 
-                {snapGuides.map((g, idx) =>
+                {snapGuides.map((g) =>
                   g.axis === 'x' ? (
                     <div
-                      key={`gx-${idx}`}
+                      key={`gx-${g.pos}-${g.start}-${g.end}`}
                       className="pointer-events-none absolute"
                       style={{
                         left: `${g.pos}px`,
@@ -3629,7 +3667,7 @@ export function App() {
                     />
                   ) : (
                     <div
-                      key={`gy-${idx}`}
+                      key={`gy-${g.pos}-${g.start}-${g.end}`}
                       className="pointer-events-none absolute"
                       style={{
                         left: `${g.start}px`,
@@ -3733,9 +3771,7 @@ export function App() {
                       const res = await api.setDecidedArtboard(activeBoard.id, {
                         artboardId: null,
                       });
-                      setBoards((prev) =>
-                        prev.map((b) => (b.id === res.board.id ? res.board : b)),
-                      );
+                      setBoards((prev) => prev.map((b) => (b.id === res.board.id ? res.board : b)));
                       return;
                     }
                     const isPopulated =
@@ -3759,9 +3795,7 @@ export function App() {
                         mode: 'replace',
                         dryRun: false,
                       });
-                      setBoards((prev) =>
-                        prev.map((b) => (b.id === res.board.id ? res.board : b)),
-                      );
+                      setBoards((prev) => prev.map((b) => (b.id === res.board.id ? res.board : b)));
                     }
                   })();
                 }}
@@ -3820,7 +3854,8 @@ export function App() {
                           Start From Real Sources
                         </h2>
                         <p className="text-xs text-slate-400 mt-0.5">
-                          Ground this board in your codebase or references before generating screens.
+                          Ground this board in your codebase or references before generating
+                          screens.
                         </p>
                       </div>
                       <button
@@ -3844,7 +3879,9 @@ export function App() {
                         onClick={() => setRightDrawer('design-system')}
                         className="text-left rounded-lg border border-slate-800 hover:border-slate-600 bg-slate-900/70 px-3 py-2 cursor-pointer"
                       >
-                        <div className="text-xs font-medium text-slate-100">Scan Local Codebase</div>
+                        <div className="text-xs font-medium text-slate-100">
+                          Scan Local Codebase
+                        </div>
                         <div className="text-[11px] text-slate-400">
                           Import DESIGN.md, CSS :root/@theme, and token JSON from a repo folder.
                         </div>
@@ -3866,7 +3903,8 @@ export function App() {
                       >
                         <div className="text-xs font-medium text-slate-100">Pick Output Type</div>
                         <div className="text-[11px] text-slate-400">
-                          Start from scratch with a palette-free Web App, Mobile, Landing, or Slide blueprint.
+                          Start from scratch with a palette-free Web App, Mobile, Landing, or Slide
+                          blueprint.
                         </div>
                       </button>
                     </div>
@@ -3882,16 +3920,45 @@ export function App() {
                 onPointerDown={(e) => e.stopPropagation()}
               >
                 <div className="oc-dock flex items-center h-11 pl-1.5 pr-1.5 gap-0.5 relative">
-                  <div role="group" aria-label="Canvas tool mode" className="flex items-center gap-0.5">
+                  <div
+                    role="group"
+                    aria-label="Canvas tool mode"
+                    className="flex items-center gap-0.5"
+                  >
                     {(
                       [
                         { id: 'select', label: 'Select', title: 'Select (V)', icon: MousePointer2 },
                         { id: 'hand', label: 'Hand', title: 'Hand Pan (H)', icon: Hand },
-                        { id: 'artboard', label: 'Draw Artboard', title: 'Draw Artboard (A)', icon: SquarePlus },
-                        { id: 'section', label: 'Section', title: 'Draw Section (S)', icon: FolderPlus },
-                        { id: 'comment', label: 'Comment', title: 'Comment (C)', icon: MessageSquare },
-                        { id: 'edit', label: 'Edit Text', title: 'Edit Text / Place Label (T)', icon: Type },
-                        { id: 'interact', label: 'Interact', title: 'Live Interact (I)', icon: MousePointerClick },
+                        {
+                          id: 'artboard',
+                          label: 'Draw Artboard',
+                          title: 'Draw Artboard (A)',
+                          icon: SquarePlus,
+                        },
+                        {
+                          id: 'section',
+                          label: 'Section',
+                          title: 'Draw Section (S)',
+                          icon: FolderPlus,
+                        },
+                        {
+                          id: 'comment',
+                          label: 'Comment',
+                          title: 'Comment (C)',
+                          icon: MessageSquare,
+                        },
+                        {
+                          id: 'edit',
+                          label: 'Edit Text',
+                          title: 'Edit Text / Place Label (T)',
+                          icon: Type,
+                        },
+                        {
+                          id: 'interact',
+                          label: 'Interact',
+                          title: 'Live Interact (I)',
+                          icon: MousePointerClick,
+                        },
                       ] as const
                     ).map((item) => {
                       const Icon = item.icon;
@@ -4050,7 +4117,10 @@ export function App() {
                           className="w-full px-3 py-1.5 text-left flex items-center justify-between hover:bg-white/10 cursor-pointer"
                         >
                           <span>Draw custom box</span>
-                          <span className="font-mono text-[10px]" style={{ color: 'var(--oc-mute)' }}>
+                          <span
+                            className="font-mono text-[10px]"
+                            style={{ color: 'var(--oc-mute)' }}
+                          >
                             A
                           </span>
                         </button>
@@ -4286,10 +4356,7 @@ export function App() {
           )}
 
           {rightDrawer === 'connect-agent' && (
-            <ConnectAgentDrawer
-              serverOrigin={vendorBaseUrl}
-              onClose={() => setRightDrawer(null)}
-            />
+            <ConnectAgentDrawer serverOrigin={vendorBaseUrl} onClose={() => setRightDrawer(null)} />
           )}
         </div>
       </div>

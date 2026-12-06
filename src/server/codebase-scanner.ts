@@ -1,4 +1,4 @@
-import { promises as fsPromises } from 'node:fs';
+import { type Dirent, promises as fsPromises, type Stats } from 'node:fs';
 import { basename, join, relative, resolve } from 'node:path';
 import { serializeRootTokensCss } from '../shared/css-tokens.js';
 import { parseDesignTokens } from '../shared/token-importer.js';
@@ -81,7 +81,9 @@ function isRecognizedUiDep(name: string): boolean {
   return UI_DEP_EXACT.has(lower) || UI_DEP_PREFIXES.some((p) => lower.startsWith(p));
 }
 
-function isCandidateDesignFile(relPath: string): 'design-md' | 'package-json' | 'css' | 'tokens-json' | null {
+function isCandidateDesignFile(
+  relPath: string,
+): 'design-md' | 'package-json' | 'css' | 'tokens-json' | null {
   const normalized = relPath.replace(/\\/g, '/');
   const lower = normalized.toLowerCase();
   if (lower === 'design.md' || lower === 'docs/design.md') {
@@ -110,7 +112,7 @@ export async function scanCodebaseDesignSystem(rootPath: string): Promise<Codeba
   }
   const resolvedRoot = resolve(rootPath.trim());
 
-  let rootStat;
+  let rootStat: Stats;
   try {
     rootStat = await fsPromises.stat(resolvedRoot);
   } catch (err) {
@@ -122,7 +124,10 @@ export async function scanCodebaseDesignSystem(rootPath: string): Promise<Codeba
       throw new CodebaseScanError('PATH_UNREADABLE', `Directory is not readable: ${resolvedRoot}`);
     }
     const detail = err instanceof Error ? err.message : String(err);
-    throw new CodebaseScanError('PATH_UNREADABLE', `Cannot inspect directory (${resolvedRoot}): ${detail}`);
+    throw new CodebaseScanError(
+      'PATH_UNREADABLE',
+      `Cannot inspect directory (${resolvedRoot}): ${detail}`,
+    );
   }
 
   if (!rootStat.isDirectory()) {
@@ -133,7 +138,10 @@ export async function scanCodebaseDesignSystem(rootPath: string): Promise<Codeba
     await fsPromises.readdir(resolvedRoot);
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
-    throw new CodebaseScanError('PATH_UNREADABLE', `Directory is not readable (${resolvedRoot}): ${detail}`);
+    throw new CodebaseScanError(
+      'PATH_UNREADABLE',
+      `Directory is not readable (${resolvedRoot}): ${detail}`,
+    );
   }
 
   const warnings: string[] = [];
@@ -146,14 +154,20 @@ export async function scanCodebaseDesignSystem(rootPath: string): Promise<Codeba
   const queue: Array<{ dir: string; depth: number }> = [{ dir: resolvedRoot, depth: 0 }];
   let visitedEntries = 0;
 
-  while (queue.length > 0 && visitedEntries < MAX_SCAN_ENTRIES && candidates.length < MAX_CANDIDATE_FILES) {
+  while (
+    queue.length > 0 &&
+    visitedEntries < MAX_SCAN_ENTRIES &&
+    candidates.length < MAX_CANDIDATE_FILES
+  ) {
     const current = queue.shift()!;
-    let entries;
+    let entries: Dirent[];
     try {
       entries = await fsPromises.readdir(current.dir, { withFileTypes: true });
     } catch (err) {
       const rel = relative(resolvedRoot, current.dir) || '.';
-      warnings.push(`Skipped unreadable directory ${rel}: ${err instanceof Error ? err.message : String(err)}`);
+      warnings.push(
+        `Skipped unreadable directory ${rel}: ${err instanceof Error ? err.message : String(err)}`,
+      );
       continue;
     }
 

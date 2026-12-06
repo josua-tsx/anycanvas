@@ -8,7 +8,8 @@ export const DESIGN_PRESETS: readonly DesignPreset[] = [
   {
     id: 'web-app',
     name: 'Web App',
-    summary: 'Desktop application shell rhythm, 12-column workspace grid, compact control radii, and tabular data hierarchy.',
+    summary:
+      'Desktop application shell rhythm, 12-column workspace grid, compact control radii, and tabular data hierarchy.',
     defaultViewport: 'desktop',
     defaultHeight: 800,
     designMd: `# Web App Output-Type Blueprint
@@ -44,7 +45,8 @@ export const DESIGN_PRESETS: readonly DesignPreset[] = [
   {
     id: 'mobile-app',
     name: 'Mobile App',
-    summary: 'Single-column 390px touch-first viewport, >= 44px interactive targets, and thumb-zone primary action rhythm.',
+    summary:
+      'Single-column 390px touch-first viewport, >= 44px interactive targets, and thumb-zone primary action rhythm.',
     defaultViewport: 'mobile',
     defaultHeight: 844,
     designMd: `# Mobile App Output-Type Blueprint
@@ -81,7 +83,8 @@ export const DESIGN_PRESETS: readonly DesignPreset[] = [
   {
     id: 'landing-page',
     name: 'Landing Page',
-    summary: 'Editorial hero-to-proof vertical cadence, strong display scale ratio, and generous section breathing room.',
+    summary:
+      'Editorial hero-to-proof vertical cadence, strong display scale ratio, and generous section breathing room.',
     defaultViewport: 'desktop',
     defaultHeight: 900,
     designMd: `# Landing Page Output-Type Blueprint
@@ -117,7 +120,8 @@ export const DESIGN_PRESETS: readonly DesignPreset[] = [
   {
     id: 'slide-deck',
     name: 'Slide Deck',
-    summary: '16:9 presentation frame (1280x720) with high-impact typographic hierarchy, sparse focal density, and crisp margins.',
+    summary:
+      '16:9 presentation frame (1280x720) with high-impact typographic hierarchy, sparse focal density, and crisp margins.',
     defaultViewport: 'desktop',
     defaultHeight: 720,
     designMd: `# Slide Deck Output-Type Blueprint

@@ -4,12 +4,11 @@ import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { LocalDiskAssetStore, type AssetStore } from '../../src/server/asset-store.js';
+import { type AssetStore, LocalDiskAssetStore } from '../../src/server/asset-store.js';
 import type { ScreenshotRenderer } from '../../src/server/screenshot-renderer.js';
-import { startCanvasServer, type CanvasServerHandle } from '../../src/server/server.js';
+import { type CanvasServerHandle, startCanvasServer } from '../../src/server/server.js';
 import { OPEN_CANVAS_MCP_INSTRUCTIONS } from '../../src/shared/mcp-instructions.js';
 import {
-  MAX_ARTBOARD_HTML_BYTES,
   type Artboard,
   type ArtboardAuditReport,
   type ArtboardCritiquePayload,
@@ -19,6 +18,7 @@ import {
   type Comment,
   type DesignPreset,
   type HandoffPayload,
+  MAX_ARTBOARD_HTML_BYTES,
 } from '../../src/shared/types.js';
 
 function parseToolJson<T>(result: Awaited<ReturnType<Client['callTool']>>): T {
@@ -439,7 +439,12 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
     const presetsRes = await client.callTool({ name: 'list_design_presets', arguments: {} });
     const { presets } = parseToolJson<{ presets: DesignPreset[] }>(presetsRes);
     expect(presets).toHaveLength(4);
-    expect(presets.map((p) => p.id)).toEqual(['web-app', 'mobile-app', 'landing-page', 'slide-deck']);
+    expect(presets.map((p) => p.id)).toEqual([
+      'web-app',
+      'mobile-app',
+      'landing-page',
+      'slide-deck',
+    ]);
 
     const { board } = parseToolJson<{ board: Board }>(
       await client.callTool({ name: 'create_board', arguments: { name: 'MCP V2 Board' } }),
@@ -510,7 +515,9 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
       name: 'get_board_reference',
       arguments: { referenceId: refsList.find((r) => r.kind === 'image')!.id },
     });
-    expect((imgRefRes.content as Array<{ type: string }>).some((b) => b.type === 'image')).toBe(true);
+    expect((imgRefRes.content as Array<{ type: string }>).some((b) => b.type === 'image')).toBe(
+      true,
+    );
 
     const docRefRes = await client.callTool({
       name: 'get_board_reference',
@@ -539,7 +546,9 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
         html: '<main style="width:1600px;background:#ffffff;"><p style="color:#cccccc;background:#ffffff">Lorem ipsum</p></main>',
       },
     });
-    const sloppyPayload = parseToolJson<{ artboard: Artboard; audit: ArtboardAuditReport }>(sloppyRes);
+    const sloppyPayload = parseToolJson<{ artboard: Artboard; audit: ArtboardAuditReport }>(
+      sloppyRes,
+    );
     expect(sloppyPayload.audit.issues.some((i) => i.ruleId === 'LOREM_IPSUM')).toBe(true);
 
     const screenshotFrameRes = await client.callTool({
@@ -564,9 +573,9 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
         arguments: { boardId: board.id },
       }),
     );
-    expect(feedbackPayload.openAuditIssues.some((e) => e.artboardId === sloppyPayload.artboard.id)).toBe(
-      true,
-    );
+    expect(
+      feedbackPayload.openAuditIssues.some((e) => e.artboardId === sloppyPayload.artboard.id),
+    ).toBe(true);
     expect(
       feedbackPayload.openAuditIssues.some((e) => e.artboardId === screenshotPayload.artboard.id),
     ).toBe(false);
@@ -690,7 +699,8 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
         arguments: {
           name: 'Auto Vision Board',
           designMd: '# Vision System',
-          tokensCss: ':root { --bg: #ffffff; --ink: #111827; --font-sans: "Plus Jakarta Sans", sans-serif; }',
+          tokensCss:
+            ':root { --bg: #ffffff; --ink: #111827; --font-sans: "Plus Jakarta Sans", sans-serif; }',
         },
       }),
     );
@@ -860,9 +870,9 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
           includeScreenshot: false,
         },
       });
-      expect((optOutUpdate.content as Array<{ type: string }>).some((b) => b.type === 'image')).toBe(
-        false,
-      );
+      expect(
+        (optOutUpdate.content as Array<{ type: string }>).some((b) => b.type === 'image'),
+      ).toBe(false);
       expect(parseToolJson<{ audit: ArtboardAuditReport }>(optOutUpdate).audit.mode).toBe('static');
 
       // 4. Metadata-only update_artboard (title/width/height/viewportPreset)
@@ -1180,7 +1190,11 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
     // 2. scan_codebase_design_system dryRun: true vs default dryRun: false
     const repoDir = join(tempDir, 'mcp-repo');
     mkdirSync(repoDir, { recursive: true });
-    writeFileSync(join(repoDir, 'DESIGN.md'), '# Repo System\n\n## Surface\n- Warm `#fafaf9`', 'utf8');
+    writeFileSync(
+      join(repoDir, 'DESIGN.md'),
+      '# Repo System\n\n## Surface\n- Warm `#fafaf9`',
+      'utf8',
+    );
     writeFileSync(join(repoDir, 'tokens.css'), ':root { --repo-accent: #ea580c; }', 'utf8');
 
     const dryScan = parseToolJson<{ scan: { tokenCount: number }; board: Board }>(
@@ -1226,7 +1240,12 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
     }>(
       await client.callTool({
         name: 'set_decided_artboard',
-        arguments: { boardId: board.id, artboardId: artboard.id, promoteSystem: true, dryRun: true },
+        arguments: {
+          boardId: board.id,
+          artboardId: artboard.id,
+          promoteSystem: true,
+          dryRun: true,
+        },
       }),
     );
     expect(previewDecided.promotedPreview?.tokensCss).toContain('--decided-pill: 999px;');

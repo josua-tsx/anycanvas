@@ -99,11 +99,7 @@ export const EMPTY_HISTORY: HistoryStack = {
   future: [],
 };
 
-export function pushHistory(
-  stack: HistoryStack,
-  cmd: HistoryCommand,
-  max = 50,
-): HistoryStack {
+export function pushHistory(stack: HistoryStack, cmd: HistoryCommand, max = 50): HistoryStack {
   const nextPast = [...stack.past, cmd];
   if (nextPast.length > max) {
     nextPast.splice(0, nextPast.length - max);

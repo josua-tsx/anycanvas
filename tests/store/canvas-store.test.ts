@@ -6,16 +6,17 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 const require = createRequire(import.meta.url);
 const { DatabaseSync } = require('node:sqlite') as typeof import('node:sqlite');
+
+import { SqliteCanvasStore } from '../../src/server/store/sqlite-canvas-store.js';
 import {
   AUTO_STAGGER_GAP_PX,
   MAX_ARTBOARD_HTML_BYTES,
   MAX_BOARD_TEXT_BYTES,
+  type StoreChangeEvent,
   StoreError,
   VIEWPORT_WIDTHS,
-  type StoreChangeEvent,
   type ViewportPreset,
 } from '../../src/shared/types.js';
-import { SqliteCanvasStore } from '../../src/server/store/sqlite-canvas-store.js';
 
 let tempDir = '';
 let dbPath = '';
@@ -32,7 +33,10 @@ afterEach(() => {
   rmSync(tempDir, { recursive: true, force: true });
 });
 
-async function expectStoreError(promise: Promise<unknown>, code: StoreError['code']): Promise<void> {
+async function expectStoreError(
+  promise: Promise<unknown>,
+  code: StoreError['code'],
+): Promise<void> {
   try {
     await promise;
     expect.fail(`Expected StoreError(${code}) but promise resolved`);
@@ -268,8 +272,16 @@ describe('SqliteCanvasStore contract', () => {
     expect(onBoardB.id).not.toBe(first.id);
 
     // Null/omitted idempotency keys do not collide.
-    const anon1 = await store.createArtboard({ boardId: boardA.id, title: 'A1', html: '<div>A1</div>' });
-    const anon2 = await store.createArtboard({ boardId: boardA.id, title: 'A2', html: '<div>A2</div>' });
+    const anon1 = await store.createArtboard({
+      boardId: boardA.id,
+      title: 'A1',
+      html: '<div>A1</div>',
+    });
+    const anon2 = await store.createArtboard({
+      boardId: boardA.id,
+      title: 'A2',
+      html: '<div>A2</div>',
+    });
     expect(anon1.id).not.toBe(anon2.id);
     expect(await store.listArtboards(boardA.id)).toHaveLength(3);
   });
@@ -621,8 +633,12 @@ describe('SqliteCanvasStore contract', () => {
 
       const afterDelete = await reopened.getBoard('legacy-b1');
       expect(afterDelete?.decidedArtboardId).toBeNull();
-      expect(events.some((e) => e.type === 'artboard:deleted' && e.entityId === decidedId)).toBe(true);
-      expect(events.some((e) => e.type === 'board:changed' && e.boardId === 'legacy-b1')).toBe(true);
+      expect(events.some((e) => e.type === 'artboard:deleted' && e.entityId === decidedId)).toBe(
+        true,
+      );
+      expect(events.some((e) => e.type === 'board:changed' && e.boardId === 'legacy-b1')).toBe(
+        true,
+      );
 
       // Clearing explicitly with null works cleanly
       const artB = await reopened.createArtboard({
