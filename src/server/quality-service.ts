@@ -30,7 +30,11 @@ import {
   type PromotedSystemPreview,
   StoreError,
 } from '../shared/types.js';
-import type { AssetStore, SupportedBinaryExt } from './asset-store.js';
+import {
+  type AssetStore,
+  type SupportedBinaryExt,
+  validateBinaryMagicBytes,
+} from './asset-store.js';
 import { AssetError, decodeBase64DataUrl } from './assets.js';
 import { scanCodebaseDesignSystem } from './codebase-scanner.js';
 import { readValidatedUtf8TextFile } from './design-md-file.js';
@@ -395,7 +399,18 @@ export async function ingestBoardReference(
       textContent = input.text;
       byteLength = Buffer.byteLength(textContent, 'utf8');
     } else if (typeof input.dataUrl === 'string') {
-      const decoded = decodeBase64DataUrl(input.dataUrl);
+      let decoded: ReturnType<typeof decodeBase64DataUrl>;
+      try {
+        decoded = decodeBase64DataUrl(input.dataUrl, { maxBytes: MAX_BOARD_TEXT_BYTES });
+      } catch (err) {
+        if (err instanceof AssetError && err.code === 'PAYLOAD_TOO_LARGE') {
+          throw new StoreError(
+            'PAYLOAD_TOO_LARGE',
+            `Document reference exceeds ${MAX_BOARD_TEXT_BYTES} bytes`,
+          );
+        }
+        throw err;
+      }
       if (decoded.bytes.byteLength > MAX_BOARD_TEXT_BYTES) {
         throw new StoreError(
           'PAYLOAD_TOO_LARGE',
@@ -446,6 +461,7 @@ export async function ingestBoardReference(
 
   const imageInfo = IMAGE_EXT_MAP[ext];
   if (imageInfo) {
+    validateBinaryMagicBytes(decoded.bytes, imageInfo.ext);
     const stored = await assetStore.put(decoded.bytes, imageInfo.mime, imageInfo.ext);
     return store.createBoardReference({
       boardId,
@@ -549,6 +565,7 @@ export async function ingestBoardFont(
   }
 
   const decoded = decodeBase64DataUrl(input.dataUrl);
+  validateBinaryMagicBytes(decoded.bytes, fontInfo.format);
   const stored = await assetStore.put(decoded.bytes, fontInfo.mime, fontInfo.format);
 
   return store.createBoardFont({

@@ -3,6 +3,7 @@ import {
   type MutableRefObject,
   type PointerEvent as ReactPointerEvent,
   type SetStateAction,
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -167,6 +168,13 @@ export function useCanvasDrag(options: UseCanvasDragOptions) {
   const [dragState, setDragState] = useState<DragState | null>(null);
   const [snapGuides, setSnapGuides] = useState<SnapGuide[]>([]);
   const dragCleanupRef = useRef<(() => void) | null>(null);
+
+  const cancelDrag = useCallback(() => {
+    dragCleanupRef.current?.();
+    dragCleanupRef.current = null;
+    setDragState(null);
+    setSnapGuides([]);
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -743,6 +751,7 @@ export function useCanvasDrag(options: UseCanvasDragOptions) {
     dragState,
     snapGuides,
     setSnapGuides,
+    cancelDrag,
     beginDrag,
     handleCanvasPointerDown,
     handleStartArtboardDrag,

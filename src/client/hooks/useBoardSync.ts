@@ -120,6 +120,9 @@ export function useBoardSync(options: UseBoardSyncOptions) {
       }
       try {
         const next = await api.listArtboards(boardId);
+        if (activeBoardIdRef.current !== boardId) {
+          return;
+        }
         setArtboards(next);
         setCompareIds((prev) => prev.filter((id) => next.some((a) => a.id === id)));
         setSelectedArtboardIds((prev) => prev.filter((id) => next.some((a) => a.id === id)));
@@ -155,7 +158,9 @@ export function useBoardSync(options: UseBoardSyncOptions) {
           }
         }
       } catch {
-        setArtboards([]);
+        if (activeBoardIdRef.current === boardId) {
+          setArtboards([]);
+        }
       }
     },
     [fitArtboards],
@@ -169,9 +174,14 @@ export function useBoardSync(options: UseBoardSyncOptions) {
     }
     try {
       const next = await api.listComments(boardId);
+      if (activeBoardIdRef.current !== boardId) {
+        return;
+      }
       setComments(next);
     } catch {
-      setComments([]);
+      if (activeBoardIdRef.current === boardId) {
+        setComments([]);
+      }
     }
   }, []);
 
@@ -183,9 +193,14 @@ export function useBoardSync(options: UseBoardSyncOptions) {
     }
     try {
       const next = await api.listBoardReferences(boardId);
+      if (activeBoardIdRef.current !== boardId) {
+        return;
+      }
       setBoardReferences(next);
     } catch {
-      setBoardReferences([]);
+      if (activeBoardIdRef.current === boardId) {
+        setBoardReferences([]);
+      }
     }
   }, []);
 
@@ -197,9 +212,14 @@ export function useBoardSync(options: UseBoardSyncOptions) {
     }
     try {
       const next = await api.listBoardFonts(boardId);
+      if (activeBoardIdRef.current !== boardId) {
+        return;
+      }
       setBoardFonts(next);
     } catch {
-      setBoardFonts([]);
+      if (activeBoardIdRef.current === boardId) {
+        setBoardFonts([]);
+      }
     }
   }, []);
 
@@ -220,8 +240,14 @@ export function useBoardSync(options: UseBoardSyncOptions) {
 
   const onBoardChangedRef = useRef(onBoardChanged);
   onBoardChangedRef.current = onBoardChanged;
+  const mcpHighlightTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
+    if (mcpHighlightTimerRef.current !== null) {
+      window.clearTimeout(mcpHighlightTimerRef.current);
+      mcpHighlightTimerRef.current = null;
+    }
+    setMcpHighlightedArtboardId(null);
     if (activeBoardId) {
       window.history.replaceState(null, '', `#board=${encodeURIComponent(activeBoardId)}`);
     }
@@ -230,7 +256,14 @@ export function useBoardSync(options: UseBoardSyncOptions) {
     void loadComments(activeBoardId);
     void loadBoardReferences(activeBoardId);
     void loadBoardFonts(activeBoardId);
-  }, [activeBoardId, loadArtboards, loadComments, loadBoardReferences, loadBoardFonts]);
+  }, [
+    activeBoardId,
+    loadArtboards,
+    loadComments,
+    loadBoardReferences,
+    loadBoardFonts,
+    setMcpHighlightedArtboardId,
+  ]);
 
   // Clear runtime errors when an artboard advances to a new version (e.g. after revert or fix).
   const prevVersionMapRef = useRef<Map<string, string>>(new Map());
@@ -261,7 +294,7 @@ export function useBoardSync(options: UseBoardSyncOptions) {
   // Live WebSocket synchronization (FR-5) + MCP activity toast.
   // biome-ignore lint/correctness/useExhaustiveDependencies: refs and React state setters are stable
   useEffect(() => {
-    return connectCanvasWs({
+    const disconnect = connectCanvasWs({
       onMessage: ({ event }) => {
         if (event.type === 'board:changed' || event.type === 'board:deleted') {
           void loadBoards();
@@ -283,11 +316,18 @@ export function useBoardSync(options: UseBoardSyncOptions) {
           }
           if (!isLocal && event.type === 'artboard:changed') {
             void api.listArtboards(event.boardId).then((latest) => {
+              if (activeBoardIdRef.current !== event.boardId) {
+                return;
+              }
               const target = latest.find((a) => a.id === event.entityId);
               if (target && latest.length > 0) {
                 setMcpHighlightedArtboardId(target.id);
-                window.setTimeout(() => {
+                if (mcpHighlightTimerRef.current !== null) {
+                  window.clearTimeout(mcpHighlightTimerRef.current);
+                }
+                mcpHighlightTimerRef.current = window.setTimeout(() => {
                   setMcpHighlightedArtboardId((curr) => (curr === target.id ? null : curr));
+                  mcpHighlightTimerRef.current = null;
                 }, 2200);
                 if (artboardsRef.current.length > 0) {
                   const agentTag = target.source.agent ? ` via ${target.source.agent}` : '';
@@ -345,6 +385,13 @@ export function useBoardSync(options: UseBoardSyncOptions) {
         }
       },
     });
+    return () => {
+      disconnect();
+      if (mcpHighlightTimerRef.current !== null) {
+        window.clearTimeout(mcpHighlightTimerRef.current);
+        mcpHighlightTimerRef.current = null;
+      }
+    };
   }, [
     loadBoards,
     loadArtboards,

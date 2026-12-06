@@ -1,12 +1,10 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
+import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
 const SERVER_SRC_DIR = join(REPO_ROOT, 'src', 'server');
-
-const PAGE_EVALUATE_CALLBACK_RE =
-  /\bpage\.evaluate\s*(?:<[^>]*>\s*)?\(\s*(?:(?:async\s+)?function\b|(?:async\s+)?(?:\([^)]*\)\s*(?::\s*[^=>{]+)?|[A-Za-z_$][\w$]*)\s*=>)/g;
 
 const HINT_MESSAGE =
   'Pass a raw JS string (e.g. `const SCRIPT = "(() => { ... })()"; await page.evaluate(SCRIPT);`) instead of a function callback so esbuild keepNames (`tsx`) never injects `__name(...)` helpers into browser context.';
@@ -17,30 +15,41 @@ interface PageEvaluateViolation {
   snippet: string;
 }
 
-function stripCommentsAndStrings(source: string): string {
-  const tokenRe =
-    /\/\/[^\n]*|\/\*[\s\S]*?\*\/|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/g;
-  return source.replace(tokenRe, (match) => match.replace(/[^\n]/g, ' '));
-}
-
 function findPageEvaluateCallbackViolations(
   source: string,
   fileLabel: string,
 ): PageEvaluateViolation[] {
-  const sanitized = stripCommentsAndStrings(source);
+  const sourceFile = ts.createSourceFile(
+    fileLabel,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS,
+  );
   const violations: PageEvaluateViolation[] = [];
   const lines = source.split('\n');
 
-  for (const match of sanitized.matchAll(PAGE_EVALUATE_CALLBACK_RE)) {
-    const index = match.index ?? 0;
-    const line = sanitized.slice(0, index).split('\n').length;
-    violations.push({
-      file: fileLabel,
-      line,
-      snippet: (lines[line - 1] ?? '').trim(),
-    });
-  }
+  const visit = (node: ts.Node) => {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      node.expression.name.text === 'evaluate' &&
+      node.arguments.length > 0
+    ) {
+      const firstArg = node.arguments[0];
+      if (firstArg && (ts.isArrowFunction(firstArg) || ts.isFunctionExpression(firstArg))) {
+        const { line } = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
+        violations.push({
+          file: fileLabel,
+          line: line + 1,
+          snippet: (lines[line] ?? '').trim(),
+        });
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
 
+  visit(sourceFile);
   return violations;
 }
 
@@ -63,7 +72,7 @@ function collectTsFiles(dir: string): string[] {
 }
 
 describe('page.evaluate callback guardrail', () => {
-  it('detects arrow and function expression callbacks in page.evaluate fixtures', () => {
+  it('detects arrow and function expression callbacks including complex TypeScript signatures', () => {
     const violatingFixture = [
       'await page.evaluate(() => document.title);',
       'await page.evaluate(async (x) => x + 1, 1);',
@@ -71,11 +80,15 @@ describe('page.evaluate callback guardrail', () => {
       'await page.evaluate(el => el.tagName);',
       'await page.evaluate(function () { return 1; });',
       'await page.evaluate(async function check() { return true; });',
+      'await page.evaluate<Record<string, number>>(() => ({ a: 1 }));',
+      'await page.evaluate(async (): Promise<{ w: number }> => ({ w: 1 }));',
+      'await page.evaluate((fn: (x: number) => void) => { fn(1); });',
+      'const re = /[\'"]/; await page.evaluate(() => re.source);',
     ].join('\n');
 
     const violations = findPageEvaluateCallbackViolations(violatingFixture, 'fixture-bad.ts');
-    expect(violations).toHaveLength(6);
-    expect(violations.map((v) => v.line)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(violations).toHaveLength(10);
+    expect(violations.map((v) => v.line)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     expect(formatViolationError(violations)).toContain('raw JS string');
     expect(formatViolationError(violations)).toContain('__name');
   });

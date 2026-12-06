@@ -1,4 +1,10 @@
-import { type Dispatch, type MutableRefObject, type SetStateAction, useEffect } from 'react';
+import {
+  type Dispatch,
+  type MutableRefObject,
+  type SetStateAction,
+  useEffect,
+  useRef,
+} from 'react';
 import type { Artboard } from '../../shared/types.js';
 import type { BoardMeta } from '../lib/board-meta.js';
 import { type ArtboardSnapshot, snapshotArtboard } from '../lib/history.js';
@@ -79,6 +85,9 @@ export function useCanvasShortcuts(options: UseCanvasShortcutsOptions): void {
     setHighlightedCommentId,
     setSelectedArtboardIds,
   } = options;
+
+  const onClearContextMenuRef = useRef(onClearContextMenu);
+  onClearContextMenuRef.current = onClearContextMenu;
 
   // Global keyboard shortcuts (tools, zoom, undo/redo, clipboard, command palette, help).
   // biome-ignore lint/correctness/useExhaustiveDependencies: refs and React state setters are stable across renders
@@ -255,7 +264,7 @@ export function useCanvasShortcuts(options: UseCanvasShortcutsOptions): void {
           return;
         }
         if (e.key === 'Escape') {
-          onClearContextMenu();
+          onClearContextMenuRef.current();
           setShowPresetMenu(false);
           setActivePinCommentId(null);
           setHighlightedCommentId(null);

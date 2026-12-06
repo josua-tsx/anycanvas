@@ -217,6 +217,15 @@ export function App() {
     [],
   );
 
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = null;
+      }
+    };
+  }, []);
+
   const markLocalMutation = useCallback((artboardId: string) => {
     recentLocalMutationRef.current.set(artboardId, Date.now());
   }, []);
@@ -235,7 +244,7 @@ export function App() {
     setHistoryStack((prev) => pushHistory(prev, cmd));
   }, []);
 
-  const clearSnapGuidesRef = useRef<() => void>(() => {});
+  const cancelDragRef = useRef<() => void>(() => {});
 
   const { loadBoards, loadArtboards, loadComments, loadVersions } = useBoardSync({
     activeBoardId,
@@ -286,7 +295,7 @@ export function App() {
       setSelectedArtboardIds([]);
       setSingleViewArtboardId(null);
       setHistoryStack(EMPTY_HISTORY);
-      clearSnapGuidesRef.current();
+      cancelDragRef.current();
       setContextMenu(null);
       setShowPresetMenu(false);
       setRuntimeErrors({});
@@ -448,7 +457,8 @@ export function App() {
         showShortcutsModal ||
         confirmDelete ||
         showCompareModal ||
-        singleViewArtboardId,
+        singleViewArtboardId ||
+        decidedPromotePreview,
     ),
     animateCameraTo,
     applyZoomAtClientPoint,
@@ -478,7 +488,7 @@ export function App() {
   const {
     dragState,
     snapGuides,
-    setSnapGuides,
+    cancelDrag,
     beginDrag,
     handleCanvasPointerDown,
     handleStartArtboardDrag,
@@ -513,7 +523,7 @@ export function App() {
       setActivePinCommentId(null);
     },
   });
-  clearSnapGuidesRef.current = () => setSnapGuides([]);
+  cancelDragRef.current = cancelDrag;
 
   const { openArtboardContextMenu, handleCanvasContextMenu } = useContextMenus({
     activeBoardIdRef,
