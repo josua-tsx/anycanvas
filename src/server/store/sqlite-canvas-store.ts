@@ -45,6 +45,7 @@ interface BoardRow {
   design_md: string;
   linked_design_md_path: string | null;
   tokens_css: string;
+  decided_artboard_id: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -274,6 +275,7 @@ function mapBoard(row: BoardRow): Board {
     designMd: row.design_md,
     linkedDesignMdPath: row.linked_design_md_path,
     tokensCss: row.tokens_css,
+    decidedArtboardId: row.decided_artboard_id ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -350,6 +352,7 @@ export class SqliteCanvasStore implements CanvasStore {
         design_md TEXT NOT NULL,
         linked_design_md_path TEXT,
         tokens_css TEXT NOT NULL,
+        decided_artboard_id TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
       );
@@ -429,6 +432,11 @@ export class SqliteCanvasStore implements CanvasStore {
       CREATE INDEX IF NOT EXISTS idx_board_references_board ON board_references(board_id, created_at);
       CREATE INDEX IF NOT EXISTS idx_board_fonts_board ON board_fonts(board_id, created_at);
       `);
+
+      const boardCols = this.db.prepare('PRAGMA table_info(boards)').all() as Array<{ name: string }>;
+      if (!boardCols.some((c) => c.name === 'decided_artboard_id')) {
+        this.db.exec('ALTER TABLE boards ADD COLUMN decided_artboard_id TEXT;');
+      }
     } catch (err) {
       this.db.close();
       throw err;
@@ -543,13 +551,32 @@ export class SqliteCanvasStore implements CanvasStore {
           ? input.linkedDesignMdPath
           : existing.linked_design_md_path;
 
+      let decidedArtboardId = existing.decided_artboard_id ?? null;
+      if (input.decidedArtboardId !== undefined) {
+        if (input.decidedArtboardId === null) {
+          decidedArtboardId = null;
+        } else {
+          const candidateId = validateNonEmpty(input.decidedArtboardId, 'decidedArtboardId');
+          const targetArt = this.db
+            .prepare('SELECT id, board_id FROM artboards WHERE id = ?')
+            .get(candidateId) as { id: string; board_id: string } | undefined;
+          if (!targetArt || targetArt.board_id !== boardId) {
+            throw new StoreError(
+              'VALIDATION_ERROR',
+              `Artboard ${candidateId} does not belong to board ${boardId}`,
+            );
+          }
+          decidedArtboardId = candidateId;
+        }
+      }
+
       this.db
         .prepare(
           `UPDATE boards
-           SET name = ?, design_md = ?, linked_design_md_path = ?, tokens_css = ?, updated_at = ?
+           SET name = ?, design_md = ?, linked_design_md_path = ?, tokens_css = ?, decided_artboard_id = ?, updated_at = ?
            WHERE id = ?`,
         )
-        .run(name, designMd, linkedDesignMdPath, tokensCss, ts, boardId);
+        .run(name, designMd, linkedDesignMdPath, tokensCss, decidedArtboardId, ts, boardId);
 
       const row = this.db
         .prepare('SELECT * FROM boards WHERE id = ?')
@@ -828,17 +855,27 @@ export class SqliteCanvasStore implements CanvasStore {
 
   async deleteArtboard(artboardId: string): Promise<void> {
     const ts = nowIso();
-    const boardId = this.withTransaction(() => {
+    const { boardId, clearedDecided } = this.withTransaction(() => {
       const existing = this.db
         .prepare('SELECT board_id FROM artboards WHERE id = ?')
         .get(artboardId) as { board_id: string } | undefined;
       if (!existing) {
         throw new StoreError('NOT_FOUND', `Artboard not found: ${artboardId}`);
       }
+      const clearRes = this.db
+        .prepare(
+          `UPDATE boards
+           SET decided_artboard_id = NULL, updated_at = ?
+           WHERE id = ? AND decided_artboard_id = ?`,
+        )
+        .run(ts, existing.board_id, artboardId);
       this.db.prepare('DELETE FROM artboards WHERE id = ?').run(artboardId);
-      return existing.board_id;
+      return { boardId: existing.board_id, clearedDecided: Number(clearRes.changes) > 0 };
     });
     this.emit('artboard:deleted', boardId, artboardId, ts);
+    if (clearedDecided) {
+      this.emit('board:changed', boardId, boardId, ts);
+    }
   }
 
   async listArtboardVersions(artboardId: string): Promise<ArtboardVersion[]> {

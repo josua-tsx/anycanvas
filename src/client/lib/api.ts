@@ -7,12 +7,15 @@ import type {
   BoardFontStyle,
   BoardReference,
   BoardReferenceRole,
+  CodebaseScanResult,
   Comment,
   CreateArtboardInput,
   CreateBoardInput,
   CreateCommentInput,
   DesignPreset,
+  DesignSystemApplyMode,
   InlineTextPatch,
+  PromotedSystemPreview,
   UpdateArtboardInput,
   UpdateArtboardLayoutInput,
   UpdateBoardInput,
@@ -233,12 +236,49 @@ export async function listDesignPresets(): Promise<DesignPreset[]> {
   return data.presets;
 }
 
-export async function applyDesignPreset(boardId: string, presetId: string): Promise<Board> {
+export async function applyDesignPreset(
+  boardId: string,
+  presetId: string,
+  mode?: DesignSystemApplyMode,
+): Promise<Board> {
   const data = await requestJson<{ board: Board }>(
     `/api/boards/${encodeURIComponent(boardId)}/design-presets/${encodeURIComponent(presetId)}/apply`,
-    { method: 'POST' },
+    mode
+      ? { method: 'POST', body: JSON.stringify({ mode }) }
+      : { method: 'POST' },
   );
   return data.board;
+}
+
+export async function scanCodebaseDesignSystem(
+  boardId: string,
+  input: { rootPath: string; dryRun?: boolean; mode?: DesignSystemApplyMode },
+): Promise<{ scan: CodebaseScanResult; board: Board }> {
+  return requestJson<{ scan: CodebaseScanResult; board: Board }>(
+    `/api/boards/${encodeURIComponent(boardId)}/design-system/scan`,
+    {
+      method: 'POST',
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export async function setDecidedArtboard(
+  boardId: string,
+  input: {
+    artboardId: string | null;
+    promoteSystem?: boolean;
+    mode?: DesignSystemApplyMode;
+    dryRun?: boolean;
+  },
+): Promise<{ board: Board; promotedPreview: PromotedSystemPreview | null }> {
+  return requestJson<{ board: Board; promotedPreview: PromotedSystemPreview | null }>(
+    `/api/boards/${encodeURIComponent(boardId)}/decided-artboard`,
+    {
+      method: 'POST',
+      body: JSON.stringify(input),
+    },
+  );
 }
 
 export async function importDesignTokens(

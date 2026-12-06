@@ -37,6 +37,7 @@ export interface ArtboardFrameProps {
   isSelected: boolean;
   isSingleSelected: boolean;
   isLocked: boolean;
+  isDecided?: boolean;
   isSelectedForCompare: boolean;
   isMcpHighlighted?: boolean;
   openComments: Comment[];
@@ -74,6 +75,7 @@ export const ArtboardFrame = memo(function ArtboardFrame({
   isSelected,
   isSingleSelected,
   isLocked,
+  isDecided = false,
   isSelectedForCompare,
   isMcpHighlighted = false,
   openComments,
@@ -213,6 +215,14 @@ export const ArtboardFrame = memo(function ArtboardFrame({
               className="truncate"
             >
               {artboard.title}
+            </span>
+          )}
+          {isDecided && (
+            <span
+              data-testid={`artboard-decided-badge-${artboard.id}`}
+              className="shrink-0 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold border border-emerald-500/40 bg-emerald-950/70 text-emerald-300"
+            >
+              Decided
             </span>
           )}
           {badgeText && zoom >= 0.45 && !editingTitle && (

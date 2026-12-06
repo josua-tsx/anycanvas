@@ -8,6 +8,7 @@ import {
   LayoutGrid,
   Lock,
   Maximize2,
+  Sparkles,
   Trash2,
   Unlock,
 } from 'lucide-react';
@@ -17,9 +18,11 @@ export interface SelectionActionBarProps {
   boardId: string;
   selectedArtboards: Artboard[];
   lockedIds: Set<string>;
+  decidedArtboardId?: string | null;
   screenCenterX: number;
   screenTopY: number;
   onOpenSingleView: (artboard: Artboard) => void;
+  onToggleDecided?: (artboard: Artboard) => void;
   onDuplicate: (artboards: Artboard[]) => void;
   onToggleLock: (artboardIds: string[]) => void;
   onDownloadPng: (artboard: Artboard) => void;
@@ -34,9 +37,11 @@ export function SelectionActionBar({
   boardId,
   selectedArtboards,
   lockedIds,
+  decidedArtboardId,
   screenCenterX,
   screenTopY,
   onOpenSingleView,
+  onToggleDecided,
   onDuplicate,
   onToggleLock,
   onDownloadPng,
@@ -86,6 +91,28 @@ export function SelectionActionBar({
         >
           <Maximize2 className="w-3.5 h-3.5" />
           <span className="text-[11px]">View</span>
+        </button>
+      )}
+
+      {single && onToggleDecided && (
+        <button
+          type="button"
+          data-testid="set-decided-artboard-btn"
+          title={
+            decidedArtboardId === single.id
+              ? 'Clear Decided status'
+              : 'Set as canonical Decided artboard'
+          }
+          onClick={() => onToggleDecided(single)}
+          className="h-7 px-2 rounded-md inline-flex items-center gap-1 hover:bg-white/10 cursor-pointer"
+          style={{
+            color: decidedArtboardId === single.id ? '#34d399' : 'var(--oc-dock-mute)',
+          }}
+        >
+          <Sparkles className="w-3.5 h-3.5" />
+          <span className="text-[11px]">
+            {decidedArtboardId === single.id ? 'Decided' : 'Set as Decided'}
+          </span>
         </button>
       )}
 

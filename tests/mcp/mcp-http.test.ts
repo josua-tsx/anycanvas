@@ -438,19 +438,26 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
 
     const presetsRes = await client.callTool({ name: 'list_design_presets', arguments: {} });
     const { presets } = parseToolJson<{ presets: DesignPreset[] }>(presetsRes);
-    expect(presets).toHaveLength(6);
+    expect(presets).toHaveLength(4);
+    expect(presets.map((p) => p.id)).toEqual(['web-app', 'mobile-app', 'landing-page', 'slide-deck']);
 
     const { board } = parseToolJson<{ board: Board }>(
       await client.callTool({ name: 'create_board', arguments: { name: 'MCP V2 Board' } }),
     );
 
+    const legacyPreset = await client.callTool({
+      name: 'apply_design_preset',
+      arguments: { boardId: board.id, presetId: 'editorial-print' },
+    });
+    expect(legacyPreset.isError).toBe(true);
+
     const applied = parseToolJson<{ board: Board }>(
       await client.callTool({
         name: 'apply_design_preset',
-        arguments: { boardId: board.id, presetId: 'swiss-technical' },
+        arguments: { boardId: board.id, presetId: 'web-app' },
       }),
     );
-    expect(applied.board.tokensCss).toContain('--accent-primary');
+    expect(applied.board.tokensCss).toContain('--space-unit');
 
     const badPreset = await client.callTool({
       name: 'apply_design_preset',
@@ -609,7 +616,7 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
       name: 'design_brief',
       arguments: { boardId: board.id, goal: 'Build a pricing page', variantCount: '3' },
     });
-    expect(JSON.stringify(briefPrompt.messages)).toContain('Swiss Technical');
+    expect(JSON.stringify(briefPrompt.messages)).toContain('Web App');
     expect(JSON.stringify(briefPrompt.messages)).toContain('3');
 
     await expect(
@@ -1135,6 +1142,197 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
       await subClient.close();
       await subServer.close();
       rmSync(subDir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it('supports source-first MCP tools (merge apply, scan_codebase_design_system, set_decided_artboard) and extract_design_system prompt (AC-1..AC-3, AC-5, AC-6)', async () => {
+    const { mkdirSync } = await import('node:fs');
+    const toolsList = await client.listTools();
+    expect(toolsList.tools.map((t) => t.name)).toEqual(
+      expect.arrayContaining(['scan_codebase_design_system', 'set_decided_artboard']),
+    );
+    const promptsList = await client.listPrompts();
+    expect(promptsList.prompts.map((p) => p.name)).toContain('extract_design_system');
+
+    const { board } = parseToolJson<{ board: Board }>(
+      await client.callTool({
+        name: 'create_board',
+        arguments: {
+          name: 'Source-First MCP Board',
+          designMd: '# Existing\n\n## Brand\n- Pine `#14532d`',
+          tokensCss: ':root { --brand-primary: #14532d; }',
+        },
+      }),
+    );
+
+    // 1. apply_design_preset with mode: 'merge' preserves --brand-primary and ## Brand
+    const mergedPreset = parseToolJson<{ board: Board }>(
+      await client.callTool({
+        name: 'apply_design_preset',
+        arguments: { boardId: board.id, presetId: 'web-app', mode: 'merge' },
+      }),
+    );
+    expect(mergedPreset.board.tokensCss).toContain('--brand-primary: #14532d;');
+    expect(mergedPreset.board.tokensCss).toContain('--space-unit: 8px;');
+    expect(mergedPreset.board.designMd).toContain('## Brand');
+    expect(mergedPreset.board.designMd).toContain('## Structure & Viewport');
+
+    // 2. scan_codebase_design_system dryRun: true vs default dryRun: false
+    const repoDir = join(tempDir, 'mcp-repo');
+    mkdirSync(repoDir, { recursive: true });
+    writeFileSync(join(repoDir, 'DESIGN.md'), '# Repo System\n\n## Surface\n- Warm `#fafaf9`', 'utf8');
+    writeFileSync(join(repoDir, 'tokens.css'), ':root { --repo-accent: #ea580c; }', 'utf8');
+
+    const dryScan = parseToolJson<{ scan: { tokenCount: number }; board: Board }>(
+      await client.callTool({
+        name: 'scan_codebase_design_system',
+        arguments: { boardId: board.id, rootPath: repoDir, dryRun: true },
+      }),
+    );
+    expect(dryScan.scan.tokenCount).toBe(1);
+    expect(dryScan.board.tokensCss).not.toContain('--repo-accent');
+
+    const commitScan = parseToolJson<{ scan: { tokenCount: number }; board: Board }>(
+      await client.callTool({
+        name: 'scan_codebase_design_system',
+        arguments: { boardId: board.id, rootPath: repoDir },
+      }),
+    );
+    expect(commitScan.board.tokensCss).toContain('--repo-accent: #ea580c;');
+    expect(commitScan.board.tokensCss).toContain('--brand-primary: #14532d;');
+
+    const badScan = await client.callTool({
+      name: 'scan_codebase_design_system',
+      arguments: { boardId: board.id, rootPath: join(tempDir, 'missing-repo') },
+    });
+    expect(badScan.isError).toBe(true);
+
+    // 3. set_decided_artboard + get_design_system + design_brief anchor
+    const { artboard } = parseToolJson<{ artboard: Artboard }>(
+      await client.callTool({
+        name: 'create_artboard',
+        arguments: {
+          boardId: board.id,
+          title: 'Canonical Dashboard',
+          html: '<style>:root { --decided-pill: 999px; }</style><main><h1>Canonical</h1></main>',
+          includeScreenshot: false,
+        },
+      }),
+    );
+
+    const previewDecided = parseToolJson<{
+      board: Board;
+      promotedPreview: { tokenCount: number; tokensCss: string } | null;
+    }>(
+      await client.callTool({
+        name: 'set_decided_artboard',
+        arguments: { boardId: board.id, artboardId: artboard.id, promoteSystem: true, dryRun: true },
+      }),
+    );
+    expect(previewDecided.promotedPreview?.tokensCss).toContain('--decided-pill: 999px;');
+    expect(previewDecided.board.decidedArtboardId).toBeNull();
+
+    const setDecided = parseToolJson<{ board: Board }>(
+      await client.callTool({
+        name: 'set_decided_artboard',
+        arguments: { boardId: board.id, artboardId: artboard.id, promoteSystem: true },
+      }),
+    );
+    expect(setDecided.board.decidedArtboardId).toBe(artboard.id);
+
+    const ds = parseToolJson<{
+      decidedArtboardId: string | null;
+      decidedArtboardTitle: string | null;
+    }>(await client.callTool({ name: 'get_design_system', arguments: { boardId: board.id } }));
+    expect(ds.decidedArtboardId).toBe(artboard.id);
+    expect(ds.decidedArtboardTitle).toBe('Canonical Dashboard');
+
+    const brief = await client.getPrompt({
+      name: 'design_brief',
+      arguments: { boardId: board.id },
+    });
+    expect(JSON.stringify(brief.messages)).toContain('Canonical Dashboard');
+    expect(JSON.stringify(brief.messages)).toContain(artboard.id);
+
+    // 4. extract_design_system prompt with visual ref + codebasePath + missing blob warning + InvalidParams
+    const tinyPng =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    await fetch(`${handle.url}/api/boards/${board.id}/references`, {
+      method: 'POST',
+      headers: { Origin: handle.url, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ filename: 'brand-shot.png', role: 'brand', dataUrl: tinyPng }),
+    });
+
+    const extractRes = await client.getPrompt({
+      name: 'extract_design_system',
+      arguments: { boardId: board.id, codebasePath: repoDir },
+    });
+    expect(extractRes.messages.some((m) => m.content.type === 'image')).toBe(true);
+    const extractText = JSON.stringify(extractRes.messages);
+    expect(extractText).toContain('brand-shot.png');
+    expect(extractText).toContain('--repo-accent: #ea580c;');
+    expect(extractText).toContain('update_design_system');
+
+    await expect(
+      client.getPrompt({
+        name: 'extract_design_system',
+        arguments: { boardId: 'missing-board-id' },
+      }),
+    ).rejects.toThrow();
+
+    await expect(
+      client.getPrompt({
+        name: 'extract_design_system',
+        arguments: { boardId: board.id, codebasePath: join(tempDir, 'nonexistent-dir') },
+      }),
+    ).rejects.toThrow();
+
+    // Missing reference blob on disk emits warning note instead of failing prompt
+    const missingBlobDir = mkdtempSync(join(tmpdir(), 'oc-extract-missing-blob-'));
+    const diskAssets = new LocalDiskAssetStore(join(missingBlobDir, 'assets'));
+    let dropKey = '';
+    const partialAssetStore: AssetStore = {
+      put: (bytes, mime, ext) => diskAssets.put(bytes, mime, ext),
+      get: async (key) => (key === dropKey ? null : diskAssets.get(key)),
+      getUrl: (key) => diskAssets.getUrl(key),
+    };
+    const partialSrv = await startCanvasServer({
+      port: 0,
+      dbPath: join(missingBlobDir, 'canvas.db'),
+      assetStore: partialAssetStore,
+    });
+    const partialClient = new Client({ name: 'extract-blob-client', version: '1.0.0' });
+    await partialClient.connect(
+      new StreamableHTTPClientTransport(new URL(`${partialSrv.url}/mcp`), {
+        requestInit: { headers: { Connection: 'close' } },
+      }),
+    );
+
+    try {
+      const { board: bMissing } = parseToolJson<{ board: Board }>(
+        await partialClient.callTool({ name: 'create_board', arguments: { name: 'Missing Blob' } }),
+      );
+      const uploadedRef = (
+        (await (
+          await fetch(`${partialSrv.url}/api/boards/${bMissing.id}/references`, {
+            method: 'POST',
+            headers: { Origin: partialSrv.url, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ filename: 'lost.png', role: 'inspiration', dataUrl: tinyPng }),
+          })
+        ).json()) as { reference: BoardReference }
+      ).reference;
+      dropKey = uploadedRef.assetKey!;
+
+      const warnedExtract = await partialClient.getPrompt({
+        name: 'extract_design_system',
+        arguments: { boardId: bMissing.id },
+      });
+      expect(JSON.stringify(warnedExtract.messages)).toContain('lost.png');
+      expect(JSON.stringify(warnedExtract.messages).toLowerCase()).toContain('unavailable');
+    } finally {
+      await partialClient.close();
+      await partialSrv.close();
+      rmSync(missingBlobDir, { recursive: true, force: true });
     }
   }, 30_000);
 });

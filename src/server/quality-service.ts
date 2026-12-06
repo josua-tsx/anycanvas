@@ -1,5 +1,11 @@
 import { extname } from 'node:path';
 import { auditArtboardStatic, foldDomAuditMetrics } from '../shared/artboard-audit.js';
+import {
+  extractRootCssVariables,
+  extractStyleBlocksFromHtml,
+  serializeRootTokensCss,
+  upsertRootCssVariables,
+} from '../shared/css-tokens.js';
 import { getDesignPreset } from '../shared/design-presets.js';
 import { buildArtboardSrcdoc } from '../shared/html-runtime.js';
 import {
@@ -21,9 +27,13 @@ import {
   type BoardFontStyle,
   type BoardReference,
   type BoardReferenceRole,
+  type CodebaseScanResult,
+  type DesignSystemApplyMode,
+  type PromotedSystemPreview,
 } from '../shared/types.js';
 import type { AssetStore, SupportedBinaryExt } from './asset-store.js';
 import { AssetError } from './assets.js';
+import { scanCodebaseDesignSystem } from './codebase-scanner.js';
 import { readValidatedUtf8TextFile } from './design-md-file.js';
 import { extractPdfText } from './pdf.js';
 import type { ScreenshotRenderer } from './screenshot-renderer.js';
@@ -74,10 +84,126 @@ function decodeBase64DataUrl(dataUrl: string): { mime: string; bytes: Uint8Array
   return { mime, bytes: new Uint8Array(buffer) };
 }
 
+function splitMarkdownSections(markdown: string): {
+  preamble: string;
+  sections: Array<{ heading: string; normalized: string; block: string }>;
+} {
+  const lines = markdown.replace(/\r\n/g, '\n').split('\n');
+  const preambleLines: string[] = [];
+  const sections: Array<{ heading: string; normalized: string; block: string }> = [];
+  let currentHeading: string | null = null;
+  let currentLines: string[] = [];
+
+  for (const line of lines) {
+    const headingMatch = /^##\s+(.+?)\s*$/.exec(line);
+    if (headingMatch) {
+      if (currentHeading !== null) {
+        sections.push({
+          heading: currentHeading,
+          normalized: currentHeading.toLowerCase().replace(/\s+/g, ' ').trim(),
+          block: currentLines.join('\n').trimEnd(),
+        });
+      }
+      currentHeading = headingMatch[1]!;
+      currentLines = [line];
+    } else if (currentHeading !== null) {
+      currentLines.push(line);
+    } else {
+      preambleLines.push(line);
+    }
+  }
+
+  if (currentHeading !== null) {
+    sections.push({
+      heading: currentHeading,
+      normalized: currentHeading.toLowerCase().replace(/\s+/g, ' ').trim(),
+      block: currentLines.join('\n').trimEnd(),
+    });
+  }
+
+  return {
+    preamble: preambleLines.join('\n').trim(),
+    sections,
+  };
+}
+
+/**
+ * Idempotently merges incoming DESIGN.md content by appending only missing `##` sections
+ * (or skipping identical headless body text) and enforcing MAX_BOARD_TEXT_BYTES.
+ */
+export function mergeDesignMd(existing: string, incoming: string): string {
+  const existingTrimmed = existing.trim();
+  const incomingTrimmed = incoming.trim();
+  if (incomingTrimmed.length === 0) {
+    return existing;
+  }
+  if (existingTrimmed.length === 0) {
+    if (Buffer.byteLength(incomingTrimmed, 'utf8') > MAX_BOARD_TEXT_BYTES) {
+      throw new StoreError(
+        'PAYLOAD_TOO_LARGE',
+        `Merged DESIGN.md exceeds ${MAX_BOARD_TEXT_BYTES} bytes`,
+      );
+    }
+    return incomingTrimmed;
+  }
+
+  const existingParsed = splitMarkdownSections(existingTrimmed);
+  const incomingParsed = splitMarkdownSections(incomingTrimmed);
+
+  let merged = existingTrimmed;
+  if (incomingParsed.sections.length === 0) {
+    if (existingTrimmed !== incomingTrimmed && !existingTrimmed.includes(incomingTrimmed)) {
+      merged = `${existingTrimmed}\n\n${incomingTrimmed}`;
+    }
+  } else {
+    const existingHeadings = new Set(existingParsed.sections.map((s) => s.normalized));
+    const missingBlocks = incomingParsed.sections
+      .filter((s) => !existingHeadings.has(s.normalized))
+      .map((s) => s.block);
+
+    if (missingBlocks.length > 0) {
+      merged = `${existingTrimmed}\n\n${missingBlocks.join('\n\n')}`;
+    }
+  }
+
+  const byteLength = Buffer.byteLength(merged, 'utf8');
+  if (byteLength > MAX_BOARD_TEXT_BYTES) {
+    throw new StoreError(
+      'PAYLOAD_TOO_LARGE',
+      `Merged DESIGN.md exceeds ${MAX_BOARD_TEXT_BYTES} bytes (got ${byteLength} bytes)`,
+    );
+  }
+  return merged;
+}
+
+function resolveEffectiveMode(
+  board: Pick<Board, 'designMd' | 'tokensCss'>,
+  mode?: DesignSystemApplyMode,
+): DesignSystemApplyMode {
+  if (mode === 'merge' || mode === 'replace') {
+    return mode;
+  }
+  const isPopulated = board.designMd.trim().length > 0 || board.tokensCss.trim().length > 0;
+  return isPopulated ? 'merge' : 'replace';
+}
+
+function mergeTokensStrings(existingCss: string, incomingCss: string): string {
+  const entries = extractRootCssVariables(incomingCss);
+  if (entries.length === 0) {
+    return existingCss;
+  }
+  const updates: Record<string, string> = {};
+  for (const entry of entries) {
+    updates[entry.name] = entry.value;
+  }
+  return upsertRootCssVariables(existingCss, updates);
+}
+
 export async function applyPresetToBoard(
   store: CanvasStore,
   boardId: string,
   presetId: string,
+  mode: DesignSystemApplyMode = 'replace',
 ): Promise<Board> {
   const preset = getDesignPreset(presetId);
   if (!preset) {
@@ -87,10 +213,137 @@ export async function applyPresetToBoard(
   if (!board) {
     throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
   }
+  const designMd = mode === 'merge' ? mergeDesignMd(board.designMd, preset.designMd) : preset.designMd;
+  const tokensCss =
+    mode === 'merge' ? mergeTokensStrings(board.tokensCss, preset.tokensCss) : preset.tokensCss;
   return store.updateBoard(boardId, {
-    designMd: preset.designMd,
-    tokensCss: preset.tokensCss,
+    designMd,
+    tokensCss,
   });
+}
+
+export async function scanCodebaseIntoBoard(
+  store: CanvasStore,
+  boardId: string,
+  input: { rootPath: unknown; dryRun?: boolean; mode?: DesignSystemApplyMode },
+): Promise<{ scan: CodebaseScanResult; board: Board }> {
+  const board = await store.getBoard(boardId);
+  if (!board) {
+    throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
+  }
+  const scan = await scanCodebaseDesignSystem(typeof input.rootPath === 'string' ? input.rootPath : '');
+  const dryRun = input.dryRun ?? true;
+  if (dryRun) {
+    return { scan, board };
+  }
+  const mode = resolveEffectiveMode(board, input.mode);
+  const designMd = mode === 'merge' ? mergeDesignMd(board.designMd, scan.designMd) : scan.designMd;
+  const tokensCss =
+    mode === 'merge' ? mergeTokensStrings(board.tokensCss, scan.tokensCss) : scan.tokensCss;
+  const updated = await store.updateBoard(boardId, { designMd, tokensCss });
+  return { scan, board: updated };
+}
+
+export async function setDecidedArtboard(
+  store: CanvasStore,
+  boardId: string,
+  input: {
+    artboardId: string | null;
+    promoteSystem?: boolean;
+    mode?: DesignSystemApplyMode;
+    dryRun?: boolean;
+  },
+): Promise<{ board: Board; promotedPreview: PromotedSystemPreview | null }> {
+  const board = await store.getBoard(boardId);
+  if (!board) {
+    throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
+  }
+
+  const promoteSystem = input.promoteSystem === true;
+  const dryRun = input.dryRun === true;
+
+  if (input.artboardId === null) {
+    if (dryRun) {
+      return { board, promotedPreview: null };
+    }
+    const updated = await store.updateBoard(boardId, { decidedArtboardId: null });
+    return { board: updated, promotedPreview: null };
+  }
+
+  if (typeof input.artboardId !== 'string' || input.artboardId.trim().length === 0) {
+    throw new StoreError('VALIDATION_ERROR', 'artboardId must be a non-empty string or null');
+  }
+
+  const artboard = await store.getArtboard(input.artboardId.trim());
+  if (!artboard || artboard.boardId !== boardId) {
+    throw new StoreError(
+      'VALIDATION_ERROR',
+      `Artboard ${input.artboardId} does not belong to board ${boardId}`,
+    );
+  }
+
+  let promotedPreview: PromotedSystemPreview | null = null;
+  if (promoteSystem) {
+    const tokenMap: Record<string, string> = {};
+    for (const styleBlock of extractStyleBlocksFromHtml(artboard.html)) {
+      for (const entry of extractRootCssVariables(styleBlock, 'artboard-style')) {
+        tokenMap[entry.name] = entry.value;
+      }
+    }
+    if (artboard.tokensCss) {
+      for (const entry of extractRootCssVariables(artboard.tokensCss, 'artboard-tokens')) {
+        tokenMap[entry.name] = entry.value;
+      }
+    }
+    const extractedTokensCss = serializeRootTokensCss(tokenMap);
+    const tokenCount = Object.keys(tokenMap).length;
+    const promotedDesignMd = [
+      `# Decided Direction — ${artboard.title}`,
+      '',
+      '## Canonical Anchor',
+      `- Promoted from artboard \`${artboard.title}\` (\`${artboard.id}\`, ${artboard.viewportPreset} ${artboard.width}x${artboard.height}).`,
+      ...(tokenCount > 0
+        ? [`- Extracted ${tokenCount} \`:root\` CSS token(s) into board tokens.`]
+        : ['- No inline `:root` tokens declared on the decided artboard; preserve existing board palette tokens.']),
+    ].join('\n');
+
+    promotedPreview = {
+      designMd: promotedDesignMd,
+      tokensCss: extractedTokensCss,
+      tokenCount,
+    };
+  }
+
+  if (dryRun) {
+    return { board, promotedPreview };
+  }
+
+  const updatePayload: {
+    decidedArtboardId: string;
+    designMd?: string;
+    tokensCss?: string;
+  } = {
+    decidedArtboardId: artboard.id,
+  };
+
+  if (promotedPreview) {
+    const mode = resolveEffectiveMode(board, input.mode);
+    updatePayload.designMd =
+      mode === 'merge'
+        ? mergeDesignMd(board.designMd, promotedPreview.designMd)
+        : promotedPreview.designMd;
+    if (promotedPreview.tokensCss.length > 0) {
+      updatePayload.tokensCss =
+        mode === 'merge'
+          ? mergeTokensStrings(board.tokensCss, promotedPreview.tokensCss)
+          : promotedPreview.tokensCss;
+    } else if (mode === 'replace') {
+      updatePayload.tokensCss = board.tokensCss;
+    }
+  }
+
+  const updated = await store.updateBoard(boardId, updatePayload);
+  return { board: updated, promotedPreview };
 }
 
 export async function importTokensIntoBoard(

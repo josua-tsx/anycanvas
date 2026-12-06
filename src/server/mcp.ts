@@ -18,6 +18,7 @@ import {
 import { TokenImportError } from '../shared/token-importer.js';
 import { LocalDiskAssetStore, type AssetStore } from './asset-store.js';
 import { AssetError } from './assets.js';
+import { CodebaseScanError, scanCodebaseDesignSystem } from './codebase-scanner.js';
 import { DesignMdFileError } from './design-md-file.js';
 import { buildHandoffPayload } from './handoff.js';
 import { PdfError } from './pdf.js';
@@ -26,6 +27,8 @@ import {
   buildArtboardCritique,
   captureArtboardScreenshot,
   importTokensIntoBoard,
+  scanCodebaseIntoBoard,
+  setDecidedArtboard,
 } from './quality-service.js';
 import { LocalChromiumRenderer, type ScreenshotRenderer } from './screenshot-renderer.js';
 import type { CanvasStore } from './store/canvas-store.js';
@@ -60,6 +63,7 @@ function errorResult(err: unknown) {
     err instanceof AssetError ||
     err instanceof TokenImportError ||
     err instanceof DesignMdFileError ||
+    err instanceof CodebaseScanError ||
     err instanceof PdfError
   ) {
     return {
@@ -224,11 +228,16 @@ export function createCanvasMcpServer(storeOrDeps: CanvasStore | CanvasMcpDeps):
         if (!board) {
           throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
         }
+        const decidedArtboard = board.decidedArtboardId
+          ? await store.getArtboard(board.decidedArtboardId)
+          : null;
         return okResult({
           boardId: board.id,
           designMd: board.designMd,
           tokensCss: board.tokensCss,
           linkedDesignMdPath: board.linkedDesignMdPath,
+          decidedArtboardId: board.decidedArtboardId,
+          decidedArtboardTitle: decidedArtboard?.title ?? null,
         });
       } catch (err) {
         return errorResult(err);
@@ -493,7 +502,8 @@ export function createCanvasMcpServer(storeOrDeps: CanvasStore | CanvasMcpDeps):
   server.registerTool(
     'list_design_presets',
     {
-      description: 'List all 6 bundled offline anti-slop studio design presets.',
+      description:
+        'List all 4 palette-free Output-Type structural blueprints (web-app, mobile-app, landing-page, slide-deck).',
       inputSchema: {},
     },
     async () => {
@@ -504,16 +514,72 @@ export function createCanvasMcpServer(storeOrDeps: CanvasStore | CanvasMcpDeps):
   server.registerTool(
     'apply_design_preset',
     {
-      description: 'Apply a curated offline studio preset DESIGN.md and :root tokens to a board.',
+      description:
+        'Apply a palette-free Output-Type blueprint DESIGN.md and structural :root tokens to a board (supporting merge vs replace).',
       inputSchema: {
         boardId: z.string().min(1),
         presetId: z.string().min(1),
+        mode: z.enum(['merge', 'replace']).optional(),
       },
     },
-    async ({ boardId, presetId }) => {
+    async ({ boardId, presetId, mode }) => {
       try {
-        const board = await applyPresetToBoard(store, boardId, presetId);
+        const board = await applyPresetToBoard(store, boardId, presetId, mode ?? 'replace');
         return okResult({ board });
+      } catch (err) {
+        return errorResult(err);
+      }
+    },
+  );
+
+  server.registerTool(
+    'scan_codebase_design_system',
+    {
+      description:
+        'Read-only static scan of a local codebase folder for DESIGN.md, CSS :root/@theme tokens, *tokens.json, and UI stack deps.',
+      inputSchema: {
+        boardId: z.string().min(1),
+        rootPath: z.string().min(1),
+        dryRun: z.boolean().optional(),
+        mode: z.enum(['merge', 'replace']).optional(),
+      },
+    },
+    async ({ boardId, rootPath, dryRun, mode }) => {
+      try {
+        const result = await scanCodebaseIntoBoard(store, boardId, {
+          rootPath,
+          dryRun: dryRun ?? false,
+          mode,
+        });
+        return okResult(result);
+      } catch (err) {
+        return errorResult(err);
+      }
+    },
+  );
+
+  server.registerTool(
+    'set_decided_artboard',
+    {
+      description:
+        'Promote a same-board artboard as the canonical decided direction (or pass null to clear), optionally promoting its :root tokens.',
+      inputSchema: {
+        boardId: z.string().min(1),
+        artboardId: z.string().min(1).nullable(),
+        promoteSystem: z.boolean().optional(),
+        mode: z.enum(['merge', 'replace']).optional(),
+        dryRun: z.boolean().optional(),
+      },
+    },
+    async ({ boardId, artboardId, promoteSystem, mode, dryRun }) => {
+      try {
+        const result = await setDecidedArtboard(store, boardId, {
+          artboardId,
+          promoteSystem: promoteSystem ?? false,
+          mode,
+          dryRun: dryRun ?? false,
+        });
+        return okResult(result);
       } catch (err) {
         return errorResult(err);
       }
@@ -724,6 +790,9 @@ export function createCanvasMcpServer(storeOrDeps: CanvasStore | CanvasMcpDeps):
       }
       const refs = await store.listBoardReferences(boardId);
       const fonts = await store.listBoardFonts(boardId);
+      const decidedArtboard = board.decidedArtboardId
+        ? await store.getArtboard(board.decidedArtboardId)
+        : null;
 
       const refLines =
         refs.length > 0
@@ -743,15 +812,24 @@ export function createCanvasMcpServer(storeOrDeps: CanvasStore | CanvasMcpDeps):
         `# Open Canvas Design Brief — ${board.name} (${board.id})`,
         goal ? `Goal: ${goal}` : 'Goal: Design a high-craft UI mockup aligned to the board design system.',
         `Variant count: ${parsedVariants} contrasting direction(s) via create_artboard.`,
+        `Decided artboard ID: ${board.decidedArtboardId ?? 'none'}`,
+        `Decided artboard title: ${decidedArtboard?.title ?? 'none'}`,
         '',
         '## Workflow Contract',
-        '1. Inspect attached board references via `list_board_references` + `get_board_reference` first; derive palette, typography, and layout from references before considering bundled presets.',
+        '1. Source-first grounding: scan any target repo via `scan_codebase_design_system`, inspect attached references via `list_board_references` + `get_board_reference` (or chat mockups), and synthesize with `extract_design_system` before considering palette-free Output-Type blueprints (`web-app`, `mobile-app`, `landing-page`, `slide-deck`).',
         '2. Follow the board DESIGN.md and :root CSS tokens below (no hardcoded hex bypassing tokens, no purple gradients, no Inter/Roboto overrides, no lorem ipsum, include alt text).',
         '3. Push artboards via `create_artboard`, inspect the auto-returned viewport PNG + `audit` + `critique` (and run `compare_with_reference` when visual references are attached or `screenshot_artboard` for full-page captures).',
         '4. Self-fix every `error` and craft warning via `update_artboard` before finishing.',
+        ...(decidedArtboard
+          ? [
+              '',
+              '## Decided Artboard Anchor',
+              `- Match canonical screen \`${decidedArtboard.title}\` (\`${decidedArtboard.id}\`, ${decidedArtboard.viewportPreset} ${decidedArtboard.width}x${decidedArtboard.height}).`,
+            ]
+          : []),
         '',
         '## DESIGN.md',
-        board.designMd || '(empty — call `list_design_presets` + `apply_design_preset` first)',
+        board.designMd || '(empty — run `scan_codebase_design_system`, `extract_design_system`, or `apply_design_preset` first)',
         '',
         '## Active :root Tokens',
         board.tokensCss || '(empty)',
@@ -983,6 +1061,157 @@ export function createCanvasMcpServer(storeOrDeps: CanvasStore | CanvasMcpDeps):
             '',
             'Apply targeted visual and token improvements via `update_artboard` until the rendered output matches the reference craft.',
           ].join('\n'),
+        },
+      });
+
+      return { messages };
+    },
+  );
+
+  server.registerPrompt(
+    'extract_design_system',
+    {
+      description:
+        'Hydrate attached visual/doc references and optional codebase scan output so the agent can synthesize and lock DESIGN.md + :root tokens via update_design_system.',
+      argsSchema: {
+        boardId: z.string().min(1),
+        codebasePath: z.string().optional(),
+      },
+    },
+    async ({ boardId, codebasePath }) => {
+      const board = await store.getBoard(boardId);
+      if (!board) {
+        throw new McpError(ErrorCode.InvalidParams, `Board not found: ${boardId}`);
+      }
+
+      let codebaseScan = null;
+      if (codebasePath !== undefined && codebasePath.trim().length > 0) {
+        try {
+          codebaseScan = await scanCodebaseDesignSystem(codebasePath.trim());
+        } catch (err) {
+          if (err instanceof CodebaseScanError) {
+            throw new McpError(ErrorCode.InvalidParams, err.message);
+          }
+          throw new McpError(
+            ErrorCode.InvalidParams,
+            err instanceof Error ? err.message : String(err),
+          );
+        }
+      }
+
+      const refs = await store.listBoardReferences(boardId);
+      const messages: Array<{
+        role: 'user';
+        content:
+          | { type: 'text'; text: string }
+          | { type: 'image'; data: string; mimeType: string };
+      }> = [];
+      const refWarnings: string[] = [];
+      const docSummaries: string[] = [];
+
+      for (const ref of refs) {
+        if (ref.kind === 'image') {
+          const bin = ref.assetKey ? await assetStore.get(ref.assetKey) : null;
+          if (!bin) {
+            refWarnings.push(
+              `- Image reference ${ref.filename} [id: ${ref.id}] blob is unavailable on disk and was skipped.`,
+            );
+            continue;
+          }
+          messages.push(
+            {
+              role: 'user',
+              content: {
+                type: 'text',
+                text: `Attached Reference Image — ${ref.filename} [id: ${ref.id}, role: ${ref.role}]:`,
+              },
+            },
+            {
+              role: 'user',
+              content: {
+                type: 'image',
+                data: Buffer.from(bin.bytes).toString('base64'),
+                mimeType: bin.mimeType,
+              },
+            },
+          );
+        } else if (ref.kind === 'pdf') {
+          let loadedPreview = false;
+          for (let i = 0; i < ref.previewAssetKeys.length; i += 1) {
+            const bin = await assetStore.get(ref.previewAssetKeys[i]!);
+            if (!bin) {
+              continue;
+            }
+            loadedPreview = true;
+            messages.push(
+              {
+                role: 'user',
+                content: {
+                  type: 'text',
+                  text: `Attached Reference PDF Page ${i + 1} — ${ref.filename} [id: ${ref.id}, role: ${ref.role}]:`,
+                },
+              },
+              {
+                role: 'user',
+                content: {
+                  type: 'image',
+                  data: Buffer.from(bin.bytes).toString('base64'),
+                  mimeType: bin.mimeType,
+                },
+              },
+            );
+          }
+          if (!loadedPreview && ref.previewAssetKeys.length > 0) {
+            refWarnings.push(
+              `- PDF reference ${ref.filename} [id: ${ref.id}] preview image(s) are unavailable on disk.`,
+            );
+          }
+          if (ref.extractedText) {
+            docSummaries.push(
+              `### PDF Text: ${ref.filename} (${ref.role})\n${ref.extractedText.slice(0, 4000)}`,
+            );
+          }
+        } else if (ref.kind === 'doc' && ref.extractedText) {
+          docSummaries.push(
+            `### Document: ${ref.filename} (${ref.role})\n${ref.extractedText.slice(0, 4000)}`,
+          );
+        }
+      }
+
+      const synthesisPrompt = [
+        `# Extract & Lock Design System — ${board.name} (${board.id})`,
+        `Current decidedArtboardId: ${board.decidedArtboardId ?? 'none'}`,
+        '',
+        '## Current Board State',
+        '### DESIGN.md',
+        board.designMd || '(empty)',
+        '',
+        '### :root Tokens',
+        board.tokensCss || '(empty)',
+        ...(codebaseScan
+          ? [
+              '',
+              `## Scanned Codebase (${codebaseScan.rootPath})`,
+              `Detected stack: ${codebaseScan.detectedStack.join(', ') || 'none'}`,
+              `Scanned files: ${codebaseScan.scannedFiles.join(', ') || 'none'}`,
+              `### Extracted Codebase DESIGN.md\n${codebaseScan.designMd}`,
+              `### Extracted Codebase :root Tokens (${codebaseScan.tokenCount})\n${codebaseScan.tokensCss || '(none)'}`,
+            ]
+          : []),
+        ...(docSummaries.length > 0 ? ['', '## Attached Text & PDF Extracts', ...docSummaries] : []),
+        ...(refWarnings.length > 0 ? ['', '## Reference Warnings', ...refWarnings] : []),
+        '',
+        '## Synthesis Instructions',
+        '1. Extract exact colors, surface polarity, typography families/scale, spacing rhythm, border radii, and shadow/hairline treatments from the codebase and visual references above.',
+        '2. Call `update_design_system` with a concise, actionable `DESIGN.md` and semantic `:root { ... }` CSS variables before generating artboards.',
+        '3. Preserve existing user tokens unless intentionally replacing them.',
+      ].join('\n');
+
+      messages.push({
+        role: 'user',
+        content: {
+          type: 'text',
+          text: synthesisPrompt,
         },
       });
 

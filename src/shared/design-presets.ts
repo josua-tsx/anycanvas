@@ -1,205 +1,153 @@
 import type { DesignPreset } from './types.js';
 
+/**
+ * Palette-free Output-Type structural blueprints used strictly as a starting-from-scratch fallback
+ * when neither a codebase scan, attached/chat references, nor a decided artboard supplies tokens.
+ */
 export const DESIGN_PRESETS: readonly DesignPreset[] = [
   {
-    id: 'editorial-print',
-    name: 'Editorial Print',
-    summary: 'Warm newsprint paper, Instrument Serif headlines, ink rules, and calm column rhythm.',
-    designMd: `# Editorial Print Design System
+    id: 'web-app',
+    name: 'Web App',
+    summary: 'Desktop application shell rhythm, 12-column workspace grid, compact control radii, and tabular data hierarchy.',
+    defaultViewport: 'desktop',
+    defaultHeight: 800,
+    designMd: `# Web App Output-Type Blueprint
 
-## Direction
-High-craft long-form publication and brand storytelling aesthetic inspired by tactile print journals.
+## Structure & Viewport
+- Target desktop workspace (\`1280x800\`): persistent navigation rail or top utility bar, primary content grid, and clear status/action regions.
+- Establish domain colors and brand voice from your codebase, attached references, or prompt direction — this blueprint intentionally ships no canned palette.
 
-## Typography
-- Display / Headings: \`Instrument Serif\`, high contrast, tight tracking (\`-0.02em\`).
-- Body / UI Controls: \`Plus Jakarta Sans\`, generous \`1.6\` line-height.
-- Metadata / Captions / Tabular numbers: \`JetBrains Mono\`.
+## Typography & Scale
+- Display & section headings: \`Plus Jakarta Sans\` (or your brand font) at \`>= 1.25x\` scale over \`14px\` body UI.
+- Metrics, IDs, and tabular columns: \`JetBrains Mono\` with \`font-variant-numeric: tabular-nums\`.
 
-## Layout & Anti-Slop Rules
-- Use asymmetric editorial grids, hairline borders (\`1px solid var(--oc-border)\`), and restrained whitespace instead of floating rounded cards with heavy drop shadows.
-- Never use purple/indigo gradients, unprompted glassmorphism, or placeholder lorem ipsum.
-- Color everything via semantic \`:root\` CSS variables (\`--surface-canvas\`, \`--ink-primary\`, \`--accent-primary\`).`,
+## Layout Rhythm & Craft
+- Keep spacing on the \`--space-unit\` (\`8px\`) scale with crisp \`1px\` structural dividers and balanced viewport fill (\`>= 45%\`).
+- Define semantic \`:root\` color variables for surfaces, ink, borders, and primary actions before styling components.`,
     tokensCss: `:root {
-  --font-display: "Instrument Serif", Georgia, serif;
+  --font-display: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
-  --surface-canvas: #f7f4ee;
-  --surface-elevated: #fffdf9;
-  --surface-subtle: #ede8de;
-  --ink-primary: #1a1816;
-  --ink-muted: #5f5952;
-  --oc-border: #d8d0c4;
-  --accent-primary: #9f2d20;
-  --accent-ink: #fffaf5;
-  --radius-sm: 2px;
-  --radius-md: 4px;
+  --type-scale-ratio: 1.333;
+  --text-body: 14px;
+  --text-heading: 24px;
   --space-unit: 8px;
-}`,
-  },
-  {
-    id: 'swiss-technical',
-    name: 'Swiss Technical',
-    summary: 'Crisp monochrome grid discipline, Plus Jakarta Sans hierarchy, and surgical vermilion accents.',
-    designMd: `# Swiss Technical Design System
-
-## Direction
-International Typographic Style built for developer tools, hardware dashboards, and technical specs.
-
-## Typography
-- Display & UI: \`Plus Jakarta Sans\` with strong weight contrast (400 vs 700).
-- Telemetry & IDs: \`JetBrains Mono\` with \`font-variant-numeric: tabular-nums\`.
-
-## Layout & Anti-Slop Rules
-- Anchor sections on explicit 12-column grid lines with crisp 1px dividers rather than decorative gradients or blurry blobs.
-- Keep radii sharp (\`4px\` max) and reserve \`--accent-primary\` strictly for primary actions and active states.
-- Use realistic domain telemetry instead of fake placeholder metrics.`,
-    tokensCss: `:root {
-  --font-display: "Plus Jakarta Sans", sans-serif;
-  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, monospace;
-  --surface-canvas: #f5f5f3;
-  --surface-elevated: #ffffff;
-  --surface-subtle: #eaeae6;
-  --ink-primary: #111111;
-  --ink-muted: #525252;
-  --oc-border: #d4d4ce;
-  --accent-primary: #d9381e;
-  --accent-ink: #ffffff;
-  --radius-sm: 2px;
-  --radius-md: 4px;
-  --space-unit: 8px;
-}`,
-  },
-  {
-    id: 'warm-studio-craft',
-    name: 'Warm Studio Craft',
-    summary: 'Earthy charcoal and sand palette with serif accents and tactile studio warmth.',
-    designMd: `# Warm Studio Craft Design System
-
-## Direction
-Focused creative workspace aesthetic combining warm neutral surfaces, serif editorial callouts, and clear hierarchy.
-
-## Typography
-- Editorial accents & titles: \`Instrument Serif\`.
-- Interactive UI & labels: \`Plus Jakarta Sans\`.
-- Code, dimensions, & shortcuts: \`JetBrains Mono\`.
-
-## Layout & Anti-Slop Rules
-- Prefer subtle tonal surface steps (\`--surface-canvas\` vs \`--surface-elevated\`) over heavy drop shadows.
-- Avoid generic SaaS 3-card hero clones and never hardcode hex colors outside \`:root\`.`,
-    tokensCss: `:root {
-  --font-display: "Instrument Serif", Georgia, serif;
-  --font-sans: "Plus Jakarta Sans", sans-serif;
-  --font-mono: "JetBrains Mono", monospace;
-  --surface-canvas: #161311;
-  --surface-elevated: #211c18;
-  --surface-subtle: #2b241f;
-  --ink-primary: #f2ece4;
-  --ink-muted: #b0a496;
-  --oc-border: #3a312a;
-  --accent-primary: #e06d2b;
-  --accent-ink: #ffffff;
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --space-unit: 8px;
-}`,
-  },
-  {
-    id: 'dense-data-terminal',
-    name: 'Dense Data Terminal',
-    summary: 'High-density dark observability UI with JetBrains Mono numbers and high-contrast status bands.',
-    designMd: `# Dense Data Terminal Design System
-
-## Direction
-Information-dense trading, observability, and operations console optimized for fast scanning.
-
-## Typography
-- Primary UI: \`Plus Jakarta Sans\` at compact sizes (\`13px\`–\`14px\`).
-- Tables, timestamps, logs, KPIs: \`JetBrains Mono\`.
-
-## Layout & Anti-Slop Rules
-- Pack meaningful tabular rows and sparklines cleanly; never pad screens with empty hero banners.
-- Maintain WCAG AA contrast (\`>= 4.5:1\`) on all muted labels and dark-surface badges.`,
-    tokensCss: `:root {
-  --font-display: "Plus Jakarta Sans", sans-serif;
-  --font-sans: "Plus Jakarta Sans", sans-serif;
-  --font-mono: "JetBrains Mono", monospace;
-  --surface-canvas: #0b0f14;
-  --surface-elevated: #121820;
-  --surface-subtle: #1a222d;
-  --ink-primary: #e6edf5;
-  --ink-muted: #93a1b5;
-  --oc-border: #25303f;
-  --accent-primary: #14b8a6;
-  --accent-ink: #042f2e;
+  --space-section: 24px;
+  --space-card: 16px;
   --radius-sm: 4px;
-  --radius-md: 6px;
-  --space-unit: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --grid-columns: 12;
+  --grid-gap: 16px;
 }`,
   },
   {
-    id: 'soft-consumer-mobile',
-    name: 'Soft Consumer Mobile',
-    summary: 'Friendly daylight surfaces, deep forest emerald actions, and approachable touch-first rhythm.',
-    designMd: `# Soft Consumer Mobile Design System
+    id: 'mobile-app',
+    name: 'Mobile App',
+    summary: 'Single-column 390px touch-first viewport, >= 44px interactive targets, and thumb-zone primary action rhythm.',
+    defaultViewport: 'mobile',
+    defaultHeight: 844,
+    designMd: `# Mobile App Output-Type Blueprint
 
-## Direction
-Calm consumer fintech/wellness experience with generous touch targets (\`>= 44px\`) and clear single-column focus.
+## Structure & Viewport
+- Target mobile viewport (\`390x844\`): single-column stack with generous outer gutters (\`16px\`–\`20px\`), sticky header/tab bar, and thumb-zone primary actions.
+- Derive brand colors and contrast directly from your codebase, attached references, or prompt — no canned palette is imposed.
 
-## Typography
-- Headings & body: \`Plus Jakarta Sans\`.
-- Balances & card numbers: \`JetBrains Mono\`.
+## Typography & Scale
+- UI & headings: \`Plus Jakarta Sans\` with \`15px\`–\`16px\` readable body and clear \`>= 1.35x\` screen-title contrast.
+- Balances, counts, and timestamps: \`JetBrains Mono\` (\`tabular-nums\`).
 
-## Layout & Anti-Slop Rules
-- Keep one primary action per viewport; avoid cluttered multi-color gradients or tiny unreadable captions.
-- Reference \`:root\` variables for all backgrounds, text, and borders.`,
+## Layout Rhythm & Craft
+- Enforce \`>= 44px\` touch target heights and avoid multi-column cramping or horizontal overflow.
+- Define semantic \`:root\` surface, ink, and action color variables before building views.`,
     tokensCss: `:root {
-  --font-display: "Plus Jakarta Sans", sans-serif;
-  --font-sans: "Plus Jakarta Sans", sans-serif;
-  --font-mono: "JetBrains Mono", monospace;
-  --surface-canvas: #f3f7f5;
-  --surface-elevated: #ffffff;
-  --surface-subtle: #e4ede9;
-  --ink-primary: #10211a;
-  --ink-muted: #4b6358;
-  --oc-border: #cfe0d8;
-  --accent-primary: #15803d;
-  --accent-ink: #ffffff;
-  --radius-sm: 10px;
-  --radius-md: 16px;
+  --font-display: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --type-scale-ratio: 1.35;
+  --text-body: 15px;
+  --text-heading: 26px;
   --space-unit: 8px;
+  --space-section: 20px;
+  --space-card: 16px;
+  --touch-target-min: 44px;
+  --radius-sm: 8px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --grid-columns: 4;
+  --grid-gap: 12px;
 }`,
   },
   {
-    id: 'mono-brutalist',
-    name: 'Mono Brutalist',
-    summary: 'Zero-radius high-contrast stark black/white surfaces, 1.5px solid rules, and JetBrains Mono voice.',
-    designMd: `# Mono Brutalist Design System
+    id: 'landing-page',
+    name: 'Landing Page',
+    summary: 'Editorial hero-to-proof vertical cadence, strong display scale ratio, and generous section breathing room.',
+    defaultViewport: 'desktop',
+    defaultHeight: 900,
+    designMd: `# Landing Page Output-Type Blueprint
 
-## Direction
-Unapologetically direct utilitarian aesthetic with zero gradients, zero blur, and sharp structural borders.
+## Structure & Viewport
+- Target desktop marketing/product canvas (\`1280x900\`): focused hero lockup above the fold, proof/feature band, and conversion CTA without empty vertical voids.
+- Supply brand surfaces, ink polarity, and accents from your codebase, references, or prompt direction.
 
-## Typography
-- Primary UI & headings: \`JetBrains Mono\` paired with \`Plus Jakarta Sans\` for long copy.
+## Typography & Scale
+- Pair expressive display headlines (\`Instrument Serif\` or \`Plus Jakarta Sans\`) at \`>= 2.0x\` body size with scannable \`16px\` body copy.
+- Keep line lengths comfortable (\`55ch\`–\`68ch\`).
 
-## Layout & Anti-Slop Rules
-- Use solid \`1px\`/\`2px\` structural borders and stark ink inversion for active states instead of soft shadows or rounded pills.
-- Keep contrast crisp (\`#0d0d0d\` on \`#ffffff\` or \`#f4ff52\` accent highlights).`,
+## Layout Rhythm & Craft
+- Use deliberate section spacing (\`48px\`–\`72px\`) on the \`8px\` grid, real domain copy (zero lorem ipsum), and descriptive \`alt\` text on every image.
+- Declare semantic \`:root\` color variables before authoring sections.`,
     tokensCss: `:root {
-  --font-display: "JetBrains Mono", monospace;
-  --font-sans: "Plus Jakarta Sans", sans-serif;
-  --font-mono: "JetBrains Mono", monospace;
-  --surface-canvas: #fafafa;
-  --surface-elevated: #ffffff;
-  --surface-subtle: #ececec;
-  --ink-primary: #0d0d0d;
-  --ink-muted: #4a4a4a;
-  --oc-border: #0d0d0d;
-  --accent-primary: #111111;
-  --accent-ink: #f4ff52;
-  --radius-sm: 0px;
-  --radius-md: 0px;
+  --font-display: "Instrument Serif", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --type-scale-ratio: 1.5;
+  --text-body: 16px;
+  --text-heading: 48px;
   --space-unit: 8px;
+  --space-section: 56px;
+  --space-card: 24px;
+  --radius-sm: 6px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --grid-columns: 12;
+  --grid-gap: 24px;
+}`,
+  },
+  {
+    id: 'slide-deck',
+    name: 'Slide Deck',
+    summary: '16:9 presentation frame (1280x720) with high-impact typographic hierarchy, sparse focal density, and crisp margins.',
+    defaultViewport: 'desktop',
+    defaultHeight: 720,
+    designMd: `# Slide Deck Output-Type Blueprint
+
+## Structure & Viewport
+- Target 16:9 presentation slide (\`1280x720\`): one clear narrative takeaway per frame, balanced focal anchor, and zero vertical scrolling overflow.
+- Apply brand colors and mood from your codebase, attached deck/PDF references, or prompt direction.
+
+## Typography & Scale
+- High-contrast presentation hierarchy: bold \`40px+\` slide thesis over \`18px\`–\`20px\` supporting points and \`JetBrains Mono\` callout figures.
+- Avoid dense prose paragraphs; favor concise visual comparisons and structured metrics.
+
+## Layout Rhythm & Craft
+- Maintain generous perimeter safe margins (\`48px\`) and clean grid alignment across every slide frame.
+- Define semantic \`:root\` color tokens for slide canvas, text, and highlight accents.`,
+    tokensCss: `:root {
+  --font-display: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --type-scale-ratio: 1.6;
+  --text-body: 18px;
+  --text-heading: 44px;
+  --space-unit: 8px;
+  --space-section: 48px;
+  --space-card: 24px;
+  --radius-sm: 4px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --grid-columns: 12;
+  --grid-gap: 24px;
 }`,
   },
 ] as const;

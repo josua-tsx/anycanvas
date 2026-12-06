@@ -107,7 +107,17 @@ test('1-click Export Handoff downloads .zip archive with DESIGN.md, tokens.css, 
 test('Connect Agent drawer shows dynamic MCP URL, client configs, and SKILL.md copy/download (FR-16, NFR-Port)', async ({
   page,
 }) => {
+  await server.store.createBoard({ name: 'Empty Source Board' });
   await page.goto(server.url);
+
+  // Empty board with empty design system shows dismissible Source-First onboarding card (AC-7)
+  const onboarding = page.getByTestId('empty-board-onboarding');
+  await expect(onboarding).toBeVisible();
+  await expect(onboarding).toContainText('Scan Local Codebase');
+  await expect(onboarding).toContainText('Attach References');
+  await expect(onboarding).toContainText('Pick Output Type');
+  await page.getByTestId('dismiss-onboarding-btn').click();
+  await expect(onboarding).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Connect Agent' }).click();
   const drawer = page.getByTestId('connect-agent-drawer');

@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -63,15 +63,36 @@ test('supports offline presets, token import, references, bundled & custom fonts
   expect(promptText).toContain('Open audit issues');
   expect(promptText).toContain('LOREM_IPSUM');
 
-  // 2. Open Design System panel -> apply preset -> verify persistence across reload
+  // 2. Open Design System panel -> verify source-first order -> apply Output-Type blueprint
   await page.getByRole('button', { name: 'Design System' }).click();
   const dsPanel = page.getByTestId('design-system-panel');
   await expect(dsPanel).toBeVisible();
 
-  await page.getByTestId('design-preset-select').selectOption('editorial-print');
+  const scanBox = await dsPanel.getByTestId('codebase-scan-section').boundingBox();
+  const refsBox = await dsPanel.getByTestId('board-references-section').boundingBox();
+  const blueprintsBox = await dsPanel.getByTestId('output-blueprints-section').boundingBox();
+  expect(scanBox).toBeTruthy();
+  expect(refsBox).toBeTruthy();
+  expect(blueprintsBox).toBeTruthy();
+  expect(scanBox!.y).toBeLessThan(refsBox!.y);
+  expect(refsBox!.y).toBeLessThan(blueprintsBox!.y);
+
+  await page.getByTestId('design-preset-select').selectOption('web-app');
   await page.getByTestId('apply-preset-btn').click();
-  await expect(dsPanel.locator('#board-design-md')).toHaveValue(/Editorial Print/);
-  await expect(dsPanel.locator('#board-tokens-css')).toHaveValue(/--accent-primary/);
+  await expect(dsPanel.locator('#board-design-md')).toHaveValue(/Web App Output-Type Blueprint/);
+  await expect(dsPanel.locator('#board-tokens-css')).toHaveValue(/--space-unit/);
+
+  // 2b. Scan local codebase on populated board -> Merge vs Replace preview -> Merge keeps existing tokens
+  const repoDir = join(tempDir, 'sample-codebase');
+  mkdirSync(repoDir, { recursive: true });
+  writeFileSync(join(repoDir, 'tokens.css'), ':root { --repo-brand: #0ea5e9; }', 'utf8');
+  await dsPanel.getByTestId('codebase-scan-path').fill(repoDir);
+  await dsPanel.getByTestId('scan-codebase-btn').click();
+  const overwritePreview = dsPanel.getByTestId('design-system-overwrite-preview');
+  await expect(overwritePreview).toBeVisible();
+  await overwritePreview.getByTestId('confirm-apply-merge').click();
+  await expect(dsPanel.locator('#board-tokens-css')).toHaveValue(/--repo-brand: #0ea5e9;/);
+  await expect(dsPanel.locator('#board-tokens-css')).toHaveValue(/--space-unit: 8px;/);
 
   // 3. Import tokens via file input
   await page.getByTestId('import-tokens-file').setInputFiles({
@@ -152,10 +173,20 @@ test('supports offline presets, token import, references, bundled & custom fonts
   expect(patchRes.status()).toBe(200);
   await expect(page.getByTestId(`artboard-audit-badge-${artboard.id}`)).toHaveCount(0);
 
+  // 6b. Select single artboard -> Set as Decided via SelectionActionBar -> Merge & Set Decided -> badge renders
+  await page.getByTestId(`artboard-drag-handle-${artboard.id}`).click();
+  await expect(page.getByTestId('selection-action-bar')).toBeVisible();
+  await page.getByTestId('set-decided-artboard-btn').click();
+  const promoteModal = page.getByTestId('decided-promote-preview');
+  await expect(promoteModal).toBeVisible();
+  await promoteModal.getByTestId('decided-promote-merge').click();
+  await expect(page.getByTestId(`artboard-decided-badge-${artboard.id}`)).toBeVisible();
+
   // 7. Connect Agent drawer includes upgraded 4-step SKILL.md
   await page.getByRole('button', { name: 'Connect Agent' }).click();
   await page.getByRole('button', { name: 'Copy SKILL.md' }).click();
   const skillText = await page.evaluate(() => navigator.clipboard.readText());
   expect(skillText).toContain('4-Step Anti-Slop Loop');
   expect(skillText).toContain('screenshot_artboard');
+  expect(skillText).toContain('scan_codebase_design_system');
 });

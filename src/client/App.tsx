@@ -58,6 +58,7 @@ import {
   type BoardFont,
   type BoardReference,
   type Comment,
+  type PromotedSystemPreview,
   type ViewportPreset,
 } from '../shared/types.js';
 import { ArtboardFrame } from './components/ArtboardFrame.js';
@@ -205,6 +206,12 @@ export function App() {
   const [runtimeErrors, setRuntimeErrors] = useState<Record<string, string>>({});
   const [boardReferences, setBoardReferences] = useState<BoardReference[]>([]);
   const [boardFonts, setBoardFonts] = useState<BoardFont[]>([]);
+  const [dismissedOnboardingIds, setDismissedOnboardingIds] = useState<Record<string, boolean>>({});
+  const [decidedPromotePreview, setDecidedPromotePreview] = useState<{
+    boardId: string;
+    artboard: Artboard;
+    preview: PromotedSystemPreview | null;
+  } | null>(null);
 
   const [boardMeta, setBoardMeta] = useState<BoardMeta>({
     lockedIds: [],
@@ -3364,6 +3371,7 @@ export function App() {
                         selectedArtboardIds.length === 1 && selectedArtboardIds[0] === artboard.id
                       }
                       isLocked={lockedSet.has(artboard.id)}
+                      isDecided={activeBoard.decidedArtboardId === artboard.id}
                       isSelectedForCompare={compareIds.includes(artboard.id)}
                       isMcpHighlighted={mcpHighlightedArtboardId === artboard.id}
                       openComments={openCommentsByArtboard[artboard.id] ?? EMPTY_COMMENTS}
@@ -3715,9 +3723,48 @@ export function App() {
                 boardId={activeBoard.id}
                 selectedArtboards={selectedDisplayedArtboards}
                 lockedIds={lockedSet}
+                decidedArtboardId={activeBoard.decidedArtboardId}
                 screenCenterX={selectionActionScreenPos.centerX}
                 screenTopY={selectionActionScreenPos.topY}
                 onOpenSingleView={(art) => setSingleViewArtboardId(art.id)}
+                onToggleDecided={(art) => {
+                  void (async () => {
+                    if (activeBoard.decidedArtboardId === art.id) {
+                      const res = await api.setDecidedArtboard(activeBoard.id, {
+                        artboardId: null,
+                      });
+                      setBoards((prev) =>
+                        prev.map((b) => (b.id === res.board.id ? res.board : b)),
+                      );
+                      return;
+                    }
+                    const isPopulated =
+                      activeBoard.designMd.trim().length > 0 ||
+                      activeBoard.tokensCss.trim().length > 0;
+                    if (isPopulated) {
+                      const previewRes = await api.setDecidedArtboard(activeBoard.id, {
+                        artboardId: art.id,
+                        promoteSystem: true,
+                        dryRun: true,
+                      });
+                      setDecidedPromotePreview({
+                        boardId: activeBoard.id,
+                        artboard: art,
+                        preview: previewRes.promotedPreview,
+                      });
+                    } else {
+                      const res = await api.setDecidedArtboard(activeBoard.id, {
+                        artboardId: art.id,
+                        promoteSystem: true,
+                        mode: 'replace',
+                        dryRun: false,
+                      });
+                      setBoards((prev) =>
+                        prev.map((b) => (b.id === res.board.id ? res.board : b)),
+                      );
+                    }
+                  })();
+                }}
                 onDuplicate={(items) => void duplicateSnapshots(items.map(snapshotArtboard))}
                 onToggleLock={toggleLockArtboards}
                 onDownloadPng={(art) => void exportArtboardPng(art, false)}
@@ -3754,6 +3801,78 @@ export function App() {
                 onClose={() => setActivePinCommentId(null)}
               />
             )}
+
+            {activeBoard &&
+              artboards.length === 0 &&
+              activeBoard.designMd.trim().length === 0 &&
+              activeBoard.tokensCss.trim().length === 0 &&
+              !dismissedOnboardingIds[activeBoard.id] &&
+              !rightDrawer && (
+                <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-6">
+                  <div
+                    data-testid="empty-board-onboarding"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    className="pointer-events-auto max-w-md w-full rounded-xl border border-slate-700/80 bg-slate-950/95 p-5 shadow-2xl space-y-3"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <h2 className="text-sm font-semibold text-slate-100">
+                          Start From Real Sources
+                        </h2>
+                        <p className="text-xs text-slate-400 mt-0.5">
+                          Ground this board in your codebase or references before generating screens.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        data-testid="dismiss-onboarding-btn"
+                        aria-label="Dismiss source onboarding"
+                        onClick={() =>
+                          setDismissedOnboardingIds((prev) => ({
+                            ...prev,
+                            [activeBoard.id]: true,
+                          }))
+                        }
+                        className="p-1 rounded text-slate-400 hover:text-slate-200 cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-1 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setRightDrawer('design-system')}
+                        className="text-left rounded-lg border border-slate-800 hover:border-slate-600 bg-slate-900/70 px-3 py-2 cursor-pointer"
+                      >
+                        <div className="text-xs font-medium text-slate-100">Scan Local Codebase</div>
+                        <div className="text-[11px] text-slate-400">
+                          Import DESIGN.md, CSS :root/@theme, and token JSON from a repo folder.
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRightDrawer('design-system')}
+                        className="text-left rounded-lg border border-slate-800 hover:border-slate-600 bg-slate-900/70 px-3 py-2 cursor-pointer"
+                      >
+                        <div className="text-xs font-medium text-slate-100">Attach References</div>
+                        <div className="text-[11px] text-slate-400">
+                          Upload brand screenshots, PDFs, or specs for AI extraction & diffing.
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRightDrawer('design-system')}
+                        className="text-left rounded-lg border border-slate-800 hover:border-slate-600 bg-slate-900/70 px-3 py-2 cursor-pointer"
+                      >
+                        <div className="text-xs font-medium text-slate-100">Pick Output Type</div>
+                        <div className="text-[11px] text-slate-400">
+                          Start from scratch with a palette-free Web App, Mobile, Landing, or Slide blueprint.
+                        </div>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
 
             {activeBoard && (
               <div
@@ -4035,8 +4154,15 @@ export function App() {
                 });
                 setBoards((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
               }}
-              onApplyPreset={async (presetId) => {
-                const updated = await api.applyDesignPreset(activeBoard.id, presetId);
+              onScanCodebase={async (input) => {
+                const res = await api.scanCodebaseDesignSystem(activeBoard.id, input);
+                if (!input.dryRun) {
+                  setBoards((prev) => prev.map((b) => (b.id === res.board.id ? res.board : b)));
+                }
+                return res.scan;
+              }}
+              onApplyPreset={async (presetId, mode) => {
+                const updated = await api.applyDesignPreset(activeBoard.id, presetId, mode);
                 setBoards((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
               }}
               onImportTokens={async (input) => {
@@ -4245,6 +4371,79 @@ export function App() {
       )}
 
       {showShortcutsModal && <ShortcutsModal onClose={() => setShowShortcutsModal(false)} />}
+
+      {decidedPromotePreview && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          <div
+            data-testid="decided-promote-preview"
+            className="max-w-md w-full rounded-xl border border-slate-700 bg-slate-950 p-5 shadow-2xl space-y-3 text-xs"
+          >
+            <h3 className="text-sm font-semibold text-slate-100">
+              Set &ldquo;{decidedPromotePreview.artboard.title}&rdquo; as Decided
+            </h3>
+            <p className="text-slate-300">
+              This board already has a design system. Merge extracted tokens (
+              {decidedPromotePreview.preview?.tokenCount ?? 0} found) and anchor summary into the
+              board, or replace the existing system?
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                data-testid="decided-promote-cancel"
+                onClick={() => setDecidedPromotePreview(null)}
+                className="rounded-md border border-slate-700 hover:bg-slate-800 px-3 py-1.5 text-slate-300 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                data-testid="decided-promote-merge"
+                onClick={() => {
+                  const target = decidedPromotePreview;
+                  setDecidedPromotePreview(null);
+                  void api
+                    .setDecidedArtboard(target.boardId, {
+                      artboardId: target.artboard.id,
+                      promoteSystem: true,
+                      mode: 'merge',
+                      dryRun: false,
+                    })
+                    .then((res) => {
+                      setBoards((prev) => prev.map((b) => (b.id === res.board.id ? res.board : b)));
+                    });
+                }}
+                className="rounded-md bg-emerald-700 hover:bg-emerald-600 px-3 py-1.5 font-medium text-white cursor-pointer"
+              >
+                Merge &amp; Set Decided
+              </button>
+              <button
+                type="button"
+                data-testid="decided-promote-replace"
+                onClick={() => {
+                  const target = decidedPromotePreview;
+                  setDecidedPromotePreview(null);
+                  void api
+                    .setDecidedArtboard(target.boardId, {
+                      artboardId: target.artboard.id,
+                      promoteSystem: true,
+                      mode: 'replace',
+                      dryRun: false,
+                    })
+                    .then((res) => {
+                      setBoards((prev) => prev.map((b) => (b.id === res.board.id ? res.board : b)));
+                    });
+                }}
+                className="rounded-md bg-amber-700 hover:bg-amber-600 px-3 py-1.5 font-medium text-white cursor-pointer"
+              >
+                Replace &amp; Set Decided
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

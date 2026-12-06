@@ -31,6 +31,7 @@ describe('Canvas snap guides, scoped prompts, and undo stack helpers', () => {
       designMd: '# Rules',
       linkedDesignMdPath: null,
       tokensCss: ':root { --brand: #e85d04; }',
+      decidedArtboardId: null,
       createdAt: '2026-01-01T00:00:00Z',
       updatedAt: '2026-01-01T00:00:00Z',
     };
@@ -122,6 +123,7 @@ describe('Canvas snap guides, scoped prompts, and undo stack helpers', () => {
       designMd: '# Rules',
       linkedDesignMdPath: null,
       tokensCss: ':root { --ink: #111111; }',
+      decidedArtboardId: null,
       createdAt: '2026-01-01T00:00:00Z',
       updatedAt: '2026-01-01T00:00:00Z',
     };
@@ -190,5 +192,19 @@ describe('Canvas snap guides, scoped prompts, and undo stack helpers', () => {
     expect(OPEN_CANVAS_MCP_INSTRUCTIONS.toLowerCase()).toContain('before');
     // Reference priority over presets in both instructions and SKILL.md (AC-8)
     expect(skill).toContain(OPEN_CANVAS_MCP_INSTRUCTIONS.trim().split('\n')[0]!);
+
+    // Source-first precedence & removal of legacy 6 aesthetic preset IDs (v2.1b AC-8)
+    for (const surface of [OPEN_CANVAS_MCP_INSTRUCTIONS, skill]) {
+      expect(surface).toContain('scan_codebase_design_system');
+      expect(surface).toContain('extract_design_system');
+      expect(surface).toContain('set_decided_artboard');
+      expect(surface).toContain('web-app');
+      expect(surface).not.toContain('editorial-print');
+      expect(surface).not.toContain('swiss-technical');
+      expect(surface).not.toContain('warm-studio-craft');
+      expect(surface).not.toContain('dense-data-terminal');
+      expect(surface).not.toContain('soft-consumer-mobile');
+      expect(surface).not.toContain('mono-brutalist');
+    }
   });
 });

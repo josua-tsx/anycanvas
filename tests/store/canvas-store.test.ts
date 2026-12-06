@@ -553,4 +553,88 @@ describe('SqliteCanvasStore contract', () => {
     expect(events.some((e) => e.type === 'font:changed')).toBe(true);
     unsub();
   });
+
+  it('migrates legacy boards missing decided_artboard_id, validates same-board ownership, and clears decided pointer on deleteArtboard (AC-5)', async () => {
+    const legacyDbPath = join(tempDir, 'legacy.db');
+    const rawDb = new DatabaseSync(legacyDbPath);
+    rawDb.exec(`
+      CREATE TABLE boards (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        design_md TEXT NOT NULL,
+        linked_design_md_path TEXT,
+        tokens_css TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      INSERT INTO boards (id, name, design_md, linked_design_md_path, tokens_css, created_at, updated_at)
+      VALUES ('legacy-b1', 'Legacy Board', '# Legacy', NULL, '', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
+    `);
+    rawDb.close();
+
+    const migrated = new SqliteCanvasStore(legacyDbPath);
+    try {
+      const legacyBoard = await migrated.getBoard('legacy-b1');
+      expect(legacyBoard?.decidedArtboardId).toBeNull();
+
+      const artA = await migrated.createArtboard({
+        boardId: 'legacy-b1',
+        title: 'Direction A',
+        html: '<main>A</main>',
+      });
+      const otherBoard = await migrated.createBoard({ name: 'Other Board' });
+      const artOther = await migrated.createArtboard({
+        boardId: otherBoard.id,
+        title: 'Other Screen',
+        html: '<main>Other</main>',
+      });
+
+      // Unknown & cross-board artboardId rejected
+      await expectStoreError(
+        migrated.updateBoard('legacy-b1', { decidedArtboardId: 'missing-artboard' }),
+        'VALIDATION_ERROR',
+      );
+      await expectStoreError(
+        migrated.updateBoard('legacy-b1', { decidedArtboardId: artOther.id }),
+        'VALIDATION_ERROR',
+      );
+
+      // Same-board decidedArtboardId persists across reopen
+      const updated = await migrated.updateBoard('legacy-b1', { decidedArtboardId: artA.id });
+      expect(updated.decidedArtboardId).toBe(artA.id);
+    } finally {
+      migrated.close();
+    }
+
+    // Reopen idempotently and verify decidedArtboardId survived + deleteArtboard clears it & emits board:changed
+    const reopened = new SqliteCanvasStore(legacyDbPath);
+    try {
+      const board = await reopened.getBoard('legacy-b1');
+      expect(board?.decidedArtboardId).toBeTruthy();
+      const decidedId = board!.decidedArtboardId!;
+
+      const events: StoreChangeEvent[] = [];
+      const unsub = reopened.subscribe((evt) => events.push(evt));
+
+      await reopened.deleteArtboard(decidedId);
+      unsub();
+
+      const afterDelete = await reopened.getBoard('legacy-b1');
+      expect(afterDelete?.decidedArtboardId).toBeNull();
+      expect(events.some((e) => e.type === 'artboard:deleted' && e.entityId === decidedId)).toBe(true);
+      expect(events.some((e) => e.type === 'board:changed' && e.boardId === 'legacy-b1')).toBe(true);
+
+      // Clearing explicitly with null works cleanly
+      const artB = await reopened.createArtboard({
+        boardId: 'legacy-b1',
+        title: 'Direction B',
+        html: '<main>B</main>',
+      });
+      await reopened.updateBoard('legacy-b1', { decidedArtboardId: artB.id });
+      const cleared = await reopened.updateBoard('legacy-b1', { decidedArtboardId: null });
+      expect(cleared.decidedArtboardId).toBeNull();
+    } finally {
+      reopened.close();
+    }
+  });
 });

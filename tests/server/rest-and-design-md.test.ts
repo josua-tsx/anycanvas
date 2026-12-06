@@ -299,7 +299,13 @@ describe('REST API CRUD, versioning, and linked DESIGN.md reads', () => {
   it('supports v2.0 presets, token import, multimodal references (with degraded PDF fallback), custom fonts, audit, and renderer injection/close (AC-1..AC-6, AC-8, AC-12)', async () => {
     const presetsRes = await api<{ presets: DesignPreset[] }>('/api/design-presets');
     expect(presetsRes.status).toBe(200);
-    expect(presetsRes.data.presets).toHaveLength(6);
+    expect(presetsRes.data.presets).toHaveLength(4);
+    expect(presetsRes.data.presets.map((p) => p.id)).toEqual([
+      'web-app',
+      'mobile-app',
+      'landing-page',
+      'slide-deck',
+    ]);
 
     const created = await api<{ board: Board }>('/api/boards', {
       method: 'POST',
@@ -307,14 +313,21 @@ describe('REST API CRUD, versioning, and linked DESIGN.md reads', () => {
     });
     const boardId = created.data.board.id;
 
-    // Apply preset
-    const applyRes = await api<{ board: Board }>(
+    // Legacy removed preset rejects with 404
+    const legacyApply = await api<{ error: string }>(
       `/api/boards/${boardId}/design-presets/editorial-print/apply`,
       { method: 'POST' },
     );
+    expect(legacyApply.status).toBe(404);
+
+    // Apply Output-Type blueprint (empty body defaults to replace)
+    const applyRes = await api<{ board: Board }>(
+      `/api/boards/${boardId}/design-presets/web-app/apply`,
+      { method: 'POST' },
+    );
     expect(applyRes.status).toBe(200);
-    expect(applyRes.data.board.tokensCss).toContain('--accent-primary');
-    expect(applyRes.data.board.designMd).toContain('Editorial Print');
+    expect(applyRes.data.board.tokensCss).toContain('--space-unit');
+    expect(applyRes.data.board.designMd).toContain('Web App');
 
     const badPreset = await api<{ error: string }>(
       `/api/boards/${boardId}/design-presets/nonexistent/apply`,
@@ -338,7 +351,7 @@ describe('REST API CRUD, versioning, and linked DESIGN.md reads', () => {
     expect(tokenImportRes.status).toBe(200);
     expect(tokenImportRes.data.importedCount).toBe(1);
     expect(tokenImportRes.data.board.tokensCss).toContain('--brand-accent: #0f766e;');
-    expect(tokenImportRes.data.board.tokensCss).toContain('--accent-primary');
+    expect(tokenImportRes.data.board.tokensCss).toContain('--space-unit');
 
     const badImport = await api<{ error: string }>(
       `/api/boards/${boardId}/design-tokens/import`,
@@ -498,5 +511,120 @@ describe('REST API CRUD, versioning, and linked DESIGN.md reads', () => {
     await stubServer.close();
     expect(rendererClosed).toBe(true);
     rmSync(subDir, { recursive: true, force: true });
+  });
+
+  it('supports Merge vs Replace blueprint apply, codebase scan dryRun/commit, and decided-artboard promotion over REST (AC-2..AC-5)', async () => {
+    const { mkdirSync } = await import('node:fs');
+    const created = await api<{ board: Board }>('/api/boards', {
+      method: 'POST',
+      body: {
+        name: 'Source-First REST',
+        designMd: '# Existing System\n\n## Colors\n- Brand `#0f766e`',
+        tokensCss: ':root {\n  --brand-primary: #0f766e;\n  --space-unit: 4px;\n}',
+      },
+    });
+    const boardId = created.data.board.id;
+
+    // 1. Merge blueprint preserves existing color tokens & ## Colors, upserts --space-unit, appends missing sections
+    const mergeApply = await api<{ board: Board }>(
+      `/api/boards/${boardId}/design-presets/mobile-app/apply`,
+      { method: 'POST', body: { mode: 'merge' } },
+    );
+    expect(mergeApply.status).toBe(200);
+    expect(mergeApply.data.board.tokensCss).toContain('--brand-primary: #0f766e;');
+    expect(mergeApply.data.board.tokensCss).toContain('--space-unit: 8px;');
+    expect(mergeApply.data.board.tokensCss).toContain('--touch-target-min: 44px;');
+    expect(mergeApply.data.board.designMd).toContain('## Colors\n- Brand `#0f766e`');
+    expect(mergeApply.data.board.designMd).toContain('## Structure & Viewport');
+
+    // Replace mode replaces designMd and tokensCss cleanly
+    const replaceApply = await api<{ board: Board }>(
+      `/api/boards/${boardId}/design-presets/slide-deck/apply`,
+      { method: 'POST', body: { mode: 'replace' } },
+    );
+    expect(replaceApply.status).toBe(200);
+    expect(replaceApply.data.board.tokensCss).not.toContain('--brand-primary');
+    expect(replaceApply.data.board.designMd).toContain('Slide Deck');
+
+    // 2. Codebase scan endpoint: dryRun: true default leaves board unchanged; dryRun: false commits
+    const scanDir = join(tempDir, 'scan-app');
+    mkdirSync(scanDir, { recursive: true });
+    writeFileSync(join(scanDir, 'DESIGN.md'), '# Scanned Repo\n\n## Brand\n- Mint `#10b981`', 'utf8');
+    writeFileSync(join(scanDir, 'tokens.css'), ':root { --mint-brand: #10b981; }', 'utf8');
+
+    const dryScan = await api<{
+      scan: { tokenCount: number; tokensCss: string; designMd: string };
+      board: Board;
+    }>(`/api/boards/${boardId}/design-system/scan`, {
+      method: 'POST',
+      body: { rootPath: scanDir },
+    });
+    expect(dryScan.status).toBe(200);
+    expect(dryScan.data.scan.tokenCount).toBe(1);
+    expect(dryScan.data.board.tokensCss).not.toContain('--mint-brand');
+
+    const commitScan = await api<{
+      scan: { tokenCount: number };
+      board: Board;
+    }>(`/api/boards/${boardId}/design-system/scan`, {
+      method: 'POST',
+      body: { rootPath: scanDir, dryRun: false, mode: 'merge' },
+    });
+    expect(commitScan.status).toBe(200);
+    expect(commitScan.data.board.tokensCss).toContain('--mint-brand: #10b981;');
+    expect(commitScan.data.board.tokensCss).toContain('--space-unit: 8px;');
+
+    const badScan = await api<{ code: string }>(`/api/boards/${boardId}/design-system/scan`, {
+      method: 'POST',
+      body: { rootPath: join(tempDir, 'no-such-dir') },
+    });
+    expect(badScan.status).toBe(422);
+    expect(badScan.data.code).toBe('PATH_NOT_FOUND');
+
+    // 3. Decided artboard promotion: dryRun preview, commit, cross-board 400, delete reset
+    const artRes = await api<{ artboard: Artboard }>(`/api/boards/${boardId}/artboards`, {
+      method: 'POST',
+      body: {
+        title: 'Approved Hero',
+        html: '<style>:root { --hero-accent: #f59e0b; }</style><main><h1>Approved</h1></main>',
+        tokensCss: ':root { --card-pad: 20px; }',
+      },
+    });
+    const artId = artRes.data.artboard.id;
+
+    const previewDecided = await api<{
+      board: Board;
+      promotedPreview: { designMd: string; tokensCss: string; tokenCount: number } | null;
+    }>(`/api/boards/${boardId}/decided-artboard`, {
+      method: 'POST',
+      body: { artboardId: artId, promoteSystem: true, dryRun: true },
+    });
+    expect(previewDecided.status).toBe(200);
+    expect(previewDecided.data.promotedPreview?.tokenCount).toBeGreaterThanOrEqual(2);
+    expect(previewDecided.data.board.decidedArtboardId).toBeNull();
+
+    const commitDecided = await api<{
+      board: Board;
+      promotedPreview: { designMd: string; tokensCss: string; tokenCount: number } | null;
+    }>(`/api/boards/${boardId}/decided-artboard`, {
+      method: 'POST',
+      body: { artboardId: artId, promoteSystem: true, mode: 'merge', dryRun: false },
+    });
+    expect(commitDecided.status).toBe(200);
+    expect(commitDecided.data.board.decidedArtboardId).toBe(artId);
+    expect(commitDecided.data.board.tokensCss).toContain('--hero-accent: #f59e0b;');
+    expect(commitDecided.data.board.tokensCss).toContain('--card-pad: 20px;');
+
+    const badDecided = await api<{ code: string }>(`/api/boards/${boardId}/decided-artboard`, {
+      method: 'POST',
+      body: { artboardId: 'unknown-artboard-id' },
+    });
+    expect(badDecided.status).toBe(400);
+
+    // Deleting decided artboard clears board.decidedArtboardId
+    const delArt = await api<{ deleted: boolean }>(`/api/artboards/${artId}`, { method: 'DELETE' });
+    expect(delArt.status).toBe(200);
+    const boardAfterDel = await api<{ board: Board }>(`/api/boards/${boardId}`);
+    expect(boardAfterDel.data.board.decidedArtboardId).toBeNull();
   });
 });

@@ -29,6 +29,7 @@ export interface Board {
   designMd: string;
   linkedDesignMdPath: string | null;
   tokensCss: string;
+  decidedArtboardId: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -123,6 +124,7 @@ export interface UpdateBoardInput {
   designMd?: string;
   linkedDesignMdPath?: string | null;
   tokensCss?: string;
+  decidedArtboardId?: string | null;
 }
 
 export interface CreateArtboardInput {
@@ -201,12 +203,32 @@ export interface InlineTextPatch {
   newText: string;
 }
 
+export type DesignSystemApplyMode = 'merge' | 'replace';
+
 export interface DesignPreset {
   id: string;
   name: string;
   summary: string;
+  defaultViewport: ViewportPreset;
+  defaultHeight: number;
   designMd: string;
   tokensCss: string;
+}
+
+export interface CodebaseScanResult {
+  rootPath: string;
+  scannedFiles: string[];
+  detectedStack: string[];
+  designMd: string;
+  tokensCss: string;
+  tokenCount: number;
+  warnings: string[];
+}
+
+export interface PromotedSystemPreview {
+  designMd: string;
+  tokensCss: string;
+  tokenCount: number;
 }
 
 export type BoardReferenceRole =

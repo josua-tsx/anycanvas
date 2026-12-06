@@ -12,12 +12,14 @@ import {
   type CreateArtboardInput,
   type CreateBoardInput,
   type CreateCommentInput,
+  type DesignSystemApplyMode,
   type UpdateArtboardInput,
   type UpdateArtboardLayoutInput,
   type UpdateBoardInput,
 } from '../shared/types.js';
 import { LocalDiskAssetStore, type AssetStore } from './asset-store.js';
 import { AssetError, saveImageAsset } from './assets.js';
+import { CodebaseScanError } from './codebase-scanner.js';
 import { DesignMdFileError, readValidatedDesignMdFile } from './design-md-file.js';
 import { buildHandoffPayload } from './handoff.js';
 import { buildHandoffZip, slugifyTitle } from './handoff-zip.js';
@@ -28,6 +30,8 @@ import {
   importTokensIntoBoard,
   ingestBoardFont,
   ingestBoardReference,
+  scanCodebaseIntoBoard,
+  setDecidedArtboard,
 } from './quality-service.js';
 import { LocalChromiumRenderer, type ScreenshotRenderer } from './screenshot-renderer.js';
 import type { CanvasStore } from './store/canvas-store.js';
@@ -82,6 +86,9 @@ function handleError(c: Context, err: unknown): Response {
     return c.json({ error: err.message, code: err.code }, storeErrorStatus(err.code));
   }
   if (err instanceof DesignMdFileError) {
+    return c.json({ error: err.message, code: err.code }, err.status as ContentfulStatusCode);
+  }
+  if (err instanceof CodebaseScanError) {
     return c.json({ error: err.message, code: err.code }, err.status as ContentfulStatusCode);
   }
   if (err instanceof InlineTextPatchError) {
@@ -467,12 +474,81 @@ export function mountApiRoutes(
 
   app.post('/api/boards/:boardId/design-presets/:presetId/apply', async (c) => {
     try {
+      const body = await readJsonBody<{ mode?: unknown }>(c, true);
+      if (body.mode !== undefined && body.mode !== 'merge' && body.mode !== 'replace') {
+        throw new StoreError('VALIDATION_ERROR', 'mode must be "merge" or "replace"');
+      }
+      const mode: DesignSystemApplyMode =
+        body.mode === 'merge' || body.mode === 'replace' ? body.mode : 'replace';
       const board = await applyPresetToBoard(
         store,
         c.req.param('boardId'),
         c.req.param('presetId'),
+        mode,
       );
       return c.json({ board });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.post('/api/boards/:boardId/design-system/scan', async (c) => {
+    try {
+      const body = await readJsonBody<{
+        rootPath?: unknown;
+        dryRun?: unknown;
+        mode?: unknown;
+      }>(c);
+      if (body.mode !== undefined && body.mode !== 'merge' && body.mode !== 'replace') {
+        throw new StoreError('VALIDATION_ERROR', 'mode must be "merge" or "replace"');
+      }
+      if (body.dryRun !== undefined && typeof body.dryRun !== 'boolean') {
+        throw new StoreError('VALIDATION_ERROR', 'dryRun must be a boolean');
+      }
+      const result = await scanCodebaseIntoBoard(store, c.req.param('boardId'), {
+        rootPath: body.rootPath,
+        dryRun: typeof body.dryRun === 'boolean' ? body.dryRun : true,
+        mode:
+          body.mode === 'merge' || body.mode === 'replace'
+            ? (body.mode as DesignSystemApplyMode)
+            : undefined,
+      });
+      return c.json(result);
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.post('/api/boards/:boardId/decided-artboard', async (c) => {
+    try {
+      const body = await readJsonBody<{
+        artboardId?: unknown;
+        promoteSystem?: unknown;
+        mode?: unknown;
+        dryRun?: unknown;
+      }>(c);
+      if (body.artboardId !== null && typeof body.artboardId !== 'string') {
+        throw new StoreError('VALIDATION_ERROR', 'artboardId must be a string or null');
+      }
+      if (body.promoteSystem !== undefined && typeof body.promoteSystem !== 'boolean') {
+        throw new StoreError('VALIDATION_ERROR', 'promoteSystem must be a boolean');
+      }
+      if (body.dryRun !== undefined && typeof body.dryRun !== 'boolean') {
+        throw new StoreError('VALIDATION_ERROR', 'dryRun must be a boolean');
+      }
+      if (body.mode !== undefined && body.mode !== 'merge' && body.mode !== 'replace') {
+        throw new StoreError('VALIDATION_ERROR', 'mode must be "merge" or "replace"');
+      }
+      const result = await setDecidedArtboard(store, c.req.param('boardId'), {
+        artboardId: body.artboardId,
+        promoteSystem: body.promoteSystem === true,
+        dryRun: body.dryRun === true,
+        mode:
+          body.mode === 'merge' || body.mode === 'replace'
+            ? (body.mode as DesignSystemApplyMode)
+            : undefined,
+      });
+      return c.json(result);
     } catch (err) {
       return handleError(c, err);
     }

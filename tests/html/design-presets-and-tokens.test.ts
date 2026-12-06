@@ -1,32 +1,61 @@
 import { describe, expect, it } from 'vitest';
+import { mergeDesignMd } from '../../src/server/quality-service.js';
 import { DESIGN_PRESETS, getDesignPreset } from '../../src/shared/design-presets.js';
 import { mergeImportedTokens, parseDesignTokens, TokenImportError } from '../../src/shared/token-importer.js';
+import { MAX_BOARD_TEXT_BYTES, StoreError } from '../../src/shared/types.js';
 
-describe('Design presets & token importer (AC-1, AC-2)', () => {
-  it('provides 6 distinct offline studio presets with DESIGN.md and :root tokens referencing bundled fonts', () => {
-    expect(DESIGN_PRESETS).toHaveLength(6);
+describe('Output-Type blueprints, design.md merge, & token importer (AC-1, AC-2)', () => {
+  it('provides 4 palette-free Output-Type blueprints and rejects legacy aesthetic preset IDs', () => {
+    expect(DESIGN_PRESETS).toHaveLength(4);
     const ids = new Set(DESIGN_PRESETS.map((p) => p.id));
-    expect(ids).toEqual(
-      new Set([
-        'editorial-print',
-        'swiss-technical',
-        'warm-studio-craft',
-        'dense-data-terminal',
-        'soft-consumer-mobile',
-        'mono-brutalist',
-      ]),
-    );
+    expect(ids).toEqual(new Set(['web-app', 'mobile-app', 'landing-page', 'slide-deck']));
 
-    for (const preset of DESIGN_PRESETS) {
-      expect(preset.name.length).toBeGreaterThan(0);
-      expect(preset.summary.length).toBeGreaterThan(0);
-      expect(preset.designMd.length).toBeGreaterThan(80);
-      expect(preset.tokensCss).toContain(':root');
-      expect(preset.tokensCss).toMatch(/Plus Jakarta Sans|Instrument Serif|JetBrains Mono/);
-      expect(getDesignPreset(preset.id)?.id).toBe(preset.id);
+    const legacyIds = [
+      'editorial-print',
+      'swiss-technical',
+      'warm-studio-craft',
+      'dense-data-terminal',
+      'soft-consumer-mobile',
+      'mono-brutalist',
+    ];
+    for (const legacyId of legacyIds) {
+      expect(getDesignPreset(legacyId)).toBeNull();
+    }
+
+    for (const blueprint of DESIGN_PRESETS) {
+      expect(blueprint.name.length).toBeGreaterThan(0);
+      expect(blueprint.summary.length).toBeGreaterThan(0);
+      expect(blueprint.designMd.length).toBeGreaterThan(80);
+      expect(['desktop', 'mobile']).toContain(blueprint.defaultViewport);
+      expect(blueprint.defaultHeight).toBeGreaterThan(0);
+      expect(blueprint.tokensCss).toContain(':root');
+      // Zero color palette tokens or hex literals
+      expect(blueprint.tokensCss).not.toMatch(/--(?:surface|ink|accent)-/i);
+      expect(blueprint.tokensCss).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+      expect(getDesignPreset(blueprint.id)?.id).toBe(blueprint.id);
     }
 
     expect(getDesignPreset('unknown-preset')).toBeNull();
+  });
+
+  it('merges DESIGN.md sections idempotently and enforces MAX_BOARD_TEXT_BYTES', () => {
+    const base = `# App Design System\n\n## Palette\n- Canvas #ffffff`;
+    const incoming = `# Blueprint\n\n## Palette\n- Should not overwrite\n\n## Layout Rhythm\n- 12-col grid`;
+
+    const mergedOnce = mergeDesignMd(base, incoming);
+    expect(mergedOnce).toContain('## Palette\n- Canvas #ffffff');
+    expect(mergedOnce).not.toContain('Should not overwrite');
+    expect(mergedOnce).toContain('## Layout Rhythm\n- 12-col grid');
+
+    // Idempotent on repeat
+    expect(mergeDesignMd(mergedOnce, incoming)).toBe(mergedOnce);
+
+    // Headless identical body skip
+    expect(mergeDesignMd('Plain intro', 'Plain intro')).toBe('Plain intro');
+
+    // Rejects > 256 KB merged output
+    const huge = `## Extra\n${'x'.repeat(MAX_BOARD_TEXT_BYTES + 1)}`;
+    expect(() => mergeDesignMd(base, huge)).toThrow(StoreError);
   });
 
   it('parses CSS :root, Tailwind v4 @theme, and W3C/Figma Design Tokens JSON and merges cleanly', () => {

@@ -152,7 +152,12 @@ describe('Thin stdio MCP bridge (FR-14)', () => {
       // Prompts forwarding & upstream McpError preservation over stdio (AC-11)
       const prompts = await client.listPrompts();
       expect(prompts.prompts.map((p) => p.name)).toEqual(
-        expect.arrayContaining(['design_brief', 'critique_artboard', 'compare_with_reference']),
+        expect.arrayContaining([
+          'design_brief',
+          'critique_artboard',
+          'compare_with_reference',
+          'extract_design_system',
+        ]),
       );
 
       const brief = await client.getPrompt({
