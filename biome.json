@@ -36,6 +36,9 @@
         "noUnusedImports": "error",
         "useExhaustiveDependencies": "error",
         "useHookAtTopLevel": "error"
+      },
+      "style": {
+        "noNonNullAssertion": "off"
       }
     }
   },
