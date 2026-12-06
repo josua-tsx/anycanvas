@@ -1,0 +1,159 @@
+import type {
+  Artboard,
+  Board,
+  BoardFont,
+  PromotedSystemPreview,
+  ViewportPreset,
+} from '../../shared/types.js';
+import { CommandPalette, type CommandPaletteAction } from './CommandPalette.js';
+import { CompareModal } from './CompareModal.js';
+import { ConfirmDialog } from './ConfirmDialog.js';
+import { ContextMenu, type ContextMenuEntry } from './ContextMenu.js';
+import { DecidedPromoteModal } from './DecidedPromoteModal.js';
+import { ShortcutsModal } from './ShortcutsModal.js';
+import { SingleViewModal } from './SingleViewModal.js';
+
+export type ConfirmDeleteTarget =
+  | { type: 'board'; board: Board }
+  | { type: 'artboards'; artboards: Artboard[] };
+
+export interface DecidedPromotePreviewState {
+  boardId: string;
+  artboard: Artboard;
+  preview: PromotedSystemPreview | null;
+}
+
+export interface CanvasModalsProps {
+  activeBoard: Board | null;
+  artboards: Artboard[];
+  boardFonts: BoardFont[];
+  vendorBaseUrl: string;
+  showCompareModal: boolean;
+  comparePair: { left: Artboard; right: Artboard } | null;
+  singleViewArtboardId: string | null;
+  contextMenu: { x: number; y: number; entries: ContextMenuEntry[] } | null;
+  confirmDelete: ConfirmDeleteTarget | null;
+  showCommandPalette: boolean;
+  commandPaletteActions: CommandPaletteAction[];
+  showShortcutsModal: boolean;
+  decidedPromotePreview: DecidedPromotePreviewState | null;
+  onCloseCompare: () => void;
+  onSelectSingleView: (artboardId: string) => void;
+  onChangeViewport: (artboardId: string, preset: ViewportPreset) => Promise<void>;
+  onExportPng: (artboard: Artboard) => void;
+  onCloseSingleView: () => void;
+  onCloseContextMenu: () => void;
+  onCancelDelete: () => void;
+  onConfirmDelete: (target: ConfirmDeleteTarget) => Promise<void>;
+  onCloseCommandPalette: () => void;
+  onCloseShortcuts: () => void;
+  onCancelDecidedPromote: () => void;
+  onConfirmDecidedPromote: (target: DecidedPromotePreviewState, mode: 'merge' | 'replace') => void;
+}
+
+export function CanvasModals({
+  activeBoard,
+  artboards,
+  boardFonts,
+  vendorBaseUrl,
+  showCompareModal,
+  comparePair,
+  singleViewArtboardId,
+  contextMenu,
+  confirmDelete,
+  showCommandPalette,
+  commandPaletteActions,
+  showShortcutsModal,
+  decidedPromotePreview,
+  onCloseCompare,
+  onSelectSingleView,
+  onChangeViewport,
+  onExportPng,
+  onCloseSingleView,
+  onCloseContextMenu,
+  onCancelDelete,
+  onConfirmDelete,
+  onCloseCommandPalette,
+  onCloseShortcuts,
+  onCancelDecidedPromote,
+  onConfirmDecidedPromote,
+}: CanvasModalsProps) {
+  return (
+    <>
+      {showCompareModal && comparePair && activeBoard && (
+        <CompareModal
+          left={comparePair.left}
+          right={comparePair.right}
+          boardTokensCss={activeBoard.tokensCss}
+          boardFonts={boardFonts}
+          vendorBaseUrl={vendorBaseUrl}
+          onClose={onCloseCompare}
+        />
+      )}
+
+      {singleViewArtboardId && activeBoard && artboards.length > 0 && (
+        <SingleViewModal
+          artboards={artboards}
+          activeArtboardId={singleViewArtboardId}
+          boardTokensCss={activeBoard.tokensCss}
+          boardFonts={boardFonts}
+          vendorBaseUrl={vendorBaseUrl}
+          onSelectArtboard={onSelectSingleView}
+          onChangeViewport={onChangeViewport}
+          onExportPng={onExportPng}
+          onClose={onCloseSingleView}
+        />
+      )}
+
+      {contextMenu && (
+        <ContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          entries={contextMenu.entries}
+          onClose={onCloseContextMenu}
+        />
+      )}
+
+      {confirmDelete && (
+        <ConfirmDialog
+          title={
+            confirmDelete.type === 'board'
+              ? `Delete board "${confirmDelete.board.name}"?`
+              : confirmDelete.artboards.length === 1
+                ? `Delete "${confirmDelete.artboards[0]!.title}"?`
+                : `Delete ${confirmDelete.artboards.length} screens?`
+          }
+          description={
+            confirmDelete.type === 'board'
+              ? 'This permanently removes the board, its screens, version history, and comments.'
+              : 'You can restore deleted screens afterward with Undo (⌘Z).'
+          }
+          confirmLabel={
+            confirmDelete.type === 'board'
+              ? 'Delete Board'
+              : confirmDelete.artboards.length === 1
+                ? 'Delete Screen'
+                : `Delete ${confirmDelete.artboards.length} Screens`
+          }
+          onCancel={onCancelDelete}
+          onConfirm={() => onConfirmDelete(confirmDelete)}
+        />
+      )}
+
+      {showCommandPalette && (
+        <CommandPalette actions={commandPaletteActions} onClose={onCloseCommandPalette} />
+      )}
+
+      {showShortcutsModal && <ShortcutsModal onClose={onCloseShortcuts} />}
+
+      {decidedPromotePreview && (
+        <DecidedPromoteModal
+          artboard={decidedPromotePreview.artboard}
+          preview={decidedPromotePreview.preview}
+          onCancel={onCancelDecidedPromote}
+          onConfirm={(mode) => onConfirmDecidedPromote(decidedPromotePreview, mode)}
+        />
+      )}
+    </>
+  );
+}

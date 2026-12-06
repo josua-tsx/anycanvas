@@ -1,0 +1,224 @@
+import {
+  type Dispatch,
+  type MutableRefObject,
+  type MouseEvent as ReactMouseEvent,
+  type SetStateAction,
+  useCallback,
+} from 'react';
+import type { Artboard, ViewportPreset } from '../../shared/types.js';
+import type { ContextMenuEntry } from '../components/ContextMenu.js';
+import type { BoardMeta } from '../lib/board-meta.js';
+import {
+  buildArtboardContextMenuEntries,
+  buildCanvasContextMenuEntries,
+} from '../lib/canvas-menus.js';
+import { type ArtboardSnapshot, snapshotArtboard } from '../lib/history.js';
+import type { CameraState } from './useCamera.js';
+
+export interface UseContextMenusOptions {
+  activeBoardIdRef: MutableRefObject<string | null>;
+  artboardsRef: MutableRefObject<Artboard[]>;
+  selectedArtboardIdsRef: MutableRefObject<string[]>;
+  boardMetaRef: MutableRefObject<BoardMeta>;
+  clipboardRef: MutableRefObject<ArtboardSnapshot[]>;
+  globalPlayAnimationsRef: MutableRefObject<boolean>;
+  playingAnimationIdsRef: MutableRefObject<string[]>;
+  cameraRef: MutableRefObject<CameraState>;
+  isArtboardAnimating: (artboardId: string) => boolean;
+  duplicateSnapshots: (snapshots: ArtboardSnapshot[]) => Promise<void>;
+  executeDeleteArtboards: (targets: Artboard[]) => Promise<void>;
+  exportArtboardPng: (artboard: Artboard, copyToClipboard?: boolean) => Promise<void>;
+  handleCopyFeedbackPrompt: (scopedArtboardIds?: string[]) => Promise<void>;
+  handleCopyBoardLink: () => Promise<void>;
+  loadVersions: (artboardId: string) => Promise<void>;
+  requestDeleteArtboards: (targets: Artboard[]) => void;
+  showToast: (text: string) => void;
+  toggleLockArtboards: (ids: string[]) => void;
+  createPresetArtboard: (
+    preset: ViewportPreset,
+    position?: { x: number; y: number },
+  ) => Promise<void>;
+  addTextNoteAt: (x: number, y: number) => void;
+  fitArtboards: (list: Artboard[], animate?: boolean) => void;
+  animateCameraTo: (target: CameraState, durationMs?: number) => void;
+  setSelectedArtboardIds: Dispatch<SetStateAction<string[]>>;
+  setContextMenu: Dispatch<
+    SetStateAction<{ x: number; y: number; entries: ContextMenuEntry[] } | null>
+  >;
+  setSingleViewArtboardId: Dispatch<SetStateAction<string | null>>;
+  setGlobalPlayAnimations: Dispatch<SetStateAction<boolean>>;
+  setPlayingAnimationIds: Dispatch<SetStateAction<string[]>>;
+  setClipboardSnapshots: Dispatch<SetStateAction<ArtboardSnapshot[]>>;
+  setHistoryArtboardId: Dispatch<SetStateAction<string | null>>;
+  onOpenHistoryDrawer: () => void;
+  setShowShortcutsModal: Dispatch<SetStateAction<boolean>>;
+}
+
+export function useContextMenus(options: UseContextMenusOptions) {
+  const {
+    activeBoardIdRef,
+    artboardsRef,
+    selectedArtboardIdsRef,
+    boardMetaRef,
+    clipboardRef,
+    globalPlayAnimationsRef,
+    playingAnimationIdsRef,
+    cameraRef,
+    isArtboardAnimating,
+    duplicateSnapshots,
+    executeDeleteArtboards,
+    exportArtboardPng,
+    handleCopyFeedbackPrompt,
+    handleCopyBoardLink,
+    loadVersions,
+    requestDeleteArtboards,
+    showToast,
+    toggleLockArtboards,
+    createPresetArtboard,
+    addTextNoteAt,
+    fitArtboards,
+    animateCameraTo,
+    setSelectedArtboardIds,
+    setContextMenu,
+    setSingleViewArtboardId,
+    setGlobalPlayAnimations,
+    setPlayingAnimationIds,
+    setClipboardSnapshots,
+    setHistoryArtboardId,
+    onOpenHistoryDrawer,
+    setShowShortcutsModal,
+  } = options;
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refs and React state setters are stable
+  const openArtboardContextMenu = useCallback(
+    (artboard: Artboard, e: ReactMouseEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const targetIds = selectedArtboardIdsRef.current.includes(artboard.id)
+        ? selectedArtboardIdsRef.current
+        : [artboard.id];
+      if (!selectedArtboardIdsRef.current.includes(artboard.id)) {
+        setSelectedArtboardIds([artboard.id]);
+      }
+      const targets = artboardsRef.current.filter((a) => targetIds.includes(a.id));
+      const allLocked = targets.every((a) => boardMetaRef.current.lockedIds.includes(a.id));
+
+      setContextMenu({
+        x: e.clientX,
+        y: e.clientY,
+        entries: buildArtboardContextMenuEntries({
+          artboard,
+          targets,
+          targetIds,
+          allLocked,
+          isAnimating: isArtboardAnimating(artboard.id),
+          canPaste: clipboardRef.current.length > 0,
+          onOpenSingleView: setSingleViewArtboardId,
+          onToggleAnimations: (ids) => {
+            if (globalPlayAnimationsRef.current) {
+              setGlobalPlayAnimations(false);
+              setPlayingAnimationIds((prev) => prev.filter((id) => !ids.includes(id)));
+              return;
+            }
+            const allPlaying = ids.every((id) => playingAnimationIdsRef.current.includes(id));
+            setPlayingAnimationIds((prev) =>
+              allPlaying
+                ? prev.filter((id) => !ids.includes(id))
+                : Array.from(new Set([...prev, ...ids])),
+            );
+          },
+          onCut: (cutTargets) => {
+            const locked = new Set(boardMetaRef.current.lockedIds);
+            const unlocked = cutTargets.filter((a) => !locked.has(a.id));
+            if (unlocked.length > 0) {
+              setClipboardSnapshots(unlocked.map(snapshotArtboard));
+              void executeDeleteArtboards(unlocked);
+            }
+          },
+          onCopy: (copyTargets) => {
+            setClipboardSnapshots(copyTargets.map(snapshotArtboard));
+            showToast(
+              `Copied ${copyTargets.length} ${copyTargets.length === 1 ? 'screen' : 'screens'}`,
+            );
+          },
+          onPaste: () => void duplicateSnapshots(clipboardRef.current),
+          onDuplicate: (dupTargets) => void duplicateSnapshots(dupTargets.map(snapshotArtboard)),
+          onToggleLock: toggleLockArtboards,
+          onDownloadPng: (targetArtboard) => void exportArtboardPng(targetArtboard, false),
+          onCopyPng: (targetArtboard) => void exportArtboardPng(targetArtboard, true),
+          onCopyAgentPrompt: (ids) => void handleCopyFeedbackPrompt(ids),
+          onOpenHistory: (id) => {
+            setHistoryArtboardId(id);
+            onOpenHistoryDrawer();
+            void loadVersions(id);
+          },
+          onDelete: requestDeleteArtboards,
+        }),
+      });
+    },
+    [
+      duplicateSnapshots,
+      executeDeleteArtboards,
+      exportArtboardPng,
+      handleCopyFeedbackPrompt,
+      isArtboardAnimating,
+      loadVersions,
+      onOpenHistoryDrawer,
+      requestDeleteArtboards,
+      showToast,
+      toggleLockArtboards,
+    ],
+  );
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refs and React state setters are stable
+  const handleCanvasContextMenu = useCallback(
+    (e: ReactMouseEvent<HTMLDivElement>) => {
+      if (!activeBoardIdRef.current) {
+        return;
+      }
+      const target = e.target as HTMLElement;
+      if (target.closest('[data-artboard-id]') || target.closest('[data-text-note-id]')) {
+        return;
+      }
+      e.preventDefault();
+      const rect = e.currentTarget.getBoundingClientRect();
+      const worldX = Math.round(
+        (e.clientX - rect.left - cameraRef.current.panX) / cameraRef.current.zoom,
+      );
+      const worldY = Math.round(
+        (e.clientY - rect.top - cameraRef.current.panY) / cameraRef.current.zoom,
+      );
+
+      setContextMenu({
+        x: e.clientX,
+        y: e.clientY,
+        entries: buildCanvasContextMenuEntries({
+          worldX,
+          worldY,
+          canPaste: clipboardRef.current.length > 0,
+          hasArtboards: artboardsRef.current.length > 0,
+          onCreateBlankArtboardAt: (x, y) => void createPresetArtboard('desktop', { x, y }),
+          onAddTextNoteAt: addTextNoteAt,
+          onPaste: () => void duplicateSnapshots(clipboardRef.current),
+          onCopyBoardLink: () => void handleCopyBoardLink(),
+          onFitArtboards: () => fitArtboards(artboardsRef.current, true),
+          onResetZoom: () => animateCameraTo({ panX: 32, panY: 32, zoom: 1 }, 200),
+          onOpenShortcuts: () => setShowShortcutsModal(true),
+        }),
+      });
+    },
+    [
+      addTextNoteAt,
+      animateCameraTo,
+      createPresetArtboard,
+      duplicateSnapshots,
+      fitArtboards,
+      handleCopyBoardLink,
+    ],
+  );
+
+  return {
+    openArtboardContextMenu,
+    handleCanvasContextMenu,
+  };
+}

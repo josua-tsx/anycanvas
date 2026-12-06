@@ -1,0 +1,367 @@
+import {
+  type Dispatch,
+  type MutableRefObject,
+  type SetStateAction,
+  useCallback,
+  useEffect,
+  useRef,
+} from 'react';
+import type {
+  Artboard,
+  ArtboardVersion,
+  Board,
+  BoardFont,
+  BoardReference,
+  Comment,
+} from '../../shared/types.js';
+import * as api from '../lib/api.js';
+import type { RightDrawerKind } from '../lib/canvas-menus.js';
+import { connectCanvasWs } from '../lib/ws.js';
+
+function readHashBoardId(): string | null {
+  const hash = window.location.hash;
+  if (!hash.startsWith('#board=')) {
+    return null;
+  }
+  const id = decodeURIComponent(hash.slice('#board='.length)).trim();
+  return id || null;
+}
+
+export interface UseBoardSyncOptions {
+  activeBoardId: string | null;
+  artboards: Artboard[];
+  activeBoardIdRef: MutableRefObject<string | null>;
+  artboardsRef: MutableRefObject<Artboard[]>;
+  historyArtboardIdRef: MutableRefObject<string | null>;
+  recentLocalMutationRef: MutableRefObject<Map<string, number>>;
+  pendingLocalCreateCountRef: MutableRefObject<number>;
+  canvasViewportRef: MutableRefObject<HTMLElement | null>;
+  viewportSizeRef: MutableRefObject<{ width: number; height: number }>;
+  autoFittedBoardsRef: MutableRefObject<Set<string>>;
+  fitArtboards: (list: Artboard[], animate?: boolean) => void;
+  markLocalMutation: (artboardId: string) => void;
+  showToast: (
+    text: string,
+    opts?: { actionLabel?: string; artboardId?: string; artboard?: Artboard },
+  ) => void;
+  setBoards: Dispatch<SetStateAction<Board[]>>;
+  setActiveBoardId: Dispatch<SetStateAction<string | null>>;
+  setArtboards: Dispatch<SetStateAction<Artboard[]>>;
+  setComments: Dispatch<SetStateAction<Comment[]>>;
+  setBoardReferences: Dispatch<SetStateAction<BoardReference[]>>;
+  setBoardFonts: Dispatch<SetStateAction<BoardFont[]>>;
+  setHistoryLoading: Dispatch<SetStateAction<boolean>>;
+  setHistoryVersions: Dispatch<SetStateAction<ArtboardVersion[]>>;
+  setHistoryArtboardId: Dispatch<SetStateAction<string | null>>;
+  setRightDrawer: Dispatch<SetStateAction<RightDrawerKind>>;
+  setCompareIds: Dispatch<SetStateAction<string[]>>;
+  setSelectedArtboardIds: Dispatch<SetStateAction<string[]>>;
+  setSingleViewArtboardId: Dispatch<SetStateAction<string | null>>;
+  setTweakArtboardId: Dispatch<SetStateAction<string | null>>;
+  setRuntimeErrors: Dispatch<SetStateAction<Record<string, string>>>;
+  setMcpHighlightedArtboardId: Dispatch<SetStateAction<string | null>>;
+  onBoardChanged: (boardId: string | null) => void;
+}
+
+export function useBoardSync(options: UseBoardSyncOptions) {
+  const {
+    activeBoardId,
+    artboards,
+    activeBoardIdRef,
+    artboardsRef,
+    historyArtboardIdRef,
+    recentLocalMutationRef,
+    pendingLocalCreateCountRef,
+    canvasViewportRef,
+    viewportSizeRef,
+    autoFittedBoardsRef,
+    fitArtboards,
+    markLocalMutation,
+    showToast,
+    setBoards,
+    setActiveBoardId,
+    setArtboards,
+    setComments,
+    setBoardReferences,
+    setBoardFonts,
+    setHistoryLoading,
+    setHistoryVersions,
+    setHistoryArtboardId,
+    setRightDrawer,
+    setCompareIds,
+    setSelectedArtboardIds,
+    setSingleViewArtboardId,
+    setTweakArtboardId,
+    setRuntimeErrors,
+    setMcpHighlightedArtboardId,
+    onBoardChanged,
+  } = options;
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: React state setters are stable
+  const loadBoards = useCallback(async (preferredBoardId?: string | null) => {
+    const nextBoards = await api.listBoards();
+    setBoards(nextBoards);
+    setActiveBoardId((prev) => {
+      const hashTarget = prev === null ? readHashBoardId() : null;
+      const target = preferredBoardId !== undefined ? preferredBoardId : (prev ?? hashTarget);
+      if (target && nextBoards.some((b) => b.id === target)) {
+        return target;
+      }
+      return nextBoards[0]?.id ?? null;
+    });
+  }, []);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refs and React state setters are stable
+  const loadArtboards = useCallback(
+    async (boardId: string | null) => {
+      if (!boardId) {
+        setArtboards([]);
+        return;
+      }
+      try {
+        const next = await api.listArtboards(boardId);
+        setArtboards(next);
+        setCompareIds((prev) => prev.filter((id) => next.some((a) => a.id === id)));
+        setSelectedArtboardIds((prev) => prev.filter((id) => next.some((a) => a.id === id)));
+        setSingleViewArtboardId((prev) => (prev && next.some((a) => a.id === prev) ? prev : null));
+        setTweakArtboardId((prev) =>
+          prev && next.some((a) => a.id === prev) ? prev : (next[0]?.id ?? null),
+        );
+
+        // Auto-fit once per board switch only if the board already has artboards that overflow default 75% framing
+        if (next.length > 0 && !autoFittedBoardsRef.current.has(boardId)) {
+          autoFittedBoardsRef.current.add(boardId);
+          const vw =
+            canvasViewportRef.current?.clientWidth || viewportSizeRef.current.width || 1280;
+          const vh =
+            canvasViewportRef.current?.clientHeight || viewportSizeRef.current.height || 800;
+          let maxX = -Infinity;
+          let maxY = -Infinity;
+          let minX = Infinity;
+          let minY = Infinity;
+          for (const a of next) {
+            minX = Math.min(minX, a.x);
+            minY = Math.min(minY, a.y);
+            maxX = Math.max(maxX, a.x + a.width);
+            maxY = Math.max(maxY, a.y + a.height);
+          }
+          const fitsDefault =
+            minX * 0.75 + 32 >= 0 &&
+            minY * 0.75 + 32 >= 0 &&
+            maxX * 0.75 + 32 <= vw &&
+            maxY * 0.75 + 32 <= vh;
+          if (!fitsDefault && next.length >= 2) {
+            fitArtboards(next, false);
+          }
+        }
+      } catch {
+        setArtboards([]);
+      }
+    },
+    [fitArtboards],
+  );
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: React state setters are stable
+  const loadComments = useCallback(async (boardId: string | null) => {
+    if (!boardId) {
+      setComments([]);
+      return;
+    }
+    try {
+      const next = await api.listComments(boardId);
+      setComments(next);
+    } catch {
+      setComments([]);
+    }
+  }, []);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: React state setters are stable
+  const loadBoardReferences = useCallback(async (boardId: string | null) => {
+    if (!boardId) {
+      setBoardReferences([]);
+      return;
+    }
+    try {
+      const next = await api.listBoardReferences(boardId);
+      setBoardReferences(next);
+    } catch {
+      setBoardReferences([]);
+    }
+  }, []);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: React state setters are stable
+  const loadBoardFonts = useCallback(async (boardId: string | null) => {
+    if (!boardId) {
+      setBoardFonts([]);
+      return;
+    }
+    try {
+      const next = await api.listBoardFonts(boardId);
+      setBoardFonts(next);
+    } catch {
+      setBoardFonts([]);
+    }
+  }, []);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: React state setters are stable
+  const loadVersions = useCallback(async (artboardId: string) => {
+    setHistoryLoading(true);
+    try {
+      const versions = await api.listArtboardVersions(artboardId);
+      setHistoryVersions(versions);
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadBoards();
+  }, [loadBoards]);
+
+  const onBoardChangedRef = useRef(onBoardChanged);
+  onBoardChangedRef.current = onBoardChanged;
+
+  useEffect(() => {
+    if (activeBoardId) {
+      window.history.replaceState(null, '', `#board=${encodeURIComponent(activeBoardId)}`);
+    }
+    onBoardChangedRef.current(activeBoardId);
+    void loadArtboards(activeBoardId);
+    void loadComments(activeBoardId);
+    void loadBoardReferences(activeBoardId);
+    void loadBoardFonts(activeBoardId);
+  }, [activeBoardId, loadArtboards, loadComments, loadBoardReferences, loadBoardFonts]);
+
+  // Clear runtime errors when an artboard advances to a new version (e.g. after revert or fix).
+  const prevVersionMapRef = useRef<Map<string, string>>(new Map());
+  // biome-ignore lint/correctness/useExhaustiveDependencies: React state setter is stable
+  useEffect(() => {
+    const prev = prevVersionMapRef.current;
+    const nextMap = new Map<string, string>();
+    const clearedIds: string[] = [];
+    for (const a of artboards) {
+      nextMap.set(a.id, a.currentVersionId);
+      const oldVer = prev.get(a.id);
+      if (oldVer && oldVer !== a.currentVersionId) {
+        clearedIds.push(a.id);
+      }
+    }
+    prevVersionMapRef.current = nextMap;
+    if (clearedIds.length > 0) {
+      setRuntimeErrors((curr) => {
+        const copy = { ...curr };
+        for (const id of clearedIds) {
+          delete copy[id];
+        }
+        return copy;
+      });
+    }
+  }, [artboards]);
+
+  // Live WebSocket synchronization (FR-5) + MCP activity toast.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refs and React state setters are stable
+  useEffect(() => {
+    return connectCanvasWs({
+      onMessage: ({ event }) => {
+        if (event.type === 'board:changed' || event.type === 'board:deleted') {
+          void loadBoards();
+        }
+        if (
+          (event.type === 'artboard:changed' || event.type === 'artboard:deleted') &&
+          event.boardId === activeBoardIdRef.current
+        ) {
+          const localAt = recentLocalMutationRef.current.get(event.entityId);
+          let isLocal = localAt !== undefined && Date.now() - localAt < 2500;
+          if (
+            !isLocal &&
+            event.type === 'artboard:changed' &&
+            pendingLocalCreateCountRef.current > 0
+          ) {
+            pendingLocalCreateCountRef.current -= 1;
+            markLocalMutation(event.entityId);
+            isLocal = true;
+          }
+          if (!isLocal && event.type === 'artboard:changed') {
+            void api.listArtboards(event.boardId).then((latest) => {
+              const target = latest.find((a) => a.id === event.entityId);
+              if (target && latest.length > 0) {
+                setMcpHighlightedArtboardId(target.id);
+                window.setTimeout(() => {
+                  setMcpHighlightedArtboardId((curr) => (curr === target.id ? null : curr));
+                }, 2200);
+                if (artboardsRef.current.length > 0) {
+                  const agentTag = target.source.agent ? ` via ${target.source.agent}` : '';
+                  showToast(`Updated "${target.title}"${agentTag}`, {
+                    actionLabel: 'Jump',
+                    artboardId: target.id,
+                    artboard: target,
+                  });
+                }
+              }
+            });
+          }
+
+          void loadArtboards(event.boardId);
+          if (
+            event.type === 'artboard:changed' &&
+            historyArtboardIdRef.current === event.entityId
+          ) {
+            void loadVersions(event.entityId);
+          }
+          if (
+            event.type === 'artboard:deleted' &&
+            historyArtboardIdRef.current === event.entityId
+          ) {
+            setHistoryArtboardId(null);
+            setRightDrawer((curr) => (curr === 'history' ? null : curr));
+          }
+        }
+        if (
+          (event.type === 'comment:changed' || event.type === 'comment:deleted') &&
+          event.boardId === activeBoardIdRef.current
+        ) {
+          void loadComments(event.boardId);
+        }
+        if (
+          (event.type === 'reference:changed' || event.type === 'reference:deleted') &&
+          event.boardId === activeBoardIdRef.current
+        ) {
+          void loadBoardReferences(event.boardId);
+        }
+        if (
+          (event.type === 'font:changed' || event.type === 'font:deleted') &&
+          event.boardId === activeBoardIdRef.current
+        ) {
+          void loadBoardFonts(event.boardId);
+        }
+      },
+      onReconnect: () => {
+        void loadBoards();
+        if (activeBoardIdRef.current) {
+          void loadArtboards(activeBoardIdRef.current);
+          void loadComments(activeBoardIdRef.current);
+          void loadBoardReferences(activeBoardIdRef.current);
+          void loadBoardFonts(activeBoardIdRef.current);
+        }
+      },
+    });
+  }, [
+    loadBoards,
+    loadArtboards,
+    loadComments,
+    loadVersions,
+    loadBoardReferences,
+    loadBoardFonts,
+    markLocalMutation,
+    showToast,
+  ]);
+
+  return {
+    loadBoards,
+    loadArtboards,
+    loadComments,
+    loadBoardReferences,
+    loadBoardFonts,
+    loadVersions,
+  };
+}

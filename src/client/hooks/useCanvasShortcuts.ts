@@ -1,0 +1,333 @@
+import { type Dispatch, type MutableRefObject, type SetStateAction, useEffect } from 'react';
+import type { Artboard } from '../../shared/types.js';
+import type { BoardMeta } from '../lib/board-meta.js';
+import { type ArtboardSnapshot, snapshotArtboard } from '../lib/history.js';
+import type { ToolMode } from '../lib/iframe-bridge.js';
+import type { CameraState } from './useCamera.js';
+
+export function isEditableKeyboardTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) {
+    return false;
+  }
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+}
+
+export interface UseCanvasShortcutsOptions {
+  canvasViewportRef: MutableRefObject<HTMLElement | null>;
+  artboardsRef: MutableRefObject<Artboard[]>;
+  selectedArtboardIdsRef: MutableRefObject<string[]>;
+  boardMetaRef: MutableRefObject<BoardMeta>;
+  clipboardRef: MutableRefObject<ArtboardSnapshot[]>;
+  toolModeRef: MutableRefObject<ToolMode>;
+  isModalOpen: boolean;
+  animateCameraTo: (target: CameraState, durationMs?: number) => void;
+  applyZoomAtClientPoint: (clientX: number, clientY: number, factor: number) => void;
+  fitArtboards: (list: Artboard[], animate?: boolean) => void;
+  performUndo: () => Promise<void>;
+  performRedo: () => Promise<void>;
+  handleCopyBoardLink: () => Promise<void>;
+  toggleLockArtboards: (ids: string[]) => void;
+  duplicateSnapshots: (snapshots: ArtboardSnapshot[], offset?: number) => Promise<void>;
+  executeDeleteArtboards: (targets: Artboard[]) => Promise<void>;
+  requestDeleteArtboards: (targets: Artboard[]) => void;
+  createScreenshotArtboard: (file: File, worldPos?: { x: number; y: number }) => Promise<void>;
+  showToast: (text: string) => void;
+  setShowCommandPalette: Dispatch<SetStateAction<boolean>>;
+  setShowShortcutsModal: Dispatch<SetStateAction<boolean>>;
+  setIsSpacePressed: Dispatch<SetStateAction<boolean>>;
+  setClipboardSnapshots: Dispatch<SetStateAction<ArtboardSnapshot[]>>;
+  setToolMode: Dispatch<SetStateAction<ToolMode>>;
+  setInlineEditWarning: Dispatch<SetStateAction<string | null>>;
+  onClearContextMenu: () => void;
+  setShowPresetMenu: Dispatch<SetStateAction<boolean>>;
+  setActivePinCommentId: Dispatch<SetStateAction<string | null>>;
+  setHighlightedCommentId: Dispatch<SetStateAction<string | null>>;
+  setSelectedArtboardIds: Dispatch<SetStateAction<string[]>>;
+}
+
+export function useCanvasShortcuts(options: UseCanvasShortcutsOptions): void {
+  const {
+    canvasViewportRef,
+    artboardsRef,
+    selectedArtboardIdsRef,
+    boardMetaRef,
+    clipboardRef,
+    toolModeRef,
+    isModalOpen,
+    animateCameraTo,
+    applyZoomAtClientPoint,
+    fitArtboards,
+    performUndo,
+    performRedo,
+    handleCopyBoardLink,
+    toggleLockArtboards,
+    duplicateSnapshots,
+    executeDeleteArtboards,
+    requestDeleteArtboards,
+    createScreenshotArtboard,
+    showToast,
+    setShowCommandPalette,
+    setShowShortcutsModal,
+    setIsSpacePressed,
+    setClipboardSnapshots,
+    setToolMode,
+    setInlineEditWarning,
+    onClearContextMenu,
+    setShowPresetMenu,
+    setActivePinCommentId,
+    setHighlightedCommentId,
+    setSelectedArtboardIds,
+  } = options;
+
+  // Global keyboard shortcuts (tools, zoom, undo/redo, clipboard, command palette, help).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refs and React state setters are stable across renders
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setShowCommandPalette((v) => !v);
+        return;
+      }
+
+      if (e.code === 'Space' && !isEditableKeyboardTarget(e.target)) {
+        const activeTag = document.activeElement?.tagName;
+        if (activeTag !== 'BUTTON' && activeTag !== 'A') {
+          e.preventDefault();
+          setIsSpacePressed(true);
+          document.body.classList.add('oc-space-pan');
+        }
+        return;
+      }
+
+      if (isEditableKeyboardTarget(e.target)) {
+        return;
+      }
+
+      // Skip canvas shortcuts if a modal is open
+      if (isModalOpen) {
+        return;
+      }
+
+      if (e.metaKey || e.ctrlKey) {
+        const key = e.key.toLowerCase();
+        if (key === '=' || key === '+') {
+          e.preventDefault();
+          const rect = canvasViewportRef.current?.getBoundingClientRect();
+          if (rect) {
+            applyZoomAtClientPoint(rect.left + rect.width / 2, rect.top + rect.height / 2, 1.15);
+          }
+          return;
+        }
+        if (key === '-') {
+          e.preventDefault();
+          const rect = canvasViewportRef.current?.getBoundingClientRect();
+          if (rect) {
+            applyZoomAtClientPoint(
+              rect.left + rect.width / 2,
+              rect.top + rect.height / 2,
+              1 / 1.15,
+            );
+          }
+          return;
+        }
+        if (key === '0') {
+          e.preventDefault();
+          animateCameraTo({ panX: 32, panY: 32, zoom: 1 }, 200);
+          return;
+        }
+        if (key === 'z' && !e.shiftKey) {
+          e.preventDefault();
+          void performUndo();
+          return;
+        }
+        if ((key === 'z' && e.shiftKey) || key === 'y') {
+          e.preventDefault();
+          void performRedo();
+          return;
+        }
+        if (key === 'l' && e.altKey) {
+          e.preventDefault();
+          void handleCopyBoardLink();
+          return;
+        }
+        if (key === 'l' && !e.altKey) {
+          e.preventDefault();
+          toggleLockArtboards(selectedArtboardIdsRef.current);
+          return;
+        }
+        if (key === 'd') {
+          e.preventDefault();
+          const selected = artboardsRef.current.filter((a) =>
+            selectedArtboardIdsRef.current.includes(a.id),
+          );
+          if (selected.length > 0) {
+            void duplicateSnapshots(selected.map(snapshotArtboard));
+          }
+          return;
+        }
+        if (key === 'c') {
+          const selected = artboardsRef.current.filter((a) =>
+            selectedArtboardIdsRef.current.includes(a.id),
+          );
+          if (selected.length > 0) {
+            e.preventDefault();
+            setClipboardSnapshots(selected.map(snapshotArtboard));
+            showToast(`Copied ${selected.length} ${selected.length === 1 ? 'screen' : 'screens'}`);
+          }
+          return;
+        }
+        if (key === 'x') {
+          const locked = new Set(boardMetaRef.current.lockedIds);
+          const selected = artboardsRef.current.filter(
+            (a) => selectedArtboardIdsRef.current.includes(a.id) && !locked.has(a.id),
+          );
+          if (selected.length > 0) {
+            e.preventDefault();
+            setClipboardSnapshots(selected.map(snapshotArtboard));
+            void executeDeleteArtboards(selected);
+          }
+          return;
+        }
+        return;
+      }
+
+      if (e.shiftKey && e.code === 'Digit1') {
+        e.preventDefault();
+        fitArtboards(artboardsRef.current, true);
+        return;
+      }
+      if (e.shiftKey && e.code === 'Digit2') {
+        e.preventDefault();
+        const selected = artboardsRef.current.filter((a) =>
+          selectedArtboardIdsRef.current.includes(a.id),
+        );
+        fitArtboards(selected.length > 0 ? selected : artboardsRef.current, true);
+        return;
+      }
+
+      if (!e.altKey) {
+        if (e.key === '?' || (e.shiftKey && e.key === '/')) {
+          e.preventDefault();
+          setShowShortcutsModal((v) => !v);
+          return;
+        }
+        if (!e.shiftKey) {
+          switch (e.key.toLowerCase()) {
+            case 'v':
+              setToolMode('select');
+              setInlineEditWarning(null);
+              return;
+            case 'h':
+              setToolMode('hand');
+              setInlineEditWarning(null);
+              return;
+            case 'a':
+              setToolMode('artboard');
+              setInlineEditWarning(null);
+              return;
+            case 's':
+              setToolMode('section');
+              setInlineEditWarning(null);
+              return;
+            case 'c':
+              setToolMode('comment');
+              setInlineEditWarning(null);
+              return;
+            case 't':
+              setToolMode('edit');
+              setInlineEditWarning(null);
+              return;
+            case 'i':
+              setToolMode('interact');
+              setInlineEditWarning(null);
+              return;
+          }
+        }
+        if (e.key === 'Backspace' || e.key === 'Delete') {
+          const selected = artboardsRef.current.filter((a) =>
+            selectedArtboardIdsRef.current.includes(a.id),
+          );
+          if (selected.length > 0) {
+            e.preventDefault();
+            requestDeleteArtboards(selected);
+          }
+          return;
+        }
+        if (e.key === 'Escape') {
+          onClearContextMenu();
+          setShowPresetMenu(false);
+          setActivePinCommentId(null);
+          setHighlightedCommentId(null);
+          if (toolModeRef.current !== 'select') {
+            setToolMode('select');
+          } else {
+            setSelectedArtboardIds([]);
+          }
+        }
+      }
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space') {
+        setIsSpacePressed(false);
+        document.body.classList.remove('oc-space-pan');
+      }
+    };
+
+    const onWindowBlur = () => {
+      setIsSpacePressed(false);
+      document.body.classList.remove('oc-space-pan');
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onWindowBlur);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onWindowBlur);
+    };
+  }, [
+    animateCameraTo,
+    applyZoomAtClientPoint,
+    duplicateSnapshots,
+    executeDeleteArtboards,
+    fitArtboards,
+    handleCopyBoardLink,
+    isModalOpen,
+    performRedo,
+    performUndo,
+    requestDeleteArtboards,
+    showToast,
+    toggleLockArtboards,
+  ]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: clipboardRef is a stable React RefObject
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      if (isEditableKeyboardTarget(document.activeElement)) {
+        return;
+      }
+      const items = e.clipboardData?.items;
+      if (items) {
+        for (const item of Array.from(items)) {
+          if (item.type.startsWith('image/')) {
+            const file = item.getAsFile();
+            if (file) {
+              e.preventDefault();
+              void createScreenshotArtboard(file);
+              return;
+            }
+          }
+        }
+      }
+      if (clipboardRef.current.length > 0) {
+        e.preventDefault();
+        void duplicateSnapshots(clipboardRef.current);
+      }
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [createScreenshotArtboard, duplicateSnapshots]);
+}
