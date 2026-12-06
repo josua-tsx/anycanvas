@@ -1,42 +1,4 @@
-import {
-  AlertTriangle,
-  Check,
-  Clipboard,
-  ClipboardCopy,
-  Columns2,
-  Copy,
-  CopyPlus,
-  Download,
-  FileText,
-  FolderPlus,
-  Hand,
-  History,
-  Image as ImageIcon,
-  Keyboard,
-  Link2,
-  Lock,
-  Maximize2,
-  MessageSquare,
-  Minus,
-  MousePointer2,
-  MousePointerClick,
-  Pause,
-  Play,
-  Plug,
-  Plus,
-  Redo2,
-  RotateCcw,
-  Scan,
-  Scissors,
-  Search,
-  SlidersHorizontal,
-  SquarePlus,
-  Trash2,
-  Type,
-  Undo2,
-  Unlock,
-  X,
-} from 'lucide-react';
+import { AlertTriangle, X } from 'lucide-react';
 import {
   type CSSProperties,
   type MouseEvent as ReactMouseEvent,
@@ -62,6 +24,10 @@ import {
   type ViewportPreset,
 } from '../shared/types.js';
 import { ArtboardFrame } from './components/ArtboardFrame.js';
+import { CanvasDock } from './components/CanvasDock.js';
+import { CanvasSectionsLayer } from './components/CanvasSectionsLayer.js';
+import { CanvasTextNotesLayer } from './components/CanvasTextNotesLayer.js';
+import { CanvasTopBar } from './components/CanvasTopBar.js';
 import { CommandPalette, type CommandPaletteAction } from './components/CommandPalette.js';
 import { CommentPinPopover } from './components/CommentPinPopover.js';
 import { CommentsPanel, type PendingCommentPick } from './components/CommentsPanel.js';
@@ -69,7 +35,9 @@ import { CompareModal } from './components/CompareModal.js';
 import { ConfirmDialog } from './components/ConfirmDialog.js';
 import { ConnectAgentDrawer } from './components/ConnectAgentDrawer.js';
 import { ContextMenu, type ContextMenuEntry } from './components/ContextMenu.js';
+import { DecidedPromoteModal } from './components/DecidedPromoteModal.js';
 import { DesignSystemPanel } from './components/DesignSystemPanel.js';
+import { EmptyBoardOnboarding } from './components/EmptyBoardOnboarding.js';
 import { SelectionActionBar } from './components/SelectionActionBar.js';
 import { ShortcutsModal } from './components/ShortcutsModal.js';
 import { Sidebar } from './components/Sidebar.js';
@@ -87,6 +55,13 @@ import {
   saveBoardMeta,
   TEXT_NOTE_COLORS,
 } from './lib/board-meta.js';
+import {
+  buildArtboardContextMenuEntries,
+  buildCanvasContextMenuEntries,
+  buildCommandPaletteActions,
+  type RightDrawerKind,
+  slugFileBase,
+} from './lib/canvas-menus.js';
 import { buildFeedbackPrompt, buildSingleCommentPrompt } from './lib/feedback-prompt.js';
 import {
   type ArtboardSnapshot,
@@ -127,15 +102,6 @@ function blankArtboardHtml(title: string): string {
   return `<div class="min-h-screen bg-white text-slate-900 p-8"><div class="max-w-xl mx-auto"><h1 class="text-2xl font-semibold mb-2">${title}</h1><p class="text-slate-500 text-sm">Edit text with T, pin comments with C, or iterate via MCP.</p></div></div>`;
 }
 
-function slugFileBase(title: string): string {
-  return (
-    title
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '') || 'artboard'
-  );
-}
-
 export function App() {
   const [boards, setBoards] = useState<Board[]>([]);
   const [activeBoardId, setActiveBoardId] = useState<string | null>(null);
@@ -163,9 +129,7 @@ export function App() {
   } = useCamera(viewportSizeRef);
 
   const [toolMode, setToolMode] = useState<ToolMode>('select');
-  const [rightDrawer, setRightDrawer] = useState<
-    'design-system' | 'history' | 'tweaks' | 'comments' | 'connect-agent' | null
-  >(null);
+  const [rightDrawer, setRightDrawer] = useState<RightDrawerKind>(null);
   const [tweakArtboardId, setTweakArtboardId] = useState<string | null>(null);
   const [pendingCommentPick, setPendingCommentPick] = useState<PendingCommentPick | null>(null);
   const [pinPositionsByArtboard, setPinPositionsByArtboard] = useState<
@@ -2442,142 +2406,54 @@ export function App() {
       setContextMenu({
         x: e.clientX,
         y: e.clientY,
-        entries: [
-          {
-            id: 'ctx-single',
-            label: 'Open Single View',
-            icon: <Maximize2 className="w-3.5 h-3.5" />,
-            onSelect: () => setSingleViewArtboardId(artboard.id),
+        entries: buildArtboardContextMenuEntries({
+          artboard,
+          targets,
+          targetIds,
+          allLocked,
+          isAnimating: isArtboardAnimating(artboard.id),
+          canPaste: clipboardRef.current.length > 0,
+          onOpenSingleView: setSingleViewArtboardId,
+          onToggleAnimations: (ids) => {
+            if (globalPlayAnimationsRef.current) {
+              setGlobalPlayAnimations(false);
+              setPlayingAnimationIds((prev) => prev.filter((id) => !ids.includes(id)));
+              return;
+            }
+            const allPlaying = ids.every((id) => playingAnimationIdsRef.current.includes(id));
+            setPlayingAnimationIds((prev) =>
+              allPlaying
+                ? prev.filter((id) => !ids.includes(id))
+                : Array.from(new Set([...prev, ...ids])),
+            );
           },
-          {
-            id: 'ctx-anim',
-            label: isArtboardAnimating(artboard.id) ? 'Pause animations' : 'Play animations',
-            icon: isArtboardAnimating(artboard.id) ? (
-              <Pause className="w-3.5 h-3.5" />
-            ) : (
-              <Play className="w-3.5 h-3.5" />
-            ),
-            onSelect: () => {
-              if (globalPlayAnimationsRef.current) {
-                setGlobalPlayAnimations(false);
-                setPlayingAnimationIds((prev) => prev.filter((id) => !targetIds.includes(id)));
-                return;
-              }
-              const allPlaying = targetIds.every((id) =>
-                playingAnimationIdsRef.current.includes(id),
-              );
-              setPlayingAnimationIds((prev) =>
-                allPlaying
-                  ? prev.filter((id) => !targetIds.includes(id))
-                  : Array.from(new Set([...prev, ...targetIds])),
-              );
-            },
+          onCut: (cutTargets) => {
+            const locked = new Set(boardMetaRef.current.lockedIds);
+            const unlocked = cutTargets.filter((a) => !locked.has(a.id));
+            if (unlocked.length > 0) {
+              setClipboardSnapshots(unlocked.map(snapshotArtboard));
+              void executeDeleteArtboards(unlocked);
+            }
           },
-          { type: 'separator', id: 'ctx-sep-1' },
-          {
-            id: 'ctx-cut',
-            label: 'Cut',
-            shortcut: '⌘X',
-            icon: <Scissors className="w-3.5 h-3.5" />,
-            disabled: allLocked,
-            onSelect: () => {
-              const locked = new Set(boardMetaRef.current.lockedIds);
-              const unlocked = targets.filter((a) => !locked.has(a.id));
-              if (unlocked.length > 0) {
-                setClipboardSnapshots(unlocked.map(snapshotArtboard));
-                void executeDeleteArtboards(unlocked);
-              }
-            },
+          onCopy: (copyTargets) => {
+            setClipboardSnapshots(copyTargets.map(snapshotArtboard));
+            showToast(
+              `Copied ${copyTargets.length} ${copyTargets.length === 1 ? 'screen' : 'screens'}`,
+            );
           },
-          {
-            id: 'ctx-copy',
-            label: 'Copy',
-            shortcut: '⌘C',
-            icon: <Copy className="w-3.5 h-3.5" />,
-            onSelect: () => {
-              setClipboardSnapshots(targets.map(snapshotArtboard));
-              showToast(`Copied ${targets.length} ${targets.length === 1 ? 'screen' : 'screens'}`);
-            },
+          onPaste: () => void duplicateSnapshots(clipboardRef.current),
+          onDuplicate: (dupTargets) => void duplicateSnapshots(dupTargets.map(snapshotArtboard)),
+          onToggleLock: toggleLockArtboards,
+          onDownloadPng: (targetArtboard) => void exportArtboardPng(targetArtboard, false),
+          onCopyPng: (targetArtboard) => void exportArtboardPng(targetArtboard, true),
+          onCopyAgentPrompt: (ids) => void handleCopyFeedbackPrompt(ids),
+          onOpenHistory: (id) => {
+            setHistoryArtboardId(id);
+            setRightDrawer('history');
+            void loadVersions(id);
           },
-          {
-            id: 'ctx-paste',
-            label: 'Paste',
-            shortcut: '⌘V',
-            icon: <Clipboard className="w-3.5 h-3.5" />,
-            disabled: clipboardRef.current.length === 0,
-            onSelect: () => {
-              void duplicateSnapshots(clipboardRef.current);
-            },
-          },
-          {
-            id: 'ctx-dup',
-            label: 'Duplicate',
-            shortcut: '⌘D',
-            icon: <CopyPlus className="w-3.5 h-3.5" />,
-            onSelect: () => {
-              void duplicateSnapshots(targets.map(snapshotArtboard));
-            },
-          },
-          {
-            id: 'ctx-lock',
-            label: allLocked ? 'Unlock' : 'Lock',
-            shortcut: '⌘L',
-            icon: allLocked ? <Unlock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />,
-            onSelect: () => toggleLockArtboards(targetIds),
-          },
-          { type: 'separator', id: 'ctx-sep-2' },
-          {
-            id: 'ctx-html',
-            label: 'Download HTML',
-            icon: <Download className="w-3.5 h-3.5" />,
-            onSelect: () => {
-              const a = document.createElement('a');
-              a.href = `/api/artboards/${encodeURIComponent(artboard.id)}/export.html`;
-              a.download = `${slugFileBase(artboard.title)}.html`;
-              document.body.appendChild(a);
-              a.click();
-              a.remove();
-            },
-          },
-          {
-            id: 'ctx-png',
-            label: 'Download PNG',
-            icon: <ImageIcon className="w-3.5 h-3.5" />,
-            onSelect: () => void exportArtboardPng(artboard, false),
-          },
-          {
-            id: 'ctx-copy-png',
-            label: 'Copy PNG',
-            icon: <ClipboardCopy className="w-3.5 h-3.5" />,
-            onSelect: () => void exportArtboardPng(artboard, true),
-          },
-          {
-            id: 'ctx-prompt',
-            label: 'Copy agent prompt',
-            icon: <ClipboardCopy className="w-3.5 h-3.5" />,
-            onSelect: () => void handleCopyFeedbackPrompt(targetIds),
-          },
-          {
-            id: 'ctx-history',
-            label: 'Version history',
-            icon: <History className="w-3.5 h-3.5" />,
-            onSelect: () => {
-              setHistoryArtboardId(artboard.id);
-              setRightDrawer('history');
-              void loadVersions(artboard.id);
-            },
-          },
-          { type: 'separator', id: 'ctx-sep-3' },
-          {
-            id: 'ctx-delete',
-            label: 'Delete',
-            shortcut: '⌫',
-            icon: <Trash2 className="w-3.5 h-3.5" />,
-            danger: true,
-            disabled: allLocked,
-            onSelect: () => requestDeleteArtboards(targets),
-          },
-        ],
+          onDelete: requestDeleteArtboards,
+        }),
       });
     },
     [
@@ -2615,61 +2491,19 @@ export function App() {
       setContextMenu({
         x: e.clientX,
         y: e.clientY,
-        entries: [
-          {
-            id: 'canvas-new-artboard',
-            label: 'New blank artboard here',
-            shortcut: 'A',
-            icon: <SquarePlus className="w-3.5 h-3.5" />,
-            onSelect: () => void createPresetArtboard('desktop', { x: worldX, y: worldY }),
-          },
-          {
-            id: 'canvas-new-text',
-            label: 'Add text label here',
-            shortcut: 'T',
-            icon: <Type className="w-3.5 h-3.5" />,
-            onSelect: () => addTextNoteAt(worldX, worldY),
-          },
-          {
-            id: 'canvas-paste',
-            label: 'Paste',
-            shortcut: '⌘V',
-            icon: <Clipboard className="w-3.5 h-3.5" />,
-            disabled: clipboardRef.current.length === 0,
-            onSelect: () => void duplicateSnapshots(clipboardRef.current),
-          },
-          { type: 'separator', id: 'canvas-sep-1' },
-          {
-            id: 'canvas-link',
-            label: 'Copy link to board',
-            shortcut: '⌥⌘L',
-            icon: <Link2 className="w-3.5 h-3.5" />,
-            onSelect: () => void handleCopyBoardLink(),
-          },
-          {
-            id: 'canvas-fit',
-            label: 'Fit artboards',
-            shortcut: '⇧1',
-            icon: <Scan className="w-3.5 h-3.5" />,
-            disabled: artboardsRef.current.length === 0,
-            onSelect: () => fitArtboards(artboardsRef.current, true),
-          },
-          {
-            id: 'canvas-reset-zoom',
-            label: 'Reset zoom (100%)',
-            shortcut: '⌘0',
-            icon: <RotateCcw className="w-3.5 h-3.5" />,
-            onSelect: () => animateCameraTo({ panX: 32, panY: 32, zoom: 1 }, 200),
-          },
-          { type: 'separator', id: 'canvas-sep-2' },
-          {
-            id: 'canvas-shortcuts',
-            label: 'Keyboard shortcuts',
-            shortcut: '?',
-            icon: <Keyboard className="w-3.5 h-3.5" />,
-            onSelect: () => setShowShortcutsModal(true),
-          },
-        ],
+        entries: buildCanvasContextMenuEntries({
+          worldX,
+          worldY,
+          canPaste: clipboardRef.current.length > 0,
+          hasArtboards: artboardsRef.current.length > 0,
+          onCreateBlankArtboardAt: (x, y) => void createPresetArtboard('desktop', { x, y }),
+          onAddTextNoteAt: addTextNoteAt,
+          onPaste: () => void duplicateSnapshots(clipboardRef.current),
+          onCopyBoardLink: () => void handleCopyBoardLink(),
+          onFitArtboards: () => fitArtboards(artboardsRef.current, true),
+          onResetZoom: () => animateCameraTo({ panX: 32, panY: 32, zoom: 1 }, 200),
+          onOpenShortcuts: () => setShowShortcutsModal(true),
+        }),
       });
     },
     [
@@ -2977,94 +2811,24 @@ export function App() {
     [comments],
   );
 
-  const commandPaletteActions = useMemo<CommandPaletteAction[]>(() => {
-    const list: CommandPaletteAction[] = [];
-
-    for (const a of artboards) {
-      list.push({
-        id: `art-${a.id}`,
-        group: 'Jump to screen',
-        label: a.title,
-        hint: `${a.width}×${a.height}`,
-        onRun: () => {
+  const commandPaletteActions = useMemo<CommandPaletteAction[]>(
+    () =>
+      buildCommandPaletteActions({
+        artboards,
+        boards,
+        onSelectAndFitArtboard: (a) => {
           setSelectedArtboardIds([a.id]);
           fitArtboards([a], true);
         },
-      });
-    }
-
-    for (const b of boards) {
-      list.push({
-        id: `board-${b.id}`,
-        group: 'Switch board',
-        label: b.name,
-        onRun: () => setActiveBoardId(b.id),
-      });
-    }
-
-    list.push(
-      {
-        id: 'act-fit',
-        group: 'View',
-        label: 'Fit all artboards',
-        shortcut: '⇧1',
-        onRun: () => fitArtboards(artboards, true),
-      },
-      {
-        id: 'act-reset',
-        group: 'View',
-        label: 'Reset zoom (100%)',
-        shortcut: '⌘0',
-        onRun: () => animateCameraTo({ panX: 32, panY: 32, zoom: 1 }, 200),
-      },
-      {
-        id: 'act-new-desktop',
-        group: 'Create',
-        label: 'New blank Desktop artboard',
-        shortcut: 'A',
-        onRun: () => void createPresetArtboard('desktop'),
-      },
-      {
-        id: 'act-new-mobile',
-        group: 'Create',
-        label: 'New blank Mobile artboard',
-        onRun: () => void createPresetArtboard('mobile'),
-      },
-      {
-        id: 'act-comments',
-        group: 'Panels',
-        label: 'Open All Comments',
-        onRun: () => setRightDrawer('comments'),
-      },
-      {
-        id: 'act-tweaks',
-        group: 'Panels',
-        label: 'Open Tweaks Panel',
-        onRun: () => setRightDrawer('tweaks'),
-      },
-      {
-        id: 'act-design-system',
-        group: 'Panels',
-        label: 'Open Design System',
-        onRun: () => setRightDrawer('design-system'),
-      },
-      {
-        id: 'act-connect',
-        group: 'Panels',
-        label: 'Connect Agent (MCP)',
-        onRun: () => setRightDrawer('connect-agent'),
-      },
-      {
-        id: 'act-shortcuts',
-        group: 'Help',
-        label: 'Keyboard shortcuts',
-        shortcut: '?',
-        onRun: () => setShowShortcutsModal(true),
-      },
-    );
-
-    return list;
-  }, [animateCameraTo, artboards, boards, createPresetArtboard, fitArtboards]);
+        onSelectBoard: setActiveBoardId,
+        onFitAll: () => fitArtboards(artboards, true),
+        onResetZoom: () => animateCameraTo({ panX: 32, panY: 32, zoom: 1 }, 200),
+        onCreatePreset: (preset) => void createPresetArtboard(preset),
+        onOpenDrawer: setRightDrawer,
+        onOpenShortcuts: () => setShowShortcutsModal(true),
+      }),
+    [animateCameraTo, artboards, boards, createPresetArtboard, fitArtboards],
+  );
 
   const vendorBaseUrl = window.location.origin;
   const dockShifted = rightDrawer !== null;
@@ -3086,98 +2850,23 @@ export function App() {
       />
 
       <div className="flex-1 flex flex-col min-w-0 h-full">
-        <header
-          className="h-10 px-3 flex items-center justify-between shrink-0 gap-2"
-          style={{ borderBottom: '1px solid var(--oc-hair)' }}
-        >
-          <div className="flex items-center gap-2 min-w-0 text-[13px]">
-            <h2 data-testid="active-board-title" className="font-medium truncate">
-              {activeBoard ? activeBoard.name : 'No board selected'}
-            </h2>
-            {activeBoard && (
-              <span className="text-[12px] shrink-0" style={{ color: 'var(--oc-mute)' }}>
-                {artboards.length} {artboards.length === 1 ? 'artboard' : 'artboards'}
-              </span>
-            )}
-          </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <span className="text-[11px] font-mono mr-1" style={{ color: 'var(--oc-mute)' }}>
-              {window.location.host}
-            </span>
-            <button
-              type="button"
-              aria-label="Undo"
-              title="Undo (⌘Z)"
-              disabled={historyStack.past.length === 0}
-              onClick={() => void performUndo()}
-              className="w-7 h-7 rounded-md flex items-center justify-center disabled:opacity-30 cursor-pointer hover:bg-white/5"
-              style={{ color: 'var(--oc-dock-mute)' }}
-            >
-              <Undo2 className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              aria-label="Redo"
-              title="Redo (⇧⌘Z)"
-              disabled={historyStack.future.length === 0}
-              onClick={() => void performRedo()}
-              className="w-7 h-7 rounded-md flex items-center justify-center disabled:opacity-30 cursor-pointer hover:bg-white/5"
-              style={{ color: 'var(--oc-dock-mute)' }}
-            >
-              <Redo2 className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              aria-label="Command Palette"
-              title="Command Palette (⌘K)"
-              onClick={() => setShowCommandPalette(true)}
-              className="h-7 px-2 rounded-md inline-flex items-center gap-1 text-[11px] border cursor-pointer hover:bg-white/5"
-              style={{ borderColor: 'var(--oc-hair)', color: 'var(--oc-dock-mute)' }}
-            >
-              <Search className="w-3 h-3" />
-              <span className="font-mono text-[10px]">⌘K</span>
-            </button>
-            <button
-              type="button"
-              aria-label="Keyboard Shortcuts"
-              title="Keyboard Shortcuts (?)"
-              onClick={() => setShowShortcutsModal(true)}
-              className="w-7 h-7 rounded-md flex items-center justify-center cursor-pointer hover:bg-white/5"
-              style={{ color: 'var(--oc-mute)' }}
-            >
-              <Keyboard className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              aria-label="Connect Agent"
-              onClick={() =>
-                setRightDrawer((curr) => (curr === 'connect-agent' ? null : 'connect-agent'))
-              }
-              className="w-8 h-8 rounded-md flex items-center justify-center cursor-pointer"
-              style={{
-                color: rightDrawer === 'connect-agent' ? 'var(--oc-brand)' : 'var(--oc-mute)',
-              }}
-            >
-              <Plug className="w-4 h-4" />
-            </button>
-            {activeBoard && (
-              <button
-                type="button"
-                aria-label={copiedPrompt ? 'Copied!' : 'Copy Feedback Prompt'}
-                onClick={() => void handleCopyFeedbackPrompt()}
-                className="inline-flex items-center gap-1.5 h-8 rounded-md px-2.5 text-[12px] font-medium text-white cursor-pointer"
-                style={{ background: 'var(--oc-brand)' }}
-              >
-                {copiedPrompt ? (
-                  <Check className="w-3.5 h-3.5" />
-                ) : (
-                  <ClipboardCopy className="w-3.5 h-3.5" />
-                )}
-                {copiedPrompt ? 'Copied!' : 'Copy feedback'}
-              </button>
-            )}
-          </div>
-        </header>
+        <CanvasTopBar
+          activeBoard={activeBoard}
+          artboardCount={artboards.length}
+          hostLabel={window.location.host}
+          canUndo={historyStack.past.length > 0}
+          canRedo={historyStack.future.length > 0}
+          rightDrawer={rightDrawer}
+          copiedPrompt={copiedPrompt}
+          onUndo={() => void performUndo()}
+          onRedo={() => void performRedo()}
+          onOpenCommandPalette={() => setShowCommandPalette(true)}
+          onOpenShortcuts={() => setShowShortcutsModal(true)}
+          onToggleConnectAgent={() =>
+            setRightDrawer((curr) => (curr === 'connect-agent' ? null : 'connect-agent'))
+          }
+          onCopyFeedbackPrompt={() => void handleCopyFeedbackPrompt()}
+        />
 
         <div className="flex-1 flex min-h-0 relative">
           <main
@@ -3287,98 +2976,48 @@ export function App() {
                 }
                 className="oc-canvas-surface absolute top-0 left-0 w-px h-px"
               >
-                {displayedSections.map((section) => (
-                  <div
-                    key={section.id}
-                    data-section-id={section.id}
-                    data-testid={`canvas-section-${section.id}`}
-                    style={{
-                      left: `${section.x}px`,
-                      top: `${section.y}px`,
-                      width: `${section.width}px`,
-                      height: `${section.height}px`,
-                      borderColor: section.color,
-                      background: `${section.color}10`,
-                      borderWidth: `${Math.max(1, invZoom)}px`,
-                    }}
-                    className="group/sec absolute rounded-2xl border pointer-events-none"
-                  >
-                    <div
-                      onPointerDown={(e) => handleStartSectionDrag(section, e)}
-                      className="pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded-tl-xl rounded-br-lg text-xs font-medium cursor-grab active:cursor-grabbing"
-                      style={{
-                        background: `${section.color}28`,
-                        color: 'var(--oc-ink)',
-                        transform: `scale(${liveCam.zoom < 0.65 ? Math.min(2.2, 0.65 / Math.max(liveCam.zoom, 0.1)) : 1})`,
-                        transformOrigin: 'top left',
-                      }}
-                    >
-                      {editingSectionId === section.id ? (
-                        <input
-                          type="text"
-                          autoFocus
-                          value={sectionDraftTitle}
-                          onPointerDown={(e) => e.stopPropagation()}
-                          onChange={(e) => setSectionDraftTitle(e.target.value)}
-                          onBlur={() => {
-                            const nextTitle = sectionDraftTitle.trim();
-                            setEditingSectionId(null);
-                            if (nextTitle && nextTitle !== section.title) {
-                              const before = boardMetaRef.current.sections;
-                              const after = before.map((s) =>
-                                s.id === section.id ? { ...s, title: nextTitle } : s,
-                              );
-                              recordHistory({
-                                type: 'sections',
-                                label: 'Rename section',
-                                before,
-                                after,
-                              });
-                              updateBoardMeta((prev) => ({ ...prev, sections: after }));
-                            }
-                          }}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                              (e.target as HTMLInputElement).blur();
-                            } else if (e.key === 'Escape') {
-                              setEditingSectionId(null);
-                            }
-                          }}
-                          className="bg-black/40 border border-white/20 rounded px-1 text-xs focus:outline-none"
-                        />
-                      ) : (
-                        <span
-                          onDoubleClick={(e) => {
-                            e.stopPropagation();
-                            setSectionDraftTitle(section.title);
-                            setEditingSectionId(section.id);
-                          }}
-                        >
-                          {section.title}
-                        </span>
-                      )}
-                      <button
-                        type="button"
-                        aria-label={`Delete section ${section.title}`}
-                        onPointerDown={(e) => e.stopPropagation()}
-                        onClick={() => {
-                          const before = boardMetaRef.current.sections;
-                          const after = before.filter((s) => s.id !== section.id);
-                          recordHistory({
-                            type: 'sections',
-                            label: `Remove section "${section.title}"`,
-                            before,
-                            after,
-                          });
-                          updateBoardMeta((prev) => ({ ...prev, sections: after }));
-                        }}
-                        className="opacity-0 group-hover/sec:opacity-100 p-0.5 rounded hover:bg-black/30 cursor-pointer"
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                <CanvasSectionsLayer
+                  sections={displayedSections}
+                  zoom={liveCam.zoom}
+                  invZoom={invZoom}
+                  editingSectionId={editingSectionId}
+                  sectionDraftTitle={sectionDraftTitle}
+                  onStartDrag={handleStartSectionDrag}
+                  onBeginEdit={(section) => {
+                    setSectionDraftTitle(section.title);
+                    setEditingSectionId(section.id);
+                  }}
+                  onChangeDraftTitle={setSectionDraftTitle}
+                  onCommitEdit={(section) => {
+                    const nextTitle = sectionDraftTitle.trim();
+                    setEditingSectionId(null);
+                    if (nextTitle && nextTitle !== section.title) {
+                      const before = boardMetaRef.current.sections;
+                      const after = before.map((s) =>
+                        s.id === section.id ? { ...s, title: nextTitle } : s,
+                      );
+                      recordHistory({
+                        type: 'sections',
+                        label: 'Rename section',
+                        before,
+                        after,
+                      });
+                      updateBoardMeta((prev) => ({ ...prev, sections: after }));
+                    }
+                  }}
+                  onCancelEdit={() => setEditingSectionId(null)}
+                  onDeleteSection={(section) => {
+                    const before = boardMetaRef.current.sections;
+                    const after = before.filter((s) => s.id !== section.id);
+                    recordHistory({
+                      type: 'sections',
+                      label: `Remove section "${section.title}"`,
+                      before,
+                      after,
+                    });
+                    updateBoardMeta((prev) => ({ ...prev, sections: after }));
+                  }}
+                />
 
                 {displayedArtboards.map((artboard) => {
                   const isVisible =
@@ -3427,10 +3066,39 @@ export function App() {
                   );
                 })}
 
-                {displayedTextNotes.map((note) => {
-                  const isSelected = selectedTextNoteId === note.id;
-                  const isEditing = editingTextNoteId === note.id;
-                  const commitTextChange = (nextText: string) => {
+                <CanvasTextNotesLayer
+                  notes={displayedTextNotes}
+                  invZoom={invZoom}
+                  selectedTextNoteId={selectedTextNoteId}
+                  editingTextNoteId={editingTextNoteId}
+                  onPointerDownNote={(note, e) => {
+                    e.stopPropagation();
+                    setSelectedArtboardIds([]);
+                    setSelectedTextNoteId(note.id);
+                    if (editingTextNoteId === note.id || e.button !== 0) {
+                      return;
+                    }
+                    beginDrag(
+                      {
+                        type: 'drag-text-note',
+                        noteId: note.id,
+                        startClientX: e.clientX,
+                        startClientY: e.clientY,
+                        origX: note.x,
+                        origY: note.y,
+                        dx: 0,
+                        dy: 0,
+                      },
+                      e.currentTarget,
+                      e.pointerId,
+                    );
+                  }}
+                  onBeginEditNote={(noteId) => {
+                    setSelectedTextNoteId(noteId);
+                    setEditingTextNoteId(noteId);
+                  }}
+                  onCancelEditNote={() => setEditingTextNoteId(null)}
+                  onCommitTextChange={(note, nextText) => {
                     setEditingTextNoteId(null);
                     const trimmed = nextText.trim();
                     const prevNotes = boardMetaRef.current.textNotes;
@@ -3459,184 +3127,44 @@ export function App() {
                       after,
                     });
                     updateBoardMeta((prev) => ({ ...prev, textNotes: after }));
-                  };
-
-                  return (
-                    <div
-                      key={note.id}
-                      data-text-note-id={note.id}
-                      data-testid={`canvas-text-note-${note.id}`}
-                      onPointerDown={(e) => {
-                        e.stopPropagation();
-                        setSelectedArtboardIds([]);
-                        setSelectedTextNoteId(note.id);
-                        if (isEditing || e.button !== 0) {
-                          return;
-                        }
-                        beginDrag(
-                          {
-                            type: 'drag-text-note',
-                            noteId: note.id,
-                            startClientX: e.clientX,
-                            startClientY: e.clientY,
-                            origX: note.x,
-                            origY: note.y,
-                            dx: 0,
-                            dy: 0,
-                          },
-                          e.currentTarget,
-                          e.pointerId,
-                        );
-                      }}
-                      onDoubleClick={(e) => {
-                        e.stopPropagation();
-                        setSelectedTextNoteId(note.id);
-                        setEditingTextNoteId(note.id);
-                      }}
-                      style={{
-                        left: `${note.x}px`,
-                        top: `${note.y}px`,
-                        minWidth: '90px',
-                        maxWidth: '520px',
-                      }}
-                      className={`absolute rounded-lg px-2.5 py-1.5 select-none ${
-                        isEditing ? 'cursor-text' : 'cursor-grab active:cursor-grabbing'
-                      }`}
-                    >
-                      {isSelected && !isEditing && (
-                        <div
-                          onPointerDown={(e) => e.stopPropagation()}
-                          style={{
-                            transform: `scale(${invZoom})`,
-                            transformOrigin: 'bottom left',
-                            background: '#1c1916',
-                            border: '1px solid var(--oc-dock-line)',
-                          }}
-                          className="absolute -top-9 left-0 flex items-center gap-1 rounded-lg px-1.5 py-1 shadow-xl z-20"
-                        >
-                          {([16, 24, 36] as const).map((sz) => (
-                            <button
-                              key={sz}
-                              type="button"
-                              aria-label={`Text size ${sz}`}
-                              onClick={() => {
-                                const before = boardMetaRef.current.textNotes;
-                                const after = before.map((n) =>
-                                  n.id === note.id ? { ...n, fontSize: sz } : n,
-                                );
-                                recordHistory({
-                                  type: 'text-notes',
-                                  label: 'Resize text note',
-                                  before,
-                                  after,
-                                });
-                                updateBoardMeta((prev) => ({ ...prev, textNotes: after }));
-                              }}
-                              className={`px-1.5 py-0.5 rounded text-[10px] font-mono cursor-pointer ${
-                                note.fontSize === sz
-                                  ? 'bg-white/20 text-white'
-                                  : 'text-stone-400 hover:text-white'
-                              }`}
-                            >
-                              {sz === 16 ? 'S' : sz === 24 ? 'M' : 'L'}
-                            </button>
-                          ))}
-                          <span className="w-px h-3.5 bg-white/15 mx-0.5" />
-                          {TEXT_NOTE_COLORS.map((col) => (
-                            <button
-                              key={col}
-                              type="button"
-                              aria-label={`Text color ${col}`}
-                              onClick={() => {
-                                const before = boardMetaRef.current.textNotes;
-                                const after = before.map((n) =>
-                                  n.id === note.id ? { ...n, color: col } : n,
-                                );
-                                recordHistory({
-                                  type: 'text-notes',
-                                  label: 'Color text note',
-                                  before,
-                                  after,
-                                });
-                                updateBoardMeta((prev) => ({ ...prev, textNotes: after }));
-                              }}
-                              className="w-3.5 h-3.5 rounded-full cursor-pointer border border-white/25"
-                              style={{
-                                background: col,
-                                outline: note.color === col ? '2px solid #fff' : 'none',
-                              }}
-                            />
-                          ))}
-                          <span className="w-px h-3.5 bg-white/15 mx-0.5" />
-                          <button
-                            type="button"
-                            aria-label="Delete text note"
-                            onClick={() => {
-                              const before = boardMetaRef.current.textNotes;
-                              const after = before.filter((n) => n.id !== note.id);
-                              recordHistory({
-                                type: 'text-notes',
-                                label: 'Delete text note',
-                                before,
-                                after,
-                              });
-                              updateBoardMeta((prev) => ({ ...prev, textNotes: after }));
-                              setSelectedTextNoteId(null);
-                            }}
-                            className="p-0.5 text-rose-400 hover:text-rose-200 cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      )}
-                      {isEditing ? (
-                        <textarea
-                          autoFocus
-                          defaultValue={note.text}
-                          rows={Math.max(1, note.text.split('\n').length)}
-                          onPointerDown={(e) => e.stopPropagation()}
-                          onFocus={(e) => e.currentTarget.select()}
-                          onBlur={(e) => commitTextChange(e.currentTarget.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Escape') {
-                              e.stopPropagation();
-                              setEditingTextNoteId(null);
-                            } else if (
-                              e.key === 'Enter' &&
-                              (e.metaKey || e.ctrlKey || !e.shiftKey)
-                            ) {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              e.currentTarget.blur();
-                            }
-                          }}
-                          style={{
-                            fontSize: `${note.fontSize}px`,
-                            lineHeight: 1.25,
-                            color: note.color,
-                            minWidth: '160px',
-                          }}
-                          className="bg-black/50 border border-[var(--oc-accent)] rounded-md px-2 py-1 font-medium focus:outline-none resize"
-                        />
-                      ) : (
-                        <div
-                          style={{
-                            fontSize: `${note.fontSize}px`,
-                            lineHeight: 1.25,
-                            color: note.color,
-                            outline: isSelected
-                              ? `${Math.max(1.5, 1.5 * invZoom)}px solid var(--oc-accent)`
-                              : 'none',
-                            outlineOffset: '3px',
-                          }}
-                          className="whitespace-pre-wrap font-medium rounded-sm"
-                        >
-                          {note.text}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
+                  }}
+                  onChangeFontSize={(note, sz) => {
+                    const before = boardMetaRef.current.textNotes;
+                    const after = before.map((n) =>
+                      n.id === note.id ? { ...n, fontSize: sz } : n,
+                    );
+                    recordHistory({
+                      type: 'text-notes',
+                      label: 'Resize text note',
+                      before,
+                      after,
+                    });
+                    updateBoardMeta((prev) => ({ ...prev, textNotes: after }));
+                  }}
+                  onChangeColor={(note, col) => {
+                    const before = boardMetaRef.current.textNotes;
+                    const after = before.map((n) => (n.id === note.id ? { ...n, color: col } : n));
+                    recordHistory({
+                      type: 'text-notes',
+                      label: 'Color text note',
+                      before,
+                      after,
+                    });
+                    updateBoardMeta((prev) => ({ ...prev, textNotes: after }));
+                  }}
+                  onDeleteNote={(noteId) => {
+                    const before = boardMetaRef.current.textNotes;
+                    const after = before.filter((n) => n.id !== noteId);
+                    recordHistory({
+                      type: 'text-notes',
+                      label: 'Delete text note',
+                      before,
+                      after,
+                    });
+                    updateBoardMeta((prev) => ({ ...prev, textNotes: after }));
+                    setSelectedTextNoteId(null);
+                  }}
+                />
 
                 {selectedDisplayedArtboards.length > 1 && selectionGroupBox && (
                   <div
@@ -3842,366 +3370,78 @@ export function App() {
               activeBoard.tokensCss.trim().length === 0 &&
               !dismissedOnboardingIds[activeBoard.id] &&
               !rightDrawer && (
-                <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-6">
-                  <div
-                    data-testid="empty-board-onboarding"
-                    onPointerDown={(e) => e.stopPropagation()}
-                    className="pointer-events-auto max-w-md w-full rounded-xl border border-slate-700/80 bg-slate-950/95 p-5 shadow-2xl space-y-3"
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <h2 className="text-sm font-semibold text-slate-100">
-                          Start From Real Sources
-                        </h2>
-                        <p className="text-xs text-slate-400 mt-0.5">
-                          Ground this board in your codebase or references before generating
-                          screens.
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        data-testid="dismiss-onboarding-btn"
-                        aria-label="Dismiss source onboarding"
-                        onClick={() =>
-                          setDismissedOnboardingIds((prev) => ({
-                            ...prev,
-                            [activeBoard.id]: true,
-                          }))
-                        }
-                        className="p-1 rounded text-slate-400 hover:text-slate-200 cursor-pointer"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    </div>
-                    <div className="grid grid-cols-1 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setRightDrawer('design-system')}
-                        className="text-left rounded-lg border border-slate-800 hover:border-slate-600 bg-slate-900/70 px-3 py-2 cursor-pointer"
-                      >
-                        <div className="text-xs font-medium text-slate-100">
-                          Scan Local Codebase
-                        </div>
-                        <div className="text-[11px] text-slate-400">
-                          Import DESIGN.md, CSS :root/@theme, and token JSON from a repo folder.
-                        </div>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setRightDrawer('design-system')}
-                        className="text-left rounded-lg border border-slate-800 hover:border-slate-600 bg-slate-900/70 px-3 py-2 cursor-pointer"
-                      >
-                        <div className="text-xs font-medium text-slate-100">Attach References</div>
-                        <div className="text-[11px] text-slate-400">
-                          Upload brand screenshots, PDFs, or specs for AI extraction & diffing.
-                        </div>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setRightDrawer('design-system')}
-                        className="text-left rounded-lg border border-slate-800 hover:border-slate-600 bg-slate-900/70 px-3 py-2 cursor-pointer"
-                      >
-                        <div className="text-xs font-medium text-slate-100">Pick Output Type</div>
-                        <div className="text-[11px] text-slate-400">
-                          Start from scratch with a palette-free Web App, Mobile, Landing, or Slide
-                          blueprint.
-                        </div>
-                      </button>
-                    </div>
-                  </div>
-                </div>
+                <EmptyBoardOnboarding
+                  onDismiss={() =>
+                    setDismissedOnboardingIds((prev) => ({
+                      ...prev,
+                      [activeBoard.id]: true,
+                    }))
+                  }
+                  onOpenDesignSystem={() => setRightDrawer('design-system')}
+                />
               )}
 
             {activeBoard && (
-              <div
-                className={`absolute bottom-5 z-20 flex items-center gap-2 ${
-                  dockShifted ? 'left-6' : 'left-1/2 -translate-x-1/2'
-                }`}
-                onPointerDown={(e) => e.stopPropagation()}
-              >
-                <div className="oc-dock flex items-center h-11 pl-1.5 pr-1.5 gap-0.5 relative">
-                  <div
-                    role="group"
-                    aria-label="Canvas tool mode"
-                    className="flex items-center gap-0.5"
-                  >
-                    {(
-                      [
-                        { id: 'select', label: 'Select', title: 'Select (V)', icon: MousePointer2 },
-                        { id: 'hand', label: 'Hand', title: 'Hand Pan (H)', icon: Hand },
-                        {
-                          id: 'artboard',
-                          label: 'Draw Artboard',
-                          title: 'Draw Artboard (A)',
-                          icon: SquarePlus,
-                        },
-                        {
-                          id: 'section',
-                          label: 'Section',
-                          title: 'Draw Section (S)',
-                          icon: FolderPlus,
-                        },
-                        {
-                          id: 'comment',
-                          label: 'Comment',
-                          title: 'Comment (C)',
-                          icon: MessageSquare,
-                        },
-                        {
-                          id: 'edit',
-                          label: 'Edit Text',
-                          title: 'Edit Text / Place Label (T)',
-                          icon: Type,
-                        },
-                        {
-                          id: 'interact',
-                          label: 'Interact',
-                          title: 'Live Interact (I)',
-                          icon: MousePointerClick,
-                        },
-                      ] as const
-                    ).map((item) => {
-                      const Icon = item.icon;
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          title={item.title}
-                          aria-label={item.label}
-                          onClick={() => {
-                            setToolMode(item.id);
-                            setInlineEditWarning(null);
-                          }}
-                          className="oc-dock-btn"
-                          data-active={toolMode === item.id ? 'true' : 'false'}
-                        >
-                          <Icon className="w-4 h-4" />
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <span className="w-px h-4 mx-1" style={{ background: 'var(--oc-dock-line)' }} />
-                  <button
-                    type="button"
-                    disabled={artboards.length === 0}
-                    onClick={() => {
-                      const targetId = selectedArtboardIds[0] ?? artboards[0]?.id ?? null;
-                      if (targetId) {
-                        setSingleViewArtboardId(targetId);
-                      }
-                    }}
-                    className="oc-dock-btn disabled:opacity-40"
-                    aria-label="Single View"
-                    title="Single View"
-                  >
-                    <Maximize2 className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setGlobalPlayAnimations((v) => !v)}
-                    className="oc-dock-btn"
-                    aria-label="Toggle animations"
-                    title={
-                      globalPlayAnimations
-                        ? 'Pause all animations'
-                        : 'Play all animations (paused by default)'
-                    }
-                    data-lit={globalPlayAnimations ? 'true' : 'false'}
-                  >
-                    {globalPlayAnimations ? (
-                      <Pause className="w-4 h-4" />
-                    ) : (
-                      <Play className="w-4 h-4" />
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!comparePair}
-                    onClick={() => setShowCompareModal(true)}
-                    className="oc-dock-btn disabled:opacity-40"
-                    aria-label={`Compare (${compareIds.length}/2)`}
-                    title="2-Up Compare"
-                  >
-                    <Columns2 className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Tweaks"
-                    title="Tweaks"
-                    onClick={() => setRightDrawer((curr) => (curr === 'tweaks' ? null : 'tweaks'))}
-                    className="oc-dock-btn"
-                    data-lit={rightDrawer === 'tweaks' ? 'true' : 'false'}
-                  >
-                    <SlidersHorizontal className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`Comments (${openCommentCount})`}
-                    title="All Comments"
-                    onClick={() =>
-                      setRightDrawer((curr) => (curr === 'comments' ? null : 'comments'))
-                    }
-                    className="oc-dock-btn relative"
-                    data-lit={rightDrawer === 'comments' ? 'true' : 'false'}
-                  >
-                    <MessageSquare className="w-4 h-4" />
-                    {openCommentCount > 0 && (
-                      <span
-                        className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full text-[9px] font-bold text-white flex items-center justify-center"
-                        style={{ background: 'var(--oc-brand)' }}
-                      >
-                        {openCommentCount}
-                      </span>
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Design System"
-                    title="Design System"
-                    onClick={() => {
-                      setRightDrawer((curr) => (curr === 'design-system' ? null : 'design-system'));
-                      setHistoryArtboardId(null);
-                    }}
-                    className="oc-dock-btn"
-                    data-lit={rightDrawer === 'design-system' ? 'true' : 'false'}
-                  >
-                    <FileText className="w-4 h-4" />
-                  </button>
-                  <div className="relative">
-                    <button
-                      type="button"
-                      aria-label="New Artboard"
-                      title="Create Blank Artboard"
-                      onClick={() => setShowPresetMenu((v) => !v)}
-                      className="oc-dock-btn"
-                      data-lit={showPresetMenu ? 'true' : 'false'}
-                    >
-                      <Plus className="w-4 h-4" />
-                    </button>
-                    {showPresetMenu && (
-                      <div
-                        data-testid="new-artboard-menu"
-                        className="absolute bottom-12 right-0 w-48 rounded-xl py-1.5 shadow-2xl text-xs"
-                        style={{
-                          background: '#1c1916',
-                          border: '1px solid var(--oc-dock-line)',
-                          color: 'var(--oc-ink)',
-                        }}
-                      >
-                        {(
-                          [
-                            ['desktop', 'Blank Desktop (1280×800)'],
-                            ['tablet', 'Blank Tablet (768×800)'],
-                            ['mobile', 'Blank Mobile (390×800)'],
-                          ] as const
-                        ).map(([preset, label]) => (
-                          <button
-                            key={preset}
-                            type="button"
-                            onClick={() => {
-                              setShowPresetMenu(false);
-                              void createPresetArtboard(preset);
-                            }}
-                            className="w-full px-3 py-1.5 text-left hover:bg-white/10 cursor-pointer"
-                          >
-                            {label}
-                          </button>
-                        ))}
-                        <div className="my-1 h-px mx-2" style={{ background: 'var(--oc-hair)' }} />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setShowPresetMenu(false);
-                            setToolMode('artboard');
-                          }}
-                          className="w-full px-3 py-1.5 text-left flex items-center justify-between hover:bg-white/10 cursor-pointer"
-                        >
-                          <span>Draw custom box</span>
-                          <span
-                            className="font-mono text-[10px]"
-                            style={{ color: 'var(--oc-mute)' }}
-                          >
-                            A
-                          </span>
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                  <a
-                    href={`/api/boards/${encodeURIComponent(activeBoard.id)}/handoff.zip`}
-                    download
-                    aria-label="Export Handoff"
-                    title="Export Board Handoff (.zip)"
-                    className="oc-dock-btn"
-                  >
-                    <Download className="w-4 h-4" />
-                  </a>
-                  <span className="w-px h-4 mx-1" style={{ background: 'var(--oc-dock-line)' }} />
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyFeedbackPrompt()}
-                    className="h-8 px-2.5 rounded-md text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                    style={{ background: 'var(--oc-cream)', color: '#1e1914' }}
-                  >
-                    <ClipboardCopy className="w-3.5 h-3.5" />
-                    Copy
-                  </button>
-                </div>
-                <div
-                  className="oc-dock h-11 px-1.5 flex items-center gap-0.5 font-mono text-[11px]"
-                  style={{ color: 'var(--oc-dock-mute)' }}
-                >
-                  <button
-                    type="button"
-                    aria-label="Zoom out"
-                    title="Zoom out"
-                    onClick={() =>
-                      commitCamera({
-                        ...cameraRef.current,
-                        zoom: clampZoom(cameraRef.current.zoom - 0.1, 2),
-                      })
-                    }
-                    className="p-1 cursor-pointer"
-                  >
-                    <Minus className="w-3.5 h-3.5" />
-                  </button>
-                  <span ref={zoomPercentRef} data-testid="zoom-percent" className="px-1">
-                    {Math.round(liveCam.zoom * 100)}%
-                  </span>
-                  <button
-                    type="button"
-                    aria-label="Zoom in"
-                    title="Zoom in"
-                    onClick={() =>
-                      commitCamera({
-                        ...cameraRef.current,
-                        zoom: clampZoom(cameraRef.current.zoom + 0.1, 2),
-                      })
-                    }
-                    className="p-1 cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Fit artboards"
-                    title="Fit all artboards (⇧1)"
-                    onClick={() => fitArtboards(artboards, true)}
-                    className="p-1 cursor-pointer"
-                  >
-                    <Scan className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Reset zoom"
-                    title="Reset zoom (⌘0)"
-                    onClick={() => commitCamera({ panX: 32, panY: 32, zoom: 1 })}
-                    className="p-1 cursor-pointer"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
+              <CanvasDock
+                boardId={activeBoard.id}
+                dockShifted={dockShifted}
+                toolMode={toolMode}
+                artboardCount={artboards.length}
+                globalPlayAnimations={globalPlayAnimations}
+                canCompare={Boolean(comparePair)}
+                compareCount={compareIds.length}
+                rightDrawer={rightDrawer}
+                openCommentCount={openCommentCount}
+                showPresetMenu={showPresetMenu}
+                zoomPercentRef={zoomPercentRef}
+                zoomPercent={Math.round(liveCam.zoom * 100)}
+                onSelectToolMode={(mode) => {
+                  setToolMode(mode);
+                  setInlineEditWarning(null);
+                }}
+                onOpenSingleView={() => {
+                  const targetId = selectedArtboardIds[0] ?? artboards[0]?.id ?? null;
+                  if (targetId) {
+                    setSingleViewArtboardId(targetId);
+                  }
+                }}
+                onToggleGlobalAnimations={() => setGlobalPlayAnimations((v) => !v)}
+                onOpenCompare={() => setShowCompareModal(true)}
+                onToggleTweaks={() =>
+                  setRightDrawer((curr) => (curr === 'tweaks' ? null : 'tweaks'))
+                }
+                onToggleComments={() =>
+                  setRightDrawer((curr) => (curr === 'comments' ? null : 'comments'))
+                }
+                onToggleDesignSystem={() => {
+                  setRightDrawer((curr) => (curr === 'design-system' ? null : 'design-system'));
+                  setHistoryArtboardId(null);
+                }}
+                onTogglePresetMenu={() => setShowPresetMenu((v) => !v)}
+                onCreatePresetArtboard={(preset) => {
+                  setShowPresetMenu(false);
+                  void createPresetArtboard(preset);
+                }}
+                onStartDrawArtboard={() => {
+                  setShowPresetMenu(false);
+                  setToolMode('artboard');
+                }}
+                onCopyFeedbackPrompt={() => void handleCopyFeedbackPrompt()}
+                onZoomOut={() =>
+                  commitCamera({
+                    ...cameraRef.current,
+                    zoom: clampZoom(cameraRef.current.zoom - 0.1, 2),
+                  })
+                }
+                onZoomIn={() =>
+                  commitCamera({
+                    ...cameraRef.current,
+                    zoom: clampZoom(cameraRef.current.zoom + 0.1, 2),
+                  })
+                }
+                onFitArtboards={() => fitArtboards(artboards, true)}
+                onResetZoom={() => commitCamera({ panX: 32, panY: 32, zoom: 1 })}
+              />
             )}
           </main>
 
@@ -4440,76 +3680,25 @@ export function App() {
       {showShortcutsModal && <ShortcutsModal onClose={() => setShowShortcutsModal(false)} />}
 
       {decidedPromotePreview && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
-          onPointerDown={(e) => e.stopPropagation()}
-        >
-          <div
-            data-testid="decided-promote-preview"
-            className="max-w-md w-full rounded-xl border border-slate-700 bg-slate-950 p-5 shadow-2xl space-y-3 text-xs"
-          >
-            <h3 className="text-sm font-semibold text-slate-100">
-              Set &ldquo;{decidedPromotePreview.artboard.title}&rdquo; as Decided
-            </h3>
-            <p className="text-slate-300">
-              This board already has a design system. Merge extracted tokens (
-              {decidedPromotePreview.preview?.tokenCount ?? 0} found) and anchor summary into the
-              board, or replace the existing system?
-            </p>
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <button
-                type="button"
-                data-testid="decided-promote-cancel"
-                onClick={() => setDecidedPromotePreview(null)}
-                className="rounded-md border border-slate-700 hover:bg-slate-800 px-3 py-1.5 text-slate-300 cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                data-testid="decided-promote-merge"
-                onClick={() => {
-                  const target = decidedPromotePreview;
-                  setDecidedPromotePreview(null);
-                  void api
-                    .setDecidedArtboard(target.boardId, {
-                      artboardId: target.artboard.id,
-                      promoteSystem: true,
-                      mode: 'merge',
-                      dryRun: false,
-                    })
-                    .then((res) => {
-                      setBoards((prev) => prev.map((b) => (b.id === res.board.id ? res.board : b)));
-                    });
-                }}
-                className="rounded-md bg-emerald-700 hover:bg-emerald-600 px-3 py-1.5 font-medium text-white cursor-pointer"
-              >
-                Merge &amp; Set Decided
-              </button>
-              <button
-                type="button"
-                data-testid="decided-promote-replace"
-                onClick={() => {
-                  const target = decidedPromotePreview;
-                  setDecidedPromotePreview(null);
-                  void api
-                    .setDecidedArtboard(target.boardId, {
-                      artboardId: target.artboard.id,
-                      promoteSystem: true,
-                      mode: 'replace',
-                      dryRun: false,
-                    })
-                    .then((res) => {
-                      setBoards((prev) => prev.map((b) => (b.id === res.board.id ? res.board : b)));
-                    });
-                }}
-                className="rounded-md bg-amber-700 hover:bg-amber-600 px-3 py-1.5 font-medium text-white cursor-pointer"
-              >
-                Replace &amp; Set Decided
-              </button>
-            </div>
-          </div>
-        </div>
+        <DecidedPromoteModal
+          artboard={decidedPromotePreview.artboard}
+          preview={decidedPromotePreview.preview}
+          onCancel={() => setDecidedPromotePreview(null)}
+          onConfirm={(mode) => {
+            const target = decidedPromotePreview;
+            setDecidedPromotePreview(null);
+            void api
+              .setDecidedArtboard(target.boardId, {
+                artboardId: target.artboard.id,
+                promoteSystem: true,
+                mode,
+                dryRun: false,
+              })
+              .then((res) => {
+                setBoards((prev) => prev.map((b) => (b.id === res.board.id ? res.board : b)));
+              });
+          }}
+        />
       )}
     </div>
   );
