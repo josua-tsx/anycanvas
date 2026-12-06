@@ -1,7 +1,7 @@
 // Day-0 technical probe harness — not shipped as production UI.
 import { serve } from '@hono/node-server';
 import { Hono } from 'hono';
-import { isAllowedLocalhostHost, mountVendorRoutes } from './vendor.js';
+import { isAllowedLocalhostHost, mountVendorRoutes } from '../../src/server/vendor.js';
 
 const ARTBOARD_COUNT = 12;
 

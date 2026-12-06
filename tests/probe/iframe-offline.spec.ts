@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { expect, test } from '@playwright/test';
-import { type ProbeServerHandle, startProbeServer } from '../../src/server/probe-server.js';
+import { type ProbeServerHandle, startProbeServer } from './probe-server.js';
 
 interface ProbeReadyEntry {
   bgColor: string;

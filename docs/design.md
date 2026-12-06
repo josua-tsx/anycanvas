@@ -190,3 +190,11 @@ None.
 - [x] **Slice 5** `[normal]` — FR-1..FR-7, FR-12, NFR-Sec-Iframe, NFR-Error-Recovery, NFR-Perf-Virt, NFR-Offline (`pnpm typecheck && pnpm build && pnpm test:e2e:canvas`)
 - [x] **Slice 6** `[normal]` — FR-8..FR-11, NFR-Perf-Slider (`pnpm typecheck && pnpm build && pnpm test:e2e:feedback`)
 - [x] **Slice 7** `[normal]` — FR-13, FR-16 (`pnpm typecheck && pnpm build && pnpm test:all`)
+
+## Shipped Feature Specs
+
+For the concise cross-release overview, see [docs/features.md](features.md).
+
+- [Output Quality Engine (v2.0)](specs/output-quality-engine/spec.md) — `status: shipped` (`AC-1` superseded by `source-first-design-system`)
+- [Quality & Auto-Vision Loop (v2.1a)](specs/quality-auto-vision-loop/spec.md) — `status: shipped`
+- [Source-First Design System & Output-Type Blueprints (v2.1b)](specs/source-first-design-system/spec.md) — `status: shipped`

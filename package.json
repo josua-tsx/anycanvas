@@ -13,6 +13,7 @@
     "format": "biome check --write .",
     "build": "vite build",
     "check": "pnpm typecheck && pnpm lint && pnpm build && pnpm test:all",
+    "dev": "node scripts/dev.mjs",
     "dev:server": "tsx src/server/index.ts",
     "dev:client": "vite",
     "test:probe": "playwright test tests/probe",

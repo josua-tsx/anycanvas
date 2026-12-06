@@ -5,4 +5,7 @@ dist/
 *.db-shm
 playwright-report/
 test-results/
+.scratch/
+.cursor/
+.logs/
 .DS_Store

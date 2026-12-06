@@ -1,0 +1,48 @@
+# Open Canvas Feature Map (`v1`–`v2.1b`)
+
+One-page living reference of shipped capabilities across releases. For architecture and invariants, see [docs/design.md](design.md).
+
+## Core Canvas & Rendering (`v1`)
+
+- **Multi-board SQLite workspace:** Create, rename, switch, and cascade-delete boards stored locally in SQLite WAL (`~/.open-canvas/canvas.db`) behind the swappable `CanvasStore` interface.
+- **Infinite pan/zoom canvas:** Smooth GPU-accelerated `translate3d` / `scale` camera (`useCamera.ts`), drag-to-reposition with snap guides, auto-stagger placement (`64px` gap), and off-screen iframe virtualization beyond 12 artboards.
+- **Offline sandboxed HTML + Tailwind rendering:** Accepts full HTML documents or `<body>` fragments inside `<iframe sandbox="allow-scripts" srcdoc="...">`, serving local `@tailwindcss/browser`, `lucide` UMD, and bundled open-source fonts from `/vendor/*` with zero external CDN dependencies.
+- **Viewport presets & 2-up Compare:** Switch artboards between Desktop (`1280px`), Tablet (`768px`), and Mobile (`390px`), or compare two artboards side-by-side locked to a shared viewport.
+- **Live WebSocket sync & version history:** Every HTML mutation records an immutable `ArtboardVersion`, broadcasts over `/ws` to open tabs, and supports 1-click revert and runtime error recovery banners.
+
+## Pro Tools, Media & Motion Controls (`v1.1`)
+
+- **Pro canvas tools:** Multi-step Undo/Redo (`⌘Z`/`⇧⌘Z`), Command Palette (`⌘K`), context menus, floating `SelectionActionBar`, Single View modal, Shortcuts modal (`?`), Flow Sections (`S`), Lock/Unlock (`⌘L`), Draw Artboard (`A`), and movable/editable board text notes (`T`).
+- **Animation pause-by-default:** CSS animations pause by default on the canvas and resume via global/per-artboard toggle, `Interact` (`I`) mode, or Single View.
+- **Local binary image uploads:** `POST /api/assets` persists validated PNG/JPEG/WebP/GIF uploads through `AssetStore` with SHA-256 deduplication, served at `/oc-assets/:filename` for opaque-origin iframes.
+
+## Visual Feedback & Direct Tweaks (`v1`)
+
+- **Element-pinned comments:** Click any rendered element in Comment mode to pin feedback with CSS selector + relative `(xPct, yPct)` fallback; filter, navigate, resolve, or delete via the Comments panel.
+- **Live `:root` CSS-variable Tweak Panel:** Adjust detected `:root` tokens live without iframe reload and save to `Artboard.tokensCss` or `Board.tokensCss` in deterministic cascade order.
+- **Inline text editing:** Double-click static text inside an artboard to patch stored `Artboard.html` via `parse5` (with dynamic-node warnings).
+- **Feedback Prompt & Handoff Export:** 1-click **Copy Feedback Prompt** for agents and 1-click `.zip` / MCP `export_handoff` bundle (`DESIGN.md`, `tokens.css`, `<artboard-slug>.html`, `manifest.json`).
+
+## Output Quality Engine (`v2.0`)
+
+- **Multimodal Board References:** Attach images, docs (`.md`, `.txt`, `.css`, `.json`, `.svg`), and `.pdf` files (with text extraction + up to 5 Chromium-rendered preview page PNGs, degrading gracefully if Chromium is unavailable) with role labels (`brand`, `inspiration`, `wireframe`, `spec`, `tokens`).
+- **Design Token Importer:** Parse and merge CSS `:root`, Tailwind v4 `@theme`, and W3C/Figma JSON tokens without executing JS/TS.
+- **Bundled & Custom Brand Fonts:** Serve 3 bundled offline `.woff2` font families plus user-uploaded `.woff2`/`.ttf`/`.otf` fonts injected via `@font-face`.
+- **Advisory Static Anti-Slop Audit & Headless Chromium Vision:** Non-blocking static HTML/CSS audit (`audit_artboard`) plus `screenshot_artboard` returning PNG pixels and computed DOM/WCAG metrics (`static_fallback` when Chromium is unavailable).
+
+## Quality & Auto-Vision Loop (`v2.1a`)
+
+- **Built-in MCP visual-craft instructions:** Delivered automatically on MCP `initialize` over both HTTP `/mcp` and `stdio` bridge.
+- **Auto-vision on artboard writes:** `create_artboard` and `update_artboard` automatically render a headless Chromium PNG + computed DOM audit + critique rubric by default (`includeScreenshot: true`).
+- **Upgraded DOM craft checks & reference comparison:** Gradient-aware WCAG AA contrast checking, content fill ratio and typography scale checks, and the `compare_with_reference` MCP prompt.
+
+## Source-First Design System & Output-Type Blueprints (`v2.1b`)
+
+- **Local codebase design scanner:** Read-only scan (`scan_codebase_design_system`) for exact uppercase `DESIGN.md` / `docs/DESIGN.md`, CSS `:root` / `@theme`, `*tokens.json`, and UI stack deps with dry-run preview and Merge vs. Replace apply.
+- **Extract & Promote workflows:** `extract_design_system` MCP prompt for synthesizing a unified system from references/codebases, and 1-click `set_decided_artboard` to lock and promote an approved exploration.
+- **Output-Type Blueprints:** 4 palette-free structural blueprints (`web-app`, `landing-page`, `mobile-app`, `slides`) replacing the legacy 6 aesthetic skins from `v2.0` `AC-1`.
+
+## MCP Integration & Repo Guardrails
+
+- **MCP Gateway & Onboarding:** Stateless Streamable HTTP `/mcp`, thin `stdio` bridge (`src/mcp/stdio-bridge.ts`), and in-app **Connect Agent** drawer with client configs and `SKILL.md`.
+- **Guardrails & Local Observability:** `@biomejs/biome` lint/format, tracked `.githooks/pre-commit`, directory-scoped test tiers (`test:unit`, `test:integration`, `test:e2e`), `page.evaluate` callback guardrail, route-aware REST JSON/base64 payload caps, `pnpm dev` with `.logs/dev-server.log`, and `/api/health` `startedAt`.

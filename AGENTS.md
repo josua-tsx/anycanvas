@@ -1,11 +1,15 @@
 # Open Canvas Agent Guide
 
 Architecture, FR/NFR specs, and invariants live in [docs/design.md](docs/design.md).
-Run `pnpm check` (`typecheck && build && test:all`) before completing work.
+Living feature map (`v1`–`v2.1b`) lives in [docs/features.md](docs/features.md), and feature specs live in [docs/specs/](docs/specs/).
+Run `pnpm check` (`typecheck && lint && build && test:all`) before completing work.
 
 ## Non-Obvious Invariants
 
 - **Vite `/assets/*` reservation:** `dist/client/assets/*` is reserved for Vite's client bundle. Mount uploaded binary images under `/oc-assets/:filename` (`src/server/assets.ts`), keeping `GET`/`HEAD` exempt from `Origin: null` checks in `src/server/security.ts`.
 - **Camera transform source of truth:** `cameraRef.current` updates only inside `applyCameraToDom` (`src/client/hooks/useCamera.ts`). Assigning `cameraRef.current = camera` in render causes snap-back flicker during mid-gesture React updates.
 - **Playwright E2E tests:** Always run `pnpm build` after editing `src/client/*` because E2E specs serve `dist/client/`. Any `page.request` mutation against `/api/*` requires `headers: { Origin: server.url }`.
+- **MCP `initialize` parity:** `src/mcp/stdio-bridge.ts` handles `initialize` locally so `ServerOptions` / `instructions` changes must update both `src/server/mcp.ts` and `src/mcp/stdio-bridge.ts`.
+- **Post-commit store events:** `SqliteCanvasStore` emits `StoreChangeEvent` notifications strictly post-commit after `withTransaction(...)` so subscribers never observe uncommitted or rolled-back writes.
+- **`node:sqlite` under Vitest:** `node:sqlite` loads via `createRequire(import.meta.url)('node:sqlite')` under Vitest to avoid Vite SSR ESM resolution errors.
 - **Sandboxed shell searches:** Prefer `grep -rn` over `rg` if `rg` is blocked by the sandbox.

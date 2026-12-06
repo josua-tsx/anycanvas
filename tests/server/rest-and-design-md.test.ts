@@ -813,4 +813,19 @@ describe('REST API CRUD, versioning, and linked DESIGN.md reads', () => {
     expect(exact10MbRes.status).toBe(201);
     expect(exact10MbRes.data.asset.bytes).toBe(MAX_BINARY_ASSET_BYTES);
   });
+
+  it('returns stable ISO-8601 startedAt timestamp on GET /api/health (AC-7)', async () => {
+    const first = await api<{ status: string; port: number; startedAt: string }>('/api/health');
+    expect(first.status).toBe(200);
+    expect(first.data.status).toBe('ok');
+    expect(first.data.port).toBe(handle.port);
+    expect(first.data.startedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+    expect(Number.isNaN(Date.parse(first.data.startedAt))).toBe(false);
+
+    await new Promise((resolveDelay) => setTimeout(resolveDelay, 25));
+
+    const second = await api<{ status: string; port: number; startedAt: string }>('/api/health');
+    expect(second.status).toBe(200);
+    expect(second.data.startedAt).toBe(first.data.startedAt);
+  });
 });

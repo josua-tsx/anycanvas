@@ -188,8 +188,10 @@ export function mountApiRoutes(
   assetStore: AssetStore = new LocalDiskAssetStore(assetsDir),
   screenshotRenderer: ScreenshotRenderer = new LocalChromiumRenderer(),
 ): void {
+  const startedAt = new Date().toISOString();
+
   app.get('/api/health', (c) => {
-    return c.json({ status: 'ok', port: getPort() });
+    return c.json({ status: 'ok', port: getPort(), startedAt });
   });
 
   app.post('/api/assets', async (c) => {
