@@ -11,6 +11,7 @@ import {
   ListToolsRequestSchema,
   McpError,
 } from '@modelcontextprotocol/sdk/types.js';
+import { OPEN_CANVAS_MCP_INSTRUCTIONS } from '../shared/mcp-instructions.js';
 import { DEFAULT_PORT } from '../shared/types.js';
 
 const BRIDGE_TIMEOUT_MS = 30_000;
@@ -104,6 +105,7 @@ export async function runStdioBridge(targetUrl = resolveBridgeUrl(process.argv.s
         tools: {},
         prompts: {},
       },
+      instructions: OPEN_CANVAS_MCP_INSTRUCTIONS,
     },
   );
 

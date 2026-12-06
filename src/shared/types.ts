@@ -289,7 +289,9 @@ export type AuditRuleId =
   | 'AI_SLOP_GRADIENT'
   | 'CLICHE_FONT'
   | 'MISSING_TOKENS'
-  | 'CLIPPED_TEXT';
+  | 'CLIPPED_TEXT'
+  | 'VIEWPORT_UNDERFILL'
+  | 'FLAT_TYPOGRAPHY';
 
 export interface AuditIssue {
   ruleId: AuditRuleId;
@@ -309,6 +311,8 @@ export interface DomAuditMetrics {
   }>;
   brokenImages: string[];
   runtimeErrors: string[];
+  contentFillRatio?: number;
+  typographyScaleRatio?: number;
 }
 
 export interface ArtboardAuditReport {
@@ -317,4 +321,11 @@ export interface ArtboardAuditReport {
   issues: AuditIssue[];
   domMetrics?: DomAuditMetrics;
   fallbackReason?: string;
+}
+
+export interface ArtboardCritiquePayload {
+  rubric: string[];
+  nextAction: string;
+  referenceIds: string[];
+  missingDesignSystem: boolean;
 }

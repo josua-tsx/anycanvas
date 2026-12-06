@@ -3,6 +3,7 @@ import { buildOpenCanvasSkillMd } from '../../src/client/lib/agent-snippets.js';
 import { buildFeedbackPrompt, buildSingleCommentPrompt } from '../../src/client/lib/feedback-prompt.js';
 import { EMPTY_HISTORY, pushHistory, type HistoryStack } from '../../src/client/lib/history.js';
 import { computeSnapPosition } from '../../src/client/lib/snap-guides.js';
+import { OPEN_CANVAS_MCP_INSTRUCTIONS } from '../../src/shared/mcp-instructions.js';
 import type { Artboard, ArtboardAuditReport, Board, Comment } from '../../src/shared/types.js';
 
 describe('Canvas snap guides, scoped prompts, and undo stack helpers', () => {
@@ -173,9 +174,21 @@ describe('Canvas snap guides, scoped prompts, and undo stack helpers', () => {
     expect(prompt).toContain('HARDCODED_COLOR');
 
     const skill = buildOpenCanvasSkillMd('http://127.0.0.1:4321/mcp');
+    expect(skill).toContain('4-Step Anti-Slop Loop');
     expect(skill).toContain('list_board_references');
     expect(skill).toContain('apply_design_preset');
     expect(skill).toContain('screenshot_artboard');
     expect(skill).toContain('audit_artboard');
+    expect(skill).toContain('compare_with_reference');
+    expect(skill).toContain('includeScreenshot');
+
+    expect(OPEN_CANVAS_MCP_INSTRUCTIONS.length).toBeGreaterThan(100);
+    expect(OPEN_CANVAS_MCP_INSTRUCTIONS).toContain('get_design_system');
+    expect(OPEN_CANVAS_MCP_INSTRUCTIONS).toContain('get_board_reference');
+    expect(OPEN_CANVAS_MCP_INSTRUCTIONS).toContain('compare_with_reference');
+    expect(OPEN_CANVAS_MCP_INSTRUCTIONS.toLowerCase()).toContain('chat');
+    expect(OPEN_CANVAS_MCP_INSTRUCTIONS.toLowerCase()).toContain('before');
+    // Reference priority over presets in both instructions and SKILL.md (AC-8)
+    expect(skill).toContain(OPEN_CANVAS_MCP_INSTRUCTIONS.trim().split('\n')[0]!);
   });
 });

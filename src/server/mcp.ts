@@ -7,7 +7,14 @@ import type { Hono } from 'hono';
 import { z } from 'zod';
 import { auditArtboardStatic } from '../shared/artboard-audit.js';
 import { DESIGN_PRESETS } from '../shared/design-presets.js';
-import { DEFAULT_HOST, DEFAULT_PORT, StoreError } from '../shared/types.js';
+import { OPEN_CANVAS_MCP_INSTRUCTIONS } from '../shared/mcp-instructions.js';
+import {
+  DEFAULT_HOST,
+  DEFAULT_PORT,
+  StoreError,
+  type Artboard,
+  type BoardReference,
+} from '../shared/types.js';
 import { TokenImportError } from '../shared/token-importer.js';
 import { LocalDiskAssetStore, type AssetStore } from './asset-store.js';
 import { AssetError } from './assets.js';
@@ -16,6 +23,7 @@ import { buildHandoffPayload } from './handoff.js';
 import { PdfError } from './pdf.js';
 import {
   applyPresetToBoard,
+  buildArtboardCritique,
   captureArtboardScreenshot,
   importTokensIntoBoard,
 } from './quality-service.js';
@@ -28,6 +36,8 @@ export interface CanvasMcpDeps {
   screenshotRenderer?: ScreenshotRenderer;
   getBaseUrl?: () => string;
 }
+
+const AUTO_SCREENSHOT_TIMEOUT_MS = 10_000;
 
 const viewportPresetSchema = z.enum(['desktop', 'tablet', 'mobile']);
 
@@ -79,10 +89,89 @@ export function createCanvasMcpServer(storeOrDeps: CanvasStore | CanvasMcpDeps):
   const screenshotRenderer = deps.screenshotRenderer ?? new LocalChromiumRenderer();
   const getBaseUrl = deps.getBaseUrl ?? (() => `http://${DEFAULT_HOST}:${DEFAULT_PORT}`);
 
-  const server = new McpServer({
-    name: 'open-canvas',
-    version: '0.2.0',
-  });
+  const server = new McpServer(
+    {
+      name: 'open-canvas',
+      version: '0.2.0',
+    },
+    {
+      instructions: OPEN_CANVAS_MCP_INSTRUCTIONS,
+    },
+  );
+
+  async function buildArtboardWriteResponse(params: {
+    artboard: Artboard;
+    shouldCapture: boolean;
+    isScreenshotFrame: boolean;
+  }) {
+    const { artboard, shouldCapture, isScreenshotFrame } = params;
+    const [board, references] = await Promise.all([
+      store.getBoard(artboard.boardId),
+      store.listBoardReferences(artboard.boardId),
+    ]);
+
+    let audit = auditArtboardStatic(artboard, board?.tokensCss ?? '');
+    let pngBytes: Uint8Array | undefined;
+
+    if (shouldCapture) {
+      const captured = await captureArtboardScreenshot(
+        store,
+        screenshotRenderer,
+        getBaseUrl,
+        artboard.id,
+        false,
+        AUTO_SCREENSHOT_TIMEOUT_MS,
+      );
+      audit = captured.report;
+      pngBytes = captured.pngBytes;
+    }
+
+    const critique = buildArtboardCritique({
+      board,
+      references,
+      audit,
+      isScreenshotFrame,
+    });
+
+    const content: Array<
+      | { type: 'text'; text: string }
+      | { type: 'image'; data: string; mimeType: string }
+    > = [
+      {
+        type: 'text',
+        text: JSON.stringify({ artboard, audit, critique }),
+      },
+    ];
+    if (pngBytes) {
+      content.push({
+        type: 'image',
+        data: Buffer.from(pngBytes).toString('base64'),
+        mimeType: 'image/png',
+      });
+    }
+    return { content };
+  }
+
+  async function loadReferenceVisualBinary(
+    ref: BoardReference,
+  ): Promise<{ bytes: Uint8Array; mimeType: string } | null> {
+    if (ref.kind === 'image') {
+      if (!ref.assetKey) {
+        return null;
+      }
+      return assetStore.get(ref.assetKey);
+    }
+    if (ref.kind === 'pdf') {
+      for (const key of ref.previewAssetKeys) {
+        const pageBin = await assetStore.get(key);
+        if (pageBin) {
+          return pageBin;
+        }
+      }
+      return null;
+    }
+    return null;
+  }
 
   server.registerTool(
     'list_boards',
@@ -223,7 +312,8 @@ export function createCanvasMcpServer(storeOrDeps: CanvasStore | CanvasMcpDeps):
   server.registerTool(
     'create_artboard',
     {
-      description: 'Create a new artboard on a board with optional coordinates, idempotencyKey, tokensCss, and source.',
+      description:
+        'Create a new artboard on a board and return its audit, critique, and viewport screenshot PNG by default (set includeScreenshot: false to skip render).',
       inputSchema: {
         boardId: z.string().min(1),
         title: z.string().min(1),
@@ -237,14 +327,20 @@ export function createCanvasMcpServer(storeOrDeps: CanvasStore | CanvasMcpDeps):
         viewportPreset: viewportPresetSchema.optional(),
         source: sourceSchema,
         note: z.string().nullable().optional(),
+        includeScreenshot: z.boolean().optional(),
       },
     },
-    async (args) => {
+    async ({ includeScreenshot, ...args }) => {
       try {
         const artboard = await store.createArtboard(args);
-        const board = await store.getBoard(artboard.boardId);
-        const audit = auditArtboardStatic(artboard, board?.tokensCss ?? '');
-        return okResult({ artboard, audit });
+        const isScreenshotFrame = artboard.source?.agent === 'screenshot';
+        const shouldCapture =
+          includeScreenshot !== false && (includeScreenshot === true || !isScreenshotFrame);
+        return await buildArtboardWriteResponse({
+          artboard,
+          shouldCapture,
+          isScreenshotFrame,
+        });
       } catch (err) {
         return errorResult(err);
       }
@@ -254,7 +350,8 @@ export function createCanvasMcpServer(storeOrDeps: CanvasStore | CanvasMcpDeps):
   server.registerTool(
     'update_artboard',
     {
-      description: 'Update an artboard, creating a new immutable ArtboardVersion when HTML changes.',
+      description:
+        'Update an artboard (creating a new immutable ArtboardVersion when HTML changes) and return audit, critique, and viewport screenshot PNG when HTML or tokensCss changes.',
       inputSchema: {
         artboardId: z.string().min(1),
         title: z.string().min(1).optional(),
@@ -265,14 +362,23 @@ export function createCanvasMcpServer(storeOrDeps: CanvasStore | CanvasMcpDeps):
         height: z.number().optional(),
         source: sourceSchema,
         note: z.string().nullable().optional(),
+        includeScreenshot: z.boolean().optional(),
       },
     },
-    async ({ artboardId, ...input }) => {
+    async ({ artboardId, includeScreenshot, ...input }) => {
       try {
+        const visualInputChanged = input.html !== undefined || input.tokensCss !== undefined;
         const artboard = await store.updateArtboard(artboardId, input);
-        const board = await store.getBoard(artboard.boardId);
-        const audit = auditArtboardStatic(artboard, board?.tokensCss ?? '');
-        return okResult({ artboard, audit });
+        const isScreenshotFrame = artboard.source?.agent === 'screenshot';
+        const shouldCapture =
+          visualInputChanged &&
+          includeScreenshot !== false &&
+          (includeScreenshot === true || !isScreenshotFrame);
+        return await buildArtboardWriteResponse({
+          artboard,
+          shouldCapture,
+          isScreenshotFrame,
+        });
       } catch (err) {
         return errorResult(err);
       }
@@ -639,10 +745,10 @@ export function createCanvasMcpServer(storeOrDeps: CanvasStore | CanvasMcpDeps):
         `Variant count: ${parsedVariants} contrasting direction(s) via create_artboard.`,
         '',
         '## Workflow Contract',
-        '1. Inspect attached board references via `get_board_reference` before writing HTML.',
+        '1. Inspect attached board references via `list_board_references` + `get_board_reference` first; derive palette, typography, and layout from references before considering bundled presets.',
         '2. Follow the board DESIGN.md and :root CSS tokens below (no hardcoded hex bypassing tokens, no purple gradients, no Inter/Roboto overrides, no lorem ipsum, include alt text).',
-        '3. Push artboards via `create_artboard`, then run `screenshot_artboard` (or `audit_artboard`) to inspect rendered PNG + DOM/WCAG metrics.',
-        '4. Self-fix every `error` issue via `update_artboard` before finishing.',
+        '3. Push artboards via `create_artboard`, inspect the auto-returned viewport PNG + `audit` + `critique` (and run `compare_with_reference` when visual references are attached or `screenshot_artboard` for full-page captures).',
+        '4. Self-fix every `error` and craft warning via `update_artboard` before finishing.',
         '',
         '## DESIGN.md',
         board.designMd || '(empty — call `list_design_presets` + `apply_design_preset` first)',
@@ -723,6 +829,164 @@ export function createCanvasMcpServer(storeOrDeps: CanvasStore | CanvasMcpDeps):
           },
         ],
       };
+    },
+  );
+
+  server.registerPrompt(
+    'compare_with_reference',
+    {
+      description:
+        'Return a board visual reference image and the rendered artboard PNG side by side with a strict visual-diff critique checklist.',
+      argsSchema: {
+        artboardId: z.string().min(1),
+        referenceId: z.string().optional(),
+      },
+    },
+    async ({ artboardId, referenceId }) => {
+      const artboard = await store.getArtboard(artboardId);
+      if (!artboard) {
+        throw new McpError(ErrorCode.InvalidParams, `Artboard not found: ${artboardId}`);
+      }
+
+      const refs = await store.listBoardReferences(artboard.boardId);
+      let selectedRef: BoardReference | null = null;
+      let selectedBinary: { bytes: Uint8Array; mimeType: string } | null = null;
+
+      if (referenceId !== undefined && referenceId.trim().length > 0) {
+        const targetId = referenceId.trim();
+        const found = refs.find((r) => r.id === targetId);
+        if (!found) {
+          throw new McpError(
+            ErrorCode.InvalidParams,
+            `Reference not found on board ${artboard.boardId}: ${targetId}`,
+          );
+        }
+        if (found.kind === 'doc') {
+          throw new McpError(
+            ErrorCode.InvalidParams,
+            `Reference ${found.id} (${found.filename}) is a text document with no visual preview image`,
+          );
+        }
+        const bin = await loadReferenceVisualBinary(found);
+        if (!bin) {
+          throw new McpError(
+            ErrorCode.InvalidParams,
+            `Visual asset for reference ${found.id} (${found.filename}) is missing on disk`,
+          );
+        }
+        selectedRef = found;
+        selectedBinary = bin;
+      } else {
+        const orderedCandidates = [
+          ...refs.filter((r) => r.kind === 'image' && r.status === 'ready'),
+          ...refs.filter((r) => r.kind === 'image' && r.status !== 'ready'),
+          ...refs.filter((r) => r.kind === 'pdf' && r.previewAssetKeys.length > 0),
+        ];
+        for (const candidate of orderedCandidates) {
+          const bin = await loadReferenceVisualBinary(candidate);
+          if (bin) {
+            selectedRef = candidate;
+            selectedBinary = bin;
+            break;
+          }
+        }
+        if (!selectedRef || !selectedBinary) {
+          throw new McpError(
+            ErrorCode.InvalidParams,
+            `Board ${artboard.boardId} has no readable visual reference (image or PDF preview)`,
+          );
+        }
+      }
+
+      const capture = await captureArtboardScreenshot(
+        store,
+        screenshotRenderer,
+        getBaseUrl,
+        artboard.id,
+        false,
+        AUTO_SCREENSHOT_TIMEOUT_MS,
+      );
+
+      const messages: Array<{
+        role: 'user';
+        content:
+          | { type: 'text'; text: string }
+          | { type: 'image'; data: string; mimeType: string };
+      }> = [
+        {
+          role: 'user',
+          content: {
+            type: 'text',
+            text: [
+              `# Compare Artboard With Reference — ${artboard.title} (${artboard.id})`,
+              `Target Reference: ${selectedRef.filename} [id: ${selectedRef.id}, role: ${selectedRef.role}, kind: ${selectedRef.kind}]`,
+              'Reference image:',
+            ].join('\n'),
+          },
+        },
+        {
+          role: 'user',
+          content: {
+            type: 'image',
+            data: Buffer.from(selectedBinary.bytes).toString('base64'),
+            mimeType: selectedBinary.mimeType,
+          },
+        },
+      ];
+
+      if (capture.pngBytes) {
+        messages.push(
+          {
+            role: 'user',
+            content: {
+              type: 'text',
+              text: `Rendered Artboard (${artboard.width}x${artboard.height}, mode: ${capture.report.mode}, audit score: ${capture.report.score}/100):`,
+            },
+          },
+          {
+            role: 'user',
+            content: {
+              type: 'image',
+              data: Buffer.from(capture.pngBytes).toString('base64'),
+              mimeType: 'image/png',
+            },
+          },
+        );
+      }
+
+      const issueLines =
+        capture.report.issues.length > 0
+          ? capture.report.issues
+              .map(
+                (i) =>
+                  `- [${i.severity.toUpperCase()} ${i.ruleId}] ${i.message} (Hint: ${i.fixHint})`,
+              )
+              .join('\n')
+          : '- None';
+
+      messages.push({
+        role: 'user',
+        content: {
+          type: 'text',
+          text: [
+            '## Visual-Diff Critique Checklist',
+            '- **Palette & Surface Match:** Compare background, card surfaces, borders, and accent polarity against the reference image.',
+            '- **Typography & Scale:** Compare heading-to-body ratio, font weight contrast, and tracking against the reference.',
+            '- **Layout Density & Proportions:** Check alignment, grid rhythm, card padding, and whether any viewport void looks underfilled compared to the reference.',
+            '- **Contrast & Accessibility:** Confirm text contrast on every solid and gradient band.',
+            ...(capture.report.fallbackReason
+              ? [`- **Capture Fallback Note:** ${capture.report.fallbackReason}`]
+              : []),
+            '',
+            `## Current Audit Issues (${capture.report.score}/100, mode: ${capture.report.mode})`,
+            issueLines,
+            '',
+            'Apply targeted visual and token improvements via `update_artboard` until the rendered output matches the reference craft.',
+          ].join('\n'),
+        },
+      });
+
+      return { messages };
     },
   );
 

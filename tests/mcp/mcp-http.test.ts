@@ -4,12 +4,15 @@ import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { LocalDiskAssetStore, type AssetStore } from '../../src/server/asset-store.js';
 import type { ScreenshotRenderer } from '../../src/server/screenshot-renderer.js';
 import { startCanvasServer, type CanvasServerHandle } from '../../src/server/server.js';
+import { OPEN_CANVAS_MCP_INSTRUCTIONS } from '../../src/shared/mcp-instructions.js';
 import {
   MAX_ARTBOARD_HTML_BYTES,
   type Artboard,
   type ArtboardAuditReport,
+  type ArtboardCritiquePayload,
   type ArtboardVersion,
   type Board,
   type BoardReference,
@@ -265,7 +268,7 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
     const delPayload = parseToolJson<{ deleted: boolean; artboardId: string }>(delRes);
     expect(delPayload).toEqual({ deleted: true, artboardId: art2.id });
     expect(await handle.store.getArtboard(art2.id)).toBeNull();
-  });
+  }, 30_000);
 
   it('rejects invalid MCP arguments, unknown IDs, invalid viewports, and >512KB HTML without corrupting state (FR-15)', async () => {
     const boardRes = await client.callTool({
@@ -345,7 +348,7 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
     expect(current?.html).toBe('<div>Original</div>');
     expect(await handle.store.listArtboards(board.id)).toHaveLength(1);
     expect(await handle.store.listArtboardVersions(artboard.id)).toHaveLength(1);
-  });
+  }, 30_000);
 
   it('recovers stateless /mcp calls seamlessly across a real server restart (NFR-Durable)', async () => {
     const createdBoard = parseToolJson<{ board: Board }>(
@@ -402,7 +405,7 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
       versions: Array<Omit<ArtboardVersion, 'html'>>;
     }>(getRes);
     expect(details.versions).toHaveLength(2);
-  });
+  }, 30_000);
 
   it('returns 405 Allow: POST on GET and DELETE /mcp for stateless Streamable HTTP compliance', async () => {
     const getRes = await fetch(`${handle.url}/mcp`, {
@@ -582,7 +585,15 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
       name: 'update_artboard',
       arguments: {
         artboardId: sloppyPayload.artboard.id,
-        html: '<main style="background:var(--surface-canvas);color:var(--ink-primary)"><h1>Swiss Ledger</h1></main>',
+        html: `
+          <main style="background:var(--surface-canvas);color:var(--ink-primary);font-family:var(--font-sans);padding:32px;display:flex;flex-direction:column;gap:120px;">
+            <h1 style="margin:0;font-size:36px;">Swiss Ledger</h1>
+            <h2 style="margin:0;font-size:22px;">Quarterly Cashflow</h2>
+            <p style="margin:0;font-size:14px;">Operating revenue grew 24% year over year.</p>
+            <p style="margin:0;font-size:14px;">Customer retention held steady across enterprise tiers.</p>
+            <p style="margin:0;font-size:14px;">All disbursements reconciled on schedule.</p>
+          </main>
+        `,
       },
     });
     const cleanPayload = parseToolJson<{ audit: ArtboardAuditReport }>(cleanRes);
@@ -662,4 +673,468 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
       rmSync(subDir, { recursive: true, force: true });
     }
   });
+
+  it('sends visual-craft instructions on initialize and returns auto-vision PNG + audit + critique on HTML/token writes (AC-1, AC-2)', async () => {
+    expect(client.getInstructions()).toBe(OPEN_CANVAS_MCP_INSTRUCTIONS);
+
+    const { board } = parseToolJson<{ board: Board }>(
+      await client.callTool({
+        name: 'create_board',
+        arguments: {
+          name: 'Auto Vision Board',
+          designMd: '# Vision System',
+          tokensCss: ':root { --bg: #ffffff; --ink: #111827; --font-sans: "Plus Jakarta Sans", sans-serif; }',
+        },
+      }),
+    );
+
+    const html = `
+      <main style="background:var(--bg);color:var(--ink);font-family:var(--font-sans);padding:32px;display:flex;flex-direction:column;gap:120px;">
+        <h1 style="margin:0;font-size:36px;">Auto Vision Hero</h1>
+        <h2 style="margin:0;font-size:22px;">System Hierarchy</h2>
+        <p style="margin:0;font-size:14px;">Primary ledger summary and quarterly snapshot.</p>
+        <p style="margin:0;font-size:14px;">Secondary detail row with tokenized ink.</p>
+        <p style="margin:0;font-size:14px;">Footer status indicator.</p>
+      </main>
+    `;
+
+    // Omitting includeScreenshot defaults to auto-capturing viewport PNG + audit + critique
+    const createdRes = await client.callTool({
+      name: 'create_artboard',
+      arguments: {
+        boardId: board.id,
+        title: 'Auto Vision Screen',
+        html,
+        idempotencyKey: 'auto-vision-1',
+      },
+    });
+    expect(createdRes.isError).not.toBe(true);
+    const createdBlocks = createdRes.content as Array<{
+      type: string;
+      text?: string;
+      data?: string;
+      mimeType?: string;
+    }>;
+    const createdPayload = JSON.parse(createdBlocks.find((b) => b.type === 'text')!.text!) as {
+      artboard: Artboard;
+      audit: ArtboardAuditReport;
+      critique: ArtboardCritiquePayload;
+    };
+    expect(createdPayload.audit.mode).toBe('chromium');
+    expect(createdPayload.critique.missingDesignSystem).toBe(false);
+    expect(createdPayload.critique.rubric.length).toBeGreaterThan(0);
+    expect(createdPayload.critique.nextAction.length).toBeGreaterThan(0);
+    const createdImage = createdBlocks.find((b) => b.type === 'image');
+    expect(createdImage?.mimeType).toBe('image/png');
+    const createdPng = Buffer.from(createdImage!.data!, 'base64');
+    expect(Array.from(createdPng.subarray(0, 4))).toEqual([0x89, 0x50, 0x4e, 0x47]);
+
+    // Idempotent retry reuses existing artboard without duplicating version and still returns screenshot
+    const retryRes = await client.callTool({
+      name: 'create_artboard',
+      arguments: {
+        boardId: board.id,
+        title: 'Auto Vision Screen Retry',
+        html: '<div>Ignored</div>',
+        idempotencyKey: 'auto-vision-1',
+      },
+    });
+    const retryBlocks = retryRes.content as Array<{ type: string; text?: string }>;
+    const retryPayload = JSON.parse(retryBlocks.find((b) => b.type === 'text')!.text!) as {
+      artboard: Artboard;
+      audit: ArtboardAuditReport;
+    };
+    expect(retryPayload.artboard.id).toBe(createdPayload.artboard.id);
+    expect(retryBlocks.some((b) => b.type === 'image')).toBe(true);
+    expect(await handle.store.listArtboardVersions(createdPayload.artboard.id)).toHaveLength(1);
+
+    // update_artboard modifying tokensCss (with explicit includeScreenshot: true) captures PNG
+    const updatedRes = await client.callTool({
+      name: 'update_artboard',
+      arguments: {
+        artboardId: createdPayload.artboard.id,
+        tokensCss: ':root { --ink: #0f172a; }',
+        includeScreenshot: true,
+      },
+    });
+    const updatedBlocks = updatedRes.content as Array<{
+      type: string;
+      text?: string;
+      data?: string;
+      mimeType?: string;
+    }>;
+    const updatedPayload = JSON.parse(updatedBlocks.find((b) => b.type === 'text')!.text!) as {
+      audit: ArtboardAuditReport;
+      critique: ArtboardCritiquePayload;
+    };
+    expect(updatedPayload.audit.mode).toBe('chromium');
+    expect(updatedPayload.critique.nextAction.length).toBeGreaterThan(0);
+    const updatedImg = updatedBlocks.find((b) => b.type === 'image');
+    expect(updatedImg?.mimeType).toBe('image/png');
+    expect(Array.from(Buffer.from(updatedImg!.data!, 'base64').subarray(0, 4))).toEqual([
+      0x89, 0x50, 0x4e, 0x47,
+    ]);
+  }, 30_000);
+
+  it('skips Chromium capture on includeScreenshot:false, screenshot frames, and metadata-only updates (AC-3)', async () => {
+    let captureCount = 0;
+    const spyRenderer: ScreenshotRenderer = {
+      isAvailable: async () => true,
+      captureHtml: async () => {
+        captureCount += 1;
+        return { mode: 'static_fallback', fallbackReason: 'unexpected' };
+      },
+      renderPdfPages: async () => [],
+      close: async () => {},
+    };
+    const subDir = mkdtempSync(join(tmpdir(), 'oc-mcp-spy-'));
+    const spyServer = await startCanvasServer({
+      port: 0,
+      dbPath: join(subDir, 'canvas.db'),
+      assetsDir: join(subDir, 'assets'),
+      screenshotRenderer: spyRenderer,
+    });
+    const c = new Client({ name: 'spy-client', version: '1.0.0' });
+    await c.connect(
+      new StreamableHTTPClientTransport(new URL(`${spyServer.url}/mcp`), {
+        requestInit: { headers: { Connection: 'close' } },
+      }),
+    );
+
+    try {
+      const { board } = parseToolJson<{ board: Board }>(
+        await c.callTool({ name: 'create_board', arguments: { name: 'Spy Board' } }),
+      );
+
+      // 1. create_artboard with includeScreenshot: false
+      const optOutCreate = await c.callTool({
+        name: 'create_artboard',
+        arguments: {
+          boardId: board.id,
+          title: 'Opt Out',
+          html: '<main><h1>Draft</h1></main>',
+          includeScreenshot: false,
+        },
+      });
+      const optOutBlocks = optOutCreate.content as Array<{ type: string; text?: string }>;
+      expect(optOutBlocks.some((b) => b.type === 'image')).toBe(false);
+      const optOutPayload = JSON.parse(optOutBlocks[0]!.text!) as {
+        artboard: Artboard;
+        audit: ArtboardAuditReport;
+        critique: ArtboardCritiquePayload;
+      };
+      expect(optOutPayload.audit.mode).toBe('static');
+      expect(optOutPayload.critique).toBeDefined();
+
+      // 2. Pasted screenshot frame omitting includeScreenshot skips Chromium & returns issues: []
+      const shotFrameCreate = await c.callTool({
+        name: 'create_artboard',
+        arguments: {
+          boardId: board.id,
+          title: 'Pasted Screenshot',
+          html: '<img src="/oc-assets/pasted.png" />',
+          source: { agent: 'screenshot' },
+        },
+      });
+      const shotFrameBlocks = shotFrameCreate.content as Array<{ type: string; text?: string }>;
+      expect(shotFrameBlocks.some((b) => b.type === 'image')).toBe(false);
+      const shotFramePayload = JSON.parse(shotFrameBlocks[0]!.text!) as {
+        audit: ArtboardAuditReport;
+      };
+      expect(shotFramePayload.audit.mode).toBe('static');
+      expect(shotFramePayload.audit.issues).toEqual([]);
+
+      // 3. update_artboard with includeScreenshot: false
+      const optOutUpdate = await c.callTool({
+        name: 'update_artboard',
+        arguments: {
+          artboardId: optOutPayload.artboard.id,
+          html: '<main><h1>Draft v2</h1></main>',
+          includeScreenshot: false,
+        },
+      });
+      expect((optOutUpdate.content as Array<{ type: string }>).some((b) => b.type === 'image')).toBe(
+        false,
+      );
+      expect(parseToolJson<{ audit: ArtboardAuditReport }>(optOutUpdate).audit.mode).toBe('static');
+
+      // 4. Metadata-only update_artboard (title/width/height/viewportPreset)
+      const metaUpdate = await c.callTool({
+        name: 'update_artboard',
+        arguments: {
+          artboardId: optOutPayload.artboard.id,
+          title: 'Renamed Draft',
+          viewportPreset: 'tablet',
+          width: 768,
+          height: 900,
+        },
+      });
+      expect((metaUpdate.content as Array<{ type: string }>).some((b) => b.type === 'image')).toBe(
+        false,
+      );
+      expect(parseToolJson<{ audit: ArtboardAuditReport }>(metaUpdate).audit.mode).toBe('static');
+
+      expect(captureCount).toBe(0);
+    } finally {
+      await c.close();
+      await spyServer.close();
+      rmSync(subDir, { recursive: true, force: true });
+    }
+  });
+
+  it('persists writes and returns static_fallback cleanly when Chromium fails or throws on create/update (AC-4)', async () => {
+    const throwingRenderer: ScreenshotRenderer = {
+      isAvailable: async () => false,
+      captureHtml: async () => {
+        throw new Error('Chromium process crashed');
+      },
+      renderPdfPages: async () => [],
+      close: async () => {},
+    };
+    const subDir = mkdtempSync(join(tmpdir(), 'oc-mcp-throw-'));
+    const failServer = await startCanvasServer({
+      port: 0,
+      dbPath: join(subDir, 'canvas.db'),
+      assetsDir: join(subDir, 'assets'),
+      screenshotRenderer: throwingRenderer,
+    });
+    const c = new Client({ name: 'throw-client', version: '1.0.0' });
+    await c.connect(
+      new StreamableHTTPClientTransport(new URL(`${failServer.url}/mcp`), {
+        requestInit: { headers: { Connection: 'close' } },
+      }),
+    );
+
+    try {
+      const { board } = parseToolJson<{ board: Board }>(
+        await c.callTool({ name: 'create_board', arguments: { name: 'Fail Board' } }),
+      );
+
+      const createRes = await c.callTool({
+        name: 'create_artboard',
+        arguments: {
+          boardId: board.id,
+          title: 'Resilient Create',
+          html: '<main><p>Lorem ipsum</p></main>',
+        },
+      });
+      expect(createRes.isError).not.toBe(true);
+      const createBlocks = createRes.content as Array<{ type: string; text?: string }>;
+      expect(createBlocks.some((b) => b.type === 'image')).toBe(false);
+      const created = JSON.parse(createBlocks[0]!.text!) as {
+        artboard: Artboard;
+        audit: ArtboardAuditReport;
+        critique: ArtboardCritiquePayload;
+      };
+      expect(created.audit.mode).toBe('static_fallback');
+      expect(created.audit.fallbackReason).toContain('Chromium process crashed');
+      expect(created.audit.issues.some((i) => i.ruleId === 'LOREM_IPSUM')).toBe(true);
+      expect(await failServer.store.getArtboard(created.artboard.id)).not.toBeNull();
+
+      const updateRes = await c.callTool({
+        name: 'update_artboard',
+        arguments: {
+          artboardId: created.artboard.id,
+          html: '<main><h1>Fixed Copy</h1></main>',
+        },
+      });
+      expect(updateRes.isError).not.toBe(true);
+      const updateBlocks = updateRes.content as Array<{ type: string; text?: string }>;
+      expect(updateBlocks.some((b) => b.type === 'image')).toBe(false);
+      const updated = JSON.parse(updateBlocks[0]!.text!) as {
+        artboard: Artboard;
+        audit: ArtboardAuditReport;
+      };
+      expect(updated.audit.mode).toBe('static_fallback');
+      expect(updated.audit.fallbackReason).toContain('Chromium process crashed');
+      expect((await failServer.store.getArtboard(created.artboard.id))?.html).toBe(
+        '<main><h1>Fixed Copy</h1></main>',
+      );
+    } finally {
+      await c.close();
+      await failServer.close();
+      rmSync(subDir, { recursive: true, force: true });
+    }
+  });
+
+  it('supports compare_with_reference prompt with image/PDF refs and rejects invalid or unreadable inputs (AC-7)', async () => {
+    const promptsList = await client.listPrompts();
+    expect(promptsList.prompts.map((p) => p.name)).toContain('compare_with_reference');
+
+    const { board } = parseToolJson<{ board: Board }>(
+      await client.callTool({ name: 'create_board', arguments: { name: 'Compare Board' } }),
+    );
+    const { board: otherBoard } = parseToolJson<{ board: Board }>(
+      await client.callTool({ name: 'create_board', arguments: { name: 'Other Board' } }),
+    );
+
+    const { artboard } = parseToolJson<{ artboard: Artboard }>(
+      await client.callTool({
+        name: 'create_artboard',
+        arguments: {
+          boardId: board.id,
+          title: 'Candidate',
+          html: '<main><h1>Candidate Screen</h1></main>',
+          includeScreenshot: false,
+        },
+      }),
+    );
+
+    // Zero visual references -> InvalidParams
+    await expect(
+      client.getPrompt({
+        name: 'compare_with_reference',
+        arguments: { artboardId: artboard.id },
+      }),
+    ).rejects.toThrow();
+
+    // Attach a doc-only reference -> still zero visual references & explicit non-visual ref rejected
+    const docRes = await fetch(`${handle.url}/api/boards/${board.id}/references`, {
+      method: 'POST',
+      headers: { Origin: handle.url, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ filename: 'notes.md', role: 'spec', text: '# Notes' }),
+    });
+    const docRef = ((await docRes.json()) as { reference: BoardReference }).reference;
+    expect(docRef.id).toBeTruthy();
+    await expect(
+      client.getPrompt({
+        name: 'compare_with_reference',
+        arguments: { artboardId: artboard.id, referenceId: docRef.id },
+      }),
+    ).rejects.toThrow();
+    await expect(
+      client.getPrompt({
+        name: 'compare_with_reference',
+        arguments: { artboardId: artboard.id },
+      }),
+    ).rejects.toThrow();
+
+    // Attach an image reference on another board -> cross-board referenceId rejected
+    const tinyPng =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    const otherImgRes = await fetch(`${handle.url}/api/boards/${otherBoard.id}/references`, {
+      method: 'POST',
+      headers: { Origin: handle.url, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ filename: 'other.png', role: 'inspiration', dataUrl: tinyPng }),
+    });
+    const otherImgRef = ((await otherImgRes.json()) as { reference: BoardReference }).reference;
+    expect(otherImgRef.id).toBeTruthy();
+    await expect(
+      client.getPrompt({
+        name: 'compare_with_reference',
+        arguments: { artboardId: artboard.id, referenceId: otherImgRef.id },
+      }),
+    ).rejects.toThrow();
+
+    // Attach valid image reference on target board -> returns reference image + artboard PNG + checklist
+    const imgRes = await fetch(`${handle.url}/api/boards/${board.id}/references`, {
+      method: 'POST',
+      headers: { Origin: handle.url, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ filename: 'hero-ref.png', role: 'inspiration', dataUrl: tinyPng }),
+    });
+    const imgRef = ((await imgRes.json()) as { reference: BoardReference }).reference;
+    expect(imgRef.id).toBeTruthy();
+
+    const cmpExplicit = await client.getPrompt({
+      name: 'compare_with_reference',
+      arguments: { artboardId: artboard.id, referenceId: imgRef.id },
+    });
+    const explicitImages = cmpExplicit.messages.filter((m) => m.content.type === 'image');
+    expect(explicitImages).toHaveLength(2);
+    expect(JSON.stringify(cmpExplicit.messages)).toContain('hero-ref.png');
+
+    // Omitting referenceId picks first readable visual reference
+    const cmpAuto = await client.getPrompt({
+      name: 'compare_with_reference',
+      arguments: { artboardId: artboard.id },
+    });
+    expect(cmpAuto.messages.filter((m) => m.content.type === 'image')).toHaveLength(2);
+
+    // Unknown artboardId rejected
+    await expect(
+      client.getPrompt({
+        name: 'compare_with_reference',
+        arguments: { artboardId: 'missing-artboard' },
+      }),
+    ).rejects.toThrow();
+
+    // Missing blob on disk: explicit referenceId rejects, omitted skips to next readable PDF preview
+    const subDir = mkdtempSync(join(tmpdir(), 'oc-mcp-blob-'));
+    const diskAssets = new LocalDiskAssetStore(join(subDir, 'assets'));
+    let dropMissingKey = '';
+    const flakyAssetStore: AssetStore = {
+      put: (bytes, mime, ext) => diskAssets.put(bytes, mime, ext),
+      get: async (key) => (key === dropMissingKey ? null : diskAssets.get(key)),
+      getUrl: (key) => diskAssets.getUrl(key),
+    };
+    const subServer = await startCanvasServer({
+      port: 0,
+      dbPath: join(subDir, 'canvas.db'),
+      assetStore: flakyAssetStore,
+    });
+    const subClient = new Client({ name: 'blob-client', version: '1.0.0' });
+    await subClient.connect(
+      new StreamableHTTPClientTransport(new URL(`${subServer.url}/mcp`), {
+        requestInit: { headers: { Connection: 'close' } },
+      }),
+    );
+
+    try {
+      const { board: b2 } = parseToolJson<{ board: Board }>(
+        await subClient.callTool({ name: 'create_board', arguments: { name: 'Blob Board' } }),
+      );
+      const { artboard: a2 } = parseToolJson<{ artboard: Artboard }>(
+        await subClient.callTool({
+          name: 'create_artboard',
+          arguments: {
+            boardId: b2.id,
+            title: 'Screen',
+            html: '<main><h1>Check</h1></main>',
+            includeScreenshot: false,
+          },
+        }),
+      );
+      const r1 = (
+        (await (
+          await fetch(`${subServer.url}/api/boards/${b2.id}/references`, {
+            method: 'POST',
+            headers: { Origin: subServer.url, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ filename: 'missing.png', role: 'brand', dataUrl: tinyPng }),
+          })
+        ).json()) as { reference: BoardReference }
+      ).reference;
+      expect(r1.assetKey).toBeTruthy();
+      const minPdf =
+        '%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [4 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n4 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>\nendobj\n5 0 obj\n<< /Length 42 >>\nstream\nBT /F1 18 Tf 72 700 Td (PDF Preview) Tj ET\nendstream\nendobj\ntrailer\n<< /Size 6 /Root 1 0 R >>\n%%EOF';
+      await fetch(`${subServer.url}/api/boards/${b2.id}/references`, {
+        method: 'POST',
+        headers: { Origin: subServer.url, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          filename: 'backup.pdf',
+          role: 'brand',
+          dataUrl: `data:application/pdf;base64,${Buffer.from(minPdf, 'latin1').toString('base64')}`,
+        }),
+      });
+
+      dropMissingKey = r1.assetKey!;
+      await expect(
+        subClient.getPrompt({
+          name: 'compare_with_reference',
+          arguments: { artboardId: a2.id, referenceId: r1.id },
+        }),
+      ).rejects.toThrow();
+
+      // Omitting referenceId skips r1 and falls back to backup.pdf page preview
+      const fallbackCmp = await subClient.getPrompt({
+        name: 'compare_with_reference',
+        arguments: { artboardId: a2.id },
+      });
+      expect(fallbackCmp.messages.filter((m) => m.content.type === 'image')).toHaveLength(2);
+      expect(JSON.stringify(fallbackCmp.messages)).toContain('backup.pdf');
+    } finally {
+      await subClient.close();
+      await subServer.close();
+      rmSync(subDir, { recursive: true, force: true });
+    }
+  }, 30_000);
 });

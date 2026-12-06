@@ -7,6 +7,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { resolveBridgeUrl } from '../../src/mcp/stdio-bridge.js';
 import { startCanvasServer, type CanvasServerHandle } from '../../src/server/server.js';
+import { OPEN_CANVAS_MCP_INSTRUCTIONS } from '../../src/shared/mcp-instructions.js';
 import type { Artboard, Board, HandoffPayload } from '../../src/shared/types.js';
 
 function parseToolJson<T>(result: Awaited<ReturnType<Client['callTool']>>): T {
@@ -86,6 +87,8 @@ describe('Thin stdio MCP bridge (FR-14)', () => {
     await client.connect(transport);
 
     try {
+      expect(client.getInstructions()).toBe(OPEN_CANVAS_MCP_INSTRUCTIONS);
+
       const tools = await client.listTools();
       expect(tools.tools.map((t) => t.name)).toContain('export_handoff');
 
@@ -149,7 +152,7 @@ describe('Thin stdio MCP bridge (FR-14)', () => {
       // Prompts forwarding & upstream McpError preservation over stdio (AC-11)
       const prompts = await client.listPrompts();
       expect(prompts.prompts.map((p) => p.name)).toEqual(
-        expect.arrayContaining(['design_brief', 'critique_artboard']),
+        expect.arrayContaining(['design_brief', 'critique_artboard', 'compare_with_reference']),
       );
 
       const brief = await client.getPrompt({

@@ -36,6 +36,322 @@ const IDLE_CLOSE_MS = 60_000;
 const MAX_CONCURRENCY = 2;
 const FONT_GRACE_WINDOW_MS = 2_000;
 
+// Executed in Playwright's browser context as raw JS strings so bundlers/runners with esbuild keepNames (e.g. tsx)
+// never inject `__name(...)` helpers into serialized page.evaluate callbacks.
+const FONT_SETTLE_SCRIPT = `(async () => {
+  try {
+    if (document.fonts && document.fonts.ready) {
+      await Promise.race([
+        document.fonts.ready,
+        new Promise((resolve) => setTimeout(resolve, 1000)),
+      ]);
+    }
+  } catch {
+    // Ignore font readiness failures
+  }
+  await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 120)));
+})()`;
+
+const DOM_AUDIT_SCRIPT = `(() => {
+  const horizontalOverflowPx = Math.max(
+    0,
+    Math.round(document.documentElement.scrollWidth - window.innerWidth),
+  );
+
+  const brokenImages = [];
+  for (const img of Array.from(document.querySelectorAll('img'))) {
+    const src = img.getAttribute('src') || '';
+    if (img.complete && img.naturalWidth === 0 && src) {
+      brokenImages.push(src);
+    }
+  }
+
+  function describe(el) {
+    if (el.id) return '#' + el.id;
+    const cls = (el.getAttribute('class') || '').trim().split(/\\s+/)[0];
+    return cls ? el.tagName.toLowerCase() + '.' + cls : el.tagName.toLowerCase();
+  }
+
+  function parseRgba(color) {
+    const commaMatch = /rgba?\\(\\s*([\\d.]+)\\s*,\\s*([\\d.]+)\\s*,\\s*([\\d.]+)(?:\\s*,\\s*([\\d.]+))?\\s*\\)/i.exec(color);
+    if (commaMatch) {
+      return [
+        Number(commaMatch[1]),
+        Number(commaMatch[2]),
+        Number(commaMatch[3]),
+        commaMatch[4] !== undefined ? Number(commaMatch[4]) : 1,
+      ];
+    }
+    const spaceMatch = /rgba?\\(\\s*([\\d.]+)\\s+([\\d.]+)\\s+([\\d.]+)(?:\\s*\\/\\s*([\\d.]+%?))?\\s*\\)/i.exec(color);
+    if (spaceMatch) {
+      let alpha = 1;
+      if (spaceMatch[4] !== undefined) {
+        alpha = spaceMatch[4].endsWith('%')
+          ? Number(spaceMatch[4].slice(0, -1)) / 100
+          : Number(spaceMatch[4]);
+      }
+      return [Number(spaceMatch[1]), Number(spaceMatch[2]), Number(spaceMatch[3]), alpha];
+    }
+    return null;
+  }
+
+  function parseHexColor(hex) {
+    const clean = hex.replace('#', '').trim();
+    if (clean.length === 3 || clean.length === 4) {
+      const r = parseInt(clean[0] + clean[0], 16);
+      const g = parseInt(clean[1] + clean[1], 16);
+      const b = parseInt(clean[2] + clean[2], 16);
+      const a = clean.length === 4 ? parseInt(clean[3] + clean[3], 16) / 255 : 1;
+      if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b) || Number.isNaN(a)) return null;
+      return [r, g, b, a];
+    }
+    if (clean.length === 6 || clean.length === 8) {
+      const r = parseInt(clean.slice(0, 2), 16);
+      const g = parseInt(clean.slice(2, 4), 16);
+      const b = parseInt(clean.slice(4, 6), 16);
+      const a = clean.length === 8 ? parseInt(clean.slice(6, 8), 16) / 255 : 1;
+      if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b) || Number.isNaN(a)) return null;
+      return [r, g, b, a];
+    }
+    return null;
+  }
+
+  function extractLinearGradientLayers(bgImage) {
+    if (!bgImage || bgImage === 'none' || !/linear-gradient\\s*\\(/i.test(bgImage)) {
+      return [];
+    }
+    const layers = [];
+    const re = /linear-gradient\\s*\\(/gi;
+    let match;
+    while ((match = re.exec(bgImage)) !== null) {
+      let depth = 1;
+      let idx = match.index + match[0].length;
+      const start = idx;
+      while (idx < bgImage.length && depth > 0) {
+        const ch = bgImage[idx];
+        if (ch === '(') depth += 1;
+        else if (ch === ')') depth -= 1;
+        idx += 1;
+      }
+      if (depth !== 0) continue;
+      const body = bgImage.slice(start, idx - 1);
+      const stops = [];
+      const tokenRe = /rgba?\\([^)]+\\)|#[0-9a-fA-F]{3,8}\\b/gi;
+      let tok;
+      while ((tok = tokenRe.exec(body)) !== null) {
+        const parsed = tok[0][0] === '#' ? parseHexColor(tok[0]) : parseRgba(tok[0]);
+        if (parsed) {
+          stops.push(parsed);
+        }
+      }
+      if (stops.length > 0) {
+        layers.push(stops);
+      }
+      re.lastIndex = idx;
+    }
+    return layers;
+  }
+
+  function blendOver(fg, bg) {
+    const a = fg[3];
+    return [
+      fg[0] * a + bg[0] * (1 - a),
+      fg[1] * a + bg[1] * (1 - a),
+      fg[2] * a + bg[2] * (1 - a),
+    ];
+  }
+
+  function dedupeCandidates(list) {
+    const out = [];
+    const seen = new Set();
+    for (const rgb of list) {
+      const key = Math.round(rgb[0]) + ',' + Math.round(rgb[1]) + ',' + Math.round(rgb[2]);
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push(rgb);
+        if (out.length >= 16) break;
+      }
+    }
+    return out;
+  }
+
+  function resolveBackgroundCandidates(el) {
+    const chain = [];
+    let cur = el;
+    while (cur) {
+      chain.unshift(cur);
+      cur = cur.parentElement;
+    }
+    let candidates = [[255, 255, 255]];
+    for (const node of chain) {
+      const cs = getComputedStyle(node);
+      const bg = parseRgba(cs.backgroundColor);
+      if (bg && bg[3] > 0) {
+        candidates = dedupeCandidates(candidates.map((base) => blendOver(bg, base)));
+      }
+      const layers = extractLinearGradientLayers(cs.backgroundImage);
+      if (layers.length > 0) {
+        for (let i = layers.length - 1; i >= 0; i -= 1) {
+          const next = [];
+          for (const base of candidates) {
+            for (const stop of layers[i]) {
+              next.push(blendOver(stop, base));
+            }
+          }
+          if (next.length > 0) {
+            candidates = dedupeCandidates(next);
+          }
+        }
+      }
+    }
+    return candidates;
+  }
+
+  function luminance(rgb) {
+    const toLin = (c) => {
+      const s = c / 255;
+      return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * toLin(rgb[0]) + 0.7152 * toLin(rgb[1]) + 0.0722 * toLin(rgb[2]);
+  }
+
+  function contrast(fg, bg) {
+    const l1 = luminance(fg);
+    const l2 = luminance(bg);
+    return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+  }
+
+  const clippedSelectors = [];
+  const lowContrastSelectors = [];
+  const seenClipped = new Set();
+  const seenContrast = new Set();
+  const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'META', 'LINK', 'TITLE']);
+  const LEAF_MEDIA_TAGS = new Set(['IMG', 'SVG', 'CANVAS', 'VIDEO', 'INPUT', 'BUTTON', 'HR']);
+  const visibleFontSizes = [];
+  let maxVisibleBottom = 0;
+
+  const allElements = Array.from(document.body ? document.body.querySelectorAll('*') : []);
+  for (const el of allElements) {
+    if (SKIP_TAGS.has(el.tagName)) {
+      continue;
+    }
+    const style = getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) {
+      continue;
+    }
+    const sel = describe(el);
+    const elRect = el.getBoundingClientRect();
+
+    if (LEAF_MEDIA_TAGS.has(el.tagName) && elRect.width > 0 && elRect.height > 0) {
+      if (elRect.bottom > maxVisibleBottom) {
+        maxVisibleBottom = elRect.bottom;
+      }
+    }
+
+    const directTextNodes = Array.from(el.childNodes).filter(
+      (n) => n.nodeType === 3 && (n.textContent || '').trim().length > 0,
+    );
+    const hasDirectText = directTextNodes.length > 0;
+    if (!hasDirectText) {
+      continue;
+    }
+
+    if (elRect.width > 0 && elRect.height > 0) {
+      let measuredTextBottom = 0;
+      for (const textNode of directTextNodes) {
+        try {
+          const range = document.createRange();
+          range.selectNodeContents(textNode);
+          const tRect = range.getBoundingClientRect();
+          if (tRect.width > 0 && tRect.height > 0 && tRect.bottom > measuredTextBottom) {
+            measuredTextBottom = tRect.bottom;
+          }
+        } catch {
+          // Ignore range measurement errors
+        }
+      }
+      if (measuredTextBottom > maxVisibleBottom) {
+        maxVisibleBottom = measuredTextBottom;
+      } else if (measuredTextBottom === 0 && elRect.bottom > maxVisibleBottom) {
+        maxVisibleBottom = elRect.bottom;
+      }
+    }
+
+    if (
+      (style.overflowX === 'hidden' || style.overflowX === 'clip') &&
+      el.clientWidth > 0 &&
+      el.scrollWidth > el.clientWidth + 2 &&
+      !seenClipped.has(sel)
+    ) {
+      seenClipped.add(sel);
+      clippedSelectors.push(sel);
+    }
+
+    const fontSize = parseFloat(style.fontSize) || 16;
+    if (elRect.width > 0 && elRect.height > 0 && fontSize > 0) {
+      visibleFontSizes.push(fontSize);
+    }
+
+    const fgParsed = parseRgba(style.color);
+    if (fgParsed && fgParsed[3] > 0.05) {
+      const bgCandidates = resolveBackgroundCandidates(el);
+      let minRatio = Infinity;
+      for (const bgRgb of bgCandidates) {
+        const fgRgb = blendOver(fgParsed, bgRgb);
+        const r = contrast(fgRgb, bgRgb);
+        if (r < minRatio) {
+          minRatio = r;
+        }
+      }
+      const ratio = minRatio === Infinity ? 21 : minRatio;
+      const fontWeight = parseInt(style.fontWeight, 10) || 400;
+      const isLarge = fontSize >= 24 || (fontSize >= 18.66 && fontWeight >= 700);
+      const required = isLarge ? 3.0 : 4.5;
+      if (ratio < required && !seenContrast.has(sel) && lowContrastSelectors.length < 25) {
+        seenContrast.add(sel);
+        lowContrastSelectors.push({
+          selector: sel,
+          ratio: Math.round(ratio * 100) / 100,
+          required,
+        });
+      }
+    }
+  }
+
+  const docHeight = Math.max(
+    document.documentElement.scrollHeight,
+    document.body ? document.body.scrollHeight : 0,
+  );
+
+  const hasBodyText = Boolean(document.body && (document.body.innerText || '').trim().length > 0);
+  const contentFillRatio =
+    hasBodyText && window.innerHeight > 0
+      ? Math.max(0, Math.min(1, Math.round((maxVisibleBottom / window.innerHeight) * 1000) / 1000))
+      : undefined;
+
+  let typographyScaleRatio = undefined;
+  if (visibleFontSizes.length >= 4) {
+    const sorted = visibleFontSizes.slice().sort((a, b) => a - b);
+    const mid = Math.floor(sorted.length / 2);
+    const median =
+      sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+    const maxSize = sorted[sorted.length - 1];
+    if (median > 0) {
+      typographyScaleRatio = Math.round((maxSize / median) * 1000) / 1000;
+    }
+  }
+
+  return {
+    horizontalOverflowPx,
+    clippedSelectors,
+    lowContrastSelectors,
+    brokenImages,
+    docHeight,
+    contentFillRatio,
+    typographyScaleRatio,
+  };
+})()`;
+
 function findProjectRoot(startDir: string): string {
   let current = resolve(startDir);
   while (true) {
@@ -297,152 +613,11 @@ export class LocalChromiumRenderer implements ScreenshotRenderer {
 
       const runCapture = async (): Promise<RenderCaptureResult> => {
         await page.setContent(input.html, { waitUntil: 'load' });
-        await page.evaluate(async () => {
-          try {
-            if (document.fonts && document.fonts.ready) {
-              await Promise.race([
-                document.fonts.ready,
-                new Promise((resolve) => setTimeout(resolve, 1000)),
-              ]);
-            }
-          } catch {
-            // Ignore font readiness failures
-          }
-          await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 120)));
-        });
+        await page.evaluate(FONT_SETTLE_SCRIPT);
 
-        const evalMetrics = await page.evaluate(() => {
-          const horizontalOverflowPx = Math.max(
-            0,
-            Math.round(document.documentElement.scrollWidth - window.innerWidth),
-          );
-
-          const brokenImages: string[] = [];
-          for (const img of Array.from(document.querySelectorAll('img'))) {
-            const src = img.getAttribute('src') || '';
-            if (img.complete && img.naturalWidth === 0 && src) {
-              brokenImages.push(src);
-            }
-          }
-
-          function describe(el: Element): string {
-            if (el.id) return '#' + el.id;
-            const cls = (el.getAttribute('class') || '').trim().split(/\s+/)[0];
-            return cls ? el.tagName.toLowerCase() + '.' + cls : el.tagName.toLowerCase();
-          }
-
-          function parseRgba(color: string): [number, number, number, number] | null {
-            const m = /rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/i.exec(color);
-            if (!m) return null;
-            return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] !== undefined ? Number(m[4]) : 1];
-          }
-
-          function blendOver(
-            fg: [number, number, number, number],
-            bg: [number, number, number],
-          ): [number, number, number] {
-            const a = fg[3];
-            return [
-              fg[0] * a + bg[0] * (1 - a),
-              fg[1] * a + bg[1] * (1 - a),
-              fg[2] * a + bg[2] * (1 - a),
-            ];
-          }
-
-          function resolveBackgroundRgb(el: Element): [number, number, number] {
-            const chain: Element[] = [];
-            let cur: Element | null = el;
-            while (cur) {
-              chain.unshift(cur);
-              cur = cur.parentElement;
-            }
-            let acc: [number, number, number] = [255, 255, 255];
-            for (const node of chain) {
-              const bg = parseRgba(getComputedStyle(node).backgroundColor);
-              if (bg && bg[3] > 0) {
-                acc = blendOver(bg, acc);
-              }
-            }
-            return acc;
-          }
-
-          function luminance([r, g, b]: [number, number, number]): number {
-            const toLin = (c: number) => {
-              const s = c / 255;
-              return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
-            };
-            return 0.2126 * toLin(r) + 0.7152 * toLin(g) + 0.0722 * toLin(b);
-          }
-
-          function contrast(fg: [number, number, number], bg: [number, number, number]): number {
-            const l1 = luminance(fg);
-            const l2 = luminance(bg);
-            return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
-          }
-
-          const clippedSelectors: string[] = [];
-          const lowContrastSelectors: Array<{ selector: string; ratio: number; required: number }> = [];
-          const seenClipped = new Set<string>();
-          const seenContrast = new Set<string>();
-
-          const allElements = Array.from(document.body ? document.body.querySelectorAll('*') : []);
-          for (const el of allElements) {
-            const style = getComputedStyle(el);
-            if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) {
-              continue;
-            }
-            const sel = describe(el);
-
-            const hasDirectText = Array.from(el.childNodes).some(
-              (n) => n.nodeType === 3 && (n.textContent || '').trim().length > 0,
-            );
-            if (!hasDirectText) {
-              continue;
-            }
-
-            if (
-              (style.overflowX === 'hidden' || style.overflowX === 'clip') &&
-              el.clientWidth > 0 &&
-              el.scrollWidth > el.clientWidth + 2 &&
-              !seenClipped.has(sel)
-            ) {
-              seenClipped.add(sel);
-              clippedSelectors.push(sel);
-            }
-
-            const fgParsed = parseRgba(style.color);
-            if (fgParsed && fgParsed[3] > 0.05) {
-              const bgRgb = resolveBackgroundRgb(el);
-              const fgRgb = blendOver(fgParsed, bgRgb);
-              const ratio = contrast(fgRgb, bgRgb);
-              const fontSize = parseFloat(style.fontSize) || 16;
-              const fontWeight = parseInt(style.fontWeight, 10) || 400;
-              const isLarge = fontSize >= 24 || (fontSize >= 18.66 && fontWeight >= 700);
-              const required = isLarge ? 3.0 : 4.5;
-              if (ratio < required && !seenContrast.has(sel) && lowContrastSelectors.length < 25) {
-                seenContrast.add(sel);
-                lowContrastSelectors.push({
-                  selector: sel,
-                  ratio: Math.round(ratio * 100) / 100,
-                  required,
-                });
-              }
-            }
-          }
-
-          const docHeight = Math.max(
-            document.documentElement.scrollHeight,
-            document.body ? document.body.scrollHeight : 0,
-          );
-
-          return {
-            horizontalOverflowPx,
-            clippedSelectors,
-            lowContrastSelectors,
-            brokenImages,
-            docHeight,
-          };
-        });
+        const evalMetrics = (await page.evaluate(DOM_AUDIT_SCRIPT)) as DomAuditMetrics & {
+          docHeight: number;
+        };
 
         let pngBuffer: Buffer;
         if (fullPage) {
@@ -468,6 +643,12 @@ export class LocalChromiumRenderer implements ScreenshotRenderer {
             lowContrastSelectors: evalMetrics.lowContrastSelectors,
             brokenImages: evalMetrics.brokenImages,
             runtimeErrors,
+            ...(evalMetrics.contentFillRatio !== undefined
+              ? { contentFillRatio: evalMetrics.contentFillRatio }
+              : {}),
+            ...(evalMetrics.typographyScaleRatio !== undefined
+              ? { typographyScaleRatio: evalMetrics.typographyScaleRatio }
+              : {}),
           },
         };
       };
@@ -521,6 +702,38 @@ export class LocalChromiumRenderer implements ScreenshotRenderer {
               import * as pdfjs from 'https://open-canvas.local/pdfjs/pdf.min.mjs';
               pdfjs.GlobalWorkerOptions.workerSrc = 'https://open-canvas.local/pdfjs/pdf.worker.min.mjs';
               window.__ocPdfJs = pdfjs;
+              window.__ocRenderPdfPages = async (b64, limit) => {
+                const binary = atob(b64);
+                const data = new Uint8Array(binary.length);
+                for (let i = 0; i < binary.length; i += 1) {
+                  data[i] = binary.charCodeAt(i);
+                }
+                const doc = await pdfjs.getDocument({ data }).promise;
+                const total = Math.min(doc.numPages, Math.max(1, limit));
+                const canvas = document.getElementById('pdf-canvas');
+                const ctx = canvas.getContext('2d');
+                if (!ctx) {
+                  throw new Error('2D canvas context unavailable');
+                }
+                const results = [];
+                for (let pageNo = 1; pageNo <= total; pageNo += 1) {
+                  const pdfPage = await doc.getPage(pageNo);
+                  const baseVp = pdfPage.getViewport({ scale: 1 });
+                  const scale = Math.min(2.5, 1280 / Math.max(1, baseVp.width));
+                  const vp = pdfPage.getViewport({ scale });
+                  canvas.width = Math.round(vp.width);
+                  canvas.height = Math.round(vp.height);
+                  ctx.fillStyle = '#ffffff';
+                  ctx.fillRect(0, 0, canvas.width, canvas.height);
+                  await pdfPage.render({ canvasContext: ctx, viewport: vp }).promise;
+                  const dataUrl = canvas.toDataURL('image/png');
+                  results.push(dataUrl.slice(dataUrl.indexOf(',') + 1));
+                }
+                if (typeof doc.destroy === 'function') {
+                  await doc.destroy();
+                }
+                return results;
+              };
             </script></body></html>`,
           });
         }
@@ -543,67 +756,14 @@ export class LocalChromiumRenderer implements ScreenshotRenderer {
 
       const page = await context.newPage();
       await page.goto('https://open-canvas.local/render.html', { waitUntil: 'load' });
-      await page.waitForFunction(() => Boolean((window as unknown as { __ocPdfJs?: unknown }).__ocPdfJs), {
+      await page.waitForFunction('typeof window.__ocRenderPdfPages === "function"', {
         timeout: 10_000,
       });
 
       const base64Pdf = Buffer.from(pdfBytes).toString('base64');
+      const evalExpr = `window.__ocRenderPdfPages(${JSON.stringify(base64Pdf)}, ${Math.max(1, Math.trunc(maxPages))})`;
       const pngBase64Pages = await raceTimeout(
-        page.evaluate(
-          async ({ b64, limit }) => {
-            const binary = atob(b64);
-            const data = new Uint8Array(binary.length);
-            for (let i = 0; i < binary.length; i += 1) {
-              data[i] = binary.charCodeAt(i);
-            }
-
-            const pdfjs = (window as unknown as {
-              __ocPdfJs: {
-                getDocument: (opts: { data: Uint8Array }) => {
-                  promise: Promise<{
-                    numPages: number;
-                    getPage: (n: number) => Promise<{
-                      getViewport: (opts: { scale: number }) => { width: number; height: number };
-                      render: (opts: {
-                        canvasContext: CanvasRenderingContext2D;
-                        viewport: { width: number; height: number };
-                      }) => { promise: Promise<void> };
-                    }>;
-                    destroy: () => Promise<void>;
-                  }>;
-                };
-              };
-            }).__ocPdfJs;
-
-            const doc = await pdfjs.getDocument({ data }).promise;
-            const total = Math.min(doc.numPages, Math.max(1, limit));
-            const canvas = document.getElementById('pdf-canvas') as HTMLCanvasElement;
-            const ctx = canvas.getContext('2d');
-            if (!ctx) {
-              throw new Error('2D canvas context unavailable');
-            }
-
-            const results: string[] = [];
-            for (let pageNo = 1; pageNo <= total; pageNo += 1) {
-              const pdfPage = await doc.getPage(pageNo);
-              const baseVp = pdfPage.getViewport({ scale: 1 });
-              const scale = Math.min(2.5, 1280 / Math.max(1, baseVp.width));
-              const vp = pdfPage.getViewport({ scale });
-              canvas.width = Math.round(vp.width);
-              canvas.height = Math.round(vp.height);
-              ctx.fillStyle = '#ffffff';
-              ctx.fillRect(0, 0, canvas.width, canvas.height);
-              await pdfPage.render({ canvasContext: ctx, viewport: vp }).promise;
-              const dataUrl = canvas.toDataURL('image/png');
-              results.push(dataUrl.slice(dataUrl.indexOf(',') + 1));
-            }
-            if (typeof (doc as { destroy?: () => Promise<void> }).destroy === 'function') {
-              await (doc as { destroy: () => Promise<void> }).destroy();
-            }
-            return results;
-          },
-          { b64: base64Pdf, limit: maxPages },
-        ),
+        page.evaluate(evalExpr) as Promise<string[]>,
         Math.max(500, deadlineMs - Date.now()),
         'renderPdfPages',
       );

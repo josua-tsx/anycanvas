@@ -322,6 +322,24 @@ export function foldDomAuditMetrics(
     });
   }
 
+  if (domMetrics.contentFillRatio !== undefined && domMetrics.contentFillRatio < 0.45) {
+    issues.push({
+      ruleId: 'VIEWPORT_UNDERFILL',
+      severity: 'warn',
+      message: `Visible content fills only ${Math.round(domMetrics.contentFillRatio * 100)}% of the viewport height, leaving a collapsed vertical void.`,
+      fixHint: 'Distribute sections, cards, or vertical rhythm so meaningful content balances the viewport height (>= 45% fill).',
+    });
+  }
+
+  if (domMetrics.typographyScaleRatio !== undefined && domMetrics.typographyScaleRatio < 1.25) {
+    issues.push({
+      ruleId: 'FLAT_TYPOGRAPHY',
+      severity: 'warn',
+      message: `Typography hierarchy is flat (max/median font-size ratio ${domMetrics.typographyScaleRatio.toFixed(2)}x < 1.25x).`,
+      fixHint: 'Increase display/heading scale relative to body copy (>= 1.25x ratio) to establish clear visual hierarchy.',
+    });
+  }
+
   return {
     score: computeAuditScore(issues),
     mode: 'chromium',
