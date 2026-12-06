@@ -1,0 +1,181 @@
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { z } from 'zod';
+import { auditArtboardStatic } from '../../shared/artboard-audit.js';
+import { StoreError } from '../../shared/types.js';
+import { buildHandoffPayload } from '../handoff.js';
+import { errorResult, okResult, type ResolvedCanvasMcpDeps } from './helpers.js';
+
+export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcpDeps): void {
+  const { store, assetStore } = deps;
+
+  server.registerTool(
+    'get_board_feedback',
+    {
+      description:
+        'Return all open pinned comments for a board plus Board.tokensCss and per-artboard Artboard.tokensCss overrides.',
+      inputSchema: {
+        boardId: z.string().min(1),
+      },
+    },
+    async ({ boardId }) => {
+      try {
+        const board = await store.getBoard(boardId);
+        if (!board) {
+          throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
+        }
+        const [artboards, openComments] = await Promise.all([
+          store.listArtboards(boardId),
+          store.listComments(boardId, { status: 'open' }),
+        ]);
+        const artboardTokenOverrides = artboards
+          .filter((a): a is typeof a & { tokensCss: string } => a.tokensCss !== null)
+          .map((a) => ({
+            artboardId: a.id,
+            title: a.title,
+            tokensCss: a.tokensCss,
+          }));
+        const openAuditIssues = artboards
+          .map((a) => {
+            const report = auditArtboardStatic(a, board.tokensCss);
+            return {
+              artboardId: a.id,
+              title: a.title,
+              score: report.score,
+              issues: report.issues,
+            };
+          })
+          .filter((entry) => entry.issues.length > 0);
+        return okResult({
+          boardId: board.id,
+          tokensCss: board.tokensCss,
+          artboardTokenOverrides,
+          openComments,
+          openAuditIssues,
+        });
+      } catch (err) {
+        return errorResult(err);
+      }
+    },
+  );
+
+  server.registerTool(
+    'resolve_comment',
+    {
+      description: 'Mark an open pinned comment as resolved.',
+      inputSchema: {
+        commentId: z.string().min(1),
+      },
+    },
+    async ({ commentId }) => {
+      try {
+        const comment = await store.resolveComment(commentId);
+        return okResult({ comment });
+      } catch (err) {
+        return errorResult(err);
+      }
+    },
+  );
+
+  server.registerTool(
+    'export_handoff',
+    {
+      description: 'Assemble the structured FR-13 JSON handoff payload for a board.',
+      inputSchema: {
+        boardId: z.string().min(1),
+        artboardIds: z.array(z.string().min(1)).optional(),
+      },
+    },
+    async ({ boardId, artboardIds }) => {
+      try {
+        const payload = await buildHandoffPayload(store, { boardId, artboardIds });
+        return okResult(payload);
+      } catch (err) {
+        return errorResult(err);
+      }
+    },
+  );
+
+  server.registerTool(
+    'list_board_references',
+    {
+      description: 'List multimodal reference metadata attached to a board.',
+      inputSchema: {
+        boardId: z.string().min(1),
+      },
+    },
+    async ({ boardId }) => {
+      try {
+        const board = await store.getBoard(boardId);
+        if (!board) {
+          throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
+        }
+        const references = await store.listBoardReferences(boardId);
+        return okResult({ references });
+      } catch (err) {
+        return errorResult(err);
+      }
+    },
+  );
+
+  server.registerTool(
+    'get_board_reference',
+    {
+      description:
+        'Fetch a board reference with native MCP image and/or text blocks (including rendered PDF page previews).',
+      inputSchema: {
+        referenceId: z.string().min(1),
+      },
+    },
+    async ({ referenceId }) => {
+      try {
+        const ref = await store.getBoardReference(referenceId);
+        if (!ref) {
+          throw new StoreError('NOT_FOUND', `Reference not found: ${referenceId}`);
+        }
+        const content: Array<
+          { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }
+        > = [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              id: ref.id,
+              boardId: ref.boardId,
+              filename: ref.filename,
+              role: ref.role,
+              kind: ref.kind,
+              status: ref.status,
+              statusNote: ref.statusNote,
+              extractedText: ref.extractedText,
+            }),
+          },
+        ];
+
+        if (ref.kind === 'image' && ref.assetKey) {
+          const binary = await assetStore.get(ref.assetKey);
+          if (binary) {
+            content.push({
+              type: 'image',
+              data: Buffer.from(binary.bytes).toString('base64'),
+              mimeType: binary.mimeType,
+            });
+          }
+        } else if (ref.kind === 'pdf') {
+          for (const key of ref.previewAssetKeys) {
+            const pageBin = await assetStore.get(key);
+            if (pageBin) {
+              content.push({
+                type: 'image',
+                data: Buffer.from(pageBin.bytes).toString('base64'),
+                mimeType: pageBin.mimeType,
+              });
+            }
+          }
+        }
+
+        return { content };
+      } catch (err) {
+        return errorResult(err);
+      }
+    },
+  );
+}
