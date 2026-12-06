@@ -1,7 +1,10 @@
+import { createHash } from 'node:crypto';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { AssetStore, StoredAsset, SupportedBinaryExt } from '../../src/server/asset-store.js';
 import type { ScreenshotRenderer } from '../../src/server/screenshot-renderer.js';
 import { type CanvasServerHandle, startCanvasServer } from '../../src/server/server.js';
 import {
@@ -13,6 +16,7 @@ import {
   type BoardReference,
   type DesignPreset,
   MAX_ARTBOARD_HTML_BYTES,
+  MAX_BINARY_ASSET_BYTES,
   MAX_DESIGN_MD_BYTES,
 } from '../../src/shared/types.js';
 
@@ -617,5 +621,196 @@ describe('REST API CRUD, versioning, and linked DESIGN.md reads', () => {
     expect(delArt.status).toBe(200);
     const boardAfterDel = await api<{ board: Board }>(`/api/boards/${boardId}`);
     expect(boardAfterDel.data.board.decidedArtboardId).toBeNull();
+  });
+
+  it('persists POST /api/assets exclusively through injected AssetStore with magic-byte validation (AC-4)', async () => {
+    const putCalls: Array<{ bytes: Uint8Array; mimeType: string; ext: SupportedBinaryExt }> = [];
+    const memory = new Map<string, { bytes: Uint8Array; mimeType: string }>();
+    const spyStore: AssetStore = {
+      async put(bytes, mimeType, ext): Promise<StoredAsset> {
+        putCalls.push({ bytes, mimeType, ext });
+        const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 24);
+        const assetKey = `${hash}.${ext}`;
+        memory.set(assetKey, { bytes, mimeType });
+        return {
+          assetKey,
+          url: `/oc-assets/${assetKey}`,
+          mimeType,
+          bytes: bytes.byteLength,
+        };
+      },
+      async get(assetKey) {
+        return memory.get(assetKey) ?? null;
+      },
+      getUrl(assetKey) {
+        return `/oc-assets/${assetKey}`;
+      },
+    };
+
+    const customServer = await startCanvasServer({
+      port: 0,
+      dbPath: join(tempDir, 'spy-asset-store.db'),
+      assetStore: spyStore,
+    });
+
+    try {
+      const tinyPng =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+
+      const firstRes = await fetch(`${customServer.url}/api/assets`, {
+        method: 'POST',
+        headers: { Origin: customServer.url, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dataUrl: tinyPng }),
+      });
+      expect(firstRes.status).toBe(201);
+      const firstBody = (await firstRes.json()) as {
+        asset: { filename: string; url: string; filePath: string; mimeType: string; bytes: number };
+      };
+      expect(firstBody.asset.filename).toMatch(/^[a-f0-9]{24}\.png$/);
+      expect(firstBody.asset.url).toBe(`/oc-assets/${firstBody.asset.filename}`);
+      expect(firstBody.asset.filePath).toBe(firstBody.asset.url);
+      expect(firstBody.asset.mimeType).toBe('image/png');
+      expect(firstBody.asset.bytes).toBeGreaterThan(0);
+      expect(putCalls).toHaveLength(1);
+
+      const secondRes = await fetch(`${customServer.url}/api/assets`, {
+        method: 'POST',
+        headers: { Origin: customServer.url, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dataUrl: tinyPng }),
+      });
+      expect(secondRes.status).toBe(201);
+      const secondBody = (await secondRes.json()) as {
+        asset: { filename: string; url: string };
+      };
+      expect(secondBody.asset.filename).toBe(firstBody.asset.filename);
+      expect(putCalls).toHaveLength(2);
+
+      // Malformed dataUrl rejects with 400 INVALID_ASSET without calling AssetStore.put
+      const malformedRes = await fetch(`${customServer.url}/api/assets`, {
+        method: 'POST',
+        headers: { Origin: customServer.url, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dataUrl: 'not-a-data-url' }),
+      });
+      expect(malformedRes.status).toBe(400);
+      expect(((await malformedRes.json()) as { code: string }).code).toBe('INVALID_ASSET');
+      expect(putCalls).toHaveLength(2);
+
+      // Non-image MIME rejects with 400 INVALID_ASSET without calling AssetStore.put
+      const nonImageRes = await fetch(`${customServer.url}/api/assets`, {
+        method: 'POST',
+        headers: { Origin: customServer.url, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dataUrl: 'data:text/plain;base64,SGVsbG8=' }),
+      });
+      expect(nonImageRes.status).toBe(400);
+      expect(((await nonImageRes.json()) as { code: string }).code).toBe('INVALID_ASSET');
+      expect(putCalls).toHaveLength(2);
+
+      // Spoofed PNG magic bytes reject with 400 INVALID_ASSET without calling AssetStore.put
+      const spoofedRes = await fetch(`${customServer.url}/api/assets`, {
+        method: 'POST',
+        headers: { Origin: customServer.url, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          dataUrl: `data:image/png;base64,${Buffer.from('not-a-real-png').toString('base64')}`,
+        }),
+      });
+      expect(spoofedRes.status).toBe(400);
+      expect(((await spoofedRes.json()) as { code: string }).code).toBe('INVALID_ASSET');
+      expect(putCalls).toHaveLength(2);
+    } finally {
+      await customServer.close();
+    }
+  });
+
+  it('enforces route-aware JSON body caps (1 MB standard, 16 MB upload, chunked) and 10 MB binary limit (AC-5)', async () => {
+    // 1. Standard JSON route > 1 MB rejects with 413 PAYLOAD_TOO_LARGE even when only extra fields exceed 1 MB
+    const beforeBoards = await api<{ boards: Board[] }>('/api/boards');
+    const oversizedStandard = await api<{ code: string }>('/api/boards', {
+      method: 'POST',
+      body: { name: 'Too Big', padding: 'x'.repeat(1024 * 1024 + 256) },
+    });
+    expect(oversizedStandard.status).toBe(413);
+    expect(oversizedStandard.data.code).toBe('PAYLOAD_TOO_LARGE');
+
+    // 2. Chunked request without Content-Length exceeding 1 MB also rejects with 413 PAYLOAD_TOO_LARGE
+    const chunkedResult = await new Promise<{ status: number; body: string }>((resolve, reject) => {
+      const url = new URL('/api/boards', handle.url);
+      const req = httpRequest(
+        {
+          hostname: url.hostname,
+          port: url.port,
+          path: url.pathname,
+          method: 'POST',
+          headers: {
+            Origin: handle.url,
+            'Content-Type': 'application/json',
+            'Transfer-Encoding': 'chunked',
+          },
+        },
+        (res) => {
+          let body = '';
+          res.setEncoding('utf8');
+          res.on('data', (chunk) => {
+            body += chunk;
+          });
+          res.on('end', () => resolve({ status: res.statusCode ?? 0, body }));
+        },
+      );
+      req.on('error', reject);
+      req.write('{"name":"Chunked","padding":"');
+      const chunk = 'a'.repeat(128 * 1024);
+      for (let i = 0; i < 9; i += 1) {
+        req.write(chunk);
+      }
+      req.end('"}');
+    });
+    expect(chunkedResult.status).toBe(413);
+    expect((JSON.parse(chunkedResult.body) as { code: string }).code).toBe('PAYLOAD_TOO_LARGE');
+
+    const afterBoards = await api<{ boards: Board[] }>('/api/boards');
+    expect(afterBoards.data.boards).toHaveLength(beforeBoards.data.boards.length);
+
+    // 3. Valid HTML payload up to 512 KB still succeeds
+    const createdBoard = await api<{ board: Board }>('/api/boards', {
+      method: 'POST',
+      body: { name: 'Payload Bounds' },
+    });
+    expect(createdBoard.status).toBe(201);
+    const boardId = createdBoard.data.board.id;
+
+    const validLargeHtml = `<section>${'a'.repeat(MAX_ARTBOARD_HTML_BYTES - 100)}</section>`;
+    const htmlRes = await api<{ artboard: Artboard }>(`/api/boards/${boardId}/artboards`, {
+      method: 'POST',
+      body: { title: 'Half MB HTML', html: validLargeHtml },
+    });
+    expect(htmlRes.status).toBe(201);
+
+    // 4. Upload route > 16 MB raw JSON rejects with 413 PAYLOAD_TOO_LARGE even when dataUrl itself is tiny
+    const tinyPng =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    const oversizedUploadJson = await api<{ code: string }>('/api/assets', {
+      method: 'POST',
+      body: { dataUrl: tinyPng, padding: 'A'.repeat(16 * 1024 * 1024 + 512) },
+    });
+    expect(oversizedUploadJson.status).toBe(413);
+    expect(oversizedUploadJson.data.code).toBe('PAYLOAD_TOO_LARGE');
+
+    // 5. Upload route <= 16 MB JSON but base64 decoding > 10 MB rejects with 413 PAYLOAD_TOO_LARGE
+    const over10MbBase64 = 'A'.repeat(Math.ceil((MAX_BINARY_ASSET_BYTES + 1) / 3) * 4);
+    const over10MbRes = await api<{ code: string }>('/api/assets', {
+      method: 'POST',
+      body: { dataUrl: `data:image/png;base64,${over10MbBase64}` },
+    });
+    expect(over10MbRes.status).toBe(413);
+    expect(over10MbRes.data.code).toBe('PAYLOAD_TOO_LARGE');
+
+    // 6. Valid 10 MB binary PNG upload (~13.4 MB base64 JSON) succeeds with 201
+    const exact10MbPng = Buffer.alloc(MAX_BINARY_ASSET_BYTES, 0);
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(exact10MbPng, 0);
+    const exact10MbRes = await api<{ asset: { filename: string; bytes: number } }>('/api/assets', {
+      method: 'POST',
+      body: { dataUrl: `data:image/png;base64,${exact10MbPng.toString('base64')}` },
+    });
+    expect(exact10MbRes.status).toBe(201);
+    expect(exact10MbRes.data.asset.bytes).toBe(MAX_BINARY_ASSET_BYTES);
   });
 });

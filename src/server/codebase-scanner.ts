@@ -85,10 +85,10 @@ function isCandidateDesignFile(
   relPath: string,
 ): 'design-md' | 'package-json' | 'css' | 'tokens-json' | null {
   const normalized = relPath.replace(/\\/g, '/');
-  const lower = normalized.toLowerCase();
-  if (lower === 'design.md' || lower === 'docs/design.md') {
+  if (normalized === 'DESIGN.md' || normalized === 'docs/DESIGN.md') {
     return 'design-md';
   }
+  const lower = normalized.toLowerCase();
   if (normalized === 'package.json') {
     return 'package-json';
   }

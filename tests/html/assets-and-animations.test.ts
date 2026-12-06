@@ -1,15 +1,16 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocalDiskAssetStore } from '../../src/server/asset-store.js';
-import { AssetError, readImageAsset, saveImageAsset } from '../../src/server/assets.js';
+import { AssetError, decodeBase64DataUrl } from '../../src/server/assets.js';
 import { ANIMATION_PAUSE_CSS, buildArtboardSrcdoc } from '../../src/shared/html-runtime.js';
+import { MAX_BINARY_ASSET_BYTES } from '../../src/shared/types.js';
 
 const TINY_PNG_DATA_URL =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 
-describe('Local binary image asset store', () => {
+describe('Local binary image asset store and base64 data URL decoder', () => {
   let assetsDir = '';
 
   beforeEach(() => {
@@ -17,38 +18,70 @@ describe('Local binary image asset store', () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     rmSync(assetsDir, { recursive: true, force: true });
   });
 
-  it('saves, SHA-256 deduplicates, and reads back valid PNG assets', () => {
-    const first = saveImageAsset(assetsDir, { dataUrl: TINY_PNG_DATA_URL });
-    const second = saveImageAsset(assetsDir, { dataUrl: TINY_PNG_DATA_URL });
+  it('decodes base64 data URLs, SHA-256 deduplicates, and reads back valid PNG assets via LocalDiskAssetStore', async () => {
+    const assetStore = new LocalDiskAssetStore(assetsDir);
+    const decoded = decodeBase64DataUrl(TINY_PNG_DATA_URL);
+    expect(decoded.mime).toBe('image/png');
+    expect(decoded.bytes.byteLength).toBeGreaterThan(0);
 
-    expect(first.filename).toMatch(/^[a-f0-9]{24}\.png$/);
-    expect(first.url).toBe(`/oc-assets/${first.filename}`);
+    const first = await assetStore.put(decoded.bytes, decoded.mime, 'png');
+    const second = await assetStore.put(decoded.bytes, decoded.mime, 'png');
+
+    expect(first.assetKey).toMatch(/^[a-f0-9]{24}\.png$/);
+    expect(first.url).toBe(`/oc-assets/${first.assetKey}`);
     expect(first.mimeType).toBe('image/png');
-    expect(first.bytes).toBeGreaterThan(0);
-    expect(second.filename).toBe(first.filename);
+    expect(first.bytes).toBe(decoded.bytes.byteLength);
+    expect(second.assetKey).toBe(first.assetKey);
 
-    const readBack = readImageAsset(assetsDir, first.filename);
+    const readBack = await assetStore.get(first.assetKey);
     expect(readBack).not.toBeNull();
     expect(readBack?.mimeType).toBe('image/png');
     expect(readBack?.bytes.byteLength).toBe(first.bytes);
   });
 
-  it('rejects malformed payloads and unsafe asset filenames', () => {
-    expect(() => saveImageAsset(assetsDir, { dataUrl: 'not-an-image' })).toThrow(AssetError);
+  it('rejects malformed payloads and unsafe asset filenames', async () => {
+    const assetStore = new LocalDiskAssetStore(assetsDir);
+
+    expect(() => decodeBase64DataUrl('not-an-image')).toThrow(AssetError);
     try {
-      saveImageAsset(assetsDir, { dataUrl: 'data:text/plain;base64,SGVsbG8=' });
+      decodeBase64DataUrl('data:image/png;base64,');
       expect.unreachable('Expected AssetError');
     } catch (err) {
       expect(err).toBeInstanceOf(AssetError);
+      expect((err as AssetError).code).toBe('INVALID_ASSET');
       expect((err as AssetError).status).toBe(400);
     }
 
-    expect(readImageAsset(assetsDir, '../secret.png')).toBeNull();
-    expect(readImageAsset(assetsDir, 'not-a-hash.svg')).toBeNull();
-    expect(readImageAsset(assetsDir, 'abcdef0123456789abcdef01.png')).toBeNull();
+    expect(await assetStore.get('../secret.png')).toBeNull();
+    expect(await assetStore.get('not-a-hash.svg')).toBeNull();
+    expect(await assetStore.get('abcdef0123456789abcdef01.png')).toBeNull();
+  });
+
+  it('enforces pre-decode base64 byte cap before Buffer.from while allowing exact 10 MB binaries (AC-5)', () => {
+    // Exact MAX_BINARY_ASSET_BYTES (10 MB) must succeed (10,485,760 bytes = 13,981,016 base64 chars with '==' padding)
+    const exactBytes = Buffer.alloc(MAX_BINARY_ASSET_BYTES, 0x41);
+    const exactDataUrl = `data:application/octet-stream;base64,${exactBytes.toString('base64')}`;
+    const decodedExact = decodeBase64DataUrl(exactDataUrl);
+    expect(decodedExact.bytes.byteLength).toBe(MAX_BINARY_ASSET_BYTES);
+
+    // 10 MB + 1 byte must reject with 413 PAYLOAD_TOO_LARGE BEFORE allocating via Buffer.from
+    const oversizedBase64 = 'A'.repeat(Math.ceil((MAX_BINARY_ASSET_BYTES + 1) / 3) * 4);
+    const oversizedDataUrl = `data:application/octet-stream;base64,${oversizedBase64}`;
+    const bufferFromSpy = vi.spyOn(Buffer, 'from');
+
+    try {
+      decodeBase64DataUrl(oversizedDataUrl);
+      expect.unreachable('Expected PAYLOAD_TOO_LARGE');
+    } catch (err) {
+      expect(err).toBeInstanceOf(AssetError);
+      expect((err as AssetError).code).toBe('PAYLOAD_TOO_LARGE');
+      expect((err as AssetError).status).toBe(413);
+    }
+    expect(bufferFromSpy).not.toHaveBeenCalled();
   });
 
   it('validates magic bytes for images, fonts, and PDFs in LocalDiskAssetStore and rejects spoofed headers', async () => {

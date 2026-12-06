@@ -134,4 +134,31 @@ describe('Static codebase design system scanner (AC-3, AC-4)', () => {
       }
     }
   });
+
+  it('ignores lowercase docs/design.md while recognizing exact uppercase docs/DESIGN.md (AC-6)', async () => {
+    const archRepo = join(tempDir, 'arch-only-repo');
+    mkdirSync(join(archRepo, 'docs'), { recursive: true });
+    writeFileSync(
+      join(archRepo, 'docs', 'design.md'),
+      '# System Architecture\n\n## Components\n- API server\n- SQLite store',
+      'utf8',
+    );
+    await expectScanError(scanCodebaseDesignSystem(archRepo), 'NO_DESIGN_SIGNALS');
+
+    const rootLowerRepo = join(tempDir, 'root-lower-repo');
+    mkdirSync(rootLowerRepo, { recursive: true });
+    writeFileSync(join(rootLowerRepo, 'design.md'), '# Lowercase architecture doc', 'utf8');
+    await expectScanError(scanCodebaseDesignSystem(rootLowerRepo), 'NO_DESIGN_SIGNALS');
+
+    const upperDocsRepo = join(tempDir, 'upper-docs-repo');
+    mkdirSync(join(upperDocsRepo, 'docs'), { recursive: true });
+    writeFileSync(
+      join(upperDocsRepo, 'docs', 'DESIGN.md'),
+      '# Visual System\n\n## Palette\n- Canvas `#0f172a`',
+      'utf8',
+    );
+    const scan = await scanCodebaseDesignSystem(upperDocsRepo);
+    expect(scan.scannedFiles).toContain('docs/DESIGN.md');
+    expect(scan.designMd).toContain('# Visual System');
+  });
 });

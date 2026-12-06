@@ -1,18 +1,8 @@
-import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import type { Hono } from 'hono';
+import { MAX_BINARY_ASSET_BYTES } from '../shared/types.js';
+import { type AssetStore, LocalDiskAssetStore } from './asset-store.js';
 
-import {
-  type AssetStore,
-  LocalDiskAssetStore,
-  MIME_FOR_ASSET_EXT,
-  SAFE_ANY_ASSET_FILENAME_RE,
-  type SupportedBinaryExt,
-  validateBinaryMagicBytes,
-} from './asset-store.js';
-
-export const MAX_IMAGE_ASSET_BYTES = 10 * 1024 * 1024;
+export const MAX_IMAGE_ASSET_BYTES = MAX_BINARY_ASSET_BYTES;
 
 export type AssetErrorCode = 'INVALID_ASSET' | 'PAYLOAD_TOO_LARGE';
 
@@ -36,76 +26,50 @@ export interface SavedImageAsset {
   bytes: number;
 }
 
-const DATA_URL_RE = /^data:(image\/(?:png|jpeg|jpg|webp|gif));base64,([A-Za-z0-9+/=\s]+)$/i;
-
-const EXT_FOR_MIME: Record<string, SupportedBinaryExt> = {
-  'image/png': 'png',
-  'image/jpeg': 'jpg',
-  'image/jpg': 'jpg',
-  'image/webp': 'webp',
-  'image/gif': 'gif',
-};
+const GENERIC_DATA_URL_RE = /^data:([^;,]+)?(?:;[^,]*)?;base64,([A-Za-z0-9+/=\s]+)$/i;
 
 /**
- * Decodes a base64 image data URL, validates magic bytes, deduplicates by SHA-256 content hash,
- * and writes it to `assetsDir`.
+ * Decodes a generic base64 data URL (images, PDFs, fonts, docs) while enforcing
+ * a pre-decode byte bound before `Buffer.from` allocates memory.
  */
-export function saveImageAsset(assetsDir: string, input: { dataUrl: unknown }): SavedImageAsset {
-  if (typeof input.dataUrl !== 'string') {
-    throw new AssetError('INVALID_ASSET', 'dataUrl must be a base64 image data URL string');
+export function decodeBase64DataUrl(
+  dataUrl: unknown,
+  options: { maxBytes?: number } = {},
+): { mime: string; bytes: Uint8Array } {
+  if (typeof dataUrl !== 'string') {
+    throw new AssetError('INVALID_ASSET', 'Payload must be a valid base64 data URL');
   }
-  const match = DATA_URL_RE.exec(input.dataUrl.trim());
+  const match = GENERIC_DATA_URL_RE.exec(dataUrl.trim());
   if (!match) {
+    throw new AssetError('INVALID_ASSET', 'Payload must be a valid base64 data URL');
+  }
+  const mime = (match[1] ?? 'application/octet-stream').toLowerCase();
+  const clean = (match[2] ?? '').replace(/\s+/g, '');
+  const maxBytes = options.maxBytes ?? MAX_BINARY_ASSET_BYTES;
+  const padding = clean.endsWith('==') ? 2 : clean.endsWith('=') ? 1 : 0;
+  const estimatedBytes = Math.floor((clean.length * 3) / 4) - padding;
+
+  if (estimatedBytes <= 0) {
+    throw new AssetError('INVALID_ASSET', 'Decoded file payload is empty');
+  }
+  if (estimatedBytes > maxBytes) {
     throw new AssetError(
-      'INVALID_ASSET',
-      'Image must be a base64 data URL (png, jpeg, webp, or gif)',
+      'PAYLOAD_TOO_LARGE',
+      `File exceeds ${maxBytes} bytes (estimated ${estimatedBytes} bytes)`,
     );
   }
-  const mimeType = match[1]!.toLowerCase();
-  const base64Body = match[2]!.replace(/\s+/g, '');
-  const buffer = Buffer.from(base64Body, 'base64');
-  const ext: SupportedBinaryExt = EXT_FOR_MIME[mimeType] ?? 'png';
-  validateBinaryMagicBytes(buffer, ext);
 
-  const hash = createHash('sha256').update(buffer).digest('hex').slice(0, 24);
-  const filename = `${hash}.${ext}`;
-  const filePath = join(assetsDir, filename);
-
-  mkdirSync(assetsDir, { recursive: true });
-  if (!existsSync(filePath)) {
-    writeFileSync(filePath, buffer);
+  const buffer = Buffer.from(clean, 'base64');
+  if (buffer.byteLength === 0) {
+    throw new AssetError('INVALID_ASSET', 'Decoded file payload is empty');
   }
-
-  return {
-    filename,
-    url: `/oc-assets/${filename}`,
-    filePath,
-    mimeType: mimeType === 'image/jpg' ? 'image/jpeg' : mimeType,
-    bytes: buffer.byteLength,
-  };
-}
-
-/**
- * Safely reads a saved binary asset by validated hash filename.
- */
-export function readImageAsset(
-  assetsDir: string,
-  filename: string,
-): { bytes: Buffer; mimeType: string } | null {
-  const match = SAFE_ANY_ASSET_FILENAME_RE.exec(filename);
-  if (!match) {
-    return null;
+  if (buffer.byteLength > maxBytes) {
+    throw new AssetError(
+      'PAYLOAD_TOO_LARGE',
+      `File exceeds ${maxBytes} bytes (got ${buffer.byteLength} bytes)`,
+    );
   }
-  const fullPath = join(assetsDir, filename);
-  if (!existsSync(fullPath)) {
-    return null;
-  }
-  const ext = match[1]!.toLowerCase();
-  const bytes = readFileSync(fullPath);
-  return {
-    bytes,
-    mimeType: MIME_FOR_ASSET_EXT[ext] ?? 'application/octet-stream',
-  };
+  return { mime, bytes: new Uint8Array(buffer) };
 }
 
 /**

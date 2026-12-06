@@ -17,8 +17,13 @@ import {
   type UpdateArtboardLayoutInput,
   type UpdateBoardInput,
 } from '../shared/types.js';
-import { type AssetStore, LocalDiskAssetStore } from './asset-store.js';
-import { AssetError, saveImageAsset } from './assets.js';
+import {
+  type AssetStore,
+  LocalDiskAssetStore,
+  type SupportedBinaryExt,
+  validateBinaryMagicBytes,
+} from './asset-store.js';
+import { AssetError, decodeBase64DataUrl } from './assets.js';
 import { CodebaseScanError } from './codebase-scanner.js';
 import { DesignMdFileError, readValidatedDesignMdFile } from './design-md-file.js';
 import { buildHandoffPayload } from './handoff.js';
@@ -36,6 +41,17 @@ import {
 import { LocalChromiumRenderer, type ScreenshotRenderer } from './screenshot-renderer.js';
 import type { CanvasStore } from './store/canvas-store.js';
 
+const MAX_JSON_BODY_BYTES = 1024 * 1024;
+const MAX_UPLOAD_JSON_BYTES = 16 * 1024 * 1024;
+
+const IMAGE_ASSET_MIME_MAP: Record<string, { ext: SupportedBinaryExt; mimeType: string }> = {
+  'image/png': { ext: 'png', mimeType: 'image/png' },
+  'image/jpeg': { ext: 'jpg', mimeType: 'image/jpeg' },
+  'image/jpg': { ext: 'jpg', mimeType: 'image/jpeg' },
+  'image/webp': { ext: 'webp', mimeType: 'image/webp' },
+  'image/gif': { ext: 'gif', mimeType: 'image/gif' },
+};
+
 class InvalidJsonError extends Error {
   readonly code = 'INVALID_JSON';
   constructor() {
@@ -44,11 +60,62 @@ class InvalidJsonError extends Error {
   }
 }
 
+class PayloadTooLargeError extends Error {
+  readonly code = 'PAYLOAD_TOO_LARGE';
+  constructor(maxBytes: number) {
+    super(`Request body exceeds ${maxBytes} bytes`);
+    this.name = 'PayloadTooLargeError';
+  }
+}
+
+async function readUtf8BodyWithLimit(c: Context, maxBytes: number): Promise<string> {
+  const contentLengthHeader = c.req.header('content-length');
+  if (contentLengthHeader !== undefined) {
+    const parsedLength = Number(contentLengthHeader);
+    if (Number.isFinite(parsedLength) && parsedLength > maxBytes) {
+      throw new PayloadTooLargeError(maxBytes);
+    }
+  }
+
+  const stream = c.req.raw.body;
+  if (!stream) {
+    return '';
+  }
+
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      if (!value) {
+        continue;
+      }
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new PayloadTooLargeError(maxBytes);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  return Buffer.concat(chunks, totalBytes).toString('utf8');
+}
+
 async function readJsonBody<T extends Record<string, unknown>>(
   c: Context,
-  allowEmpty = false,
+  options: { allowEmpty?: boolean; maxBytes?: number } = {},
 ): Promise<T> {
-  const raw = await c.req.text();
+  const allowEmpty = options.allowEmpty ?? false;
+  const maxBytes = options.maxBytes ?? MAX_JSON_BODY_BYTES;
+  const raw = await readUtf8BodyWithLimit(c, maxBytes);
   if (raw.trim().length === 0) {
     if (allowEmpty) {
       return {} as T;
@@ -81,6 +148,9 @@ function storeErrorStatus(code: StoreError['code']): ContentfulStatusCode {
 function handleError(c: Context, err: unknown): Response {
   if (err instanceof InvalidJsonError) {
     return c.json({ error: err.message, code: err.code }, 400);
+  }
+  if (err instanceof PayloadTooLargeError) {
+    return c.json({ error: err.message, code: err.code }, 413);
   }
   if (err instanceof StoreError) {
     return c.json({ error: err.message, code: err.code }, storeErrorStatus(err.code));
@@ -124,9 +194,34 @@ export function mountApiRoutes(
 
   app.post('/api/assets', async (c) => {
     try {
-      const body = await readJsonBody<{ dataUrl?: unknown }>(c);
-      const asset = saveImageAsset(assetsDir, { dataUrl: body.dataUrl });
-      return c.json({ asset }, 201);
+      const body = await readJsonBody<{ dataUrl?: unknown }>(c, {
+        maxBytes: MAX_UPLOAD_JSON_BYTES,
+      });
+      const decoded = decodeBase64DataUrl(body.dataUrl);
+      const imageSpec = IMAGE_ASSET_MIME_MAP[decoded.mime];
+      if (!imageSpec) {
+        throw new AssetError(
+          'INVALID_ASSET',
+          'Image must be a base64 data URL (png, jpeg, webp, or gif)',
+        );
+      }
+      validateBinaryMagicBytes(decoded.bytes, imageSpec.ext);
+      const stored = await assetStore.put(decoded.bytes, imageSpec.mimeType, imageSpec.ext);
+      return c.json(
+        {
+          asset: {
+            filename: stored.assetKey,
+            url: stored.url,
+            filePath:
+              assetStore instanceof LocalDiskAssetStore
+                ? join(assetStore.assetsDir, stored.assetKey)
+                : stored.url,
+            mimeType: imageSpec.mimeType,
+            bytes: stored.bytes,
+          },
+        },
+        201,
+      );
     } catch (err) {
       return handleError(c, err);
     }
@@ -193,7 +288,7 @@ export function mountApiRoutes(
         throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
       }
 
-      const body = await readJsonBody<{ path?: unknown }>(c, true);
+      const body = await readJsonBody<{ path?: unknown }>(c, { allowEmpty: true });
       let targetPath: string | null;
       if (body.path !== undefined) {
         if (typeof body.path !== 'string') {
@@ -474,7 +569,7 @@ export function mountApiRoutes(
 
   app.post('/api/boards/:boardId/design-presets/:presetId/apply', async (c) => {
     try {
-      const body = await readJsonBody<{ mode?: unknown }>(c, true);
+      const body = await readJsonBody<{ mode?: unknown }>(c, { allowEmpty: true });
       if (body.mode !== undefined && body.mode !== 'merge' && body.mode !== 'replace') {
         throw new StoreError('VALIDATION_ERROR', 'mode must be "merge" or "replace"');
       }
@@ -589,7 +684,7 @@ export function mountApiRoutes(
         text?: unknown;
         filename?: unknown;
         role?: unknown;
-      }>(c);
+      }>(c, { maxBytes: MAX_UPLOAD_JSON_BYTES });
       const reference = await ingestBoardReference(
         store,
         assetStore,
@@ -634,7 +729,7 @@ export function mountApiRoutes(
         family?: unknown;
         weight?: unknown;
         style?: unknown;
-      }>(c);
+      }>(c, { maxBytes: MAX_UPLOAD_JSON_BYTES });
       const font = await ingestBoardFont(store, assetStore, c.req.param('boardId'), body);
       return c.json({ font }, 201);
     } catch (err) {

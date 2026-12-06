@@ -25,21 +25,18 @@ import {
   type BoardReferenceRole,
   type CodebaseScanResult,
   type DesignSystemApplyMode,
-  MAX_BINARY_ASSET_BYTES,
   MAX_BOARD_TEXT_BYTES,
   MAX_PDF_PREVIEW_PAGES,
   type PromotedSystemPreview,
   StoreError,
 } from '../shared/types.js';
 import type { AssetStore, SupportedBinaryExt } from './asset-store.js';
-import { AssetError } from './assets.js';
+import { AssetError, decodeBase64DataUrl } from './assets.js';
 import { scanCodebaseDesignSystem } from './codebase-scanner.js';
 import { readValidatedUtf8TextFile } from './design-md-file.js';
 import { extractPdfText } from './pdf.js';
 import type { ScreenshotRenderer } from './screenshot-renderer.js';
 import type { CanvasStore } from './store/canvas-store.js';
-
-const GENERIC_DATA_URL_RE = /^data:([^;,]+)?(?:;[^,]*)?;base64,([A-Za-z0-9+/=\s]+)$/i;
 
 const IMAGE_EXT_MAP: Record<string, { ext: SupportedBinaryExt; mime: string }> = {
   '.png': { ext: 'png', mime: 'image/png' },
@@ -63,26 +60,6 @@ const FONT_EXT_MAP: Record<string, { format: BoardFontFormat; mime: string }> = 
   '.ttf': { format: 'ttf', mime: 'font/ttf' },
   '.otf': { format: 'otf', mime: 'font/otf' },
 };
-
-function decodeBase64DataUrl(dataUrl: string): { mime: string; bytes: Uint8Array } {
-  const match = GENERIC_DATA_URL_RE.exec(dataUrl.trim());
-  if (!match) {
-    throw new AssetError('INVALID_ASSET', 'Payload must be a valid base64 data URL');
-  }
-  const mime = (match[1] ?? 'application/octet-stream').toLowerCase();
-  const base64Body = match[2]!.replace(/\s+/g, '');
-  const buffer = Buffer.from(base64Body, 'base64');
-  if (buffer.byteLength === 0) {
-    throw new AssetError('INVALID_ASSET', 'Decoded file payload is empty');
-  }
-  if (buffer.byteLength > MAX_BINARY_ASSET_BYTES) {
-    throw new AssetError(
-      'PAYLOAD_TOO_LARGE',
-      `File exceeds ${MAX_BINARY_ASSET_BYTES} bytes (got ${buffer.byteLength} bytes)`,
-    );
-  }
-  return { mime, bytes: new Uint8Array(buffer) };
-}
 
 function splitMarkdownSections(markdown: string): {
   preamble: string;
