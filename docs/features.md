@@ -46,3 +46,4 @@ One-page living reference of shipped capabilities across releases. For architect
 
 - **MCP Gateway & Onboarding:** Stateless Streamable HTTP `/mcp`, thin `stdio` bridge (`src/mcp/stdio-bridge.ts`), and in-app **Connect Agent** drawer with client configs and `SKILL.md`.
 - **Guardrails & Local Observability:** `@biomejs/biome` lint/format, tracked `.githooks/pre-commit`, directory-scoped test tiers (`test:unit`, `test:integration`, `test:e2e`), `page.evaluate` callback guardrail, route-aware REST JSON/base64 payload caps, `pnpm dev` with `.logs/dev-server.log`, and `/api/health` `startedAt`.
+- **Modular MCP & Client Architecture:** Domain-scoped MCP registration modules (`src/server/mcp/{helpers,tools-boards,tools-artboards,tools-feedback,prompts}.ts`) and focused client interaction hooks/overlays (`src/client/hooks/*`, `src/client/components/Canvas*.tsx`, `src/client/lib/canvas-menus.tsx`).
