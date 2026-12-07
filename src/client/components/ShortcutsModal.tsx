@@ -70,9 +70,9 @@ export function ShortcutsModal({ onClose }: ShortcutsModalProps) {
       <div
         className="w-full max-w-2xl rounded-xl shadow-2xl overflow-hidden"
         style={{
-          background: '#1c1916',
-          border: '1px solid var(--oc-dock-line)',
-          color: 'var(--oc-ink)',
+          background: 'var(--oc-glass-strong)',
+          border: '1px solid var(--oc-border-strong)',
+          color: 'var(--oc-text)',
         }}
       >
         <div

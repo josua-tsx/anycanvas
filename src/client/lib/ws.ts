@@ -1,7 +1,7 @@
-import type { StoreWsMessage } from '../../shared/types.js';
+import type { WsServerMessage } from '../../shared/types.js';
 
 export interface CanvasWsOptions {
-  onMessage: (message: StoreWsMessage) => void;
+  onMessage: (message: WsServerMessage) => void;
   onReconnect?: () => void;
 }
 
@@ -34,8 +34,8 @@ export function connectCanvasWs(options: CanvasWsOptions): () => void {
 
     ws.onmessage = (event) => {
       try {
-        const parsed = JSON.parse(String(event.data)) as StoreWsMessage;
-        if (parsed && parsed.type === 'store:event') {
+        const parsed = JSON.parse(String(event.data)) as WsServerMessage;
+        if (parsed && (parsed.type === 'store:event' || parsed.type === 'agent:activity')) {
           options.onMessage(parsed);
         }
       } catch {

@@ -70,9 +70,9 @@ export function ContextMenu({ x, y, entries, onClose }: ContextMenuProps) {
       style={{
         left: `${pos.left}px`,
         top: `${pos.top}px`,
-        background: '#1c1916',
-        border: '1px solid var(--oc-dock-line)',
-        color: 'var(--oc-ink)',
+        background: 'var(--oc-glass-strong)',
+        border: '1px solid var(--oc-border-strong)',
+        color: 'var(--oc-text)',
       }}
       className="fixed z-[65] min-w-[210px] rounded-xl py-1.5 shadow-2xl select-none"
       onContextMenu={(e) => e.preventDefault()}

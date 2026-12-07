@@ -5,6 +5,7 @@ import { dirname, extname, join, resolve, sep } from 'node:path';
 import { getRequestListener } from '@hono/node-server';
 import { Hono } from 'hono';
 import { DEFAULT_HOST, DEFAULT_PORT } from '../shared/types.js';
+import { AgentActivityTracker } from './agent-activity.js';
 import { type AssetStore, LocalDiskAssetStore } from './asset-store.js';
 import { mountAssetRoutes } from './assets.js';
 import { mountMcpRoutes } from './mcp.js';
@@ -65,6 +66,7 @@ export interface CreateCanvasAppOptions {
   assetsDir?: string;
   assetStore?: AssetStore;
   screenshotRenderer?: ScreenshotRenderer;
+  agentActivity?: AgentActivityTracker;
   getPort?: () => number;
   getBaseUrl?: () => string;
   mountMcp?: (app: Hono) => void;
@@ -167,11 +169,20 @@ export function createCanvasApp(options: CreateCanvasAppOptions): Hono {
   const assetsDir = options.assetsDir ?? join(homedir(), '.open-canvas', 'assets');
   const assetStore = options.assetStore ?? new LocalDiskAssetStore(assetsDir);
   const screenshotRenderer = options.screenshotRenderer ?? new LocalChromiumRenderer();
+  const agentActivity = options.agentActivity ?? new AgentActivityTracker();
   const getPort = options.getPort ?? (() => DEFAULT_PORT);
   app.use('*', createSecurityMiddleware());
   mountVendorRoutes(app);
   mountAssetRoutes(app, assetStore);
-  mountApiRoutes(app, options.store, getPort, assetsDir, assetStore, screenshotRenderer);
+  mountApiRoutes(
+    app,
+    options.store,
+    getPort,
+    assetsDir,
+    assetStore,
+    screenshotRenderer,
+    agentActivity,
+  );
   if (options.mountMcp) {
     options.mountMcp(app);
   } else {
@@ -179,6 +190,7 @@ export function createCanvasApp(options: CreateCanvasAppOptions): Hono {
       store: options.store,
       assetStore,
       screenshotRenderer,
+      agentActivity,
       getBaseUrl: options.getBaseUrl ?? (() => `http://${DEFAULT_HOST}:${getPort()}`),
     });
   }
@@ -219,6 +231,7 @@ export async function startCanvasServer(
   const store = options.store ?? new SqliteCanvasStore(dbPath);
   const assetStore = options.assetStore ?? new LocalDiskAssetStore(assetsDir);
   const screenshotRenderer = options.screenshotRenderer ?? new LocalChromiumRenderer();
+  const agentActivity = new AgentActivityTracker();
 
   let boundPort = requestedPort;
   const app = createCanvasApp({
@@ -226,6 +239,7 @@ export async function startCanvasServer(
     assetsDir,
     assetStore,
     screenshotRenderer,
+    agentActivity,
     getPort: () => boundPort,
     getBaseUrl: () => `http://${host}:${boundPort}`,
     mountMcp: options.mountMcp,
@@ -240,7 +254,7 @@ export async function startCanvasServer(
     }
     return requestListener(req, res);
   });
-  const wsHandle = attachWebSocketServer(httpServer, store);
+  const wsHandle = attachWebSocketServer(httpServer, store, agentActivity);
 
   try {
     await new Promise<void>((resolveListen, rejectListen) => {

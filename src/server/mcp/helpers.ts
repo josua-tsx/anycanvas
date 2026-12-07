@@ -10,6 +10,7 @@ import {
   DEFAULT_PORT,
   StoreError,
 } from '../../shared/types.js';
+import type { AgentActivityTracker } from '../agent-activity.js';
 import { type AssetStore, LocalDiskAssetStore } from '../asset-store.js';
 import { AssetError } from '../assets.js';
 import { CodebaseScanError } from '../codebase-scanner.js';
@@ -24,6 +25,8 @@ export interface CanvasMcpDeps {
   assetStore?: AssetStore;
   screenshotRenderer?: ScreenshotRenderer;
   getBaseUrl?: () => string;
+  agentActivity?: AgentActivityTracker;
+  requestClientName?: string | null;
 }
 
 export interface ResolvedCanvasMcpDeps {
@@ -31,6 +34,8 @@ export interface ResolvedCanvasMcpDeps {
   assetStore: AssetStore;
   screenshotRenderer: ScreenshotRenderer;
   getBaseUrl: () => string;
+  agentActivity?: AgentActivityTracker;
+  requestClientName: string | null;
 }
 
 export const AUTO_SCREENSHOT_TIMEOUT_MS = 10_000;
@@ -56,6 +61,8 @@ export function resolveMcpDeps(storeOrDeps: CanvasStore | CanvasMcpDeps): Resolv
       deps.assetStore ?? new LocalDiskAssetStore(join(homedir(), '.open-canvas', 'assets')),
     screenshotRenderer: deps.screenshotRenderer ?? new LocalChromiumRenderer(),
     getBaseUrl: deps.getBaseUrl ?? (() => `http://${DEFAULT_HOST}:${DEFAULT_PORT}`),
+    agentActivity: deps.agentActivity,
+    requestClientName: deps.requestClientName ?? null,
   };
 }
 

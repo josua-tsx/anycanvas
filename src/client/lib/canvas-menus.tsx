@@ -26,9 +26,11 @@ import type { ContextMenuEntry } from '../components/ContextMenu.js';
 
 export type RightDrawerKind =
   | 'design-system'
+  | 'briefs'
+  | 'comments'
+  | 'artboard-inspect'
   | 'history'
   | 'tweaks'
-  | 'comments'
   | 'connect-agent'
   | null;
 

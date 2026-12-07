@@ -1,6 +1,7 @@
 export const MAX_ARTBOARD_HTML_BYTES = 512 * 1024;
 export const MAX_DESIGN_MD_BYTES = 256 * 1024;
 export const MAX_BOARD_TEXT_BYTES = 256 * 1024;
+export const MAX_BRIEF_TEXT_BYTES = 16 * 1024;
 export const MAX_BINARY_ASSET_BYTES = 10 * 1024 * 1024;
 export const MAX_PDF_PREVIEW_PAGES = 5;
 export const MAX_SCREENSHOT_HEIGHT_PX = 4096;
@@ -17,6 +18,16 @@ export const VIEWPORT_WIDTHS = {
 
 export type ViewportPreset = keyof typeof VIEWPORT_WIDTHS;
 export type CommentStatus = 'open' | 'resolved';
+export type CommentTag = 'spacing' | 'contrast' | 'copy' | 'layout' | 'bug';
+export type BriefIntent =
+  | 'explore'
+  | 'wireframe'
+  | 'polish'
+  | 'fix-comments'
+  | 'sync-design-system'
+  | 'custom';
+export type BriefFidelity = 'wireframe' | 'high-fi';
+export type BriefStatus = 'pending' | 'done';
 
 export interface ArtboardSource {
   agent?: string;
@@ -70,10 +81,36 @@ export interface Comment {
   elementSnippet: string;
   xPct: number;
   yPct: number;
+  tag: CommentTag | null;
+  wPct: number | null;
+  hPct: number | null;
   body: string;
   status: CommentStatus;
   createdAt: string;
   resolvedAt: string | null;
+}
+
+export interface BoardBrief {
+  id: string;
+  boardId: string;
+  intent: BriefIntent;
+  fidelity: BriefFidelity;
+  prompt: string;
+  targetArtboardIds: string[];
+  status: BriefStatus;
+  createdAt: string;
+  completedAt: string | null;
+}
+
+export interface AgentActivitySnapshot {
+  status: 'running' | 'idle';
+  activeCount: number;
+  agentName: string | null;
+  toolName: string | null;
+  boardId: string | null;
+  artboardId: string | null;
+  lastActiveAt: string | null;
+  lastError: string | null;
 }
 
 export type StoreChangeEventType =
@@ -83,6 +120,8 @@ export type StoreChangeEventType =
   | 'artboard:deleted'
   | 'comment:changed'
   | 'comment:deleted'
+  | 'brief:changed'
+  | 'brief:deleted'
   | 'reference:changed'
   | 'reference:deleted'
   | 'font:changed'
@@ -99,6 +138,13 @@ export interface StoreWsMessage {
   type: 'store:event';
   event: StoreChangeEvent;
 }
+
+export interface AgentActivityWsMessage {
+  type: 'agent:activity';
+  activity: AgentActivitySnapshot;
+}
+
+export type WsServerMessage = StoreWsMessage | AgentActivityWsMessage;
 
 export type StoreErrorCode = 'VALIDATION_ERROR' | 'NOT_FOUND' | 'PAYLOAD_TOO_LARGE';
 
@@ -167,7 +213,22 @@ export interface CreateCommentInput {
   elementSnippet: string;
   xPct: number;
   yPct: number;
+  tag?: CommentTag | null;
+  wPct?: number | null;
+  hPct?: number | null;
   body: string;
+}
+
+export interface CreateBoardBriefInput {
+  boardId: string;
+  intent: BriefIntent;
+  fidelity?: BriefFidelity;
+  prompt: string;
+  targetArtboardIds?: string[];
+}
+
+export interface UpdateBoardBriefInput {
+  status: BriefStatus;
 }
 
 export interface HandoffArtboard {

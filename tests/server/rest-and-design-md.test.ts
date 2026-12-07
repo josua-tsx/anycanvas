@@ -12,11 +12,14 @@ import {
   type ArtboardAuditReport,
   type ArtboardVersion,
   type Board,
+  type BoardBrief,
   type BoardFont,
   type BoardReference,
+  type Comment,
   type DesignPreset,
   MAX_ARTBOARD_HTML_BYTES,
   MAX_BINARY_ASSET_BYTES,
+  MAX_BRIEF_TEXT_BYTES,
   MAX_DESIGN_MD_BYTES,
 } from '../../src/shared/types.js';
 
@@ -827,5 +830,110 @@ describe('REST API CRUD, versioning, and linked DESIGN.md reads', () => {
     const second = await api<{ status: string; port: number; startedAt: string }>('/api/health');
     expect(second.status).toBe(200);
     expect(second.data.startedAt).toBe(first.data.startedAt);
+  });
+
+  it('supports extended comment tags/regions, board briefs REST CRUD, and GET /api/agent-activity', async () => {
+    const created = await api<{ board: Board }>('/api/boards', {
+      method: 'POST',
+      body: { name: 'Briefs & Activity REST' },
+    });
+    const boardId = created.data.board.id;
+
+    const artRes = await api<{ artboard: Artboard }>(`/api/boards/${boardId}/artboards`, {
+      method: 'POST',
+      body: { title: 'Landing', html: '<main>Landing</main>' },
+    });
+    const artboardId = artRes.data.artboard.id;
+
+    // Extended comment POST with tag + wPct + hPct
+    const commentRes = await api<{ comment: Comment }>(`/api/artboards/${artboardId}/comments`, {
+      method: 'POST',
+      body: {
+        selector: 'main',
+        elementSnippet: 'Landing',
+        xPct: 10,
+        yPct: 15,
+        wPct: 40,
+        hPct: 25,
+        tag: 'copy',
+        body: 'Shorten headline',
+      },
+    });
+    expect(commentRes.status).toBe(201);
+    expect(commentRes.data.comment.tag).toBe('copy');
+    expect(commentRes.data.comment.wPct).toBe(40);
+    expect(commentRes.data.comment.hPct).toBe(25);
+
+    // Invalid comment tag -> 400
+    const badComment = await api<{ code: string }>(`/api/artboards/${artboardId}/comments`, {
+      method: 'POST',
+      body: {
+        selector: 'main',
+        elementSnippet: 'Landing',
+        xPct: 10,
+        yPct: 15,
+        tag: 'invalid',
+        body: 'Nope',
+      },
+    });
+    expect(badComment.status).toBe(400);
+
+    // Briefs CRUD: POST -> GET -> PATCH -> DELETE
+    const createBrief = await api<{ brief: BoardBrief }>(`/api/boards/${boardId}/briefs`, {
+      method: 'POST',
+      body: {
+        intent: 'explore',
+        fidelity: 'wireframe',
+        prompt: 'Explore 3 hero compositions',
+        targetArtboardIds: [artboardId],
+      },
+    });
+    expect(createBrief.status).toBe(201);
+    expect(createBrief.data.brief.status).toBe('pending');
+    expect(createBrief.data.brief.fidelity).toBe('wireframe');
+    const briefId = createBrief.data.brief.id;
+
+    const listBriefs = await api<{ briefs: BoardBrief[] }>(`/api/boards/${boardId}/briefs`);
+    expect(listBriefs.status).toBe(200);
+    expect(listBriefs.data.briefs.map((b) => b.id)).toEqual([briefId]);
+
+    const patchBrief = await api<{ brief: BoardBrief }>(`/api/briefs/${briefId}`, {
+      method: 'PATCH',
+      body: { status: 'done' },
+    });
+    expect(patchBrief.status).toBe(200);
+    expect(patchBrief.data.brief.status).toBe('done');
+    expect(patchBrief.data.brief.completedAt).not.toBeNull();
+
+    // > 16 KB brief rejected with 413
+    const oversizeBrief = await api<{ code: string }>(`/api/boards/${boardId}/briefs`, {
+      method: 'POST',
+      body: {
+        intent: 'custom',
+        prompt: 'z'.repeat(MAX_BRIEF_TEXT_BYTES + 1),
+      },
+    });
+    expect(oversizeBrief.status).toBe(413);
+
+    // Missing brief -> 404
+    const missingBrief = await api<{ code: string }>('/api/briefs/nonexistent-brief', {
+      method: 'PATCH',
+      body: { status: 'done' },
+    });
+    expect(missingBrief.status).toBe(404);
+
+    const delBrief = await api<{ deleted: boolean }>(`/api/briefs/${briefId}`, {
+      method: 'DELETE',
+    });
+    expect(delBrief.status).toBe(204);
+
+    // GET /api/agent-activity initial idle snapshot
+    const activityRes = await api<{
+      activity: { status: string; activeCount: number; artboardId: string | null };
+    }>('/api/agent-activity');
+    expect(activityRes.status).toBe(200);
+    expect(activityRes.data.activity.status).toBe('idle');
+    expect(activityRes.data.activity.activeCount).toBe(0);
+    expect(activityRes.data.activity.artboardId).toBeNull();
   });
 });

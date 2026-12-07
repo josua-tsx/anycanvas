@@ -1,9 +1,19 @@
 import { AlertTriangle, X } from 'lucide-react';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
-import type { Artboard, Board, Comment, PromotedSystemPreview } from '../../shared/types.js';
+import type {
+  Artboard,
+  Board,
+  BriefFidelity,
+  BriefIntent,
+  Comment,
+  CommentTag,
+  PromotedSystemPreview,
+} from '../../shared/types.js';
 import * as api from '../lib/api.js';
 import { type ArtboardSnapshot, snapshotArtboard } from '../lib/history.js';
 import { CommentPinPopover } from './CommentPinPopover.js';
+import type { PendingCommentPick } from './CommentsPanel.js';
+import type { DesignSystemTab } from './DesignSystemPanel.js';
 import { EmptyBoardOnboarding } from './EmptyBoardOnboarding.js';
 import { SelectionActionBar } from './SelectionActionBar.js';
 
@@ -21,9 +31,15 @@ export interface ActivePinPopoverData {
   screenY: number;
 }
 
+export interface PendingPinPopoverData {
+  pendingPick: PendingCommentPick;
+  artboardTitle: string;
+  screenX: number;
+  screenY: number;
+}
+
 export interface CanvasViewportOverlaysProps {
   activeBoard: Board | null;
-  artboardsCount: number;
   artboardsRef: MutableRefObject<Artboard[]>;
   rightDrawer: string | null;
   inlineEditWarning: string | null;
@@ -32,10 +48,12 @@ export interface CanvasViewportOverlaysProps {
   selectedDisplayedArtboards: Artboard[];
   lockedSet: Set<string>;
   activePinPopoverData: ActivePinPopoverData | null;
-  dismissedOnboardingIds: Record<string, boolean>;
+  pendingPinPopoverData: PendingPinPopoverData | null;
+  showWizard: boolean;
   onDismissInlineEditWarning: () => void;
   onDismissToast: () => void;
   onSelectAndFitArtboard: (artboard: Artboard) => void;
+  onInspectArtboard: (artboard: Artboard) => void;
   onOpenSingleView: (artboardId: string) => void;
   onSetBoards: Dispatch<SetStateAction<Board[]>>;
   onSetDecidedPromotePreview: Dispatch<
@@ -54,15 +72,24 @@ export interface CanvasViewportOverlaysProps {
   onGroupSection: (items: Artboard[]) => void;
   onRequestDelete: (items: Artboard[]) => void;
   onSetComments: Dispatch<SetStateAction<Comment[]>>;
+  onSubmitInlineComment: (input: { body: string; tag: CommentTag | null }) => Promise<void>;
+  onCancelPendingComment: () => void;
   onClosePinPopover: () => void;
   onCopySingleCommentPrompt: (comment: Comment) => Promise<void>;
   onDismissOnboarding: (boardId: string) => void;
-  onOpenDesignSystem: () => void;
+  onOpenDesignSystem: (tab?: DesignSystemTab) => void;
+  onOpenConnectAgent: () => void;
+  onApplyPreset: (presetId: string) => Promise<void>;
+  onQueueBrief: (input: {
+    intent: BriefIntent;
+    fidelity: BriefFidelity;
+    prompt: string;
+    targetArtboardIds: string[];
+  }) => Promise<void>;
 }
 
 export function CanvasViewportOverlays({
   activeBoard,
-  artboardsCount,
   artboardsRef,
   rightDrawer,
   inlineEditWarning,
@@ -71,10 +98,12 @@ export function CanvasViewportOverlays({
   selectedDisplayedArtboards,
   lockedSet,
   activePinPopoverData,
-  dismissedOnboardingIds,
+  pendingPinPopoverData,
+  showWizard,
   onDismissInlineEditWarning,
   onDismissToast,
   onSelectAndFitArtboard,
+  onInspectArtboard,
   onOpenSingleView,
   onSetBoards,
   onSetDecidedPromotePreview,
@@ -87,10 +116,15 @@ export function CanvasViewportOverlays({
   onGroupSection,
   onRequestDelete,
   onSetComments,
+  onSubmitInlineComment,
+  onCancelPendingComment,
   onClosePinPopover,
   onCopySingleCommentPrompt,
   onDismissOnboarding,
   onOpenDesignSystem,
+  onOpenConnectAgent,
+  onApplyPreset,
+  onQueueBrief,
 }: CanvasViewportOverlaysProps) {
   return (
     <>
@@ -151,6 +185,7 @@ export function CanvasViewportOverlays({
           decidedArtboardId={activeBoard.decidedArtboardId}
           screenCenterX={selectionActionScreenPos.centerX}
           screenTopY={selectionActionScreenPos.topY}
+          onInspectArtboard={onInspectArtboard}
           onOpenSingleView={(art) => onOpenSingleView(art.id)}
           onToggleDecided={(art) => {
             void (async () => {
@@ -196,38 +231,52 @@ export function CanvasViewportOverlays({
         />
       )}
 
-      {activePinPopoverData && (
+      {pendingPinPopoverData ? (
         <CommentPinPopover
-          comment={activePinPopoverData.comment}
-          artboardTitle={activePinPopoverData.artboardTitle}
-          screenX={activePinPopoverData.screenX}
-          screenY={activePinPopoverData.screenY}
-          onResolve={async (commentId) => {
-            const resolved = await api.resolveComment(commentId);
-            onSetComments((prev) => prev.map((c) => (c.id === resolved.id ? resolved : c)));
-            onClosePinPopover();
-          }}
-          onCopyPrompt={onCopySingleCommentPrompt}
-          onDelete={async (commentId) => {
-            await api.deleteComment(commentId);
-            onSetComments((prev) => prev.filter((c) => c.id !== commentId));
-            onClosePinPopover();
-          }}
-          onClose={onClosePinPopover}
+          pendingPick={pendingPinPopoverData.pendingPick}
+          artboardTitle={pendingPinPopoverData.artboardTitle}
+          screenX={pendingPinPopoverData.screenX}
+          screenY={pendingPinPopoverData.screenY}
+          onSubmitPending={onSubmitInlineComment}
+          onCancelPending={onCancelPendingComment}
+          onResolve={() => {}}
+          onCopyPrompt={() => {}}
+          onDelete={() => {}}
+          onClose={onCancelPendingComment}
         />
+      ) : (
+        activePinPopoverData && (
+          <CommentPinPopover
+            comment={activePinPopoverData.comment}
+            artboardTitle={activePinPopoverData.artboardTitle}
+            screenX={activePinPopoverData.screenX}
+            screenY={activePinPopoverData.screenY}
+            onResolve={async (commentId) => {
+              const resolved = await api.resolveComment(commentId);
+              onSetComments((prev) => prev.map((c) => (c.id === resolved.id ? resolved : c)));
+              onClosePinPopover();
+            }}
+            onCopyPrompt={onCopySingleCommentPrompt}
+            onDelete={async (commentId) => {
+              await api.deleteComment(commentId);
+              onSetComments((prev) => prev.filter((c) => c.id !== commentId));
+              onClosePinPopover();
+            }}
+            onClose={onClosePinPopover}
+          />
+        )
       )}
 
-      {activeBoard &&
-        artboardsCount === 0 &&
-        activeBoard.designMd.trim().length === 0 &&
-        activeBoard.tokensCss.trim().length === 0 &&
-        !dismissedOnboardingIds[activeBoard.id] &&
-        !rightDrawer && (
-          <EmptyBoardOnboarding
-            onDismiss={() => onDismissOnboarding(activeBoard.id)}
-            onOpenDesignSystem={onOpenDesignSystem}
-          />
-        )}
+      {activeBoard && showWizard && !rightDrawer && (
+        <EmptyBoardOnboarding
+          board={activeBoard}
+          onDismiss={() => onDismissOnboarding(activeBoard.id)}
+          onOpenDesignSystem={onOpenDesignSystem}
+          onOpenConnectAgent={onOpenConnectAgent}
+          onApplyPreset={onApplyPreset}
+          onQueueBrief={onQueueBrief}
+        />
+      )}
     </>
   );
 }

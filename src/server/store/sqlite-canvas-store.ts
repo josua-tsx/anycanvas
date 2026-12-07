@@ -13,6 +13,7 @@ import {
   type ArtboardVersion,
   AUTO_STAGGER_GAP_PX,
   type Board,
+  type BoardBrief,
   type BoardFont,
   type BoardFontFormat,
   type BoardFontStyle,
@@ -20,9 +21,14 @@ import {
   type BoardReferenceKind,
   type BoardReferenceRole,
   type BoardReferenceStatus,
+  type BriefFidelity,
+  type BriefIntent,
+  type BriefStatus,
   type Comment,
   type CommentStatus,
+  type CommentTag,
   type CreateArtboardInput,
+  type CreateBoardBriefInput,
   type CreateBoardFontInput,
   type CreateBoardInput,
   type CreateBoardReferenceInput,
@@ -30,10 +36,12 @@ import {
   DEFAULT_ARTBOARD_HEIGHT,
   MAX_ARTBOARD_HTML_BYTES,
   MAX_BOARD_TEXT_BYTES,
+  MAX_BRIEF_TEXT_BYTES,
   type StoreChangeEvent,
   StoreError,
   type UpdateArtboardInput,
   type UpdateArtboardLayoutInput,
+  type UpdateBoardBriefInput,
   type UpdateBoardInput,
   VIEWPORT_WIDTHS,
   type ViewportPreset,
@@ -87,10 +95,25 @@ interface CommentRow {
   element_snippet: string;
   x_pct: number;
   y_pct: number;
+  tag: string | null;
+  w_pct: number | null;
+  h_pct: number | null;
   body: string;
   status: string;
   created_at: string;
   resolved_at: string | null;
+}
+
+interface BoardBriefRow {
+  id: string;
+  board_id: string;
+  intent: string;
+  fidelity: string;
+  prompt: string;
+  target_artboard_ids: string;
+  status: string;
+  created_at: string;
+  completed_at: string | null;
 }
 
 interface BoardReferenceRow {
@@ -232,6 +255,100 @@ function validateViewportPreset(preset: string): ViewportPreset {
   );
 }
 
+const VALID_COMMENT_TAGS = new Set<CommentTag>(['spacing', 'contrast', 'copy', 'layout', 'bug']);
+const VALID_BRIEF_INTENTS = new Set<BriefIntent>([
+  'explore',
+  'wireframe',
+  'polish',
+  'fix-comments',
+  'sync-design-system',
+  'custom',
+]);
+const VALID_BRIEF_FIDELITIES = new Set<BriefFidelity>(['wireframe', 'high-fi']);
+const VALID_BRIEF_STATUSES = new Set<BriefStatus>(['pending', 'done']);
+
+function validateCommentTag(tag?: CommentTag | null): CommentTag | null {
+  if (tag === undefined || tag === null) {
+    return null;
+  }
+  if (!VALID_COMMENT_TAGS.has(tag)) {
+    throw new StoreError('VALIDATION_ERROR', `Invalid comment tag: ${String(tag)}`);
+  }
+  return tag;
+}
+
+function validatePercentCoord(value: number, fieldName: string): number {
+  const num = validateFinite(value, fieldName);
+  if (num < 0 || num > 100) {
+    throw new StoreError('VALIDATION_ERROR', `${fieldName} must be between 0 and 100`);
+  }
+  return num;
+}
+
+function validateCommentRegion(
+  xPct: number,
+  yPct: number,
+  wPct?: number | null,
+  hPct?: number | null,
+): { wPct: number | null; hPct: number | null } {
+  const hasW = wPct !== undefined && wPct !== null;
+  const hasH = hPct !== undefined && hPct !== null;
+  if (!hasW && !hasH) {
+    return { wPct: null, hPct: null };
+  }
+  if (hasW !== hasH) {
+    throw new StoreError('VALIDATION_ERROR', 'Both wPct and hPct must be provided together');
+  }
+  const w = validateFinite(wPct as number, 'wPct');
+  const h = validateFinite(hPct as number, 'hPct');
+  if (w <= 0 || w > 100 || h <= 0 || h > 100) {
+    throw new StoreError('VALIDATION_ERROR', 'wPct and hPct must be > 0 and <= 100');
+  }
+  if (xPct + w > 100.0001 || yPct + h > 100.0001) {
+    throw new StoreError('VALIDATION_ERROR', 'Region bounds exceed 100% artboard area');
+  }
+  return { wPct: Math.min(w, 100 - xPct), hPct: Math.min(h, 100 - yPct) };
+}
+
+function validateBriefIntent(intent: BriefIntent): BriefIntent {
+  if (!VALID_BRIEF_INTENTS.has(intent)) {
+    throw new StoreError('VALIDATION_ERROR', `Invalid brief intent: ${String(intent)}`);
+  }
+  return intent;
+}
+
+function validateBriefFidelity(
+  fidelity: BriefFidelity | undefined,
+  intent: BriefIntent,
+): BriefFidelity {
+  if (fidelity === undefined) {
+    return intent === 'wireframe' ? 'wireframe' : 'high-fi';
+  }
+  if (!VALID_BRIEF_FIDELITIES.has(fidelity)) {
+    throw new StoreError('VALIDATION_ERROR', `Invalid brief fidelity: ${String(fidelity)}`);
+  }
+  return fidelity;
+}
+
+function validateBriefStatus(status: BriefStatus): BriefStatus {
+  if (!VALID_BRIEF_STATUSES.has(status)) {
+    throw new StoreError('VALIDATION_ERROR', `Invalid brief status: ${String(status)}`);
+  }
+  return status;
+}
+
+function validateBriefPrompt(prompt: string): string {
+  const trimmed = validateNonEmpty(prompt, 'prompt');
+  const bytes = Buffer.byteLength(trimmed, 'utf8');
+  if (bytes > MAX_BRIEF_TEXT_BYTES) {
+    throw new StoreError(
+      'PAYLOAD_TOO_LARGE',
+      `Brief prompt exceeds ${MAX_BRIEF_TEXT_BYTES} bytes (got ${bytes} bytes)`,
+    );
+  }
+  return trimmed;
+}
+
 function validateFinite(value: number, fieldName: string): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
     throw new StoreError('VALIDATION_ERROR', `${fieldName} must be a finite number`);
@@ -323,10 +440,36 @@ function mapComment(row: CommentRow): Comment {
     elementSnippet: row.element_snippet,
     xPct: row.x_pct,
     yPct: row.y_pct,
+    tag: (row.tag ?? null) as CommentTag | null,
+    wPct: row.w_pct ?? null,
+    hPct: row.h_pct ?? null,
     body: row.body,
     status: row.status as CommentStatus,
     createdAt: row.created_at,
     resolvedAt: row.resolved_at,
+  };
+}
+
+function mapBoardBrief(row: BoardBriefRow): BoardBrief {
+  let targetArtboardIds: string[] = [];
+  try {
+    const parsed = JSON.parse(row.target_artboard_ids) as unknown;
+    if (Array.isArray(parsed)) {
+      targetArtboardIds = parsed.filter((id): id is string => typeof id === 'string');
+    }
+  } catch {
+    targetArtboardIds = [];
+  }
+  return {
+    id: row.id,
+    boardId: row.board_id,
+    intent: row.intent as BriefIntent,
+    fidelity: row.fidelity as BriefFidelity,
+    prompt: row.prompt,
+    targetArtboardIds,
+    status: row.status as BriefStatus,
+    createdAt: row.created_at,
+    completedAt: row.completed_at ?? null,
   };
 }
 
@@ -430,8 +573,21 @@ export class SqliteCanvasStore implements CanvasStore {
         created_at TEXT NOT NULL
       );
 
+      CREATE TABLE IF NOT EXISTS board_briefs (
+        id TEXT PRIMARY KEY,
+        board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+        intent TEXT NOT NULL,
+        fidelity TEXT NOT NULL,
+        prompt TEXT NOT NULL,
+        target_artboard_ids TEXT NOT NULL DEFAULT '[]',
+        status TEXT NOT NULL DEFAULT 'pending',
+        created_at TEXT NOT NULL,
+        completed_at TEXT
+      );
+
       CREATE INDEX IF NOT EXISTS idx_board_references_board ON board_references(board_id, created_at);
       CREATE INDEX IF NOT EXISTS idx_board_fonts_board ON board_fonts(board_id, created_at);
+      CREATE INDEX IF NOT EXISTS idx_board_briefs_board_created ON board_briefs(board_id, created_at DESC);
       `);
 
       const boardCols = this.db.prepare('PRAGMA table_info(boards)').all() as Array<{
@@ -439,6 +595,19 @@ export class SqliteCanvasStore implements CanvasStore {
       }>;
       if (!boardCols.some((c) => c.name === 'decided_artboard_id')) {
         this.db.exec('ALTER TABLE boards ADD COLUMN decided_artboard_id TEXT;');
+      }
+
+      const commentCols = this.db.prepare('PRAGMA table_info(comments)').all() as Array<{
+        name: string;
+      }>;
+      if (!commentCols.some((c) => c.name === 'tag')) {
+        this.db.exec('ALTER TABLE comments ADD COLUMN tag TEXT;');
+      }
+      if (!commentCols.some((c) => c.name === 'w_pct')) {
+        this.db.exec('ALTER TABLE comments ADD COLUMN w_pct REAL;');
+      }
+      if (!commentCols.some((c) => c.name === 'h_pct')) {
+        this.db.exec('ALTER TABLE comments ADD COLUMN h_pct REAL;');
       }
     } catch (err) {
       this.db.close();
@@ -978,8 +1147,10 @@ export class SqliteCanvasStore implements CanvasStore {
     const body = validateNonEmpty(input.body, 'body');
     const selector = typeof input.selector === 'string' ? input.selector : '';
     const elementSnippet = typeof input.elementSnippet === 'string' ? input.elementSnippet : '';
-    const xPct = validateFinite(input.xPct, 'xPct');
-    const yPct = validateFinite(input.yPct, 'yPct');
+    const xPct = validatePercentCoord(input.xPct, 'xPct');
+    const yPct = validatePercentCoord(input.yPct, 'yPct');
+    const tag = validateCommentTag(input.tag);
+    const { wPct, hPct } = validateCommentRegion(xPct, yPct, input.wPct, input.hPct);
     const id = randomUUID();
     const ts = nowIso();
 
@@ -995,8 +1166,8 @@ export class SqliteCanvasStore implements CanvasStore {
         .prepare(
           `INSERT INTO comments (
              id, board_id, artboard_id, selector, element_snippet,
-             x_pct, y_pct, body, status, created_at, resolved_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, NULL)`,
+             x_pct, y_pct, tag, w_pct, h_pct, body, status, created_at, resolved_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, NULL)`,
         )
         .run(
           id,
@@ -1006,6 +1177,9 @@ export class SqliteCanvasStore implements CanvasStore {
           elementSnippet,
           xPct,
           yPct,
+          tag,
+          wPct,
+          hPct,
           body,
           ts,
         );
@@ -1281,5 +1455,136 @@ export class SqliteCanvasStore implements CanvasStore {
       return existing.board_id;
     });
     this.emit('font:deleted', boardId, fontId, ts);
+  }
+
+  async listBoardBriefs(boardId: string, status?: BriefStatus): Promise<BoardBrief[]> {
+    const board = this.db.prepare('SELECT id FROM boards WHERE id = ?').get(boardId) as
+      | { id: string }
+      | undefined;
+    if (!board) {
+      throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
+    }
+    if (status !== undefined) {
+      validateBriefStatus(status);
+      const rows = this.db
+        .prepare(
+          'SELECT * FROM board_briefs WHERE board_id = ? AND status = ? ORDER BY created_at DESC, rowid DESC',
+        )
+        .all(boardId, status) as unknown as BoardBriefRow[];
+      return rows.map(mapBoardBrief);
+    }
+    const rows = this.db
+      .prepare('SELECT * FROM board_briefs WHERE board_id = ? ORDER BY created_at DESC, rowid DESC')
+      .all(boardId) as unknown as BoardBriefRow[];
+    return rows.map(mapBoardBrief);
+  }
+
+  async getBoardBrief(briefId: string): Promise<BoardBrief | null> {
+    const row = this.db.prepare('SELECT * FROM board_briefs WHERE id = ?').get(briefId) as
+      | BoardBriefRow
+      | undefined;
+    return row ? mapBoardBrief(row) : null;
+  }
+
+  async createBoardBrief(input: CreateBoardBriefInput): Promise<BoardBrief> {
+    const intent = validateBriefIntent(input.intent);
+    const fidelity = validateBriefFidelity(input.fidelity, intent);
+    const prompt = validateBriefPrompt(input.prompt);
+    const rawTargets = input.targetArtboardIds ?? [];
+    if (
+      !Array.isArray(rawTargets) ||
+      rawTargets.some((id) => typeof id !== 'string' || !id.trim())
+    ) {
+      throw new StoreError(
+        'VALIDATION_ERROR',
+        'targetArtboardIds must be an array of artboard IDs',
+      );
+    }
+    const targetArtboardIds = [...new Set(rawTargets.map((id) => id.trim()))];
+    const id = randomUUID();
+    const ts = nowIso();
+
+    const brief = this.withTransaction(() => {
+      const board = this.db.prepare('SELECT id FROM boards WHERE id = ?').get(input.boardId) as
+        | { id: string }
+        | undefined;
+      if (!board) {
+        throw new StoreError('NOT_FOUND', `Board not found: ${input.boardId}`);
+      }
+      for (const artboardId of targetArtboardIds) {
+        const ab = this.db.prepare('SELECT board_id FROM artboards WHERE id = ?').get(artboardId) as
+          | { board_id: string }
+          | undefined;
+        if (!ab || ab.board_id !== input.boardId) {
+          throw new StoreError(
+            'VALIDATION_ERROR',
+            `targetArtboardIds entry "${artboardId}" does not belong to board ${input.boardId}`,
+          );
+        }
+      }
+
+      this.db
+        .prepare(
+          `INSERT INTO board_briefs (
+             id, board_id, intent, fidelity, prompt, target_artboard_ids, status, created_at, completed_at
+           ) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, NULL)`,
+        )
+        .run(id, input.boardId, intent, fidelity, prompt, JSON.stringify(targetArtboardIds), ts);
+
+      const row = this.db
+        .prepare('SELECT * FROM board_briefs WHERE id = ?')
+        .get(id) as unknown as BoardBriefRow;
+      return mapBoardBrief(row);
+    });
+
+    this.emit('brief:changed', brief.boardId, brief.id, ts);
+    return brief;
+  }
+
+  async updateBoardBrief(briefId: string, input: UpdateBoardBriefInput): Promise<BoardBrief> {
+    const nextStatus = validateBriefStatus(input.status);
+    const ts = nowIso();
+
+    const result = this.withTransaction(() => {
+      const existing = this.db.prepare('SELECT * FROM board_briefs WHERE id = ?').get(briefId) as
+        | BoardBriefRow
+        | undefined;
+      if (!existing) {
+        throw new StoreError('NOT_FOUND', `Brief not found: ${briefId}`);
+      }
+      if (existing.status === nextStatus) {
+        return { brief: mapBoardBrief(existing), changed: false };
+      }
+
+      const completedAt = nextStatus === 'done' ? ts : null;
+      this.db
+        .prepare('UPDATE board_briefs SET status = ?, completed_at = ? WHERE id = ?')
+        .run(nextStatus, completedAt, briefId);
+
+      const row = this.db
+        .prepare('SELECT * FROM board_briefs WHERE id = ?')
+        .get(briefId) as unknown as BoardBriefRow;
+      return { brief: mapBoardBrief(row), changed: true };
+    });
+
+    if (result.changed) {
+      this.emit('brief:changed', result.brief.boardId, result.brief.id, ts);
+    }
+    return result.brief;
+  }
+
+  async deleteBoardBrief(briefId: string): Promise<void> {
+    const ts = nowIso();
+    const boardId = this.withTransaction(() => {
+      const existing = this.db
+        .prepare('SELECT board_id FROM board_briefs WHERE id = ?')
+        .get(briefId) as { board_id: string } | undefined;
+      if (!existing) {
+        throw new StoreError('NOT_FOUND', `Brief not found: ${briefId}`);
+      }
+      this.db.prepare('DELETE FROM board_briefs WHERE id = ?').run(briefId);
+      return existing.board_id;
+    });
+    this.emit('brief:deleted', boardId, briefId, ts);
   }
 }

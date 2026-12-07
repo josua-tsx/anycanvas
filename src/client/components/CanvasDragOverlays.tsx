@@ -100,7 +100,7 @@ export function CanvasDragOverlays({
           <span
             className="inline-block px-1.5 py-0.5 rounded text-[11px] font-mono text-white"
             style={{
-              background: '#1c1916',
+              background: 'var(--oc-surface)',
               transform: `scale(${invZoom})`,
               transformOrigin: 'top left',
             }}
@@ -121,7 +121,7 @@ export function CanvasDragOverlays({
             top: `${
               (artboards.find((a) => a.id === dragState.artboardId)?.y ?? 0) + dragState.height + 8
             }px`,
-            background: '#1c1916',
+            background: 'var(--oc-surface)',
             border: '1px solid var(--oc-accent)',
             transform: `scale(${invZoom})`,
             transformOrigin: 'top left',

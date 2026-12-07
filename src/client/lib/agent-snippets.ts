@@ -88,10 +88,10 @@ ${OPEN_CANVAS_MCP_INSTRUCTIONS}
    - When exploring a fresh direction, push 2–3 contrasting artboards side-by-side for visual comparison.
 3. **Inspect Returned Vision, Compare References & Full-Page Audit**
    - Inspect the PNG returned directly by \`create_artboard\` / \`update_artboard\`, call \`compare_with_reference\` when visual references are attached, and use \`screenshot_artboard\` (or \`audit_artboard\` / \`critique_artboard\`) when a full-page scrolling capture is needed.
-4. **Self-Fix & Promote Decided Direction**
+4. **Self-Fix, Complete Briefs & Promote Decided Direction**
    - Fix every \`error\` and address layout/hierarchy warnings (\`VIEWPORT_UNDERFILL\`, \`FLAT_TYPOGRAPHY\`) via \`update_artboard\` before presenting results.
    - Lock an approved screen as canonical via \`set_decided_artboard\`.
-   - When revising from user feedback, call \`get_board_feedback\` (open pinned comments, open audit issues, and token overrides), apply fixes via \`update_artboard\`, and call \`resolve_comment\`.
+   - When revising from user feedback or queued briefs, call \`get_board_feedback\` (which returns \`pendingBriefs\`, \`openComments\` with \`tag\` and optional \`wPct\`/\`hPct\` region bounds, \`openAuditIssues\`, and token overrides), apply changes via \`update_artboard\` / \`create_artboard\`, call \`resolve_comment\` for fixed comments, and call \`complete_board_brief\` for completed briefs.
    - When approved, call \`export_handoff\` to retrieve the structured JSON handoff bundle.
 `;
 }

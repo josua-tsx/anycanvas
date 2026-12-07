@@ -358,3 +358,57 @@ export async function getArtboardAudit(artboardId: string): Promise<ArtboardAudi
   );
   return data.audit;
 }
+
+export async function listBoardBriefs(
+  boardId: string,
+  status?: import('../../shared/types.js').BriefStatus,
+): Promise<import('../../shared/types.js').BoardBrief[]> {
+  const query = status ? `?status=${encodeURIComponent(status)}` : '';
+  const data = await requestJson<{ briefs: import('../../shared/types.js').BoardBrief[] }>(
+    `/api/boards/${encodeURIComponent(boardId)}/briefs${query}`,
+  );
+  return data.briefs;
+}
+
+export async function createBoardBrief(
+  boardId: string,
+  input: Omit<import('../../shared/types.js').CreateBoardBriefInput, 'boardId'>,
+): Promise<import('../../shared/types.js').BoardBrief> {
+  const data = await requestJson<{ brief: import('../../shared/types.js').BoardBrief }>(
+    `/api/boards/${encodeURIComponent(boardId)}/briefs`,
+    {
+      method: 'POST',
+      body: JSON.stringify(input),
+    },
+  );
+  return data.brief;
+}
+
+export async function updateBoardBrief(
+  briefId: string,
+  input: import('../../shared/types.js').UpdateBoardBriefInput,
+): Promise<import('../../shared/types.js').BoardBrief> {
+  const data = await requestJson<{ brief: import('../../shared/types.js').BoardBrief }>(
+    `/api/briefs/${encodeURIComponent(briefId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    },
+  );
+  return data.brief;
+}
+
+export async function deleteBoardBrief(briefId: string): Promise<void> {
+  await requestJson<void>(`/api/briefs/${encodeURIComponent(briefId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function getAgentActivity(): Promise<
+  import('../../shared/types.js').AgentActivitySnapshot
+> {
+  const data = await requestJson<{
+    activity: import('../../shared/types.js').AgentActivitySnapshot;
+  }>('/api/agent-activity');
+  return data.activity;
+}

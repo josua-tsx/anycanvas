@@ -1,29 +1,43 @@
+import { ShieldAlert, X } from 'lucide-react';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import type {
   Artboard,
+  ArtboardAuditReport,
   ArtboardVersion,
   Board,
+  BoardBrief,
   BoardFont,
   BoardReference,
+  BriefFidelity,
+  BriefIntent,
   Comment,
 } from '../../shared/types.js';
 import * as api from '../lib/api.js';
 import type { RightDrawerKind } from '../lib/canvas-menus.js';
 import type { HistoryCommand } from '../lib/history.js';
+import { BriefsPanel } from './BriefsPanel.js';
 import { CommentsPanel, type PendingCommentPick } from './CommentsPanel.js';
 import { ConnectAgentDrawer } from './ConnectAgentDrawer.js';
-import { DesignSystemPanel } from './DesignSystemPanel.js';
+import { DesignSystemPanel, type DesignSystemTab } from './DesignSystemPanel.js';
 import { TweakPanel } from './TweakPanel.js';
 import { VersionHistoryDrawer } from './VersionHistoryDrawer.js';
 
+export type ArtboardInspectTab = 'tweaks' | 'versions' | 'audit';
+
 export interface CanvasRightDrawersProps {
   rightDrawer: RightDrawerKind;
+  designSystemTab: DesignSystemTab;
+  inspectTab: ArtboardInspectTab;
+  onChangeInspectTab: (tab: ArtboardInspectTab) => void;
   activeBoard: Board | null;
   artboards: Artboard[];
+  selectedArtboardIds: string[];
   artboardsRef: MutableRefObject<Artboard[]>;
   activeBoardIdRef: MutableRefObject<string | null>;
   boardReferences: BoardReference[];
   boardFonts: BoardFont[];
+  briefs: BoardBrief[];
+  auditByArtboardId: Record<string, ArtboardAuditReport>;
   historyArtboard: Artboard | null;
   historyVersions: ArtboardVersion[];
   historyLoading: boolean;
@@ -42,6 +56,14 @@ export interface CanvasRightDrawersProps {
   onRevertVersion: (artboardId: string, versionId: string) => Promise<void>;
   onSelectComment: (comment: Comment) => void;
   onCopyCommentPrompt: (comment: Comment) => Promise<void>;
+  onCreateBrief: (input: {
+    intent: BriefIntent;
+    fidelity: BriefFidelity;
+    prompt: string;
+    targetArtboardIds: string[];
+  }) => Promise<void>;
+  onUpdateBriefStatus: (briefId: string, status: 'pending' | 'done') => Promise<void>;
+  onDeleteBrief: (briefId: string) => Promise<void>;
   setBoards: Dispatch<SetStateAction<Board[]>>;
   setArtboards: Dispatch<SetStateAction<Artboard[]>>;
   setBoardReferences: Dispatch<SetStateAction<BoardReference[]>>;
@@ -54,12 +76,18 @@ export interface CanvasRightDrawersProps {
 
 export function CanvasRightDrawers({
   rightDrawer,
+  designSystemTab,
+  inspectTab,
+  onChangeInspectTab,
   activeBoard,
   artboards,
+  selectedArtboardIds,
   artboardsRef,
   activeBoardIdRef,
   boardReferences,
   boardFonts,
+  briefs,
+  auditByArtboardId,
   historyArtboard,
   historyVersions,
   historyLoading,
@@ -78,6 +106,9 @@ export function CanvasRightDrawers({
   onRevertVersion,
   onSelectComment,
   onCopyCommentPrompt,
+  onCreateBrief,
+  onUpdateBriefStatus,
+  onDeleteBrief,
   setBoards,
   setArtboards,
   setBoardReferences,
@@ -87,11 +118,21 @@ export function CanvasRightDrawers({
   setHistoryArtboardId,
   setRightDrawer,
 }: CanvasRightDrawersProps) {
+  const inspectedArtboard =
+    artboards.find(
+      (a) => a.id === (tweakArtboardId ?? selectedArtboardIds[0] ?? historyArtboard?.id),
+    ) ??
+    historyArtboard ??
+    artboards[0] ??
+    null;
+  const inspectedAudit = inspectedArtboard ? auditByArtboardId[inspectedArtboard.id] : undefined;
+
   return (
     <>
       {rightDrawer === 'design-system' && activeBoard && (
         <DesignSystemPanel
           board={activeBoard}
+          initialTab={designSystemTab}
           references={boardReferences}
           fonts={boardFonts}
           onSaveDesignSystem={async (input) => {
@@ -142,6 +183,194 @@ export function CanvasRightDrawers({
           }}
           onClose={() => setRightDrawer(null)}
         />
+      )}
+
+      {rightDrawer === 'briefs' && activeBoard && (
+        <BriefsPanel
+          board={activeBoard}
+          artboards={artboards}
+          selectedArtboardIds={selectedArtboardIds}
+          briefs={briefs}
+          onCreateBrief={onCreateBrief}
+          onUpdateBriefStatus={onUpdateBriefStatus}
+          onDeleteBrief={onDeleteBrief}
+          onClose={() => setRightDrawer(null)}
+        />
+      )}
+
+      {rightDrawer === 'artboard-inspect' && activeBoard && inspectedArtboard && (
+        <aside
+          data-testid="artboard-inspect-panel"
+          className="w-[316px] shrink-0 flex flex-col h-full px-3.5 pt-2 pb-4 relative z-20"
+          style={{ color: 'var(--oc-text)' }}
+        >
+          <div className="h-9 flex items-center justify-between gap-2 shrink-0">
+            <h2 className="text-[13px] font-semibold truncate">{inspectedArtboard.title}</h2>
+            <button
+              type="button"
+              aria-label="Close Inspector"
+              onClick={() => setRightDrawer(null)}
+              className="w-6 h-6 rounded flex items-center justify-center cursor-pointer hover:bg-white/5"
+              style={{ color: 'var(--oc-text-muted)' }}
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div
+            className="flex items-center gap-4 pt-1 pb-2 text-[11.5px] shrink-0"
+            style={{ borderBottom: '1px solid var(--oc-border)' }}
+          >
+            {(
+              [
+                { id: 'tweaks', label: 'Tweaks' },
+                { id: 'versions', label: 'Versions' },
+                {
+                  id: 'audit',
+                  label: `Audit (${inspectedAudit?.issues.length ?? 0})`,
+                },
+              ] as const
+            ).map((tab) => {
+              const active = inspectTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  data-testid={`inspect-tab-${tab.id}`}
+                  onClick={() => onChangeInspectTab(tab.id)}
+                  className="pb-1 cursor-pointer transition-colors"
+                  style={{
+                    color: active ? 'var(--oc-text)' : 'var(--oc-text-muted)',
+                    fontWeight: active ? 500 : 400,
+                    borderBottom: active ? '1.5px solid var(--oc-text)' : '1.5px solid transparent',
+                  }}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+            {inspectTab === 'tweaks' && (
+              <TweakPanel
+                embedded
+                board={activeBoard}
+                artboards={artboards}
+                selectedArtboardId={inspectedArtboard.id}
+                onSelectArtboard={onSelectTweakArtboard}
+                onPreviewTokens={onPreviewTokens}
+                onSaveArtboardTokens={async (artboardId, tokensCss) => {
+                  const existing = artboardsRef.current.find((a) => a.id === artboardId);
+                  markLocalMutation(artboardId);
+                  const updated = await api.updateArtboard(artboardId, { tokensCss });
+                  setArtboards((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+                  if (existing) {
+                    recordHistory({
+                      type: 'tokens',
+                      label: `Update tokens on ${updated.title}`,
+                      scope: 'artboard',
+                      targetId: artboardId,
+                      beforeCss: existing.tokensCss ?? '',
+                      afterCss: tokensCss,
+                    });
+                  }
+                }}
+                onSaveBoardTokens={async (tokensCss) => {
+                  const beforeCss = activeBoard.tokensCss;
+                  const updated = await api.updateBoard(activeBoard.id, { tokensCss });
+                  setBoards((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
+                  recordHistory({
+                    type: 'tokens',
+                    label: 'Update board tokens',
+                    scope: 'board',
+                    targetId: activeBoard.id,
+                    beforeCss,
+                    afterCss: tokensCss,
+                  });
+                }}
+                onClose={() => setRightDrawer(null)}
+              />
+            )}
+
+            {inspectTab === 'versions' && (
+              <VersionHistoryDrawer
+                embedded
+                artboard={inspectedArtboard}
+                versions={historyVersions}
+                loading={historyLoading}
+                onRevert={onRevertVersion}
+                onClose={() => {
+                  setHistoryArtboardId(null);
+                  setRightDrawer(null);
+                }}
+              />
+            )}
+
+            {inspectTab === 'audit' && (
+              <div
+                data-testid={`artboard-audit-drawer-${inspectedArtboard.id}`}
+                className="flex-1 overflow-y-auto pt-3 space-y-2.5 text-xs"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-medium">Score: {inspectedAudit?.score ?? 100}/100</span>
+                  <span
+                    className="font-mono text-[10.5px]"
+                    style={{ color: 'var(--oc-text-muted)' }}
+                  >
+                    {inspectedAudit?.issues.length ?? 0} issue(s)
+                  </span>
+                </div>
+                {!inspectedAudit || inspectedAudit.issues.length === 0 ? (
+                  <p className="text-[11.5px] py-4" style={{ color: 'var(--oc-text-muted)' }}>
+                    No static audit issues detected on this screen.
+                  </p>
+                ) : (
+                  <ul className="space-y-2">
+                    {inspectedAudit.issues.map((issue) => (
+                      <li
+                        key={`${issue.ruleId}-${issue.message}-${issue.fixHint}`}
+                        className="rounded-lg border p-2.5 space-y-1"
+                        style={{
+                          background: 'var(--oc-surface)',
+                          borderColor: 'var(--oc-border)',
+                        }}
+                      >
+                        <div className="flex items-center gap-1.5 font-mono text-[10.5px]">
+                          <ShieldAlert
+                            className="w-3.5 h-3.5 shrink-0"
+                            style={{
+                              color:
+                                issue.severity === 'error'
+                                  ? 'var(--oc-danger)'
+                                  : 'var(--oc-warning)',
+                            }}
+                          />
+                          <span
+                            style={{
+                              color:
+                                issue.severity === 'error'
+                                  ? 'var(--oc-danger)'
+                                  : 'var(--oc-warning)',
+                            }}
+                          >
+                            [{issue.ruleId}]
+                          </span>
+                        </div>
+                        <p className="text-[11.5px]" style={{ color: 'var(--oc-text)' }}>
+                          {issue.message}
+                        </p>
+                        <p className="text-[11px]" style={{ color: 'var(--oc-text-muted)' }}>
+                          {issue.fixHint}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+          </div>
+        </aside>
       )}
 
       {rightDrawer === 'history' && historyArtboard && (
@@ -213,6 +442,8 @@ export function CanvasRightDrawers({
               elementSnippet: pendingCommentPick.elementSnippet,
               xPct: pendingCommentPick.xPct,
               yPct: pendingCommentPick.yPct,
+              wPct: pendingCommentPick.wPct ?? null,
+              hPct: pendingCommentPick.hPct ?? null,
               body,
             });
             setComments((prev) => [...prev, created]);

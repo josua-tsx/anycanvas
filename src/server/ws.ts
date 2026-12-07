@@ -1,7 +1,8 @@
 import type { Server } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocket, WebSocketServer } from 'ws';
-import type { StoreWsMessage } from '../shared/types.js';
+import type { AgentActivityWsMessage, StoreWsMessage } from '../shared/types.js';
+import type { AgentActivityTracker } from './agent-activity.js';
 import { validateWsUpgradeRequest } from './security.js';
 import type { CanvasStore } from './store/canvas-store.js';
 
@@ -25,7 +26,11 @@ export interface WebSocketServerHandle {
  * Attaches the `/ws` WebSocket server to an HTTP server and broadcasts CanvasStore
  * change events to connected clients scoped by optional `?boardId=` query param.
  */
-export function attachWebSocketServer(server: Server, store: CanvasStore): WebSocketServerHandle {
+export function attachWebSocketServer(
+  server: Server,
+  store: CanvasStore,
+  agentActivity?: AgentActivityTracker,
+): WebSocketServerHandle {
   const wss = new WebSocketServer({ noServer: true });
   const clients = new Map<WebSocket, string | null>();
 
@@ -72,9 +77,23 @@ export function attachWebSocketServer(server: Server, store: CanvasStore): WebSo
     }
   });
 
+  const unsubscribeActivity = agentActivity
+    ? agentActivity.subscribe((activity) => {
+        const message: AgentActivityWsMessage = { type: 'agent:activity', activity };
+        const serialized = JSON.stringify(message);
+        for (const [ws] of clients) {
+          if (ws.readyState !== WebSocket.OPEN) {
+            continue;
+          }
+          ws.send(serialized);
+        }
+      })
+    : () => {};
+
   return {
     close: async () => {
       unsubscribe();
+      unsubscribeActivity();
       server.off('upgrade', onUpgrade);
       for (const ws of clients.keys()) {
         ws.terminate();

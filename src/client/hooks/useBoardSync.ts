@@ -7,9 +7,11 @@ import {
   useRef,
 } from 'react';
 import type {
+  AgentActivitySnapshot,
   Artboard,
   ArtboardVersion,
   Board,
+  BoardBrief,
   BoardFont,
   BoardReference,
   Comment,
@@ -48,6 +50,8 @@ export interface UseBoardSyncOptions {
   setActiveBoardId: Dispatch<SetStateAction<string | null>>;
   setArtboards: Dispatch<SetStateAction<Artboard[]>>;
   setComments: Dispatch<SetStateAction<Comment[]>>;
+  setBriefs: Dispatch<SetStateAction<BoardBrief[]>>;
+  setAgentActivity: Dispatch<SetStateAction<AgentActivitySnapshot>>;
   setBoardReferences: Dispatch<SetStateAction<BoardReference[]>>;
   setBoardFonts: Dispatch<SetStateAction<BoardFont[]>>;
   setHistoryLoading: Dispatch<SetStateAction<boolean>>;
@@ -82,6 +86,8 @@ export function useBoardSync(options: UseBoardSyncOptions) {
     setActiveBoardId,
     setArtboards,
     setComments,
+    setBriefs,
+    setAgentActivity,
     setBoardReferences,
     setBoardFonts,
     setHistoryLoading,
@@ -224,6 +230,35 @@ export function useBoardSync(options: UseBoardSyncOptions) {
   }, []);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: React state setters are stable
+  const loadBriefs = useCallback(async (boardId: string | null) => {
+    if (!boardId) {
+      setBriefs([]);
+      return;
+    }
+    try {
+      const next = await api.listBoardBriefs(boardId);
+      if (activeBoardIdRef.current !== boardId) {
+        return;
+      }
+      setBriefs(next);
+    } catch {
+      if (activeBoardIdRef.current === boardId) {
+        setBriefs([]);
+      }
+    }
+  }, []);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: React state setters are stable
+  const loadAgentActivity = useCallback(async () => {
+    try {
+      const next = await api.getAgentActivity();
+      setAgentActivity(next);
+    } catch {
+      // Ignore transient polling failure on startup/reconnect.
+    }
+  }, []);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: React state setters are stable
   const loadVersions = useCallback(async (artboardId: string) => {
     setHistoryLoading(true);
     try {
@@ -236,7 +271,8 @@ export function useBoardSync(options: UseBoardSyncOptions) {
 
   useEffect(() => {
     void loadBoards();
-  }, [loadBoards]);
+    void loadAgentActivity();
+  }, [loadBoards, loadAgentActivity]);
 
   const onBoardChangedRef = useRef(onBoardChanged);
   onBoardChangedRef.current = onBoardChanged;
@@ -254,12 +290,14 @@ export function useBoardSync(options: UseBoardSyncOptions) {
     onBoardChangedRef.current(activeBoardId);
     void loadArtboards(activeBoardId);
     void loadComments(activeBoardId);
+    void loadBriefs(activeBoardId);
     void loadBoardReferences(activeBoardId);
     void loadBoardFonts(activeBoardId);
   }, [
     activeBoardId,
     loadArtboards,
     loadComments,
+    loadBriefs,
     loadBoardReferences,
     loadBoardFonts,
     setMcpHighlightedArtboardId,
@@ -295,7 +333,12 @@ export function useBoardSync(options: UseBoardSyncOptions) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: refs and React state setters are stable
   useEffect(() => {
     const disconnect = connectCanvasWs({
-      onMessage: ({ event }) => {
+      onMessage: (message) => {
+        if (message.type === 'agent:activity') {
+          setAgentActivity(message.activity);
+          return;
+        }
+        const { event } = message;
         if (event.type === 'board:changed' || event.type === 'board:deleted') {
           void loadBoards();
         }
@@ -363,6 +406,12 @@ export function useBoardSync(options: UseBoardSyncOptions) {
           void loadComments(event.boardId);
         }
         if (
+          (event.type === 'brief:changed' || event.type === 'brief:deleted') &&
+          event.boardId === activeBoardIdRef.current
+        ) {
+          void loadBriefs(event.boardId);
+        }
+        if (
           (event.type === 'reference:changed' || event.type === 'reference:deleted') &&
           event.boardId === activeBoardIdRef.current
         ) {
@@ -377,9 +426,11 @@ export function useBoardSync(options: UseBoardSyncOptions) {
       },
       onReconnect: () => {
         void loadBoards();
+        void loadAgentActivity();
         if (activeBoardIdRef.current) {
           void loadArtboards(activeBoardIdRef.current);
           void loadComments(activeBoardIdRef.current);
+          void loadBriefs(activeBoardIdRef.current);
           void loadBoardReferences(activeBoardIdRef.current);
           void loadBoardFonts(activeBoardIdRef.current);
         }
@@ -407,6 +458,8 @@ export function useBoardSync(options: UseBoardSyncOptions) {
     loadBoards,
     loadArtboards,
     loadComments,
+    loadBriefs,
+    loadAgentActivity,
     loadBoardReferences,
     loadBoardFonts,
     loadVersions,

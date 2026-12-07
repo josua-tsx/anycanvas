@@ -1,14 +1,4 @@
-import {
-  AlertTriangle,
-  Check,
-  Download,
-  History,
-  Lock,
-  Maximize2,
-  RotateCcw,
-  ShieldAlert,
-  Trash2,
-} from 'lucide-react';
+import { AlertTriangle, Lock, RotateCcw, ShieldAlert } from 'lucide-react';
 import { type MouseEvent, memo, type PointerEvent, useMemo, useState } from 'react';
 import { buildArtboardSrcdoc } from '../../shared/html-runtime.js';
 import type { Artboard, ArtboardAuditReport, BoardFont, Comment } from '../../shared/types.js';
@@ -17,6 +7,7 @@ import {
   type ResolvedPinPosition,
   type ToolMode,
 } from '../lib/iframe-bridge.js';
+import type { PendingCommentPick } from './CommentsPanel.js';
 
 export interface ArtboardFrameProps {
   artboard: Artboard;
@@ -34,8 +25,10 @@ export interface ArtboardFrameProps {
   isDecided?: boolean;
   isSelectedForCompare: boolean;
   isMcpHighlighted?: boolean;
+  isAgentWorking?: boolean;
   openComments: Comment[];
   pinPositions: ResolvedPinPosition[];
+  pendingCommentPick?: PendingCommentPick | null;
   activePinCommentId?: string | null;
   highlightedCommentId?: string | null;
   runtimeError?: string;
@@ -49,10 +42,8 @@ export interface ArtboardFrameProps {
   onRenameTitle: (artboardId: string, title: string) => Promise<void>;
   onContextMenu: (artboard: Artboard, event: MouseEvent<HTMLDivElement>) => void;
   onOpenSingleView: (artboard: Artboard) => void;
-  onToggleCompare: (artboardId: string) => void;
-  onOpenHistory: (artboard: Artboard) => void;
+  onOpenAudit: (artboard: Artboard) => void;
   onRevertPrevious: (artboard: Artboard) => void;
-  onDelete: (artboardId: string) => void;
   onSelectPin?: (comment: Comment) => void;
 }
 
@@ -72,8 +63,10 @@ export const ArtboardFrame = memo(function ArtboardFrame({
   isDecided = false,
   isSelectedForCompare,
   isMcpHighlighted = false,
+  isAgentWorking = false,
   openComments,
   pinPositions,
+  pendingCommentPick,
   activePinCommentId,
   highlightedCommentId,
   runtimeError,
@@ -83,15 +76,12 @@ export const ArtboardFrame = memo(function ArtboardFrame({
   onRenameTitle,
   onContextMenu,
   onOpenSingleView,
-  onToggleCompare,
-  onOpenHistory,
+  onOpenAudit,
   onRevertPrevious,
-  onDelete,
   onSelectPin,
 }: ArtboardFrameProps) {
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(artboard.title);
-  const [showAuditDrawer, setShowAuditDrawer] = useState(false);
 
   const pinPosMap = useMemo(() => new Map(pinPositions.map((p) => [p.id, p])), [pinPositions]);
   const srcdoc = useMemo(() => {
@@ -186,7 +176,8 @@ export const ArtboardFrame = memo(function ArtboardFrame({
                   setEditingTitle(false);
                 }
               }}
-              className="bg-[#1c1916] border border-[var(--oc-accent)] rounded px-1.5 py-0.5 text-xs text-[#ece7df] focus:outline-none min-w-[120px]"
+              className="border border-[var(--oc-accent)] rounded px-1.5 py-0.5 text-xs focus:outline-none min-w-[120px]"
+              style={{ background: 'var(--oc-surface)', color: 'var(--oc-text)' }}
             />
           ) : (
             <span
@@ -210,18 +201,33 @@ export const ArtboardFrame = memo(function ArtboardFrame({
           {isDecided && (
             <span
               data-testid={`artboard-decided-badge-${artboard.id}`}
-              className="shrink-0 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold border border-emerald-500/40 bg-emerald-950/70 text-emerald-300"
+              className="shrink-0 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold"
+              style={{ background: 'var(--oc-success-bg)', color: 'var(--oc-success)' }}
             >
-              Decided
+              ✓ Decided
             </span>
           )}
           {badgeText && zoom >= 0.45 && !editingTitle && (
             <span
               data-testid={`artboard-badge-${artboard.id}`}
-              className="shrink-0 text-[11px] truncate"
-              style={{ color: 'var(--oc-mute)' }}
+              className="shrink-0 text-[11px] font-mono truncate"
+              style={{ color: 'var(--oc-text-subtle)' }}
             >
               {badgeText}
+            </span>
+          )}
+          {isAgentWorking && (
+            <span
+              data-testid={`artboard-working-badge-${artboard.id}`}
+              className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium"
+              style={{ background: 'rgba(232, 93, 4, 0.14)', color: 'var(--oc-brand)' }}
+            >
+              <span className="oc-eq-bars" data-live="true" aria-hidden="true">
+                <i />
+                <i />
+                <i />
+              </span>
+              <span>updating</span>
             </span>
           )}
         </div>
@@ -235,116 +241,28 @@ export const ArtboardFrame = memo(function ArtboardFrame({
               type="button"
               data-testid={`artboard-audit-badge-${artboard.id}`}
               aria-label={`Audit score ${auditReport.score} (${auditReport.issues.length} issues)`}
-              onClick={() => setShowAuditDrawer((prev) => !prev)}
+              onClick={() => onOpenAudit(artboard)}
               className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] border cursor-pointer"
               style={
                 auditReport.issues.some((i) => i.severity === 'error')
-                  ? { background: '#3f151b', borderColor: '#be123c', color: '#fda4af' }
-                  : { background: '#2d2312', borderColor: '#b45309', color: '#fcd34d' }
+                  ? {
+                      background: 'var(--oc-danger-bg)',
+                      borderColor: 'var(--oc-danger)',
+                      color: 'var(--oc-danger)',
+                    }
+                  : {
+                      background: 'var(--oc-warning-bg)',
+                      borderColor: 'var(--oc-warning)',
+                      color: 'var(--oc-warning)',
+                    }
               }
             >
               <ShieldAlert className="w-3 h-3" />
               {auditReport.score} ({auditReport.issues.length})
             </button>
           )}
-          <button
-            type="button"
-            title="Single View"
-            aria-label={`Open Single View for ${artboard.title}`}
-            onClick={() => onOpenSingleView(artboard)}
-            className="p-1 rounded cursor-pointer hover:text-white"
-            style={{ color: 'var(--oc-dock-mute)' }}
-          >
-            <Maximize2 className="w-3.5 h-3.5" />
-          </button>
-
-          <a
-            href={`/api/artboards/${encodeURIComponent(artboard.id)}/export.html`}
-            download
-            title="Download HTML"
-            aria-label={`Download ${artboard.title} HTML`}
-            className="p-1 rounded cursor-pointer hover:text-white"
-            style={{ color: 'var(--oc-dock-mute)' }}
-          >
-            <Download className="w-3.5 h-3.5" />
-          </a>
-
-          <button
-            type="button"
-            aria-label={`Select ${artboard.title} for compare`}
-            onClick={() => onToggleCompare(artboard.id)}
-            className="inline-flex items-center gap-1 px-1.5 py-1 rounded text-[10px] border cursor-pointer"
-            style={
-              isSelectedForCompare
-                ? { background: 'var(--oc-brand)', borderColor: 'var(--oc-brand)', color: '#fff' }
-                : { borderColor: 'var(--oc-hair)', color: 'var(--oc-dock-mute)' }
-            }
-          >
-            {isSelectedForCompare && <Check className="w-3 h-3" />}
-            Compare
-          </button>
-
-          <button
-            type="button"
-            aria-label={`Version history for ${artboard.title}`}
-            onClick={() => onOpenHistory(artboard)}
-            className="p-1 rounded cursor-pointer"
-            style={{ color: 'var(--oc-dock-mute)' }}
-          >
-            <History className="w-3.5 h-3.5" />
-          </button>
-
-          <button
-            type="button"
-            aria-label={`Delete ${artboard.title}`}
-            onClick={() => onDelete(artboard.id)}
-            className="p-1 text-[#8a847c] hover:text-rose-400 rounded cursor-pointer"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
         </div>
       </div>
-
-      {showAuditDrawer && auditReport && auditReport.issues.length > 0 && (
-        <div
-          data-testid={`artboard-audit-drawer-${artboard.id}`}
-          onPointerDown={(e) => e.stopPropagation()}
-          className="px-3 py-2 bg-[#1a1512] border-b border-amber-500/30 text-[11px] text-amber-100 space-y-1.5"
-        >
-          <div className="flex items-center justify-between font-medium">
-            <span>
-              Audit Score: {auditReport.score}/100 ({auditReport.issues.length} issue
-              {auditReport.issues.length === 1 ? '' : 's'})
-            </span>
-            <button
-              type="button"
-              onClick={() => setShowAuditDrawer(false)}
-              className="text-slate-400 hover:text-white cursor-pointer"
-            >
-              Close
-            </button>
-          </div>
-          <ul className="space-y-1 max-h-40 overflow-y-auto">
-            {auditReport.issues.map((issue) => (
-              <li
-                key={`${issue.ruleId}-${issue.message}-${issue.fixHint}`}
-                className="rounded bg-black/30 px-2 py-1"
-              >
-                <span
-                  className={
-                    issue.severity === 'error'
-                      ? 'text-rose-300 font-semibold'
-                      : 'text-amber-300 font-semibold'
-                  }
-                >
-                  [{issue.ruleId}]
-                </span>{' '}
-                {issue.message} <span className="text-slate-400">({issue.fixHint})</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
 
       {runtimeError && (
         <div
@@ -378,11 +296,13 @@ export const ArtboardFrame = memo(function ArtboardFrame({
             style={{
               width: `${artboard.width}px`,
               height: `${artboard.height}px`,
-              background: '#1c1916',
-              color: 'var(--oc-mute)',
+              background: 'var(--oc-surface)',
+              color: 'var(--oc-text-muted)',
             }}
           >
-            <span className="font-medium text-slate-400">{artboard.title}</span>
+            <span className="font-medium" style={{ color: 'var(--oc-text)' }}>
+              {artboard.title}
+            </span>
             <span>Off-screen artboard (virtualized)</span>
           </div>
         ) : (
@@ -465,39 +385,82 @@ export const ArtboardFrame = memo(function ArtboardFrame({
           </>
         )}
 
-        {!isVirtualized && openComments.length > 0 && (
-          <div className="pointer-events-none absolute inset-0 overflow-hidden">
-            {openComments.map((comment, idx) => {
-              const resolved = pinPosMap.get(comment.id);
-              const left = resolved ? resolved.left : (comment.xPct / 100) * artboard.width;
-              const top = resolved ? resolved.top : (comment.yPct / 100) * artboard.height;
-              const resolvedBy = resolved ? resolved.resolvedBy : 'fallback';
-              const isHighlighted =
-                highlightedCommentId === comment.id || activePinCommentId === comment.id;
-              return (
-                <button
-                  key={comment.id}
-                  type="button"
-                  data-testid={`comment-pin-${comment.id}`}
-                  data-resolved-by={resolvedBy}
-                  title={comment.body}
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onClick={() => onSelectPin?.(comment)}
-                  className={`pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 h-6 w-6 rounded-full text-white text-[11px] font-bold shadow-lg ring-2 ring-white flex items-center justify-center cursor-pointer ${
-                    isHighlighted ? 'oc-pin-pulse scale-110' : ''
-                  }`}
-                  style={{
-                    left: `${left}px`,
-                    top: `${top}px`,
-                    background: isHighlighted ? 'var(--oc-brand)' : 'var(--oc-accent)',
-                  }}
-                >
-                  {idx + 1}
-                </button>
-              );
-            })}
-          </div>
-        )}
+        {!isVirtualized &&
+          (openComments.length > 0 || pendingCommentPick?.artboardId === artboard.id) && (
+            <div className="pointer-events-none absolute inset-0 overflow-hidden">
+              {pendingCommentPick?.artboardId === artboard.id &&
+                typeof pendingCommentPick.wPct === 'number' &&
+                typeof pendingCommentPick.hPct === 'number' && (
+                  <div
+                    data-testid="pending-comment-region"
+                    className="absolute rounded"
+                    style={{
+                      left: `${(pendingCommentPick.xPct / 100) * artboard.width}px`,
+                      top: `${(pendingCommentPick.yPct / 100) * artboard.height}px`,
+                      width: `${(pendingCommentPick.wPct / 100) * artboard.width}px`,
+                      height: `${(pendingCommentPick.hPct / 100) * artboard.height}px`,
+                      border: '1.5px solid var(--oc-accent)',
+                      background: 'var(--oc-accent-soft)',
+                    }}
+                  />
+                )}
+
+              {openComments.map((comment, idx) => {
+                const resolved = pinPosMap.get(comment.id);
+                const left = resolved ? resolved.left : (comment.xPct / 100) * artboard.width;
+                const top = resolved ? resolved.top : (comment.yPct / 100) * artboard.height;
+                const hasRegion = comment.wPct !== null && comment.hPct !== null;
+                const regionWidth = hasRegion
+                  ? (resolved?.width ?? ((comment.wPct ?? 0) / 100) * artboard.width)
+                  : 0;
+                const regionHeight = hasRegion
+                  ? (resolved?.height ?? ((comment.hPct ?? 0) / 100) * artboard.height)
+                  : 0;
+                const resolvedBy = resolved ? resolved.resolvedBy : 'fallback';
+                const isHighlighted =
+                  highlightedCommentId === comment.id || activePinCommentId === comment.id;
+
+                return (
+                  <div key={comment.id}>
+                    {hasRegion && (
+                      <div
+                        data-testid={`comment-region-${comment.id}`}
+                        className="absolute rounded"
+                        style={{
+                          left: `${left}px`,
+                          top: `${top}px`,
+                          width: `${regionWidth}px`,
+                          height: `${regionHeight}px`,
+                          border: `1.5px solid ${
+                            isHighlighted ? 'var(--oc-brand)' : 'var(--oc-accent)'
+                          }`,
+                          background: 'var(--oc-accent-soft)',
+                        }}
+                      />
+                    )}
+                    <button
+                      type="button"
+                      data-testid={`comment-pin-${comment.id}`}
+                      data-resolved-by={resolvedBy}
+                      title={comment.body}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={() => onSelectPin?.(comment)}
+                      className={`pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 h-6 w-6 rounded-full text-white text-[11px] font-bold shadow-lg ring-2 ring-white flex items-center justify-center cursor-pointer ${
+                        isHighlighted ? 'oc-pin-pulse scale-110' : ''
+                      }`}
+                      style={{
+                        left: `${left}px`,
+                        top: `${top}px`,
+                        background: isHighlighted ? 'var(--oc-brand)' : 'var(--oc-accent)',
+                      }}
+                    >
+                      {idx + 1}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
       </div>
     </div>
   );

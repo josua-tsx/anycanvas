@@ -11,6 +11,43 @@ import type { CanvasStore } from './store/canvas-store.js';
 
 export type { CanvasMcpDeps } from './mcp/helpers.js';
 
+function instrumentMcpToolRegistration(
+  server: McpServer,
+  deps: ReturnType<typeof resolveMcpDeps>,
+): void {
+  const tracker = deps.agentActivity;
+  if (!tracker) {
+    return;
+  }
+  const origRegisterTool = server.registerTool.bind(server);
+  server.registerTool = ((
+    name: string,
+    config: Parameters<McpServer['registerTool']>[1],
+    cb: (...args: unknown[]) => Promise<unknown>,
+  ) => {
+    return origRegisterTool(name, config, (async (...cbArgs: unknown[]) => {
+      const toolInput = (cbArgs[0] && typeof cbArgs[0] === 'object' ? cbArgs[0] : {}) as {
+        boardId?: unknown;
+        artboardId?: unknown;
+        source?: { agent?: unknown };
+      };
+      const sourceAgent =
+        typeof toolInput.source?.agent === 'string' ? toolInput.source.agent : null;
+      const boardId = typeof toolInput.boardId === 'string' ? toolInput.boardId : null;
+      const artboardId = typeof toolInput.artboardId === 'string' ? toolInput.artboardId : null;
+      return tracker.track(
+        {
+          toolName: name,
+          agentName: sourceAgent ?? deps.requestClientName,
+          boardId,
+          artboardId,
+        },
+        () => cb(...cbArgs) as Promise<never>,
+      );
+    }) as Parameters<McpServer['registerTool']>[2]);
+  }) as McpServer['registerTool'];
+}
+
 /**
  * Creates a stateless McpServer wired to the given CanvasStore + v2.0 Output Quality Engine deps.
  */
@@ -27,6 +64,7 @@ export function createCanvasMcpServer(storeOrDeps: CanvasStore | CanvasMcpDeps):
     },
   );
 
+  instrumentMcpToolRegistration(server, deps);
   registerBoardTools(server, deps);
   registerArtboardTools(server, deps);
   registerFeedbackTools(server, deps);
@@ -35,12 +73,28 @@ export function createCanvasMcpServer(storeOrDeps: CanvasStore | CanvasMcpDeps):
   return server;
 }
 
+function resolveRequestClientName(req: Request): string | null {
+  const explicit = req.headers.get('x-mcp-client')?.trim();
+  if (explicit) {
+    return explicit;
+  }
+  const ua = req.headers.get('user-agent')?.trim();
+  if (!ua || ua.toLowerCase().startsWith('node') || ua.toLowerCase().startsWith('undici')) {
+    return null;
+  }
+  return ua.split(/[ /\s]/)[0] || null;
+}
+
 /**
  * Mounts the stateless Streamable HTTP MCP gateway at `/mcp`.
  */
 export function mountMcpRoutes(app: Hono, storeOrDeps: CanvasStore | CanvasMcpDeps): void {
   app.post('/mcp', async (c) => {
-    const server = createCanvasMcpServer(storeOrDeps);
+    const resolved = resolveMcpDeps(storeOrDeps);
+    const server = createCanvasMcpServer({
+      ...resolved,
+      requestClientName: resolved.requestClientName ?? resolveRequestClientName(c.req.raw),
+    });
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,

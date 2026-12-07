@@ -1,6 +1,8 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
 import {
@@ -9,15 +11,15 @@ import {
   resolveServerPort,
   startCanvasServer,
 } from '../../src/server/server.js';
-import { DEFAULT_PORT, type StoreWsMessage } from '../../src/shared/types.js';
+import { DEFAULT_PORT, type StoreWsMessage, type WsServerMessage } from '../../src/shared/types.js';
 
 function connectWs(
   port: number,
   boardId?: string,
-): Promise<{ ws: WebSocket; messages: StoreWsMessage[] }> {
+): Promise<{ ws: WebSocket; messages: WsServerMessage[] }> {
   const query = boardId ? `?boardId=${encodeURIComponent(boardId)}` : '';
   const url = `ws://127.0.0.1:${port}/ws${query}`;
-  const messages: StoreWsMessage[] = [];
+  const messages: WsServerMessage[] = [];
 
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(url, {
@@ -26,14 +28,14 @@ function connectWs(
       },
     });
     ws.on('message', (data) => {
-      messages.push(JSON.parse(data.toString()) as StoreWsMessage);
+      messages.push(JSON.parse(data.toString()) as WsServerMessage);
     });
     ws.once('open', () => resolve({ ws, messages }));
     ws.once('error', reject);
   });
 }
 
-async function waitForCount(messages: StoreWsMessage[], expectedCount: number): Promise<number> {
+async function waitForCount(messages: WsServerMessage[], expectedCount: number): Promise<number> {
   const start = performance.now();
   while (messages.length < expectedCount) {
     if (performance.now() - start > 1000) {
@@ -94,8 +96,12 @@ describe('WebSocket live sync & port handling (FR-5, NFR-Perf-WS, NFR-Port)', ()
       expect(tA1).toBeLessThan(250);
       expect(tA2).toBeLessThan(250);
       expect(tGlobal1).toBeLessThan(250);
-      expect(clientA1.messages[0]?.event.type).toBe('artboard:changed');
-      expect(clientA1.messages[0]?.event.entityId).toBe(artboardA.id);
+      expect((clientA1.messages[0] as StoreWsMessage | undefined)?.event.type).toBe(
+        'artboard:changed',
+      );
+      expect((clientA1.messages[0] as StoreWsMessage | undefined)?.event.entityId).toBe(
+        artboardA.id,
+      );
       expect(clientB.messages).toHaveLength(0);
 
       await handle.store.updateArtboard(artboardA.id, { html: '<div>v2</div>' });
@@ -113,7 +119,9 @@ describe('WebSocket live sync & port handling (FR-5, NFR-Perf-WS, NFR-Port)', ()
         waitForCount(clientA2.messages, 3),
         waitForCount(globalClient.messages, 3),
       ]);
-      expect(clientA1.messages[2]?.event.type).toBe('artboard:deleted');
+      expect((clientA1.messages[2] as StoreWsMessage | undefined)?.event.type).toBe(
+        'artboard:deleted',
+      );
       expect(clientB.messages).toHaveLength(0);
 
       await handle.store.createArtboard({
@@ -184,6 +192,40 @@ describe('WebSocket live sync & port handling (FR-5, NFR-Perf-WS, NFR-Port)', ()
       } else {
         process.env.PORT = prevPort;
       }
+    }
+  });
+
+  it('broadcasts agent:activity WS frames to connected clients on MCP tool start and finish', async () => {
+    const server = await startCanvasServer({
+      port: 0,
+      dbPath: join(tempDir, 'activity-ws.db'),
+    });
+    handles.push(server);
+
+    const conn = await connectWs(server.port);
+    const client = new Client({ name: 'ws-activity-client', version: '1.0.0' });
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(`${server.url}/mcp`), {
+        requestInit: { headers: { Connection: 'close' } },
+      }),
+    );
+    try {
+      await client.callTool({ name: 'list_boards', arguments: {} });
+      await waitForCount(conn.messages, 2);
+      const activityMsgs = conn.messages.filter(
+        (m): m is Extract<WsServerMessage, { type: 'agent:activity' }> =>
+          m.type === 'agent:activity',
+      );
+      expect(
+        activityMsgs.some(
+          (m) => m.activity.status === 'running' && m.activity.toolName === 'list_boards',
+        ),
+      ).toBe(true);
+      expect(activityMsgs.at(-1)?.activity.status).toBe('idle');
+      expect(activityMsgs.at(-1)?.activity.activeCount).toBe(0);
+    } finally {
+      await client.close();
+      conn.ws.close();
     }
   });
 });

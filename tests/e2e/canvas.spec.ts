@@ -34,49 +34,64 @@ test('Board CRUD, DESIGN.md editing, and linked local file refresh with error pr
 }) => {
   await page.goto(server.url);
 
-  // Create Board A and Board B
+  // Create Board A and Board B via top-bar Board Switcher
+  await page.getByTestId('board-switcher-button').click();
   await page.getByLabel('New board name').fill('Marketing Alpha');
   await page.getByRole('button', { name: 'Create board' }).click();
   await expect(page.getByTestId('active-board-title')).toHaveText('Marketing Alpha');
 
+  await page.getByTestId('board-switcher-button').click();
   await page.getByLabel('New board name').fill('Product Beta');
   await page.getByRole('button', { name: 'Create board' }).click();
   await expect(page.getByTestId('active-board-title')).toHaveText('Product Beta');
 
   // Switch back to Marketing Alpha and rename it
-  await page.getByRole('button', { name: 'Marketing Alpha', exact: true }).click();
+  await page.getByTestId('board-switcher-button').click();
+  await page
+    .getByTestId('board-switcher-menu')
+    .getByRole('button', { name: 'Marketing Alpha', exact: true })
+    .click();
   await expect(page.getByTestId('active-board-title')).toHaveText('Marketing Alpha');
 
+  await page.getByTestId('board-switcher-button').click();
   await page.getByRole('button', { name: 'Rename Marketing Alpha' }).click({ force: true });
   await page.getByLabel('Rename board input').fill('Marketing Renamed');
   await page.getByRole('button', { name: 'Confirm rename board' }).click();
   await expect(page.getByTestId('active-board-title')).toHaveText('Marketing Renamed');
 
   // Open Design System panel, edit DESIGN.md + tokensCss, and save
-  await page.getByRole('button', { name: 'Design System' }).click();
+  await page.getByTestId('sidebar-design-system-btn').click();
+  const dsPanel = page.getByTestId('design-system-panel');
+  await dsPanel.getByTestId('ds-tab-guidelines').click();
   await page.getByLabel('DESIGN.md', { exact: true }).fill('# Marketing Guidelines\nUse indigo.');
-  await page.getByLabel('Shared CSS Tokens (:root)').fill(':root { --brand: #4f46e5; }');
+  await dsPanel.getByTestId('ds-tab-tokens').click();
+  await dsPanel.locator('#board-tokens-css').fill(':root { --brand: #4f46e5; }');
   await page.getByRole('button', { name: 'Save Design System' }).click();
   await expect(page.getByText('Saved design system.')).toBeVisible();
 
   // Link a real local DESIGN.md file and refresh from disk
   const designFile = join(tempDir, 'DESIGN.md');
   writeFileSync(designFile, '# Synced From Disk\nPrimary Sky', 'utf8');
+  await dsPanel.getByTestId('ds-tab-sources').click();
   await page.getByLabel('Linked local DESIGN.md path').fill(designFile);
   await page.getByRole('button', { name: 'Refresh from Disk' }).click();
+  await dsPanel.getByTestId('ds-tab-guidelines').click();
   await expect(page.getByLabel('DESIGN.md', { exact: true })).toHaveValue(
     '# Synced From Disk\nPrimary Sky',
   );
 
   // Missing path shows error banner and preserves existing content
+  await dsPanel.getByTestId('ds-tab-sources').click();
   await page.getByLabel('Linked local DESIGN.md path').fill(join(tempDir, 'missing.md'));
   await page.getByRole('button', { name: 'Refresh from Disk' }).click();
   await expect(page.getByTestId('design-md-error')).toBeVisible();
+  await dsPanel.getByTestId('ds-tab-guidelines').click();
   await expect(page.getByLabel('DESIGN.md', { exact: true })).toHaveValue(
     '# Synced From Disk\nPrimary Sky',
   );
 
   // Delete Marketing Renamed shows confirmation dialog first, then deletes
+  await page.getByTestId('board-switcher-button').click();
   await page.getByRole('button', { name: 'Delete Marketing Renamed' }).click({ force: true });
   await expect(page.getByTestId('confirm-dialog')).toBeVisible();
   await page.getByTestId('confirm-dialog-confirm').click();
@@ -163,7 +178,8 @@ test('Live WS sync, offline Tailwind/Lucide sandboxed rendering, badges, auto-st
   expect(art2.x).toBe(art1.width + 64);
 
   // Switch viewport preset via Single View (artboard headers stay uncluttered)
-  await page.getByRole('button', { name: 'Open Single View for Hero Card' }).click();
+  await page.getByTestId(`artboard-drag-handle-${art1.id}`).click();
+  await page.getByRole('button', { name: 'Selection Single View' }).click();
   const singleViewModal = page.getByTestId('single-view-modal');
   await expect(singleViewModal).toBeVisible();
   await singleViewModal.getByRole('button', { name: 'Mobile viewport for Hero Card' }).click();
@@ -178,9 +194,13 @@ test('Live WS sync, offline Tailwind/Lucide sandboxed rendering, badges, auto-st
   expect(updatedArt1?.viewportPreset).toBe('mobile');
   expect(updatedArt1?.width).toBe(390);
 
-  // Per-artboard HTML download works
+  // Per-artboard HTML download works via context menu
   const artDownloadPromise = page.waitForEvent('download');
-  await page.getByRole('link', { name: 'Download Hero Card HTML' }).click();
+  await page.getByTestId(`artboard-drag-handle-${art1.id}`).click({ button: 'right' });
+  await page
+    .getByTestId('context-menu')
+    .getByRole('menuitem', { name: /Download HTML/i })
+    .click();
   const artDownload = await artDownloadPromise;
   expect(artDownload.suggestedFilename()).toBe('hero-card.html');
   const downloadedHtmlPath = await artDownload.path();
@@ -204,6 +224,7 @@ test('Live WS sync, offline Tailwind/Lucide sandboxed rendering, badges, auto-st
   await expect(page.getByTestId('zoom-percent')).not.toHaveText('65%');
 
   // Marquee selection across canvas selects intersecting artboards
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Reset zoom' }).click();
   await page.mouse.move(viewportBox!.x + 12, viewportBox!.y + 12);
   await page.mouse.down();
@@ -250,9 +271,9 @@ test('2-up Compare Mode locks both artboards to shared viewport preset (FR-7)', 
 
   await page.goto(server.url);
 
-  await page.getByRole('button', { name: 'Select Variant A for compare' }).click();
-  await page.getByRole('button', { name: 'Select Variant B for compare' }).click();
-  await page.getByRole('button', { name: 'Compare (2/2)' }).click();
+  await page.getByTestId(`artboard-drag-handle-${artA.id}`).click();
+  await page.getByTestId(`artboard-drag-handle-${artB.id}`).click({ modifiers: ['Shift'] });
+  await page.getByTestId('selection-action-bar').getByRole('button', { name: 'Compare' }).click();
 
   const modal = page.getByTestId('compare-modal');
   await expect(modal).toBeVisible();
@@ -300,8 +321,10 @@ test('Captures runtime JS errors in sandboxed iframe and recovers via 1-click Re
     page.frameLocator(`iframe[data-artboard-id="${art.id}"]`).locator('#status'),
   ).toHaveText('Healthy v1');
 
-  // Open Version History drawer and confirm v3 revert snapshot was recorded
-  await page.getByRole('button', { name: 'Version history for Checkout' }).click();
+  // Open Inspect -> Versions tab and confirm v3 revert snapshot was recorded
+  await page.getByTestId(`artboard-drag-handle-${art.id}`).click();
+  await page.getByTestId('selection-inspect-btn').click();
+  await page.getByTestId('inspect-tab-versions').click();
   const drawer = page.getByTestId('version-history-drawer');
   await expect(drawer).toBeVisible();
   await expect(drawer.getByTestId('version-item-3')).toContainText('Reverted to v1');
@@ -373,13 +396,20 @@ test('Pro canvas interactions: Undo/Redo move, delete confirmation cancel+confir
   await expect.poll(async () => (await server.store.listArtboards(board.id)).length).toBe(2);
 
   // Delete requires confirmation: Cancel preserves artboard, Confirm deletes it
-  await page.getByRole('button', { name: `Delete ${art1.title}`, exact: true }).click();
+  await page.getByTestId(`artboard-drag-handle-${art1.id}`).click();
+  await page
+    .getByTestId('selection-action-bar')
+    .getByRole('button', { name: 'Delete selected' })
+    .click();
   await expect(page.getByTestId('confirm-dialog')).toBeVisible();
   await page.getByTestId('confirm-dialog-cancel').click();
   await expect(page.getByTestId('confirm-dialog')).toBeHidden();
   expect(await server.store.listArtboards(board.id)).toHaveLength(2);
 
-  await page.getByRole('button', { name: `Delete ${art1.title}`, exact: true }).click();
+  await page
+    .getByTestId('selection-action-bar')
+    .getByRole('button', { name: 'Delete selected' })
+    .click();
   await page.getByTestId('confirm-dialog-confirm').click();
   await expect.poll(async () => (await server.store.listArtboards(board.id)).length).toBe(1);
 
@@ -444,14 +474,14 @@ test('Animations pause by default, Jump toast navigates camera, and board text n
     )
     .toBe('paused');
 
-  await page.getByRole('button', { name: 'Toggle animations' }).click();
+  await page.getByRole('button', { name: 'Play animations' }).click();
   await expect
     .poll(async () =>
       frame.locator('#spin').evaluate((el) => getComputedStyle(el).animationPlayState),
     )
     .toBe('running');
 
-  await page.getByRole('button', { name: 'Toggle animations' }).click();
+  await page.getByRole('button', { name: 'Pause animations' }).click();
   await expect
     .poll(async () =>
       frame.locator('#spin').evaluate((el) => getComputedStyle(el).animationPlayState),

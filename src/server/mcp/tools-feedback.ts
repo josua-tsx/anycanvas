@@ -23,9 +23,10 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
         if (!board) {
           throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
         }
-        const [artboards, openComments] = await Promise.all([
+        const [artboards, openComments, pendingBriefs] = await Promise.all([
           store.listArtboards(boardId),
           store.listComments(boardId, { status: 'open' }),
+          store.listBoardBriefs(boardId, 'pending'),
         ]);
         const artboardTokenOverrides = artboards
           .filter((a): a is typeof a & { tokensCss: string } => a.tokensCss !== null)
@@ -50,8 +51,46 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
           tokensCss: board.tokensCss,
           artboardTokenOverrides,
           openComments,
+          pendingBriefs,
           openAuditIssues,
         });
+      } catch (err) {
+        return errorResult(err);
+      }
+    },
+  );
+
+  server.registerTool(
+    'list_board_briefs',
+    {
+      description: 'List queued design briefs for a board, optionally filtered by status.',
+      inputSchema: {
+        boardId: z.string().min(1),
+        status: z.enum(['pending', 'done']).optional(),
+      },
+    },
+    async ({ boardId, status }) => {
+      try {
+        const briefs = await store.listBoardBriefs(boardId, status);
+        return okResult({ briefs });
+      } catch (err) {
+        return errorResult(err);
+      }
+    },
+  );
+
+  server.registerTool(
+    'complete_board_brief',
+    {
+      description: 'Mark a queued board brief as done (idempotent).',
+      inputSchema: {
+        briefId: z.string().min(1),
+      },
+    },
+    async ({ briefId }) => {
+      try {
+        const brief = await store.updateBoardBrief(briefId, { status: 'done' });
+        return okResult({ brief });
       } catch (err) {
         return errorResult(err);
       }

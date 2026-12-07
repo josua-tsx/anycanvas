@@ -37,22 +37,30 @@ export function CompareModal({
   return (
     <div
       data-testid="compare-modal"
-      className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-sm flex flex-col"
+      className="fixed inset-0 z-50 backdrop-blur-md flex flex-col"
+      style={{ background: 'var(--oc-bg)', color: 'var(--oc-text)' }}
     >
-      <div className="px-4 py-3 border-b border-slate-800 bg-slate-900 flex items-center justify-between">
+      <div
+        className="px-4 py-3 border-b flex items-center justify-between"
+        style={{ background: 'var(--oc-surface)', borderColor: 'var(--oc-border)' }}
+      >
         <div className="flex items-center gap-4">
-          <h2 className="text-sm font-semibold text-slate-100">2-Up Compare Mode</h2>
-          <div className="flex items-center gap-1 rounded-md bg-slate-950 p-1 border border-slate-800">
+          <h2 className="text-sm font-semibold">2-Up Compare Mode</h2>
+          <div
+            className="flex items-center gap-1 rounded-md p-1 border"
+            style={{ background: 'var(--oc-bg)', borderColor: 'var(--oc-border)' }}
+          >
             {PRESETS.map((item) => (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => setPreset(item.id)}
-                className={`px-2.5 py-1 rounded text-xs cursor-pointer ${
-                  preset === item.id
-                    ? 'bg-indigo-600 text-white font-medium'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
+                className="px-2.5 py-1 rounded text-xs cursor-pointer"
+                style={{
+                  background: preset === item.id ? 'var(--oc-brand)' : 'transparent',
+                  color: preset === item.id ? '#ffffff' : 'var(--oc-text-muted)',
+                  fontWeight: preset === item.id ? 500 : 400,
+                }}
               >
                 {item.label}
               </button>
@@ -64,7 +72,12 @@ export function CompareModal({
           type="button"
           aria-label="Close Compare Mode"
           onClick={onClose}
-          className="inline-flex items-center gap-1.5 rounded-md bg-slate-800 hover:bg-slate-700 px-3 py-1.5 text-xs text-slate-100 cursor-pointer"
+          className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs cursor-pointer"
+          style={{
+            background: 'var(--oc-surface-2)',
+            borderColor: 'var(--oc-border)',
+            color: 'var(--oc-text)',
+          }}
         >
           <X className="w-4 h-4" />
           Close
@@ -89,12 +102,29 @@ export function CompareModal({
               <div
                 key={artboard.id}
                 data-testid={`compare-pane-${artboard.id}`}
-                className="rounded-lg border border-slate-700 bg-slate-900 overflow-hidden shadow-2xl"
+                className="rounded-lg border overflow-hidden shadow-2xl"
+                style={{
+                  background: 'var(--oc-surface)',
+                  borderColor: 'var(--oc-border-strong)',
+                }}
               >
-                <div className="px-3 py-2 bg-slate-800 border-b border-slate-700 flex items-center justify-between gap-3">
-                  <span className="text-xs font-semibold text-slate-100">{artboard.title}</span>
+                <div
+                  className="px-3 py-2 border-b flex items-center justify-between gap-3"
+                  style={{
+                    background: 'var(--oc-surface-2)',
+                    borderColor: 'var(--oc-border)',
+                  }}
+                >
+                  <span className="text-xs font-semibold">{artboard.title}</span>
                   {badge && (
-                    <span className="rounded bg-indigo-500/20 border border-indigo-400/30 px-1.5 py-0.5 text-[10px] text-indigo-200">
+                    <span
+                      className="rounded border px-1.5 py-0.5 text-[10px] font-mono"
+                      style={{
+                        background: 'var(--oc-accent-soft)',
+                        borderColor: 'var(--oc-accent)',
+                        color: 'var(--oc-accent)',
+                      }}
+                    >
                       {badge}
                     </span>
                   )}

@@ -29,7 +29,7 @@ export function CommandPalette({ actions, onClose }: CommandPaletteProps) {
       (a) =>
         a.label.toLowerCase().includes(q) ||
         a.group.toLowerCase().includes(q) ||
-        (a.hint && a.hint.toLowerCase().includes(q)),
+        a.hint?.toLowerCase().includes(q),
     );
   }, [actions, query]);
 
@@ -80,9 +80,9 @@ export function CommandPalette({ actions, onClose }: CommandPaletteProps) {
       <div
         className="w-full max-w-lg rounded-xl shadow-2xl overflow-hidden"
         style={{
-          background: '#1c1916',
-          border: '1px solid var(--oc-dock-line)',
-          color: 'var(--oc-ink)',
+          background: 'var(--oc-glass-strong)',
+          border: '1px solid var(--oc-border-strong)',
+          color: 'var(--oc-text)',
         }}
       >
         <div
@@ -97,7 +97,8 @@ export function CommandPalette({ actions, onClose }: CommandPaletteProps) {
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Jump to screen, board, tool, or action..."
             aria-label="Command search"
-            className="flex-1 bg-transparent text-xs text-[#ece7df] placeholder-[#8a847c] focus:outline-none"
+            className="flex-1 bg-transparent text-xs focus:outline-none"
+            style={{ color: 'var(--oc-text)' }}
           />
           <button
             type="button"

@@ -7,6 +7,9 @@ import { DESIGN_PRESETS } from '../shared/design-presets.js';
 import { buildArtboardSrcdoc } from '../shared/html-runtime.js';
 import { TokenImportError } from '../shared/token-importer.js';
 import {
+  type BriefFidelity,
+  type BriefIntent,
+  type BriefStatus,
   type CommentStatus,
   type CreateArtboardInput,
   type CreateBoardInput,
@@ -17,6 +20,7 @@ import {
   type UpdateArtboardLayoutInput,
   type UpdateBoardInput,
 } from '../shared/types.js';
+import type { AgentActivityTracker } from './agent-activity.js';
 import {
   type AssetStore,
   LocalDiskAssetStore,
@@ -187,11 +191,27 @@ export function mountApiRoutes(
   assetsDir: string = join(homedir(), '.open-canvas', 'assets'),
   assetStore: AssetStore = new LocalDiskAssetStore(assetsDir),
   screenshotRenderer: ScreenshotRenderer = new LocalChromiumRenderer(),
+  agentActivity?: AgentActivityTracker,
 ): void {
   const startedAt = new Date().toISOString();
 
   app.get('/api/health', (c) => {
     return c.json({ status: 'ok', port: getPort(), startedAt });
+  });
+
+  app.get('/api/agent-activity', (c) => {
+    return c.json({
+      activity: agentActivity?.getSnapshot() ?? {
+        status: 'idle',
+        activeCount: 0,
+        agentName: null,
+        toolName: null,
+        boardId: null,
+        artboardId: null,
+        lastActiveAt: null,
+        lastError: null,
+      },
+    });
   });
 
   app.post('/api/assets', async (c) => {
@@ -560,6 +580,68 @@ export function mountApiRoutes(
     try {
       await store.deleteComment(c.req.param('commentId'));
       return c.json({ deleted: true });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.get('/api/boards/:boardId/briefs', async (c) => {
+    try {
+      const boardId = c.req.param('boardId');
+      const statusParam = c.req.query('status');
+      let status: BriefStatus | undefined;
+      if (statusParam !== undefined) {
+        if (statusParam !== 'pending' && statusParam !== 'done') {
+          throw new StoreError('VALIDATION_ERROR', `Invalid brief status: ${statusParam}`);
+        }
+        status = statusParam;
+      }
+      const briefs = await store.listBoardBriefs(boardId, status);
+      return c.json({ briefs });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.post('/api/boards/:boardId/briefs', async (c) => {
+    try {
+      const boardId = c.req.param('boardId');
+      const body = await readJsonBody<{
+        intent?: unknown;
+        fidelity?: unknown;
+        prompt?: unknown;
+        targetArtboardIds?: unknown;
+      }>(c);
+      const brief = await store.createBoardBrief({
+        boardId,
+        intent: body.intent as BriefIntent,
+        fidelity: body.fidelity as BriefFidelity | undefined,
+        prompt: body.prompt as string,
+        targetArtboardIds: body.targetArtboardIds as string[] | undefined,
+      });
+      return c.json({ brief }, 201);
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.patch('/api/briefs/:briefId', async (c) => {
+    try {
+      const briefId = c.req.param('briefId');
+      const body = await readJsonBody<{ status?: unknown }>(c);
+      const brief = await store.updateBoardBrief(briefId, {
+        status: body.status as BriefStatus,
+      });
+      return c.json({ brief });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.delete('/api/briefs/:briefId', async (c) => {
+    try {
+      await store.deleteBoardBrief(c.req.param('briefId'));
+      return c.body(null, 204);
     } catch (err) {
       return handleError(c, err);
     }

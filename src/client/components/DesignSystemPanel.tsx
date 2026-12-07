@@ -1,6 +1,5 @@
 import {
   AlertTriangle,
-  FileText,
   FolderSearch,
   Layers,
   Paperclip,
@@ -11,7 +10,8 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { extractRootCssVariables } from '../../shared/css-tokens.js';
 import { DESIGN_PRESETS } from '../../shared/design-presets.js';
 import type {
   Board,
@@ -23,8 +23,11 @@ import type {
   DesignSystemApplyMode,
 } from '../../shared/types.js';
 
+export type DesignSystemTab = 'sources' | 'tokens' | 'guidelines' | 'assets';
+
 export interface DesignSystemPanelProps {
   board: Board;
+  initialTab?: DesignSystemTab;
   references?: BoardReference[];
   fonts?: BoardFont[];
   onSaveDesignSystem: (input: { designMd: string; tokensCss: string }) => Promise<void>;
@@ -83,6 +86,7 @@ function readFileAsDataUrl(file: File): Promise<string> {
 
 export function DesignSystemPanel({
   board,
+  initialTab = 'sources',
   references = [],
   fonts = [],
   onSaveDesignSystem,
@@ -97,6 +101,7 @@ export function DesignSystemPanel({
   onDeleteFont,
   onClose,
 }: DesignSystemPanelProps) {
+  const [activeTab, setActiveTab] = useState<DesignSystemTab>(initialTab);
   const [designMd, setDesignMd] = useState(board.designMd);
   const [tokensCss, setTokensCss] = useState(board.tokensCss);
   const [linkedPath, setLinkedPath] = useState(board.linkedDesignMdPath ?? '');
@@ -114,8 +119,16 @@ export function DesignSystemPanel({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const isBoardPopulated = board.designMd.trim().length > 0 || board.tokensCss.trim().length > 0;
+  const parsedTokens = useMemo(
+    () => extractRootCssVariables(tokensCss, 'board-tokens'),
+    [tokensCss],
+  );
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reset editor drafts when switching boards even if fields match
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset editor drafts when switching boards
   useEffect(() => {
     setDesignMd(board.designMd);
     setTokensCss(board.tokensCss);
@@ -305,24 +318,18 @@ export function DesignSystemPanel({
   return (
     <aside
       data-testid="design-system-panel"
-      className="w-[340px] shrink-0 flex flex-col h-full"
-      style={{ borderLeft: '1px solid var(--oc-hair)', background: 'var(--oc-panel)' }}
+      className="w-[316px] shrink-0 flex flex-col h-full px-3.5 pt-2 pb-4 relative z-20"
+      style={{ color: 'var(--oc-text)' }}
     >
-      <div
-        className="px-3 h-10 flex items-center justify-between"
-        style={{ borderBottom: '1px solid var(--oc-hair)' }}
-      >
-        <div className="flex items-center gap-3 text-[12px]">
-          <FileText className="w-3.5 h-3.5" style={{ color: 'var(--oc-mute)' }} />
-          <span>Design System</span>
-        </div>
-        <div className="flex items-center gap-2">
+      <div className="h-9 flex items-center justify-between shrink-0">
+        <h2 className="text-[13px] font-semibold">Design System</h2>
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
             onClick={() => void handleSave()}
             disabled={saving}
-            className="h-7 px-2 rounded text-[11px] font-medium cursor-pointer"
-            style={{ color: 'var(--oc-dock-mute)', border: '1px solid var(--oc-hair)' }}
+            className="h-6 px-2.5 rounded text-[11px] font-medium border cursor-pointer disabled:opacity-40"
+            style={{ borderColor: 'var(--oc-border)', color: 'var(--oc-text)' }}
           >
             {saving ? 'Saving...' : 'Save'}
           </button>
@@ -330,28 +337,79 @@ export function DesignSystemPanel({
             type="button"
             aria-label="Close Design System panel"
             onClick={onClose}
-            className="p-1 rounded cursor-pointer"
-            style={{ color: 'var(--oc-mute)' }}
+            className="w-6 h-6 rounded flex items-center justify-center cursor-pointer hover:bg-white/5"
+            style={{ color: 'var(--oc-text-muted)' }}
           >
-            <X className="w-4 h-4" />
+            <X className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-4 space-y-4">
+      {/* Focused 4-Tab Bar */}
+      <div
+        className="flex items-center gap-3.5 pt-1 pb-2 text-[11.5px] shrink-0"
+        style={{ borderBottom: '1px solid var(--oc-border)' }}
+      >
+        {(
+          [
+            { id: 'sources', label: 'Sources' },
+            { id: 'tokens', label: 'Tokens' },
+            { id: 'guidelines', label: 'Guidelines' },
+            { id: 'assets', label: 'Assets' },
+          ] as const
+        ).map((tab) => {
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              data-testid={`ds-tab-${tab.id}`}
+              onClick={() => setActiveTab(tab.id)}
+              className="pb-1 cursor-pointer transition-colors"
+              style={{
+                color: active ? 'var(--oc-text)' : 'var(--oc-text-muted)',
+                fontWeight: active ? 500 : 400,
+                borderBottom: active ? '1.5px solid var(--oc-text)' : '1.5px solid transparent',
+              }}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+
+      <div
+        className="flex-1 overflow-y-auto pt-3 space-y-4 pr-0.5"
+        style={{
+          maskImage: 'linear-gradient(180deg, black 0%, black 90%, transparent 100%)',
+          WebkitMaskImage: 'linear-gradient(180deg, black 0%, black 90%, transparent 100%)',
+        }}
+      >
         {errorMessage && (
           <div
             data-testid="design-md-error"
             role="alert"
-            className="rounded-md border border-rose-500/40 bg-rose-950/60 p-2.5 text-xs text-rose-200 flex items-start gap-2"
+            className="rounded-lg border p-2.5 text-xs flex items-start gap-2"
+            style={{
+              background: 'var(--oc-danger-bg)',
+              borderColor: 'var(--oc-danger)',
+              color: 'var(--oc-danger)',
+            }}
           >
-            <AlertTriangle className="w-4 h-4 shrink-0 text-rose-400 mt-0.5" />
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
             <span>{errorMessage}</span>
           </div>
         )}
 
         {statusMessage && (
-          <div className="rounded-md border border-emerald-500/40 bg-emerald-950/50 px-2.5 py-2 text-xs text-emerald-200">
+          <div
+            className="rounded-lg border px-2.5 py-2 text-xs"
+            style={{
+              background: 'var(--oc-success-bg)',
+              borderColor: 'var(--oc-success)',
+              color: 'var(--oc-success)',
+            }}
+          >
             {statusMessage}
           </div>
         )}
@@ -359,24 +417,30 @@ export function DesignSystemPanel({
         {pendingPreview && (
           <div
             data-testid="design-system-overwrite-preview"
-            className="rounded-md border border-amber-500/40 bg-amber-950/30 p-3 space-y-2 text-xs"
+            className="rounded-lg border p-3 space-y-2 text-xs"
+            style={{
+              background: 'var(--oc-warning-bg)',
+              borderColor: 'var(--oc-warning)',
+            }}
           >
-            <div className="font-semibold text-amber-200">
+            <div className="font-semibold" style={{ color: 'var(--oc-warning)' }}>
               {pendingPreview.kind === 'scan'
                 ? `Codebase Scan Preview (${pendingPreview.scan.tokenCount} tokens)`
                 : `Apply "${pendingPreview.name}" Blueprint`}
             </div>
             {pendingPreview.kind === 'scan' ? (
-              <div className="text-[11px] text-slate-300 space-y-1">
+              <div className="text-[11px] space-y-1" style={{ color: 'var(--oc-text-muted)' }}>
                 <div>Files: {pendingPreview.scan.scannedFiles.join(', ') || 'none'}</div>
                 {pendingPreview.scan.detectedStack.length > 0 && (
                   <div>Stack: {pendingPreview.scan.detectedStack.join(', ')}</div>
                 )}
               </div>
             ) : (
-              <p className="text-[11px] text-slate-300">{pendingPreview.summary}</p>
+              <p className="text-[11px]" style={{ color: 'var(--oc-text-muted)' }}>
+                {pendingPreview.summary}
+              </p>
             )}
-            <p className="text-[11px] text-amber-200/90">
+            <p className="text-[11px]" style={{ color: 'var(--oc-text)' }}>
               {isBoardPopulated
                 ? 'This board already has a design system. Merge incoming tokens/sections or replace them cleanly:'
                 : 'Review extracted files and apply to this empty board:'}
@@ -388,7 +452,8 @@ export function DesignSystemPanel({
                   data-testid="confirm-apply-merge"
                   disabled={busyAction}
                   onClick={() => void handleConfirmPreview('merge')}
-                  className="rounded bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 px-2.5 py-1 text-[11px] font-medium text-white cursor-pointer"
+                  className="rounded px-2.5 py-1 text-[11px] font-medium cursor-pointer disabled:opacity-50"
+                  style={{ background: 'var(--oc-success)', color: '#0b0b0d' }}
                 >
                   Merge
                 </button>
@@ -398,7 +463,8 @@ export function DesignSystemPanel({
                 data-testid="confirm-apply-replace"
                 disabled={busyAction}
                 onClick={() => void handleConfirmPreview('replace')}
-                className="rounded bg-amber-700 hover:bg-amber-600 disabled:opacity-50 px-2.5 py-1 text-[11px] font-medium text-white cursor-pointer"
+                className="rounded px-2.5 py-1 text-[11px] font-medium text-white cursor-pointer disabled:opacity-50"
+                style={{ background: 'var(--oc-brand)' }}
               >
                 {isBoardPopulated ? 'Replace' : 'Apply'}
               </button>
@@ -407,7 +473,8 @@ export function DesignSystemPanel({
                 data-testid="cancel-apply-preview"
                 disabled={busyAction}
                 onClick={() => setPendingPreview(null)}
-                className="rounded border border-slate-700 hover:bg-slate-800 px-2.5 py-1 text-[11px] text-slate-300 cursor-pointer"
+                className="rounded border px-2.5 py-1 text-[11px] cursor-pointer"
+                style={{ borderColor: 'var(--oc-border)', color: 'var(--oc-text-muted)' }}
               >
                 Cancel
               </button>
@@ -415,334 +482,457 @@ export function DesignSystemPanel({
           </div>
         )}
 
-        {/* Source 1: Local Codebase Scan */}
-        {onScanCodebase && (
-          <div
-            data-testid="codebase-scan-section"
-            className="space-y-1.5 pb-3 border-b"
-            style={{ borderColor: 'var(--oc-hair)' }}
-          >
-            <label
-              className="flex items-center gap-1.5 text-xs font-medium text-slate-300"
-              htmlFor="codebase-scan-path"
-            >
-              <FolderSearch className="w-3.5 h-3.5" style={{ color: 'var(--oc-mute)' }} />
-              Scan Local Codebase
-            </label>
-            <div className="flex items-center gap-2">
-              <input
-                id="codebase-scan-path"
-                data-testid="codebase-scan-path"
-                type="text"
-                value={scanPath}
-                onChange={(e) => setScanPath(e.target.value)}
-                placeholder="/path/to/your/app"
-                className="flex-1 rounded-md bg-slate-950 border border-slate-700 px-2 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-indigo-500"
-              />
-              <button
-                type="button"
-                data-testid="scan-codebase-btn"
-                disabled={busyAction || !scanPath.trim()}
-                onClick={() => void handleScanCodebase()}
-                className="rounded-md bg-slate-800 hover:bg-slate-700 disabled:opacity-50 px-2.5 py-1.5 text-xs font-medium text-slate-100 cursor-pointer"
+        {/* TAB 1: Sources */}
+        {activeTab === 'sources' && (
+          <div data-testid="ds-panel-sources" className="space-y-4">
+            {onScanCodebase && (
+              <div
+                data-testid="codebase-scan-section"
+                className="space-y-1.5 pb-3.5"
+                style={{ borderBottom: '1px solid var(--oc-border)' }}
               >
-                Scan
-              </button>
+                <label
+                  className="flex items-center gap-1.5 text-xs font-medium"
+                  htmlFor="codebase-scan-path"
+                >
+                  <FolderSearch className="w-3.5 h-3.5" style={{ color: 'var(--oc-text-muted)' }} />
+                  Scan Local Codebase
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    id="codebase-scan-path"
+                    data-testid="codebase-scan-path"
+                    type="text"
+                    value={scanPath}
+                    onChange={(e) => setScanPath(e.target.value)}
+                    placeholder="/path/to/your/app"
+                    className="flex-1 rounded-md border px-2 py-1.5 text-xs focus:outline-none"
+                    style={{
+                      background: 'var(--oc-surface)',
+                      borderColor: 'var(--oc-border)',
+                      color: 'var(--oc-text)',
+                    }}
+                  />
+                  <button
+                    type="button"
+                    data-testid="scan-codebase-btn"
+                    disabled={busyAction || !scanPath.trim()}
+                    onClick={() => void handleScanCodebase()}
+                    className="rounded-md border px-2.5 py-1.5 text-xs font-medium cursor-pointer disabled:opacity-40"
+                    style={{
+                      background: 'var(--oc-surface-2)',
+                      borderColor: 'var(--oc-border-strong)',
+                      color: 'var(--oc-text)',
+                    }}
+                  >
+                    Scan
+                  </button>
+                </div>
+                <p className="text-[11px]" style={{ color: 'var(--oc-text-subtle)' }}>
+                  Reads DESIGN.md, CSS :root/@theme, *tokens.json, and package.json without
+                  executing JS.
+                </p>
+              </div>
+            )}
+
+            <div
+              className="space-y-1.5 pb-3.5"
+              style={{ borderBottom: '1px solid var(--oc-border)' }}
+            >
+              <label className="block text-xs font-medium" htmlFor="linked-design-md-path">
+                Linked local DESIGN.md path
+              </label>
+              <input
+                id="linked-design-md-path"
+                type="text"
+                value={linkedPath}
+                onChange={(e) => setLinkedPath(e.target.value)}
+                placeholder="/path/to/repo/DESIGN.md"
+                className="w-full rounded-md border px-2.5 py-1.5 text-xs focus:outline-none"
+                style={{
+                  background: 'var(--oc-surface)',
+                  borderColor: 'var(--oc-border)',
+                  color: 'var(--oc-text)',
+                }}
+              />
+              <div className="flex items-center gap-2 pt-0.5">
+                <button
+                  type="button"
+                  disabled={refreshing || (!linkedPath.trim() && !board.linkedDesignMdPath)}
+                  onClick={() => void handleRefresh()}
+                  className="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium cursor-pointer disabled:opacity-40"
+                  style={{
+                    background: 'var(--oc-surface-2)',
+                    borderColor: 'var(--oc-border-strong)',
+                    color: 'var(--oc-text)',
+                  }}
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Refresh from Disk
+                </button>
+                {board.linkedDesignMdPath && (
+                  <button
+                    type="button"
+                    onClick={() => void handleUnlink()}
+                    className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs cursor-pointer"
+                    style={{ borderColor: 'var(--oc-border)', color: 'var(--oc-text-muted)' }}
+                  >
+                    <Unlink className="w-3.5 h-3.5" />
+                    Unlink
+                  </button>
+                )}
+              </div>
             </div>
-            <p className="text-[11px]" style={{ color: 'var(--oc-mute)' }}>
-              Reads DESIGN.md, CSS :root/@theme, *tokens.json, and package.json without executing
-              JS.
-            </p>
+
+            {onApplyPreset && (
+              <div data-testid="output-blueprints-section" className="space-y-1.5">
+                <label
+                  className="flex items-center gap-1.5 text-xs font-medium"
+                  htmlFor="design-preset-select"
+                >
+                  <Layers className="w-3.5 h-3.5" style={{ color: 'var(--oc-text-muted)' }} />
+                  Output-Type Blueprints
+                </label>
+                <div className="flex items-center gap-2">
+                  <select
+                    id="design-preset-select"
+                    data-testid="design-preset-select"
+                    value={selectedPresetId}
+                    onChange={(e) => setSelectedPresetId(e.target.value)}
+                    className="flex-1 rounded-md border px-2 py-1.5 text-xs focus:outline-none"
+                    style={{
+                      background: 'var(--oc-surface)',
+                      borderColor: 'var(--oc-border)',
+                      color: 'var(--oc-text)',
+                    }}
+                  >
+                    {DESIGN_PRESETS.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    data-testid="apply-preset-btn"
+                    disabled={busyAction}
+                    onClick={() => void handleApplyPreset()}
+                    className="rounded-md border px-2.5 py-1.5 text-xs font-medium cursor-pointer disabled:opacity-40"
+                    style={{
+                      background: 'var(--oc-surface-2)',
+                      borderColor: 'var(--oc-border-strong)',
+                      color: 'var(--oc-text)',
+                    }}
+                  >
+                    Apply
+                  </button>
+                </div>
+                <p className="text-[11px]" style={{ color: 'var(--oc-text-subtle)' }}>
+                  {DESIGN_PRESETS.find((p) => p.id === selectedPresetId)?.summary}
+                </p>
+              </div>
+            )}
           </div>
         )}
 
-        {/* Source 2: References */}
-        {onUploadReference && (
-          <div
-            data-testid="board-references-section"
-            className="space-y-2 pb-3 border-b"
-            style={{ borderColor: 'var(--oc-hair)' }}
-          >
+        {/* TAB 2: Tokens */}
+        {activeTab === 'tokens' && (
+          <div data-testid="ds-panel-tokens" className="space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="flex items-center gap-1.5 text-xs font-medium text-slate-300">
-                <Paperclip className="w-3.5 h-3.5" style={{ color: 'var(--oc-mute)' }} />
-                References ({references.length})
-              </span>
-              <div className="flex items-center gap-1.5">
-                <select
-                  aria-label="Reference role"
-                  value={refRole}
-                  onChange={(e) => setRefRole(e.target.value as BoardReferenceRole)}
-                  className="rounded bg-slate-950 border border-slate-700 px-1.5 py-0.5 text-[11px] text-slate-200"
+              <label className="text-xs font-medium" htmlFor="board-tokens-css">
+                Shared CSS Tokens ({parsedTokens.length})
+              </label>
+              {onImportTokens && (
+                <label
+                  className="inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] cursor-pointer"
+                  style={{ borderColor: 'var(--oc-border)', color: 'var(--oc-text-muted)' }}
+                  title="Import CSS :root, Tailwind @theme, or W3C/Figma JSON tokens"
                 >
-                  <option value="inspiration">inspiration</option>
-                  <option value="brand">brand</option>
-                  <option value="wireframe">wireframe</option>
-                  <option value="spec">spec</option>
-                  <option value="tokens">tokens</option>
-                  <option value="other">other</option>
-                </select>
-                <label className="inline-flex items-center gap-1 rounded border border-slate-700 hover:bg-slate-800 px-2 py-0.5 text-[11px] text-slate-200 cursor-pointer">
                   <Upload className="w-3 h-3" />
-                  Attach
+                  Import Tokens
                   <input
-                    data-testid="upload-reference-file"
+                    data-testid="import-tokens-file"
                     type="file"
-                    accept=".png,.jpg,.jpeg,.webp,.gif,.pdf,.md,.txt,.css,.json,.svg"
+                    accept=".css,.json,.txt"
                     className="hidden"
                     onChange={(e) => {
-                      void handleReferenceUpload(e.target.files?.[0]);
+                      void handleImportTokenFile(e.target.files?.[0]);
                       e.target.value = '';
                     }}
                   />
                 </label>
-              </div>
+              )}
             </div>
-            {references.length > 0 && (
-              <ul data-testid="board-references-list" className="space-y-1.5">
-                {references.map((ref) => (
-                  <li
-                    key={ref.id}
-                    className="flex items-center justify-between gap-2 rounded border border-slate-800 bg-slate-950/70 px-2 py-1.5 text-[11px]"
+
+            {parsedTokens.length > 0 && (
+              <div className="space-y-1.5 max-h-48 overflow-y-auto pr-0.5">
+                {parsedTokens.map((entry) => (
+                  <div
+                    key={entry.name}
+                    className="h-8 px-2.5 rounded-md border flex items-center justify-between gap-2 text-[11px]"
+                    style={{
+                      background: 'var(--oc-surface)',
+                      borderColor: 'var(--oc-border)',
+                    }}
                   >
-                    <div className="min-w-0">
-                      <div className="truncate text-slate-200">{ref.filename}</div>
-                      <div className="text-[10px]" style={{ color: 'var(--oc-mute)' }}>
-                        {ref.kind} · {ref.role}
-                        {ref.status === 'degraded' ? ' · degraded (text only)' : ''}
-                      </div>
-                    </div>
-                    {onDeleteReference && (
-                      <button
-                        type="button"
-                        aria-label={`Delete reference ${ref.filename}`}
-                        onClick={() => void onDeleteReference(ref.id)}
-                        className="p-1 text-slate-400 hover:text-rose-400 cursor-pointer"
-                      >
-                        <Trash2 className="w-3 h-3" />
-                      </button>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        )}
-
-        {/* Fallback: Output-Type Blueprints (palette-free) */}
-        {onApplyPreset && (
-          <div
-            data-testid="output-blueprints-section"
-            className="space-y-1.5 pb-3 border-b"
-            style={{ borderColor: 'var(--oc-hair)' }}
-          >
-            <label
-              className="flex items-center gap-1.5 text-xs font-medium text-slate-300"
-              htmlFor="design-preset-select"
-            >
-              <Layers className="w-3.5 h-3.5" style={{ color: 'var(--oc-mute)' }} />
-              Output-Type Blueprints
-            </label>
-            <div className="flex items-center gap-2">
-              <select
-                id="design-preset-select"
-                data-testid="design-preset-select"
-                value={selectedPresetId}
-                onChange={(e) => setSelectedPresetId(e.target.value)}
-                className="flex-1 rounded-md bg-slate-950 border border-slate-700 px-2 py-1.5 text-xs text-slate-100"
-              >
-                {DESIGN_PRESETS.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                data-testid="apply-preset-btn"
-                disabled={busyAction}
-                onClick={() => void handleApplyPreset()}
-                className="rounded-md bg-slate-800 hover:bg-slate-700 disabled:opacity-50 px-2.5 py-1.5 text-xs font-medium text-slate-100 cursor-pointer"
-              >
-                Apply
-              </button>
-            </div>
-            <p className="text-[11px]" style={{ color: 'var(--oc-mute)' }}>
-              {DESIGN_PRESETS.find((p) => p.id === selectedPresetId)?.summary}
-            </p>
-          </div>
-        )}
-
-        <div className="space-y-1.5">
-          <label
-            className="block text-xs font-medium text-slate-300"
-            htmlFor="linked-design-md-path"
-          >
-            Linked local DESIGN.md path
-          </label>
-          <input
-            id="linked-design-md-path"
-            type="text"
-            value={linkedPath}
-            onChange={(e) => setLinkedPath(e.target.value)}
-            placeholder="/path/to/repo/DESIGN.md"
-            className="w-full rounded-md bg-slate-950 border border-slate-700 px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-indigo-500"
-          />
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled={refreshing || (!linkedPath.trim() && !board.linkedDesignMdPath)}
-              onClick={() => void handleRefresh()}
-              className="inline-flex items-center gap-1.5 rounded-md bg-slate-800 hover:bg-slate-700 disabled:opacity-50 px-2.5 py-1.5 text-xs font-medium text-slate-100 cursor-pointer"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-              Refresh from Disk
-            </button>
-            {board.linkedDesignMdPath && (
-              <button
-                type="button"
-                onClick={() => void handleUnlink()}
-                className="inline-flex items-center gap-1 rounded-md border border-slate-700 hover:bg-slate-800 px-2.5 py-1.5 text-xs text-slate-300 cursor-pointer"
-              >
-                <Unlink className="w-3.5 h-3.5" />
-                Unlink
-              </button>
-            )}
-          </div>
-        </div>
-
-        <div className="space-y-1.5">
-          <label className="block text-xs font-medium text-slate-300" htmlFor="board-design-md">
-            DESIGN.md
-          </label>
-          <textarea
-            id="board-design-md"
-            rows={8}
-            value={designMd}
-            onChange={(e) => setDesignMd(e.target.value)}
-            placeholder="# Design System guidelines..."
-            className="w-full rounded-md bg-slate-950 border border-slate-700 p-2.5 text-xs font-mono text-slate-100 placeholder-slate-500 focus:outline-none focus:border-indigo-500"
-          />
-        </div>
-
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between gap-2">
-            <label className="block text-xs font-medium text-slate-300" htmlFor="board-tokens-css">
-              Shared CSS Tokens (:root)
-            </label>
-            {onImportTokens && (
-              <label
-                className="inline-flex items-center gap-1 rounded border border-slate-700 hover:bg-slate-800 px-2 py-0.5 text-[11px] text-slate-300 cursor-pointer"
-                title="Import CSS :root, Tailwind @theme, or W3C/Figma JSON tokens"
-              >
-                <Upload className="w-3 h-3" />
-                Import Tokens
-                <input
-                  data-testid="import-tokens-file"
-                  type="file"
-                  accept=".css,.json,.txt"
-                  className="hidden"
-                  onChange={(e) => {
-                    void handleImportTokenFile(e.target.files?.[0]);
-                    e.target.value = '';
-                  }}
-                />
-              </label>
-            )}
-          </div>
-          <textarea
-            id="board-tokens-css"
-            rows={6}
-            value={tokensCss}
-            onChange={(e) => setTokensCss(e.target.value)}
-            placeholder=":root { --brand: #4f46e5; }"
-            className="w-full rounded-md bg-slate-950 border border-slate-700 p-2.5 text-xs font-mono text-slate-100 placeholder-slate-500 focus:outline-none focus:border-indigo-500"
-          />
-        </div>
-
-        {onUploadFont && (
-          <div className="space-y-2 pt-2 border-t" style={{ borderColor: 'var(--oc-hair)' }}>
-            <span className="flex items-center gap-1.5 text-xs font-medium text-slate-300">
-              <Type className="w-3.5 h-3.5" style={{ color: 'var(--oc-mute)' }} />
-              Custom Fonts ({fonts.length})
-            </span>
-            <div className="grid grid-cols-3 gap-1.5">
-              <input
-                data-testid="custom-font-family"
-                type="text"
-                value={fontFamily}
-                onChange={(e) => setFontFamily(e.target.value)}
-                placeholder="Family name"
-                className="col-span-2 rounded bg-slate-950 border border-slate-700 px-2 py-1 text-[11px] text-slate-100 placeholder-slate-500"
-              />
-              <input
-                type="text"
-                value={fontWeight}
-                onChange={(e) => setFontWeight(e.target.value)}
-                placeholder="400"
-                aria-label="Font weight"
-                className="rounded bg-slate-950 border border-slate-700 px-2 py-1 text-[11px] text-slate-100"
-              />
-            </div>
-            <div className="flex items-center justify-between gap-2">
-              <select
-                aria-label="Font style"
-                value={fontStyle}
-                onChange={(e) => setFontStyle(e.target.value as BoardFontStyle)}
-                className="rounded bg-slate-950 border border-slate-700 px-2 py-1 text-[11px] text-slate-200"
-              >
-                <option value="normal">normal</option>
-                <option value="italic">italic</option>
-              </select>
-              <label className="inline-flex items-center gap-1 rounded border border-slate-700 hover:bg-slate-800 px-2.5 py-1 text-[11px] text-slate-200 cursor-pointer">
-                <Upload className="w-3 h-3" />
-                Upload Font (.woff2/.ttf/.otf)
-                <input
-                  data-testid="upload-font-file"
-                  type="file"
-                  accept=".woff2,.ttf,.otf"
-                  className="hidden"
-                  onChange={(e) => {
-                    void handleFontUpload(e.target.files?.[0]);
-                    e.target.value = '';
-                  }}
-                />
-              </label>
-            </div>
-            {fonts.length > 0 && (
-              <ul data-testid="board-fonts-list" className="space-y-1">
-                {fonts.map((f) => (
-                  <li
-                    key={f.id}
-                    className="flex items-center justify-between gap-2 rounded border border-slate-800 bg-slate-950/70 px-2 py-1 text-[11px]"
-                  >
-                    <span className="truncate text-slate-200">
-                      {f.family} ({f.weight} {f.style})
+                    <span className="flex items-center gap-2 min-w-0">
+                      {entry.kind === 'color' && (
+                        <span
+                          className="w-3.5 h-3.5 rounded border shrink-0"
+                          style={{
+                            background: entry.value,
+                            borderColor: 'var(--oc-border-strong)',
+                          }}
+                        />
+                      )}
+                      <span className="font-mono truncate">{entry.name}</span>
                     </span>
-                    {onDeleteFont && (
-                      <button
-                        type="button"
-                        aria-label={`Delete font ${f.family}`}
-                        onClick={() => void onDeleteFont(f.id)}
-                        className="p-1 text-slate-400 hover:text-rose-400 cursor-pointer"
-                      >
-                        <Trash2 className="w-3 h-3" />
-                      </button>
-                    )}
-                  </li>
+                    <span
+                      className="font-mono truncate max-w-[110px]"
+                      style={{ color: 'var(--oc-text-muted)' }}
+                    >
+                      {entry.value}
+                    </span>
+                  </div>
                 ))}
-              </ul>
+              </div>
+            )}
+
+            <textarea
+              id="board-tokens-css"
+              rows={9}
+              value={tokensCss}
+              onChange={(e) => setTokensCss(e.target.value)}
+              placeholder=":root { --oc-brand: #e85d04; }"
+              className="w-full rounded-md border p-2.5 text-xs font-mono focus:outline-none"
+              style={{
+                background: 'var(--oc-surface)',
+                borderColor: 'var(--oc-border)',
+                color: 'var(--oc-text)',
+              }}
+            />
+          </div>
+        )}
+
+        {/* TAB 3: Guidelines */}
+        {activeTab === 'guidelines' && (
+          <div data-testid="ds-panel-guidelines" className="space-y-2">
+            <label className="block text-xs font-medium" htmlFor="board-design-md">
+              DESIGN.md
+            </label>
+            <textarea
+              id="board-design-md"
+              rows={16}
+              value={designMd}
+              onChange={(e) => setDesignMd(e.target.value)}
+              placeholder="# Design System guidelines..."
+              className="w-full rounded-md border p-2.5 text-xs font-mono focus:outline-none"
+              style={{
+                background: 'var(--oc-surface)',
+                borderColor: 'var(--oc-border)',
+                color: 'var(--oc-text)',
+              }}
+            />
+          </div>
+        )}
+
+        {/* TAB 4: Assets (References & Custom Fonts) */}
+        {activeTab === 'assets' && (
+          <div data-testid="ds-panel-assets" className="space-y-4">
+            {onUploadReference && (
+              <div
+                data-testid="board-references-section"
+                className="space-y-2 pb-3.5"
+                style={{ borderBottom: '1px solid var(--oc-border)' }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 text-xs font-medium">
+                    <Paperclip className="w-3.5 h-3.5" style={{ color: 'var(--oc-text-muted)' }} />
+                    References ({references.length})
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <select
+                      aria-label="Reference role"
+                      value={refRole}
+                      onChange={(e) => setRefRole(e.target.value as BoardReferenceRole)}
+                      className="rounded border px-1.5 py-0.5 text-[11px]"
+                      style={{
+                        background: 'var(--oc-surface)',
+                        borderColor: 'var(--oc-border)',
+                        color: 'var(--oc-text)',
+                      }}
+                    >
+                      <option value="inspiration">inspiration</option>
+                      <option value="brand">brand</option>
+                      <option value="wireframe">wireframe</option>
+                      <option value="spec">spec</option>
+                      <option value="tokens">tokens</option>
+                      <option value="other">other</option>
+                    </select>
+                    <label
+                      className="inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] cursor-pointer"
+                      style={{ borderColor: 'var(--oc-border)', color: 'var(--oc-text)' }}
+                    >
+                      <Upload className="w-3 h-3" />
+                      Attach
+                      <input
+                        data-testid="upload-reference-file"
+                        type="file"
+                        accept=".png,.jpg,.jpeg,.webp,.gif,.pdf,.md,.txt,.css,.json,.svg"
+                        className="hidden"
+                        onChange={(e) => {
+                          void handleReferenceUpload(e.target.files?.[0]);
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                  </div>
+                </div>
+                {references.length > 0 && (
+                  <ul data-testid="board-references-list" className="space-y-1.5">
+                    {references.map((ref) => (
+                      <li
+                        key={ref.id}
+                        className="flex items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-[11px]"
+                        style={{
+                          background: 'var(--oc-surface)',
+                          borderColor: 'var(--oc-border)',
+                        }}
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate">{ref.filename}</div>
+                          <div className="text-[10px]" style={{ color: 'var(--oc-text-muted)' }}>
+                            {ref.kind} · {ref.role}
+                            {ref.status === 'degraded' ? ' · degraded (text only)' : ''}
+                          </div>
+                        </div>
+                        {onDeleteReference && (
+                          <button
+                            type="button"
+                            aria-label={`Delete reference ${ref.filename}`}
+                            onClick={() => void onDeleteReference(ref.id)}
+                            className="p-1 cursor-pointer"
+                            style={{ color: 'var(--oc-text-muted)' }}
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+
+            {onUploadFont && (
+              <div className="space-y-2">
+                <span className="flex items-center gap-1.5 text-xs font-medium">
+                  <Type className="w-3.5 h-3.5" style={{ color: 'var(--oc-text-muted)' }} />
+                  Custom Fonts ({fonts.length})
+                </span>
+                <div className="grid grid-cols-3 gap-1.5">
+                  <input
+                    data-testid="custom-font-family"
+                    type="text"
+                    value={fontFamily}
+                    onChange={(e) => setFontFamily(e.target.value)}
+                    placeholder="Family name"
+                    className="col-span-2 rounded border px-2 py-1 text-[11px]"
+                    style={{
+                      background: 'var(--oc-surface)',
+                      borderColor: 'var(--oc-border)',
+                      color: 'var(--oc-text)',
+                    }}
+                  />
+                  <input
+                    type="text"
+                    value={fontWeight}
+                    onChange={(e) => setFontWeight(e.target.value)}
+                    placeholder="400"
+                    aria-label="Font weight"
+                    className="rounded border px-2 py-1 text-[11px]"
+                    style={{
+                      background: 'var(--oc-surface)',
+                      borderColor: 'var(--oc-border)',
+                      color: 'var(--oc-text)',
+                    }}
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <select
+                    aria-label="Font style"
+                    value={fontStyle}
+                    onChange={(e) => setFontStyle(e.target.value as BoardFontStyle)}
+                    className="rounded border px-2 py-1 text-[11px]"
+                    style={{
+                      background: 'var(--oc-surface)',
+                      borderColor: 'var(--oc-border)',
+                      color: 'var(--oc-text)',
+                    }}
+                  >
+                    <option value="normal">normal</option>
+                    <option value="italic">italic</option>
+                  </select>
+                  <label
+                    className="inline-flex items-center gap-1 rounded border px-2.5 py-1 text-[11px] cursor-pointer"
+                    style={{ borderColor: 'var(--oc-border)', color: 'var(--oc-text)' }}
+                  >
+                    <Upload className="w-3 h-3" />
+                    Upload Font (.woff2/.ttf/.otf)
+                    <input
+                      data-testid="upload-font-file"
+                      type="file"
+                      accept=".woff2,.ttf,.otf"
+                      className="hidden"
+                      onChange={(e) => {
+                        void handleFontUpload(e.target.files?.[0]);
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                </div>
+                {fonts.length > 0 && (
+                  <ul data-testid="board-fonts-list" className="space-y-1">
+                    {fonts.map((f) => (
+                      <li
+                        key={f.id}
+                        className="flex items-center justify-between gap-2 rounded-md border px-2.5 py-1 text-[11px]"
+                        style={{
+                          background: 'var(--oc-surface)',
+                          borderColor: 'var(--oc-border)',
+                        }}
+                      >
+                        <span className="truncate">
+                          {f.family} ({f.weight} {f.style})
+                        </span>
+                        {onDeleteFont && (
+                          <button
+                            type="button"
+                            aria-label={`Delete font ${f.family}`}
+                            onClick={() => void onDeleteFont(f.id)}
+                            className="p-1 cursor-pointer"
+                            style={{ color: 'var(--oc-text-muted)' }}
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
             )}
           </div>
         )}
       </div>
 
-      <div className="p-4 border-t border-slate-800">
+      <div className="pt-3 mt-2" style={{ borderTop: '1px solid var(--oc-border)' }}>
         <button
           type="button"
           disabled={saving}
           onClick={() => void handleSave()}
-          className="w-full rounded-md bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 py-2 text-xs font-semibold text-white cursor-pointer"
+          className="w-full rounded-md py-2 text-xs font-semibold text-white cursor-pointer disabled:opacity-40"
+          style={{ background: 'var(--oc-brand)' }}
         >
           {saving ? 'Saving...' : 'Save Design System'}
         </button>

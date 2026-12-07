@@ -72,7 +72,8 @@ test('1-click Export Handoff downloads .zip archive with DESIGN.md, tokens.css, 
   await expect(page.getByTestId('active-board-title')).toHaveText('Release Handoff');
 
   const downloadPromise = page.waitForEvent('download');
-  await page.getByRole('link', { name: 'Export Handoff' }).click();
+  await page.getByRole('button', { name: 'Handoff options' }).click();
+  await page.getByRole('button', { name: 'Export Handoff (.zip)' }).click();
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toBe('release-handoff-handoff.zip');
 
@@ -111,16 +112,19 @@ test('Connect Agent drawer shows dynamic MCP URL, client configs, and SKILL.md c
   await server.store.createBoard({ name: 'Empty Source Board' });
   await page.goto(server.url);
 
-  // Empty board with empty design system shows dismissible Source-First onboarding card (AC-7)
+  // Empty board with empty design system shows 3-step Guided New-Board Wizard (AC-3)
   const onboarding = page.getByTestId('empty-board-onboarding');
   await expect(onboarding).toBeVisible();
-  await expect(onboarding).toContainText('Scan Local Codebase');
-  await expect(onboarding).toContainText('Attach References');
-  await expect(onboarding).toContainText('Pick Output Type');
+  await expect(onboarding).toContainText('Output Type');
+  await expect(onboarding).toContainText('Ground Sources');
+  await expect(onboarding).toContainText('First Brief');
+  await page.getByTestId('wizard-next-btn').click();
+  await expect(onboarding.getByTestId('wizard-step-2')).toBeVisible();
+  await expect(onboarding).toContainText('Local Codebase Scan');
   await page.getByTestId('dismiss-onboarding-btn').click();
   await expect(onboarding).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Connect Agent' }).click();
+  await page.getByTestId('agent-status-pill').click();
   const drawer = page.getByTestId('connect-agent-drawer');
   await expect(drawer).toBeVisible();
 

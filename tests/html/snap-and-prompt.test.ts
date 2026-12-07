@@ -1,13 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { buildOpenCanvasSkillMd } from '../../src/client/lib/agent-snippets.js';
 import {
+  buildBriefPrompt,
   buildFeedbackPrompt,
   buildSingleCommentPrompt,
 } from '../../src/client/lib/feedback-prompt.js';
 import { EMPTY_HISTORY, type HistoryStack, pushHistory } from '../../src/client/lib/history.js';
 import { computeSnapPosition } from '../../src/client/lib/snap-guides.js';
 import { OPEN_CANVAS_MCP_INSTRUCTIONS } from '../../src/shared/mcp-instructions.js';
-import type { Artboard, ArtboardAuditReport, Board, Comment } from '../../src/shared/types.js';
+import type {
+  Artboard,
+  ArtboardAuditReport,
+  Board,
+  BoardBrief,
+  Comment,
+} from '../../src/shared/types.js';
 
 describe('Canvas snap guides, scoped prompts, and undo stack helpers', () => {
   it('snaps moving artboard edges and 64px gaps against sibling frames', () => {
@@ -68,6 +75,9 @@ describe('Canvas snap guides, scoped prompts, and undo stack helpers', () => {
         elementSnippet: 'Home',
         xPct: 10,
         yPct: 10,
+        tag: null,
+        wPct: null,
+        hPct: null,
         body: 'Refine Home contrast',
         status: 'open',
         createdAt: '2026-01-01T00:00:00Z',
@@ -81,6 +91,9 @@ describe('Canvas snap guides, scoped prompts, and undo stack helpers', () => {
         elementSnippet: 'Settings',
         xPct: 20,
         yPct: 20,
+        tag: null,
+        wPct: null,
+        hPct: null,
         body: 'Fix Settings padding',
         status: 'open',
         createdAt: '2026-01-01T00:00:00Z',
@@ -206,6 +219,90 @@ describe('Canvas snap guides, scoped prompts, and undo stack helpers', () => {
       expect(surface).not.toContain('dense-data-terminal');
       expect(surface).not.toContain('soft-consumer-mobile');
       expect(surface).not.toContain('mono-brutalist');
+      expect(surface).toContain('complete_board_brief');
     }
+  });
+
+  it('formats buildBriefPrompt and tagged/region comments + pendingBriefs in buildFeedbackPrompt', () => {
+    const board: Board = {
+      id: 'b1',
+      name: 'Editorial Studio',
+      designMd: '# Editorial',
+      linkedDesignMdPath: null,
+      tokensCss: '',
+      decidedArtboardId: null,
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+    };
+    const art1: Artboard = {
+      id: 'a1',
+      boardId: 'b1',
+      title: 'Editorial Landing',
+      viewportPreset: 'desktop',
+      width: 1280,
+      height: 800,
+      x: 0,
+      y: 0,
+      idempotencyKey: null,
+      html: '<main></main>',
+      tokensCss: null,
+      source: { agent: 'antigravity', model: 'gemini' },
+      currentVersionId: 'v1',
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+    };
+    const regionComment: Comment = {
+      id: 'c-reg',
+      boardId: 'b1',
+      artboardId: 'a1',
+      selector: 'section.hero',
+      elementSnippet: 'Hero',
+      xPct: 12,
+      yPct: 18,
+      tag: 'layout',
+      wPct: 45,
+      hPct: 30,
+      body: 'Tighten hero grid gap',
+      status: 'open',
+      createdAt: '2026-01-01T00:00:00Z',
+      resolvedAt: null,
+    };
+    const brief: BoardBrief = {
+      id: 'br-1',
+      boardId: 'b1',
+      intent: 'polish',
+      fidelity: 'high-fi',
+      prompt: 'Align footer columns and tighten vertical rhythm',
+      targetArtboardIds: ['a1'],
+      status: 'pending',
+      createdAt: '2026-01-01T00:00:00Z',
+      completedAt: null,
+    };
+
+    const briefPrompt = buildBriefPrompt({
+      board,
+      intent: brief.intent,
+      fidelity: brief.fidelity,
+      prompt: brief.prompt,
+      targetArtboards: [art1],
+    });
+    expect(briefPrompt).toContain('polish');
+    expect(briefPrompt).toContain('high-fi');
+    expect(briefPrompt).toContain('Editorial Landing');
+    expect(briefPrompt).toContain('complete_board_brief');
+
+    const singlePrompt = buildSingleCommentPrompt(board, art1, regionComment);
+    expect(singlePrompt).toContain('#layout');
+    expect(singlePrompt).toContain('45.0%x30.0%');
+
+    const feedbackPrompt = buildFeedbackPrompt({
+      board,
+      openComments: [regionComment],
+      pendingBriefs: [brief],
+      artboards: [art1],
+    });
+    expect(feedbackPrompt).toContain('Open comments: 1');
+    expect(feedbackPrompt).toContain('Pending briefs (1)');
+    expect(feedbackPrompt).toContain(brief.id);
   });
 });

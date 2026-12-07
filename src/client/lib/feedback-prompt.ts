@@ -1,11 +1,36 @@
-import type { Artboard, ArtboardAuditReport, Board, Comment } from '../../shared/types.js';
+import type {
+  Artboard,
+  ArtboardAuditReport,
+  Board,
+  BoardBrief,
+  BriefFidelity,
+  BriefIntent,
+  Comment,
+} from '../../shared/types.js';
 
 export interface BuildFeedbackPromptInput {
   board: Board;
   openComments: Comment[];
   artboards: Artboard[];
+  pendingBriefs?: BoardBrief[];
   scopedArtboardIds?: string[];
   auditByArtboardId?: Record<string, ArtboardAuditReport>;
+}
+
+function formatCommentLocation(comment: Comment): string {
+  const parts: string[] = [];
+  if (comment.tag) {
+    parts.push(`#${comment.tag}`);
+  }
+  if (comment.wPct !== null && comment.hPct !== null) {
+    parts.push(
+      `region ${comment.xPct.toFixed(1)}%,${comment.yPct.toFixed(1)}% ${comment.wPct.toFixed(1)}%x${comment.hPct.toFixed(1)}%`,
+    );
+  }
+  if (comment.selector) {
+    parts.push(comment.selector);
+  }
+  return parts.join(' · ') || 'canvas point';
 }
 
 /**
@@ -16,6 +41,7 @@ export function buildFeedbackPrompt({
   board,
   openComments,
   artboards,
+  pendingBriefs = [],
   scopedArtboardIds,
   auditByArtboardId,
 }: BuildFeedbackPromptInput): string {
@@ -63,8 +89,15 @@ export function buildFeedbackPrompt({
     lines.push('', 'Open comments for selected screen(s):');
     for (const c of scopedComments) {
       lines.push(
-        `- [${titles.get(c.artboardId) ?? c.artboardId}] (${c.selector}): ${c.body} [commentId: ${c.id}]`,
+        `- [${titles.get(c.artboardId) ?? c.artboardId}] (${formatCommentLocation(c)}): ${c.body} [commentId: ${c.id}]`,
       );
+    }
+  }
+
+  if (pendingBriefs.length > 0) {
+    lines.push('', `Pending briefs (${pendingBriefs.length}):`);
+    for (const brief of pendingBriefs) {
+      lines.push(`- [${brief.intent} · ${brief.fidelity}] ${brief.prompt} [briefId: ${brief.id}]`);
     }
   }
 
@@ -88,9 +121,37 @@ export function buildFeedbackPrompt({
 
   lines.push(
     '',
-    'Call `get_board_feedback` with this boardId to inspect all open pinned comments, update the affected artboards via `update_artboard`, and mark completed comments via `resolve_comment`.',
+    'Call `get_board_feedback` with this boardId to inspect all open pinned comments (including tags and region bounds) and pending briefs, update the affected artboards via `update_artboard`, mark completed comments via `resolve_comment`, and close completed briefs via `complete_board_brief`.',
   );
 
+  return lines.join('\n');
+}
+
+export function buildBriefPrompt(input: {
+  board: Board;
+  intent: BriefIntent;
+  fidelity: BriefFidelity;
+  prompt: string;
+  targetArtboards?: Artboard[];
+}): string {
+  const lines = [
+    `Execute this Open Canvas design brief on board "${input.board.name}".`,
+    `Board ID: ${input.board.id}`,
+    `Intent: ${input.intent}`,
+    `Fidelity: ${input.fidelity}`,
+  ];
+  if (input.targetArtboards && input.targetArtboards.length > 0) {
+    lines.push(
+      `Target artboards: ${input.targetArtboards.map((a) => `${a.title} (${a.id})`).join(', ')}`,
+    );
+  }
+  lines.push(
+    '',
+    'Brief:',
+    input.prompt.trim(),
+    '',
+    'Call `get_design_system` and `get_board_feedback` first, apply changes via `create_artboard` / `update_artboard`, and mark any matching queued brief done with `complete_board_brief`.',
+  );
   return lines.join('\n');
 }
 
@@ -104,7 +165,7 @@ export function buildSingleCommentPrompt(
     `Board ID: ${board.id}`,
     `Artboard: ${artboard ? `${artboard.title} (${artboard.id})` : comment.artboardId}`,
     `Comment ID: ${comment.id}`,
-    `Target selector: ${comment.selector}`,
+    `Target: ${formatCommentLocation(comment)}`,
   ];
   if (comment.elementSnippet) {
     lines.push(`Element snippet: "${comment.elementSnippet}"`);

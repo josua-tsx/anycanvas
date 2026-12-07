@@ -1,11 +1,18 @@
 import { CheckCircle2, ClipboardCopy, Trash2, X } from 'lucide-react';
-import type { Comment } from '../../shared/types.js';
+import { type FormEvent, useEffect, useState } from 'react';
+import type { Comment, CommentTag } from '../../shared/types.js';
+import type { PendingCommentPick } from './CommentsPanel.js';
+
+const COMMENT_TAGS: ReadonlyArray<CommentTag> = ['spacing', 'contrast', 'copy', 'layout', 'bug'];
 
 export interface CommentPinPopoverProps {
-  comment: Comment;
+  comment?: Comment | null;
+  pendingPick?: PendingCommentPick | null;
   artboardTitle: string;
   screenX: number;
   screenY: number;
+  onSubmitPending?: (input: { body: string; tag: CommentTag | null }) => Promise<void>;
+  onCancelPending?: () => void;
   onResolve: (commentId: string) => void | Promise<void>;
   onCopyPrompt: (comment: Comment) => void | Promise<void>;
   onDelete: (commentId: string) => void | Promise<void>;
@@ -31,16 +38,168 @@ function formatRelativeTime(iso: string): string {
 
 export function CommentPinPopover({
   comment,
+  pendingPick,
   artboardTitle,
   screenX,
   screenY,
+  onSubmitPending,
+  onCancelPending,
   onResolve,
   onCopyPrompt,
   onDelete,
   onClose,
 }: CommentPinPopoverProps) {
-  const left = Math.min(Math.max(16, screenX + 18), window.innerWidth - 310);
-  const top = Math.min(Math.max(56, screenY - 24), window.innerHeight - 230);
+  const [body, setBody] = useState('');
+  const [selectedTag, setSelectedTag] = useState<CommentTag | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (pendingPick) {
+      setBody('');
+      setSelectedTag(null);
+    }
+  }, [pendingPick]);
+
+  if (!pendingPick && !comment) {
+    return null;
+  }
+
+  const left = Math.min(Math.max(16, screenX + 16), window.innerWidth - 312);
+  const top = Math.min(Math.max(52, screenY - 20), window.innerHeight - 250);
+
+  if (pendingPick && onSubmitPending) {
+    const hasRegion = typeof pendingPick.wPct === 'number' && typeof pendingPick.hPct === 'number';
+
+    const handleSubmit = async (e?: FormEvent) => {
+      e?.preventDefault();
+      const trimmed = body.trim();
+      if (!trimmed || submitting) {
+        return;
+      }
+      setSubmitting(true);
+      try {
+        await onSubmitPending({ body: trimmed, tag: selectedTag });
+        setBody('');
+        setSelectedTag(null);
+      } finally {
+        setSubmitting(false);
+      }
+    };
+
+    return (
+      <form
+        data-testid="inline-comment-popover"
+        onSubmit={handleSubmit}
+        onPointerDown={(e) => e.stopPropagation()}
+        style={{
+          left: `${left}px`,
+          top: `${top}px`,
+          color: 'var(--oc-text)',
+        }}
+        className="oc-glass-panel fixed z-40 w-[292px] rounded-[10px] p-2.5 flex flex-col gap-2 select-text"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span
+              className="w-4 h-4 rounded-full text-[10px] font-bold inline-flex items-center justify-center shrink-0"
+              style={{ background: 'var(--oc-accent)', color: '#ffffff' }}
+            >
+              +
+            </span>
+            <span className="text-[11px] font-medium truncate">
+              {hasRegion ? 'Region' : 'Comment'}
+            </span>
+            {pendingPick.selector && (
+              <span
+                className="font-mono text-[10px] truncate"
+                style={{ color: 'var(--oc-text-subtle)' }}
+              >
+                {pendingPick.selector}
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            aria-label="Cancel inline comment"
+            onClick={() => onCancelPending?.()}
+            className="p-0.5 rounded cursor-pointer hover:bg-white/10"
+            style={{ color: 'var(--oc-text-muted)' }}
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        {/* Single-row intent tags */}
+        <div className="flex items-center gap-1 flex-nowrap overflow-x-auto">
+          {COMMENT_TAGS.map((tag) => {
+            const active = selectedTag === tag;
+            return (
+              <button
+                key={tag}
+                type="button"
+                data-testid={`comment-tag-${tag}`}
+                onClick={() => setSelectedTag((prev) => (prev === tag ? null : tag))}
+                className="px-1.5 py-0.5 rounded text-[9.5px] border whitespace-nowrap cursor-pointer transition-colors"
+                style={{
+                  background: active ? 'var(--oc-accent-soft)' : 'transparent',
+                  borderColor: active ? 'var(--oc-accent)' : 'var(--oc-border)',
+                  color: active ? 'var(--oc-accent)' : 'var(--oc-text-muted)',
+                  fontWeight: active ? 600 : 400,
+                }}
+              >
+                {tag}
+              </button>
+            );
+          })}
+        </div>
+
+        <textarea
+          data-testid="inline-comment-input"
+          autoFocus
+          rows={3}
+          value={body}
+          onChange={(e) => setBody(e.target.value)}
+          onKeyDown={(e) => {
+            if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+              e.preventDefault();
+              void handleSubmit();
+            } else if (e.key === 'Escape') {
+              e.preventDefault();
+              onCancelPending?.();
+            }
+          }}
+          placeholder="Leave feedback for your agent..."
+          className="w-full rounded-md px-2.5 py-2 text-[11.5px] border resize-none focus:outline-none"
+          style={{
+            background: 'var(--oc-bg)',
+            borderColor: 'var(--oc-border)',
+            color: 'var(--oc-text)',
+          }}
+        />
+
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-mono text-[10px]" style={{ color: 'var(--oc-text-subtle)' }}>
+            {hasRegion
+              ? `${Math.round(pendingPick.wPct!)}% × ${Math.round(pendingPick.hPct!)}% · ⌘↵`
+              : '⌘↵ to post'}
+          </span>
+          <button
+            type="submit"
+            data-testid="inline-comment-submit"
+            disabled={!body.trim() || submitting}
+            className="h-6 px-2.5 rounded text-[11px] font-semibold disabled:opacity-40 cursor-pointer"
+            style={{ background: 'var(--oc-text)', color: 'var(--oc-bg)' }}
+          >
+            {submitting ? 'Saving...' : 'Post'}
+          </button>
+        </div>
+      </form>
+    );
+  }
+
+  if (!comment) {
+    return null;
+  }
 
   return (
     <div
@@ -49,16 +208,22 @@ export function CommentPinPopover({
       style={{
         left: `${left}px`,
         top: `${top}px`,
-        background: '#1c1916',
-        border: '1px solid var(--oc-dock-line)',
-        color: 'var(--oc-ink)',
+        color: 'var(--oc-text)',
       }}
-      className="fixed z-40 w-[290px] rounded-xl shadow-2xl p-3 space-y-2.5 select-text"
+      className="oc-glass-panel fixed z-40 w-[290px] rounded-[10px] p-3 space-y-2 select-text"
     >
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0 flex items-center gap-1.5">
           <span className="text-[11px] font-semibold truncate">{artboardTitle}</span>
-          <span className="text-[10px]" style={{ color: 'var(--oc-mute)' }}>
+          {comment.tag && (
+            <span
+              className="px-1.5 py-0.5 rounded text-[9.5px] font-medium"
+              style={{ background: 'var(--oc-accent-soft)', color: 'var(--oc-accent)' }}
+            >
+              {comment.tag}
+            </span>
+          )}
+          <span className="text-[10px]" style={{ color: 'var(--oc-text-muted)' }}>
             {formatRelativeTime(comment.createdAt)}
           </span>
         </div>
@@ -69,7 +234,8 @@ export function CommentPinPopover({
               title="Resolve comment"
               aria-label="Resolve pinned comment"
               onClick={() => void onResolve(comment.id)}
-              className="p-1 rounded hover:bg-white/10 text-emerald-400 cursor-pointer"
+              className="p-1 rounded hover:bg-white/10 cursor-pointer"
+              style={{ color: 'var(--oc-success)' }}
             >
               <CheckCircle2 className="w-3.5 h-3.5" />
             </button>
@@ -80,7 +246,7 @@ export function CommentPinPopover({
             aria-label="Copy prompt for pinned comment"
             onClick={() => void onCopyPrompt(comment)}
             className="p-1 rounded hover:bg-white/10 cursor-pointer"
-            style={{ color: 'var(--oc-dock-mute)' }}
+            style={{ color: 'var(--oc-text-muted)' }}
           >
             <ClipboardCopy className="w-3.5 h-3.5" />
           </button>
@@ -89,7 +255,8 @@ export function CommentPinPopover({
             title="Delete comment"
             aria-label="Delete pinned comment"
             onClick={() => void onDelete(comment.id)}
-            className="p-1 rounded hover:bg-white/10 text-[#8a847c] hover:text-rose-400 cursor-pointer"
+            className="p-1 rounded hover:bg-white/10 cursor-pointer"
+            style={{ color: 'var(--oc-text-muted)' }}
           >
             <Trash2 className="w-3.5 h-3.5" />
           </button>
@@ -98,20 +265,24 @@ export function CommentPinPopover({
             aria-label="Close comment popover"
             onClick={onClose}
             className="p-1 rounded hover:bg-white/10 cursor-pointer"
-            style={{ color: 'var(--oc-mute)' }}
+            style={{ color: 'var(--oc-text-muted)' }}
           >
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>
 
-      <p className="text-xs leading-relaxed text-[#f3ece3]">{comment.body}</p>
+      <p className="text-xs leading-relaxed" style={{ color: 'var(--oc-text)' }}>
+        {comment.body}
+      </p>
 
       <div
         className="text-[10px] font-mono rounded px-2 py-1 truncate"
-        style={{ background: '#110f0d', color: 'var(--oc-mute)' }}
+        style={{ background: 'var(--oc-bg)', color: 'var(--oc-text-muted)' }}
       >
-        {comment.selector}
+        {comment.wPct !== null && comment.hPct !== null
+          ? `region ${Math.round(comment.wPct)}%×${Math.round(comment.hPct)}% · ${comment.selector}`
+          : comment.selector}
       </div>
     </div>
   );

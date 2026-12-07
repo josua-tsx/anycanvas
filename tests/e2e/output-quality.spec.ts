@@ -63,26 +63,26 @@ test('supports offline presets, token import, references, bundled & custom fonts
   expect(promptText).toContain('Open audit issues');
   expect(promptText).toContain('LOREM_IPSUM');
 
-  // 2. Open Design System panel -> verify source-first order -> apply Output-Type blueprint
-  await page.getByRole('button', { name: 'Design System' }).click();
+  // 2. Open Design System panel -> verify Sources tab order -> apply Output-Type blueprint
+  await page.getByTestId('sidebar-design-system-btn').click();
   const dsPanel = page.getByTestId('design-system-panel');
   await expect(dsPanel).toBeVisible();
 
   const scanBox = await dsPanel.getByTestId('codebase-scan-section').boundingBox();
-  const refsBox = await dsPanel.getByTestId('board-references-section').boundingBox();
   const blueprintsBox = await dsPanel.getByTestId('output-blueprints-section').boundingBox();
   expect(scanBox).toBeTruthy();
-  expect(refsBox).toBeTruthy();
   expect(blueprintsBox).toBeTruthy();
-  expect(scanBox!.y).toBeLessThan(refsBox!.y);
-  expect(refsBox!.y).toBeLessThan(blueprintsBox!.y);
+  expect(scanBox!.y).toBeLessThan(blueprintsBox!.y);
 
   await page.getByTestId('design-preset-select').selectOption('web-app');
   await page.getByTestId('apply-preset-btn').click();
+  await dsPanel.getByTestId('ds-tab-guidelines').click();
   await expect(dsPanel.locator('#board-design-md')).toHaveValue(/Web App Output-Type Blueprint/);
+  await dsPanel.getByTestId('ds-tab-tokens').click();
   await expect(dsPanel.locator('#board-tokens-css')).toHaveValue(/--space-unit/);
 
   // 2b. Scan local codebase on populated board -> Merge vs Replace preview -> Merge keeps existing tokens
+  await dsPanel.getByTestId('ds-tab-sources').click();
   const repoDir = join(tempDir, 'sample-codebase');
   mkdirSync(repoDir, { recursive: true });
   writeFileSync(join(repoDir, 'tokens.css'), ':root { --repo-brand: #0ea5e9; }', 'utf8');
@@ -91,6 +91,7 @@ test('supports offline presets, token import, references, bundled & custom fonts
   const overwritePreview = dsPanel.getByTestId('design-system-overwrite-preview');
   await expect(overwritePreview).toBeVisible();
   await overwritePreview.getByTestId('confirm-apply-merge').click();
+  await dsPanel.getByTestId('ds-tab-tokens').click();
   await expect(dsPanel.locator('#board-tokens-css')).toHaveValue(/--repo-brand: #0ea5e9;/);
   await expect(dsPanel.locator('#board-tokens-css')).toHaveValue(/--space-unit: 8px;/);
 
@@ -105,7 +106,9 @@ test('supports offline presets, token import, references, bundled & custom fonts
   });
   await expect(dsPanel.locator('#board-tokens-css')).toHaveValue(/--custom-highlight: #0d9488;/);
 
-  // 4. Upload markdown + PNG references
+  // 4. Upload markdown + PNG references on Assets tab
+  await dsPanel.getByTestId('ds-tab-assets').click();
+  await expect(dsPanel.getByTestId('board-references-section')).toBeVisible();
   await page.getByTestId('upload-reference-file').setInputFiles({
     name: 'brief.md',
     mimeType: 'text/markdown',
@@ -156,10 +159,12 @@ test('supports offline presets, token import, references, bundled & custom fonts
 
   // Reload and confirm preset + references + custom font persisted
   await page.reload();
-  await page.getByRole('button', { name: 'Design System' }).click();
+  await page.getByTestId('sidebar-design-system-btn').click();
+  await page.getByTestId('ds-tab-tokens').click();
   await expect(page.getByTestId('design-system-panel').locator('#board-tokens-css')).toHaveValue(
     /--custom-highlight: #0d9488;/,
   );
+  await page.getByTestId('ds-tab-assets').click();
   await expect(page.getByTestId('board-references-list')).toContainText('brief.md');
   await expect(page.getByTestId('board-fonts-list')).toContainText('Studio Custom Serif');
 
@@ -187,7 +192,7 @@ test('supports offline presets, token import, references, bundled & custom fonts
   await expect(page.getByTestId(`artboard-decided-badge-${artboard.id}`)).toBeVisible();
 
   // 7. Connect Agent drawer includes upgraded 4-step SKILL.md
-  await page.getByRole('button', { name: 'Connect Agent' }).click();
+  await page.getByTestId('agent-status-pill').click();
   await page.getByRole('button', { name: 'Copy SKILL.md' }).click();
   const skillText = await page.evaluate(() => navigator.clipboard.readText());
   expect(skillText).toContain('4-Step Anti-Slop Loop');

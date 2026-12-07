@@ -20,12 +20,11 @@ export function DecidedPromoteModal({
     >
       <div
         data-testid="decided-promote-preview"
-        className="max-w-md w-full rounded-xl border border-slate-700 bg-slate-950 p-5 shadow-2xl space-y-3 text-xs"
+        className="oc-glass-panel max-w-md w-full rounded-xl p-5 space-y-3 text-xs"
+        style={{ color: 'var(--oc-text)' }}
       >
-        <h3 className="text-sm font-semibold text-slate-100">
-          Set &ldquo;{artboard.title}&rdquo; as Decided
-        </h3>
-        <p className="text-slate-300">
+        <h3 className="text-sm font-semibold">Set &ldquo;{artboard.title}&rdquo; as Decided</h3>
+        <p style={{ color: 'var(--oc-text-muted)' }}>
           This board already has a design system. Merge extracted tokens ({preview?.tokenCount ?? 0}{' '}
           found) and anchor summary into the board, or replace the existing system?
         </p>
@@ -34,7 +33,8 @@ export function DecidedPromoteModal({
             type="button"
             data-testid="decided-promote-cancel"
             onClick={onCancel}
-            className="rounded-md border border-slate-700 hover:bg-slate-800 px-3 py-1.5 text-slate-300 cursor-pointer"
+            className="rounded-md border px-3 py-1.5 cursor-pointer"
+            style={{ borderColor: 'var(--oc-border)', color: 'var(--oc-text-muted)' }}
           >
             Cancel
           </button>

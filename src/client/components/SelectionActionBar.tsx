@@ -8,6 +8,7 @@ import {
   LayoutGrid,
   Lock,
   Maximize2,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   Unlock,
@@ -21,6 +22,7 @@ export interface SelectionActionBarProps {
   decidedArtboardId?: string | null;
   screenCenterX: number;
   screenTopY: number;
+  onInspectArtboard: (artboard: Artboard) => void;
   onOpenSingleView: (artboard: Artboard) => void;
   onToggleDecided?: (artboard: Artboard) => void;
   onDuplicate: (artboards: Artboard[]) => void;
@@ -40,6 +42,7 @@ export function SelectionActionBar({
   decidedArtboardId,
   screenCenterX,
   screenTopY,
+  onInspectArtboard,
   onOpenSingleView,
   onToggleDecided,
   onDuplicate,
@@ -83,11 +86,29 @@ export function SelectionActionBar({
       {single && (
         <button
           type="button"
+          data-testid="selection-inspect-btn"
+          title="Inspect Artboard (Tweaks / Versions / Audit)"
+          aria-label="Inspect Artboard"
+          onClick={() => onInspectArtboard(single)}
+          className="h-7 px-2 rounded-md inline-flex items-center gap-1 cursor-pointer"
+          style={{
+            background: 'var(--oc-surface-2)',
+            color: 'var(--oc-text)',
+          }}
+        >
+          <SlidersHorizontal className="w-3.5 h-3.5" />
+          <span className="text-[11px] font-medium">Inspect</span>
+        </button>
+      )}
+
+      {single && (
+        <button
+          type="button"
           title="Single View"
           aria-label="Selection Single View"
           onClick={() => onOpenSingleView(single)}
           className="h-7 px-2 rounded-md inline-flex items-center gap-1 hover:bg-white/10 cursor-pointer"
-          style={{ color: 'var(--oc-dock-mute)' }}
+          style={{ color: 'var(--oc-text-muted)' }}
         >
           <Maximize2 className="w-3.5 h-3.5" />
           <span className="text-[11px]">View</span>
@@ -106,7 +127,7 @@ export function SelectionActionBar({
           onClick={() => onToggleDecided(single)}
           className="h-7 px-2 rounded-md inline-flex items-center gap-1 hover:bg-white/10 cursor-pointer"
           style={{
-            color: decidedArtboardId === single.id ? '#34d399' : 'var(--oc-dock-mute)',
+            color: decidedArtboardId === single.id ? 'var(--oc-success)' : 'var(--oc-text-muted)',
           }}
         >
           <Sparkles className="w-3.5 h-3.5" />
@@ -225,7 +246,8 @@ export function SelectionActionBar({
         title="Delete selected"
         aria-label="Delete selected"
         onClick={() => onRequestDelete(selectedArtboards)}
-        className="h-7 px-1.5 rounded-md inline-flex items-center gap-1 text-[#8a847c] hover:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
+        className="h-7 px-1.5 rounded-md inline-flex items-center gap-1 hover:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
+        style={{ color: 'var(--oc-text-muted)' }}
       >
         <Trash2 className="w-3.5 h-3.5" />
       </button>

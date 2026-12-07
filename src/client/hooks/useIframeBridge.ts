@@ -8,7 +8,6 @@ import {
 import type { Artboard, Comment } from '../../shared/types.js';
 import type { PendingCommentPick } from '../components/CommentsPanel.js';
 import * as api from '../lib/api.js';
-import type { RightDrawerKind } from '../lib/canvas-menus.js';
 import type { HistoryCommand } from '../lib/history.js';
 import type { IframeBridgeEvent, ResolvedPinPosition, ToolMode } from '../lib/iframe-bridge.js';
 
@@ -42,7 +41,6 @@ export interface UseIframeBridgeOptions {
   setIsSpacePressed: Dispatch<SetStateAction<boolean>>;
   setRuntimeErrors: Dispatch<SetStateAction<Record<string, string>>>;
   setPendingCommentPick: Dispatch<SetStateAction<PendingCommentPick | null>>;
-  setRightDrawer: Dispatch<SetStateAction<RightDrawerKind>>;
   setInlineEditWarning: Dispatch<SetStateAction<string | null>>;
   setArtboards: Dispatch<SetStateAction<Artboard[]>>;
   setPinPositionsByArtboard: Dispatch<SetStateAction<Record<string, ResolvedPinPosition[]>>>;
@@ -71,7 +69,6 @@ export function useIframeBridge(options: UseIframeBridgeOptions) {
     setIsSpacePressed,
     setRuntimeErrors,
     setPendingCommentPick,
-    setRightDrawer,
     setInlineEditWarning,
     setArtboards,
     setPinPositionsByArtboard,
@@ -102,6 +99,8 @@ export function useIframeBridge(options: UseIframeBridgeOptions) {
           selector: c.selector,
           xPct: c.xPct,
           yPct: c.yPct,
+          wPct: c.wPct,
+          hPct: c.hPct,
         }));
       win.postMessage({ type: 'oc:resolve-pins', pins }, '*');
     },
@@ -187,8 +186,31 @@ export function useIframeBridge(options: UseIframeBridgeOptions) {
           elementSnippet: typeof msg.elementSnippet === 'string' ? msg.elementSnippet : '',
           xPct: msg.xPct,
           yPct: msg.yPct,
+          wPct: null,
+          hPct: null,
         });
-        setRightDrawer('comments');
+        return;
+      }
+      if (
+        msg.type === 'oc:region-picked' &&
+        toolModeRef.current === 'comment' &&
+        typeof msg.selector === 'string' &&
+        typeof msg.xPct === 'number' &&
+        typeof msg.yPct === 'number' &&
+        typeof msg.wPct === 'number' &&
+        typeof msg.hPct === 'number'
+      ) {
+        const art = artboardsRef.current.find((a) => a.id === msg.artboardId);
+        setPendingCommentPick({
+          artboardId: msg.artboardId,
+          artboardTitle: art?.title ?? 'Artboard',
+          selector: msg.selector,
+          elementSnippet: typeof msg.elementSnippet === 'string' ? msg.elementSnippet : '',
+          xPct: msg.xPct,
+          yPct: msg.yPct,
+          wPct: msg.wPct,
+          hPct: msg.hPct,
+        });
         return;
       }
       if (

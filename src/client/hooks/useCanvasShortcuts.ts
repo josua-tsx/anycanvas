@@ -46,7 +46,6 @@ export interface UseCanvasShortcutsOptions {
   setToolMode: Dispatch<SetStateAction<ToolMode>>;
   setInlineEditWarning: Dispatch<SetStateAction<string | null>>;
   onClearContextMenu: () => void;
-  setShowPresetMenu: Dispatch<SetStateAction<boolean>>;
   setActivePinCommentId: Dispatch<SetStateAction<string | null>>;
   setHighlightedCommentId: Dispatch<SetStateAction<string | null>>;
   setSelectedArtboardIds: Dispatch<SetStateAction<string[]>>;
@@ -80,7 +79,6 @@ export function useCanvasShortcuts(options: UseCanvasShortcutsOptions): void {
     setToolMode,
     setInlineEditWarning,
     onClearContextMenu,
-    setShowPresetMenu,
     setActivePinCommentId,
     setHighlightedCommentId,
     setSelectedArtboardIds,
@@ -265,7 +263,6 @@ export function useCanvasShortcuts(options: UseCanvasShortcutsOptions): void {
         }
         if (e.key === 'Escape') {
           onClearContextMenuRef.current();
-          setShowPresetMenu(false);
           setActivePinCommentId(null);
           setHighlightedCommentId(null);
           if (toolModeRef.current !== 'select') {

@@ -61,7 +61,7 @@ export function CanvasTextNotesLayer({
                 style={{
                   transform: `scale(${invZoom})`,
                   transformOrigin: 'bottom left',
-                  background: '#1c1916',
+                  background: 'var(--oc-surface)',
                   border: '1px solid var(--oc-dock-line)',
                 }}
                 className="absolute -top-9 left-0 flex items-center gap-1 rounded-lg px-1.5 py-1 shadow-xl z-20"

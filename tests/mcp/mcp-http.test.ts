@@ -14,6 +14,7 @@ import {
   type ArtboardCritiquePayload,
   type ArtboardVersion,
   type Board,
+  type BoardBrief,
   type BoardReference,
   type Comment,
   type DesignPreset,
@@ -1353,5 +1354,106 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
       await partialSrv.close();
       rmSync(missingBlobDir, { recursive: true, force: true });
     }
+  }, 30_000);
+
+  it('supports list_board_briefs, complete_board_brief, get_board_feedback pendingBriefs+tags, and AgentActivityTracker transitions', async () => {
+    const { board } = parseToolJson<{ board: Board }>(
+      await client.callTool({ name: 'create_board', arguments: { name: 'Briefs & Activity MCP' } }),
+    );
+    const { artboard } = parseToolJson<{ artboard: Artboard }>(
+      await client.callTool({
+        name: 'create_artboard',
+        arguments: { boardId: board.id, title: 'Hero', html: '<main>Hero</main>' },
+      }),
+    );
+
+    // Create tagged region comment + pending brief via REST
+    const commentRes = await fetch(`${handle.url}/api/artboards/${artboard.id}/comments`, {
+      method: 'POST',
+      headers: { Origin: handle.url, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        selector: 'main',
+        elementSnippet: 'Hero',
+        xPct: 10,
+        yPct: 12,
+        wPct: 50,
+        hPct: 30,
+        tag: 'contrast',
+        body: 'Refine card contrast',
+      }),
+    });
+    expect(commentRes.status).toBe(201);
+    const createdBriefRes = (await (
+      await fetch(`${handle.url}/api/boards/${board.id}/briefs`, {
+        method: 'POST',
+        headers: { Origin: handle.url, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          intent: 'polish',
+          fidelity: 'high-fi',
+          prompt: 'Polish hero hierarchy',
+          targetArtboardIds: [artboard.id],
+        }),
+      })
+    ).json()) as { brief: BoardBrief };
+    const briefId = createdBriefRes.brief.id;
+
+    // get_board_feedback surfaces pendingBriefs and comment tag/region
+    const feedback = parseToolJson<{
+      openComments: Comment[];
+      pendingBriefs: BoardBrief[];
+    }>(
+      await client.callTool({
+        name: 'get_board_feedback',
+        arguments: { boardId: board.id },
+      }),
+    );
+    expect(feedback.openComments).toHaveLength(1);
+    expect(feedback.openComments[0]?.tag).toBe('contrast');
+    expect(feedback.openComments[0]?.wPct).toBe(50);
+    expect(feedback.pendingBriefs.map((b) => b.id)).toEqual([briefId]);
+
+    // list_board_briefs + complete_board_brief (idempotent)
+    const listed = parseToolJson<{ briefs: BoardBrief[] }>(
+      await client.callTool({
+        name: 'list_board_briefs',
+        arguments: { boardId: board.id, status: 'pending' },
+      }),
+    );
+    expect(listed.briefs.map((b) => b.id)).toEqual([briefId]);
+
+    const completed = parseToolJson<{ brief: BoardBrief }>(
+      await client.callTool({
+        name: 'complete_board_brief',
+        arguments: { briefId },
+      }),
+    );
+    expect(completed.brief.status).toBe('done');
+    expect(completed.brief.completedAt).not.toBeNull();
+
+    const completedAgain = parseToolJson<{ brief: BoardBrief }>(
+      await client.callTool({
+        name: 'complete_board_brief',
+        arguments: { briefId },
+      }),
+    );
+    expect(completedAgain.brief.completedAt).toBe(completed.brief.completedAt);
+
+    // AgentActivityTracker error capture + clear verified via GET /api/agent-activity
+    const errRes = await client.callTool({
+      name: 'get_artboard',
+      arguments: { artboardId: 'missing-id' },
+    });
+    expect(errRes.isError).toBe(true);
+    const errActivity = (await (await fetch(`${handle.url}/api/agent-activity`)).json()) as {
+      activity: { status: string; lastError: string | null; toolName: string | null };
+    };
+    expect(errActivity.activity.status).toBe('idle');
+    expect(errActivity.activity.lastError).toBeTruthy();
+
+    await client.callTool({ name: 'list_boards', arguments: {} });
+    const clearedActivity = (await (await fetch(`${handle.url}/api/agent-activity`)).json()) as {
+      activity: { status: string; lastError: string | null };
+    };
+    expect(clearedActivity.activity.lastError).toBeNull();
   }, 30_000);
 });

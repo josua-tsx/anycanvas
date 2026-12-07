@@ -48,20 +48,19 @@ test('Element-pinned comments: capture selector, reject empty comment, resolve b
   await expect(frameLocator.locator('#cta-btn')).toBeVisible();
   await frameLocator.locator('#cta-btn').click();
 
-  const composer = page.getByTestId('comment-composer');
-  await expect(composer).toBeVisible();
-  await expect(composer).toContainText('#cta-btn');
+  const popover = page.getByTestId('inline-comment-popover');
+  await expect(popover).toBeVisible();
+  await expect(popover).toContainText('#cta-btn');
 
-  // Empty / whitespace-only comment is rejected
-  await composer.getByLabel('Comment body').fill('   ');
-  await composer.getByRole('button', { name: 'Submit Comment' }).click();
-  await expect(page.getByTestId('comment-error')).toBeVisible();
+  // Empty / whitespace-only comment cannot be submitted
+  await popover.getByTestId('inline-comment-input').fill('   ');
+  await expect(popover.getByTestId('inline-comment-submit')).toBeDisabled();
   expect(await server.store.listComments(board.id)).toHaveLength(0);
 
   // Submit valid comment
-  await composer.getByLabel('Comment body').fill('Make CTA pill-shaped');
-  await composer.getByRole('button', { name: 'Submit Comment' }).click();
-  await expect(composer).toBeHidden();
+  await popover.getByTestId('inline-comment-input').fill('Make CTA pill-shaped');
+  await popover.getByTestId('inline-comment-submit').click();
+  await expect(popover).toBeHidden();
 
   const comments = await server.store.listComments(board.id);
   expect(comments).toHaveLength(1);
@@ -117,11 +116,11 @@ test('Live Tweak Panel slider updates < 50ms without iframe reload and saves to 
     .locator('#card')
     .evaluate(() => (window as unknown as { __bootMarker: string }).__bootMarker);
 
-  // Open Tweak Panel and ensure Primary Card (art1) is selected
-  await page.getByRole('button', { name: 'Tweaks' }).click();
+  // Select Primary Card (art1) and open Inspect -> Tweaks tab
+  await page.getByTestId(`artboard-drag-handle-${art1.id}`).click();
+  await page.getByTestId('selection-inspect-btn').click();
   const tweakPanel = page.getByTestId('tweak-panel');
   await expect(tweakPanel).toBeVisible();
-  await tweakPanel.getByLabel('Target Artboard').selectOption(art1.id);
   await expect(tweakPanel.getByTestId('tweak-token---brand')).toBeVisible();
   await expect(tweakPanel.getByTestId('tweak-token---radius')).toBeVisible();
   await expect(tweakPanel.getByTestId('tweak-token---font-scale')).toBeVisible();
@@ -341,7 +340,7 @@ test('Board-wide All Comments panel navigates to pin popover and supports Resolv
   });
 
   await page.goto(server.url);
-  await page.getByRole('button', { name: 'Comments (2)' }).click();
+  await page.getByTestId('sidebar-comments-btn').click();
   const panel = page.getByTestId('comments-panel');
   await expect(panel).toBeVisible();
   await expect(panel.getByTestId(`comment-item-${c1.id}`)).toBeVisible();

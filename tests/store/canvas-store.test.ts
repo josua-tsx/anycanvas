@@ -12,6 +12,7 @@ import {
   AUTO_STAGGER_GAP_PX,
   MAX_ARTBOARD_HTML_BYTES,
   MAX_BOARD_TEXT_BYTES,
+  MAX_BRIEF_TEXT_BYTES,
   type StoreChangeEvent,
   StoreError,
   VIEWPORT_WIDTHS,
@@ -652,5 +653,261 @@ describe('SqliteCanvasStore contract', () => {
     } finally {
       reopened.close();
     }
+  });
+
+  it('migrates pre-v3 comments missing tag/w_pct/h_pct and adds board_briefs idempotently', async () => {
+    const preV3Path = join(tempDir, 'pre-v3.db');
+    const rawDb = new DatabaseSync(preV3Path);
+    rawDb.exec(`
+      CREATE TABLE boards (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        design_md TEXT NOT NULL,
+        linked_design_md_path TEXT,
+        tokens_css TEXT NOT NULL,
+        decided_artboard_id TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE TABLE artboards (
+        id TEXT PRIMARY KEY,
+        board_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        viewport TEXT NOT NULL,
+        html TEXT NOT NULL,
+        x REAL NOT NULL,
+        y REAL NOT NULL,
+        width REAL NOT NULL,
+        height REAL NOT NULL,
+        source_agent TEXT NOT NULL,
+        source_model TEXT NOT NULL,
+        current_version_id TEXT NOT NULL,
+        idempotency_key TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE TABLE comments (
+        id TEXT PRIMARY KEY,
+        board_id TEXT NOT NULL,
+        artboard_id TEXT NOT NULL,
+        selector TEXT NOT NULL,
+        element_snippet TEXT NOT NULL,
+        x_pct REAL NOT NULL,
+        y_pct REAL NOT NULL,
+        body TEXT NOT NULL,
+        status TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        resolved_at TEXT
+      );
+      INSERT INTO boards (id, name, design_md, linked_design_md_path, tokens_css, decided_artboard_id, created_at, updated_at)
+      VALUES ('b1', 'Pre-V3', '', NULL, '', NULL, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
+      INSERT INTO artboards (id, board_id, title, viewport, html, x, y, width, height, source_agent, source_model, current_version_id, idempotency_key, created_at, updated_at)
+      VALUES ('a1', 'b1', 'Home', 'desktop', '<div>Hi</div>', 0, 0, 1280, 800, 'antigravity', 'gemini', 'v1', NULL, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
+      INSERT INTO comments (id, board_id, artboard_id, selector, element_snippet, x_pct, y_pct, body, status, created_at, resolved_at)
+      VALUES ('c1', 'b1', 'a1', 'div', 'Hi', 25, 30, 'Legacy note', 'open', '2026-01-01T00:00:00Z', NULL);
+    `);
+    rawDb.close();
+
+    const migrated = new SqliteCanvasStore(preV3Path);
+    try {
+      const comments = await migrated.listComments('b1', { artboardId: 'a1' });
+      expect(comments).toHaveLength(1);
+      expect(comments[0]?.tag).toBeNull();
+      expect(comments[0]?.wPct).toBeNull();
+      expect(comments[0]?.hPct).toBeNull();
+
+      const tagged = await migrated.createComment({
+        artboardId: 'a1',
+        selector: 'div',
+        elementSnippet: 'Hi',
+        xPct: 10,
+        yPct: 15,
+        wPct: 40,
+        hPct: 25,
+        tag: 'layout',
+        body: 'Tighten hero grid',
+      });
+      expect(tagged.tag).toBe('layout');
+      expect(tagged.wPct).toBe(40);
+      expect(tagged.hPct).toBe(25);
+
+      const brief = await migrated.createBoardBrief({
+        boardId: 'b1',
+        intent: 'polish',
+        fidelity: 'high-fi',
+        prompt: 'Tighten editorial spacing',
+        targetArtboardIds: ['a1'],
+      });
+      expect(brief.status).toBe('pending');
+    } finally {
+      migrated.close();
+    }
+
+    // Reopen idempotently to ensure migrations do not fail when columns/table already exist
+    const reopened = new SqliteCanvasStore(preV3Path);
+    try {
+      expect(await reopened.listBoardBriefs('b1')).toHaveLength(1);
+    } finally {
+      reopened.close();
+    }
+  });
+
+  it('validates comment tags and region bounds (wPct/hPct)', async () => {
+    const board = await store.createBoard({ name: 'Comment Tags Board' });
+    const artboard = await store.createArtboard({
+      boardId: board.id,
+      title: 'Card',
+      html: '<main>Card</main>',
+    });
+
+    await expectStoreError(
+      store.createComment({
+        artboardId: artboard.id,
+        selector: 'main',
+        elementSnippet: 'Card',
+        xPct: 20,
+        yPct: 20,
+        body: 'Invalid tag',
+        tag: 'bogus' as never,
+      }),
+      'VALIDATION_ERROR',
+    );
+
+    await expectStoreError(
+      store.createComment({
+        artboardId: artboard.id,
+        selector: 'main',
+        elementSnippet: 'Card',
+        xPct: 20,
+        yPct: 20,
+        wPct: 30,
+        hPct: null,
+        body: 'Half region',
+      }),
+      'VALIDATION_ERROR',
+    );
+
+    await expectStoreError(
+      store.createComment({
+        artboardId: artboard.id,
+        selector: 'main',
+        elementSnippet: 'Card',
+        xPct: 20,
+        yPct: 20,
+        wPct: 0,
+        hPct: 10,
+        body: 'Zero width',
+      }),
+      'VALIDATION_ERROR',
+    );
+
+    await expectStoreError(
+      store.createComment({
+        artboardId: artboard.id,
+        selector: 'main',
+        elementSnippet: 'Card',
+        xPct: 20,
+        yPct: 20,
+        wPct: 101,
+        hPct: 10,
+        body: 'Oversize width',
+      }),
+      'VALIDATION_ERROR',
+    );
+  });
+
+  it('manages board_briefs CRUD, 16KB limit, targetArtboardIds ownership, idempotent completion, and cascade delete', async () => {
+    const boardA = await store.createBoard({ name: 'Brief Board A' });
+    const boardB = await store.createBoard({ name: 'Brief Board B' });
+    const artA = await store.createArtboard({
+      boardId: boardA.id,
+      title: 'Screen A',
+      html: '<div>A</div>',
+    });
+    const artB = await store.createArtboard({
+      boardId: boardB.id,
+      title: 'Screen B',
+      html: '<div>B</div>',
+    });
+
+    const events: StoreChangeEvent[] = [];
+    const unsub = store.subscribe((evt) => events.push(evt));
+
+    // > 16 KB rejected
+    await expectStoreError(
+      store.createBoardBrief({
+        boardId: boardA.id,
+        intent: 'explore',
+        fidelity: 'high-fi',
+        prompt: 'x'.repeat(MAX_BRIEF_TEXT_BYTES + 1),
+      }),
+      'PAYLOAD_TOO_LARGE',
+    );
+
+    // Cross-board or missing targetArtboardIds rejected
+    await expectStoreError(
+      store.createBoardBrief({
+        boardId: boardA.id,
+        intent: 'polish',
+        fidelity: 'high-fi',
+        prompt: 'Refine screen',
+        targetArtboardIds: [artB.id],
+      }),
+      'VALIDATION_ERROR',
+    );
+    await expectStoreError(
+      store.createBoardBrief({
+        boardId: boardA.id,
+        intent: 'polish',
+        fidelity: 'high-fi',
+        prompt: 'Refine missing',
+        targetArtboardIds: ['missing-artboard'],
+      }),
+      'VALIDATION_ERROR',
+    );
+
+    const created = await store.createBoardBrief({
+      boardId: boardA.id,
+      intent: 'explore',
+      fidelity: 'high-fi',
+      prompt: 'Design mobile checkout flow',
+      targetArtboardIds: [artA.id, artA.id],
+    });
+    expect(created.status).toBe('pending');
+    expect(created.targetArtboardIds).toEqual([artA.id]);
+    expect(created.completedAt).toBeNull();
+
+    const listed = await store.listBoardBriefs(boardA.id);
+    expect(listed.map((b) => b.id)).toEqual([created.id]);
+
+    const completed = await store.updateBoardBrief(created.id, {
+      status: 'done',
+    });
+    expect(completed.status).toBe('done');
+    expect(completed.completedAt).not.toBeNull();
+
+    // Idempotent second completion preserves completedAt without emitting duplicate event
+    const eventCountBeforeIdempotent = events.length;
+    const completedAgain = await store.updateBoardBrief(created.id, {
+      status: 'done',
+    });
+    expect(completedAgain.completedAt).toBe(completed.completedAt);
+    expect(events).toHaveLength(eventCountBeforeIdempotent);
+
+    await store.deleteBoardBrief(created.id);
+    expect(await store.getBoardBrief(created.id)).toBeNull();
+
+    // Cascade delete cleans up briefs when board is deleted
+    const brief2 = await store.createBoardBrief({
+      boardId: boardA.id,
+      intent: 'sync-design-system',
+      fidelity: 'wireframe',
+      prompt: 'Update surface tokens',
+    });
+    await store.deleteBoard(boardA.id);
+    expect(await store.getBoardBrief(brief2.id)).toBeNull();
+    expect(events.some((e) => e.type === 'brief:changed')).toBe(true);
+    expect(events.some((e) => e.type === 'brief:deleted')).toBe(true);
+    unsub();
   });
 });

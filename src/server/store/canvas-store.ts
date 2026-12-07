@@ -2,11 +2,14 @@ import type {
   Artboard,
   ArtboardVersion,
   Board,
+  BoardBrief,
   BoardFont,
   BoardReference,
+  BriefStatus,
   Comment,
   CommentStatus,
   CreateArtboardInput,
+  CreateBoardBriefInput,
   CreateBoardFontInput,
   CreateBoardInput,
   CreateBoardReferenceInput,
@@ -14,6 +17,7 @@ import type {
   StoreChangeEvent,
   UpdateArtboardInput,
   UpdateArtboardLayoutInput,
+  UpdateBoardBriefInput,
   UpdateBoardInput,
 } from '../../shared/types.js';
 
@@ -48,6 +52,12 @@ export interface CanvasStore {
   createComment(input: CreateCommentInput): Promise<Comment>;
   resolveComment(commentId: string): Promise<Comment>;
   deleteComment(commentId: string): Promise<void>;
+
+  listBoardBriefs(boardId: string, status?: BriefStatus): Promise<BoardBrief[]>;
+  getBoardBrief(briefId: string): Promise<BoardBrief | null>;
+  createBoardBrief(input: CreateBoardBriefInput): Promise<BoardBrief>;
+  updateBoardBrief(briefId: string, input: UpdateBoardBriefInput): Promise<BoardBrief>;
+  deleteBoardBrief(briefId: string): Promise<void>;
 
   listBoardReferences(boardId: string): Promise<BoardReference[]>;
   getBoardReference(referenceId: string): Promise<BoardReference | null>;
