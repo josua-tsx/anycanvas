@@ -373,59 +373,6 @@ export function CanvasRightDrawers({
         </aside>
       )}
 
-      {rightDrawer === 'history' && historyArtboard && (
-        <VersionHistoryDrawer
-          artboard={historyArtboard}
-          versions={historyVersions}
-          loading={historyLoading}
-          onRevert={onRevertVersion}
-          onClose={() => {
-            setHistoryArtboardId(null);
-            setRightDrawer(null);
-          }}
-        />
-      )}
-
-      {rightDrawer === 'tweaks' && activeBoard && (
-        <TweakPanel
-          board={activeBoard}
-          artboards={artboards}
-          selectedArtboardId={tweakArtboardId}
-          onSelectArtboard={onSelectTweakArtboard}
-          onPreviewTokens={onPreviewTokens}
-          onSaveArtboardTokens={async (artboardId, tokensCss) => {
-            const existing = artboardsRef.current.find((a) => a.id === artboardId);
-            markLocalMutation(artboardId);
-            const updated = await api.updateArtboard(artboardId, { tokensCss });
-            setArtboards((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
-            if (existing) {
-              recordHistory({
-                type: 'tokens',
-                label: `Update tokens on ${updated.title}`,
-                scope: 'artboard',
-                targetId: artboardId,
-                beforeCss: existing.tokensCss ?? '',
-                afterCss: tokensCss,
-              });
-            }
-          }}
-          onSaveBoardTokens={async (tokensCss) => {
-            const beforeCss = activeBoard.tokensCss;
-            const updated = await api.updateBoard(activeBoard.id, { tokensCss });
-            setBoards((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
-            recordHistory({
-              type: 'tokens',
-              label: 'Update board tokens',
-              scope: 'board',
-              targetId: activeBoard.id,
-              beforeCss,
-              afterCss: tokensCss,
-            });
-          }}
-          onClose={() => setRightDrawer(null)}
-        />
-      )}
-
       {rightDrawer === 'comments' && activeBoard && (
         <CommentsPanel
           pendingPick={pendingCommentPick}

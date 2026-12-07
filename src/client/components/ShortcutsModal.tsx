@@ -106,13 +106,13 @@ export function ShortcutsModal({ onClose }: ShortcutsModalProps) {
               <div className="space-y-1.5">
                 {group.items.map(([label, keys]) => (
                   <div key={label} className="flex items-center justify-between gap-2 py-0.5">
-                    <span className="text-[#d6cfc5]">{label}</span>
+                    <span style={{ color: 'var(--oc-text)' }}>{label}</span>
                     <kbd
                       className="px-1.5 py-0.5 rounded text-[10px] font-mono shrink-0"
                       style={{
-                        background: '#12100e',
-                        border: '1px solid var(--oc-hair)',
-                        color: 'var(--oc-dock-mute)',
+                        background: 'var(--oc-surface-2)',
+                        border: '1px solid var(--oc-border)',
+                        color: 'var(--oc-text-muted)',
                       }}
                     >
                       {keys}

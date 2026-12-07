@@ -396,7 +396,7 @@ export function useBoardSync(options: UseBoardSyncOptions) {
             historyArtboardIdRef.current === event.entityId
           ) {
             setHistoryArtboardId(null);
-            setRightDrawer((curr) => (curr === 'history' ? null : curr));
+            setRightDrawer((curr) => (curr === 'artboard-inspect' ? null : curr));
           }
         }
         if (

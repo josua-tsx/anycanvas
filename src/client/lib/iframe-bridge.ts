@@ -544,8 +544,8 @@ export function buildIframeBridgeScript(artboardId: string): string {
     var topPx = Math.max(0, Math.min(drag.startY, e.clientY) + window.scrollY);
     var rightPx = Math.min(docBox.width, Math.max(drag.startX, e.clientX) + window.scrollX);
     var bottomPx = Math.min(docBox.height, Math.max(drag.startY, e.clientY) + window.scrollY);
-    var xPct = Math.max(0, Math.min(100, (leftPx / docBox.width) * 100));
-    var yPct = Math.max(0, Math.min(100, (topPx / docBox.height) * 100));
+    var xPct = Math.max(0, Math.min(99.9, (leftPx / docBox.width) * 100));
+    var yPct = Math.max(0, Math.min(99.9, (topPx / docBox.height) * 100));
     var wPct = Math.max(0.1, Math.min(100 - xPct, ((rightPx - leftPx) / docBox.width) * 100));
     var hPct = Math.max(0.1, Math.min(100 - yPct, ((bottomPx - topPx) / docBox.height) * 100));
     var target = drag.target;
@@ -562,6 +562,15 @@ export function buildIframeBridgeScript(artboardId: string): string {
       hPct: hPct
     });
   }, true);
+
+  function cancelRegionDrag() {
+    regionDrag = null;
+    if (regionBoxEl) {
+      regionBoxEl.style.display = 'none';
+    }
+  }
+  document.addEventListener('pointercancel', cancelRegionDrag, true);
+  window.addEventListener('blur', cancelRegionDrag);
 
   document.addEventListener('click', function (e) {
     if (mode === 'edit') {

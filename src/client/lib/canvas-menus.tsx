@@ -29,8 +29,6 @@ export type RightDrawerKind =
   | 'briefs'
   | 'comments'
   | 'artboard-inspect'
-  | 'history'
-  | 'tweaks'
   | 'connect-agent'
   | null;
 
@@ -362,7 +360,7 @@ export function buildCommandPaletteActions(
       id: 'act-tweaks',
       group: 'Panels',
       label: 'Open Tweaks Panel',
-      onRun: () => onOpenDrawer('tweaks'),
+      onRun: () => onOpenDrawer('artboard-inspect'),
     },
     {
       id: 'act-design-system',

@@ -267,15 +267,18 @@ export function CanvasViewportOverlays({
         )
       )}
 
-      {activeBoard && showWizard && !rightDrawer && (
-        <EmptyBoardOnboarding
-          board={activeBoard}
-          onDismiss={() => onDismissOnboarding(activeBoard.id)}
-          onOpenDesignSystem={onOpenDesignSystem}
-          onOpenConnectAgent={onOpenConnectAgent}
-          onApplyPreset={onApplyPreset}
-          onQueueBrief={onQueueBrief}
-        />
+      {activeBoard && showWizard && (
+        <div className={rightDrawer ? 'hidden' : undefined}>
+          <EmptyBoardOnboarding
+            key={activeBoard.id}
+            board={activeBoard}
+            onDismiss={() => onDismissOnboarding(activeBoard.id)}
+            onOpenDesignSystem={onOpenDesignSystem}
+            onOpenConnectAgent={onOpenConnectAgent}
+            onApplyPreset={onApplyPreset}
+            onQueueBrief={onQueueBrief}
+          />
+        </div>
       )}
     </>
   );

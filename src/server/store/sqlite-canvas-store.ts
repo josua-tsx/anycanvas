@@ -307,7 +307,15 @@ function validateCommentRegion(
   if (xPct + w > 100.0001 || yPct + h > 100.0001) {
     throw new StoreError('VALIDATION_ERROR', 'Region bounds exceed 100% artboard area');
   }
-  return { wPct: Math.min(w, 100 - xPct), hPct: Math.min(h, 100 - yPct) };
+  const clampedW = Math.min(w, 100 - xPct);
+  const clampedH = Math.min(h, 100 - yPct);
+  if (clampedW <= 0 || clampedH <= 0) {
+    throw new StoreError(
+      'VALIDATION_ERROR',
+      'wPct and hPct must remain > 0 within artboard bounds',
+    );
+  }
+  return { wPct: clampedW, hPct: clampedH };
 }
 
 function validateBriefIntent(intent: BriefIntent): BriefIntent {

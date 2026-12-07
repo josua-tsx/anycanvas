@@ -411,7 +411,10 @@ export function App() {
     return () => observer.disconnect();
   }, [activeBoardId]);
 
-  const openHistoryDrawer = useCallback(() => setRightDrawer('history'), []);
+  const openHistoryDrawer = useCallback(() => {
+    setInspectTab('versions');
+    setRightDrawer('artboard-inspect');
+  }, []);
 
   const {
     exportArtboardPng,
@@ -844,7 +847,7 @@ export function App() {
         hPct: pendingCommentPick.hPct ?? null,
         body: input.body,
       });
-      setComments((prev) => [...prev, created]);
+      setComments((prev) => [...prev.filter((c) => c.id !== created.id), created]);
       setPendingCommentPick(null);
       setActivePinCommentId(created.id);
       setHighlightedCommentId(created.id);
@@ -866,7 +869,17 @@ export function App() {
         onResetZoom: () =>
           animateCameraTo({ panX: uiPrefs.sidebarCollapsed ? 32 : 272, panY: 76, zoom: 1 }, 200),
         onCreatePreset: (preset) => void createPresetArtboard(preset),
-        onOpenDrawer: setRightDrawer,
+        onOpenDrawer: (kind) => {
+          if (kind === 'artboard-inspect') {
+            const target =
+              artboards.find((a) => selectedArtboardIds.includes(a.id)) ?? artboards[0];
+            if (target) {
+              handleInspectArtboard(target, 'tweaks');
+            }
+            return;
+          }
+          setRightDrawer(kind);
+        },
         onOpenShortcuts: () => setShowShortcutsModal(true),
       }),
     [
@@ -875,6 +888,8 @@ export function App() {
       boards,
       createPresetArtboard,
       fitArtboards,
+      handleInspectArtboard,
+      selectedArtboardIds,
       uiPrefs.sidebarCollapsed,
     ],
   );
