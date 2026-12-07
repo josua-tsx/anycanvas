@@ -230,6 +230,7 @@ describe('Canvas snap guides, scoped prompts, and undo stack helpers', () => {
       expect(surface).not.toContain('soft-consumer-mobile');
       expect(surface).not.toContain('mono-brutalist');
       expect(surface).toContain('complete_board_brief');
+      expect(surface.toLowerCase()).toContain('mini-dot');
     }
   });
 

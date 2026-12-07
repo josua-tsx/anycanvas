@@ -17,6 +17,7 @@ export const OPEN_CANVAS_MCP_INSTRUCTIONS = `Open Canvas Source-First & Auto-Vis
    - Optionally declare bounded \`tweakControls\` (\`slider\`, \`color\`, \`select\`, \`toggle\`, max 24 per artboard) on \`create_artboard\` / \`update_artboard\` targeting \`:root\` CSS variables or \`<html data-*>\` attributes (styled via \`:root[data-...]\` selectors) so reviewers can adjust tokens and layout variants live.
    - Use bundled offline fonts (\`Plus Jakarta Sans\`, \`Instrument Serif\`, \`JetBrains Mono\`) or uploaded board fonts; avoid generic \`Inter\`/\`Roboto\`/\`Arial\` overrides and purple/indigo AI-slop gradients.
    - Build clear typographic hierarchy (\`>= 1.25x\` scale between headings and body), balanced viewport fill without collapsed empty vertical voids, WCAG AA contrast across solid and gradient surfaces, realistic domain copy (no lorem ipsum), and descriptive \`alt\` text on images.
+   - Never add decorative mini-dots (small colored status circles, \`rounded-full\` indicator dots inside badges/pills/headers/tabs, pulsing LED dots, or \`•\` chrome bullets) on generated artboards; use crisp uppercase or title-case text tags, semantic icons, or \`1px\` hairlines instead.
 
 3. Closed-Loop Visual Self-Critique & Feedback Loop:
    - \`create_artboard\` and \`update_artboard\` automatically return a rendered viewport PNG alongside the computed DOM/WCAG \`audit\` and \`critique\` rubric by default (pass \`includeScreenshot: false\` only when intentionally skipping render).

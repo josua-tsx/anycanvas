@@ -188,6 +188,7 @@ export function CodeEditorPanel({
       doc: bufferRef.current.draftHtml,
       extensions: [
         lineNumbers(),
+        EditorView.lineWrapping,
         history(),
         search(),
         html(),
@@ -455,25 +456,15 @@ export function CodeEditorPanel({
       />
 
       <div
-        className="pt-2.5 flex items-center gap-2 shrink-0"
+        className="pt-2.5 flex items-center justify-end gap-2 shrink-0"
         style={{ borderTop: '1px solid var(--oc-border)' }}
       >
-        <button
-          type="button"
-          data-testid="code-save-btn"
-          disabled={!dirty || buffer.oversized || buffer.saving}
-          onClick={() => void handleSave()}
-          className="flex-1 rounded-md disabled:opacity-40 py-2 text-xs font-semibold text-white cursor-pointer"
-          style={{ background: 'var(--oc-brand)' }}
-        >
-          {buffer.saving ? 'Saving…' : 'Save (⌘S)'}
-        </button>
         <button
           type="button"
           data-testid="code-discard-btn"
           disabled={!dirty || buffer.saving}
           onClick={handleDiscard}
-          className="inline-flex items-center gap-1 rounded-md border disabled:opacity-40 px-3 py-2 text-xs font-medium cursor-pointer"
+          className="inline-flex items-center gap-1 rounded-md border disabled:opacity-40 px-3 py-1.5 text-xs font-medium cursor-pointer whitespace-nowrap"
           style={{
             background: 'var(--oc-surface-2)',
             borderColor: 'var(--oc-border-strong)',
@@ -482,6 +473,16 @@ export function CodeEditorPanel({
         >
           <RotateCcw className="w-3 h-3" />
           <span>Discard</span>
+        </button>
+        <button
+          type="button"
+          data-testid="code-save-btn"
+          disabled={!dirty || buffer.oversized || buffer.saving}
+          onClick={() => void handleSave()}
+          className="rounded-md disabled:opacity-40 px-3 py-1.5 text-xs font-semibold text-white cursor-pointer whitespace-nowrap"
+          style={{ background: 'var(--oc-brand)' }}
+        >
+          {buffer.saving ? 'Saving…' : 'Save (⌘S)'}
         </button>
       </div>
     </div>

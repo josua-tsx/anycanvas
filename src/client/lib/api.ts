@@ -43,12 +43,27 @@ async function requestJson<T>(url: string, init: RequestInit = {}): Promise<T> {
   }
   const res = await fetch(url, { ...init, headers });
   const text = await res.text();
-  const parsed = text.length > 0 ? (JSON.parse(text) as Record<string, unknown>) : {};
+  let parsed: Record<string, unknown> | null = {};
+  if (text.length > 0) {
+    try {
+      parsed = JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      parsed = null;
+    }
+  }
   if (!res.ok) {
+    if (res.status === 404 && (parsed === null || typeof parsed.code !== 'string')) {
+      throw new ApiError(404, 'Local server may be outdated — restart Open Canvas', 'STALE_SERVER');
+    }
     const msg =
-      typeof parsed.error === 'string' ? parsed.error : `Request failed with status ${res.status}`;
-    const code = typeof parsed.code === 'string' ? parsed.code : undefined;
+      parsed && typeof parsed.error === 'string'
+        ? parsed.error
+        : `Request failed with status ${res.status}`;
+    const code = parsed && typeof parsed.code === 'string' ? parsed.code : undefined;
     throw new ApiError(res.status, msg, code);
+  }
+  if (parsed === null) {
+    throw new ApiError(res.status, 'Invalid JSON response from server');
   }
   return parsed as T;
 }

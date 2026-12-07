@@ -11,6 +11,9 @@ import type {
   BriefFidelity,
   BriefIntent,
   Comment,
+  Flow,
+  FlowTransition,
+  UpdateFlowInput,
 } from '../../shared/types.js';
 import * as api from '../lib/api.js';
 import type { RightDrawerKind } from '../lib/canvas-menus.js';
@@ -20,6 +23,7 @@ import { CodeEditorPanel } from './CodeEditorPanel.js';
 import { CommentsPanel, type PendingCommentPick } from './CommentsPanel.js';
 import { ConnectAgentDrawer } from './ConnectAgentDrawer.js';
 import { DesignSystemPanel, type DesignSystemTab } from './DesignSystemPanel.js';
+import { FlowsPanel } from './FlowsPanel.js';
 import { TweakPanel } from './TweakPanel.js';
 import { VersionHistoryDrawer } from './VersionHistoryDrawer.js';
 
@@ -38,6 +42,8 @@ export interface CanvasRightDrawersProps {
   boardReferences: BoardReference[];
   boardFonts: BoardFont[];
   briefs: BoardBrief[];
+  flows: Flow[];
+  flowSelectorStatusById: Record<string, boolean>;
   auditByArtboardId: Record<string, ArtboardAuditReport>;
   historyArtboard: Artboard | null;
   historyVersions: ArtboardVersion[];
@@ -75,6 +81,17 @@ export interface CanvasRightDrawersProps {
   }) => Promise<void>;
   onUpdateBriefStatus: (briefId: string, status: 'pending' | 'done') => Promise<void>;
   onDeleteBrief: (briefId: string) => Promise<void>;
+  onTogglePrototypeStart: (artboardId: string, nextStart: boolean) => Promise<void>;
+  onCreateFlow: (input: {
+    fromArtboardId: string;
+    toArtboardId: string;
+    label: string;
+    transition: FlowTransition;
+  }) => Promise<Flow | null>;
+  onUpdateFlow: (flowId: string, patch: UpdateFlowInput) => Promise<void>;
+  onDeleteFlow: (flowId: string) => Promise<void>;
+  onJumpToFlow: (flow: Flow) => void;
+  onStartRePickFlow: (flow: Flow) => void;
   setBoards: Dispatch<SetStateAction<Board[]>>;
   setArtboards: Dispatch<SetStateAction<Artboard[]>>;
   setBoardReferences: Dispatch<SetStateAction<BoardReference[]>>;
@@ -98,6 +115,8 @@ export function CanvasRightDrawers({
   boardReferences,
   boardFonts,
   briefs,
+  flows,
+  flowSelectorStatusById,
   auditByArtboardId,
   historyArtboard,
   historyVersions,
@@ -123,6 +142,12 @@ export function CanvasRightDrawers({
   onCreateBrief,
   onUpdateBriefStatus,
   onDeleteBrief,
+  onTogglePrototypeStart,
+  onCreateFlow,
+  onUpdateFlow,
+  onDeleteFlow,
+  onJumpToFlow,
+  onStartRePickFlow,
   setBoards,
   setArtboards,
   setBoardReferences,
@@ -214,6 +239,22 @@ export function CanvasRightDrawers({
           onCreateBrief={onCreateBrief}
           onUpdateBriefStatus={onUpdateBriefStatus}
           onDeleteBrief={onDeleteBrief}
+          onClose={() => setRightDrawer(null)}
+        />
+      )}
+
+      {rightDrawer === 'flows' && activeBoard && (
+        <FlowsPanel
+          board={activeBoard}
+          artboards={artboards}
+          flows={flows}
+          flowSelectorStatusById={flowSelectorStatusById}
+          onTogglePrototypeStart={onTogglePrototypeStart}
+          onCreateFlow={onCreateFlow}
+          onUpdateFlow={onUpdateFlow}
+          onDeleteFlow={onDeleteFlow}
+          onJumpToFlow={onJumpToFlow}
+          onStartRePick={onStartRePickFlow}
           onClose={() => setRightDrawer(null)}
         />
       )}

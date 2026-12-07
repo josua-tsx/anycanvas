@@ -1,5 +1,5 @@
 import { AlertTriangle, X } from 'lucide-react';
-import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
+import type { Dispatch, SetStateAction } from 'react';
 import type {
   Artboard,
   Board,
@@ -17,13 +17,6 @@ import type { DesignSystemTab } from './DesignSystemPanel.js';
 import { EmptyBoardOnboarding } from './EmptyBoardOnboarding.js';
 import { SelectionActionBar } from './SelectionActionBar.js';
 
-export interface CanvasToastMessage {
-  text: string;
-  actionLabel?: string;
-  artboardId?: string;
-  artboard?: Artboard;
-}
-
 export interface ActivePinPopoverData {
   comment: Comment;
   artboardTitle: string;
@@ -40,10 +33,8 @@ export interface PendingPinPopoverData {
 
 export interface CanvasViewportOverlaysProps {
   activeBoard: Board | null;
-  artboardsRef: MutableRefObject<Artboard[]>;
   rightDrawer: string | null;
   inlineEditWarning: string | null;
-  toastMessage: CanvasToastMessage | null;
   selectionActionScreenPos: { centerX: number; topY: number } | null;
   selectedDisplayedArtboards: Artboard[];
   lockedSet: Set<string>;
@@ -51,8 +42,6 @@ export interface CanvasViewportOverlaysProps {
   pendingPinPopoverData: PendingPinPopoverData | null;
   showWizard: boolean;
   onDismissInlineEditWarning: () => void;
-  onDismissToast: () => void;
-  onSelectAndFitArtboard: (artboard: Artboard) => void;
   onInspectArtboard: (artboard: Artboard) => void;
   onOpenSingleView: (artboardId: string) => void;
   onSetBoards: Dispatch<SetStateAction<Board[]>>;
@@ -90,10 +79,8 @@ export interface CanvasViewportOverlaysProps {
 
 export function CanvasViewportOverlays({
   activeBoard,
-  artboardsRef,
   rightDrawer,
   inlineEditWarning,
-  toastMessage,
   selectionActionScreenPos,
   selectedDisplayedArtboards,
   lockedSet,
@@ -101,8 +88,6 @@ export function CanvasViewportOverlays({
   pendingPinPopoverData,
   showWizard,
   onDismissInlineEditWarning,
-  onDismissToast,
-  onSelectAndFitArtboard,
   onInspectArtboard,
   onOpenSingleView,
   onSetBoards,
@@ -145,35 +130,6 @@ export function CanvasViewportOverlays({
           >
             <X className="w-3.5 h-3.5" />
           </button>
-        </div>
-      )}
-
-      {toastMessage && (
-        <div
-          data-testid="canvas-toast"
-          onPointerDown={(e) => e.stopPropagation()}
-          className="absolute bottom-20 left-1/2 -translate-x-1/2 z-30 oc-dock px-3 py-2 flex items-center gap-2.5 text-xs"
-          style={{ color: 'var(--oc-ink)' }}
-        >
-          <span>{toastMessage.text}</span>
-          {toastMessage.actionLabel && toastMessage.artboardId && (
-            <button
-              type="button"
-              onClick={() => {
-                const target =
-                  artboardsRef.current.find((a) => a.id === toastMessage.artboardId) ??
-                  toastMessage.artboard;
-                if (target) {
-                  onSelectAndFitArtboard(target);
-                }
-                onDismissToast();
-              }}
-              className="px-2 py-0.5 rounded font-medium text-white cursor-pointer"
-              style={{ background: 'var(--oc-brand)' }}
-            >
-              {toastMessage.actionLabel}
-            </button>
-          )}
         </div>
       )}
 

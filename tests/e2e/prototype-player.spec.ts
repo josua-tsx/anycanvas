@@ -128,7 +128,7 @@ async function seedPrototypeBoard() {
   return { board, a1, a2, a3, f12: f12.flow, f23: f23.flow };
 }
 
-test('AC-3: Design|Prototype switcher, empty-board disabled state, dirty Code guard, wired navigation & camera preservation', async ({
+test('AC-4: Docked Prototype sub-bar non-overlap, custom Screen picker Escape/dismissal, dirty Code guard & camera preservation', async ({
   page,
 }) => {
   // Empty board disables Prototype button
@@ -147,7 +147,6 @@ test('AC-3: Design|Prototype switcher, empty-board disabled state, dirty Code gu
   await page.goto(`${server.url}/#board=${board.id}`);
   await expect(page.getByTestId(`artboard-frame-${a1.id}`)).toBeVisible();
 
-  // Record Design camera transform before entering Prototype
   const beforeTransform = await page
     .getByTestId('canvas-surface')
     .evaluate((el) => el.style.transform);
@@ -163,18 +162,31 @@ test('AC-3: Design|Prototype switcher, empty-board disabled state, dirty Code gu
   await page.getByTestId('mode-prototype-btn').click();
   await expect(page.getByTestId('prototype-player')).toHaveCount(0);
 
-  // Accept discard -> enters Prototype Mode on pinned Start Screen (Home)
+  // Accept discard -> enters Prototype Mode with docked sub-bar above 390x800 frame
   page.once('dialog', (d) => d.accept());
   await page.getByTestId('mode-prototype-btn').click();
   await expect(page.getByTestId('prototype-player')).toBeVisible();
   await expect(page.getByTestId('prototype-iframe')).toHaveAttribute('data-artboard-id', a1.id);
+
+  const subBarBox = await page.getByTestId('prototype-player-bar').boundingBox();
+  const frameBox = await page.getByTestId('prototype-stage-frame').boundingBox();
+  expect(subBarBox).not.toBeNull();
+  expect(frameBox).not.toBeNull();
+  expect(frameBox!.y).toBeGreaterThanOrEqual(subBarBox!.y + subBarBox!.height);
+
+  // Custom Screen picker Escape closes picker ONLY (stays in Prototype Mode)
+  await page.getByTestId('proto-screen-picker-btn').click();
+  await expect(page.getByTestId('proto-screen-picker-menu')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('proto-screen-picker-menu')).toHaveCount(0);
+  await expect(page.getByTestId('prototype-player')).toBeVisible();
 
   // Click wired button inside iframe -> transitions to Cart
   const protoFrame = page.frameLocator('[data-testid="prototype-iframe"]');
   await protoFrame.locator('[data-flow="open-cart"]').click();
   await expect(page.getByTestId('prototype-iframe')).toHaveAttribute('data-artboard-id', a2.id);
 
-  // Exit to Design via Esc -> restores exact camera transform and wheel zoom still works
+  // Exit to Design via Esc -> restores exact camera transform
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('prototype-player')).toHaveCount(0);
   const afterTransform = await page
@@ -183,54 +195,86 @@ test('AC-3: Design|Prototype switcher, empty-board disabled state, dirty Code gu
   expect(afterTransform).toBe(beforeTransform);
 });
 
-test('AC-4 & AC-5: Safe link/form blocking, in-page JS, iframe shortcuts, Next-step pills, stale fallback & Start pin persistence', async ({
+test('AC-5, AC-6 & AC-7: 0-flow Wire Flows CTA, disabled Show Clickable Areas (0), Screens & Flows drawer & shortcuts', async ({
   page,
 }) => {
+  // 0-flow board shows Wire Flows strip
+  const zeroRes = await page.request.post(`${server.url}/api/boards`, {
+    headers: { Origin: server.url },
+    data: { name: 'Zero Flow Board' },
+  });
+  const { board: zeroBoard } = (await zeroRes.json()) as { board: Board };
+  await page.request.post(`${server.url}/api/boards/${zeroBoard.id}/artboards`, {
+    headers: { Origin: server.url },
+    data: { title: 'Only Screen', html: '<div>Hello</div>', width: 390, height: 800 },
+  });
+  await page.goto(`${server.url}/#board=${zeroBoard.id}`);
+  await page.getByTestId('mode-prototype-btn').click();
+  await expect(page.getByTestId('proto-zero-flow-strip')).toBeVisible();
+  await expect(page.getByTestId('proto-hotspots-btn')).toBeDisabled();
+  await expect(page.getByTestId('proto-hotspots-btn')).toContainText('Show Clickable Areas (0)');
+
+  // 1-click Wire Flows switches to Design + Flow (F)
+  await page.getByTestId('proto-wire-flows-btn').click();
+  await expect(page.getByTestId('prototype-player')).toHaveCount(0);
+  await expect(page.getByTestId('flow-wiring-hint')).toBeVisible();
+
+  // Seeded board with flows
   const { board, a1, a2, a3, f12, f23 } = await seedPrototypeBoard();
+  await page.goto('about:blank');
   await page.goto(`${server.url}/#board=${board.id}`);
   await page.getByTestId('mode-prototype-btn').click();
   await expect(page.getByTestId('prototype-player')).toBeVisible();
 
-  const protoFrame = page.frameLocator('[data-testid="prototype-iframe"]');
+  // Show Clickable Areas (1) on Home
+  await expect(page.getByTestId('proto-hotspots-btn')).toBeEnabled();
+  await expect(page.getByTestId('proto-hotspots-btn')).toContainText('Show Clickable Areas (1)');
 
-  // Unwired link & form never navigate/blank; in-page JS still works; dead click flashes hotspots
+  // Toggle Screens & Flows drawer via CanvasTopBar and verify reload persistence
+  await expect(page.getByTestId('proto-screens-drawer')).toBeVisible();
+  await page.getByRole('button', { name: 'Collapse sidebar' }).click();
+  await expect(page.getByTestId('proto-screens-drawer')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Expand sidebar' }).click();
+  await expect(page.getByTestId('proto-screens-drawer')).toBeVisible();
+
+  const protoFrame = page.frameLocator('[data-testid="prototype-iframe"]');
   await protoFrame.locator('#unwired-link').click();
   await protoFrame.locator('#submit-btn').click();
   await protoFrame.locator('#local-js').click();
   await expect(protoFrame.locator('#local-out')).toHaveText('clicked');
   await expect(page.getByTestId('prototype-iframe')).toHaveAttribute('data-artboard-id', a1.id);
 
-  // Navigate to Cart, then click Next-step pill (screen-level flow f23) to Confirm
+  // Navigate to Cart, then click Outgoing Link f23 in Screens & Flows drawer to Confirm
   await protoFrame.locator('[data-flow="open-cart"]').click();
   await expect(page.getByTestId('prototype-iframe')).toHaveAttribute('data-artboard-id', a2.id);
-  await page.getByTestId(`proto-next-step-${f23.id}`).click();
+  await page.getByTestId(`proto-outgoing-link-${f23.id}`).click();
   await expect(page.getByTestId('prototype-iframe')).toHaveAttribute('data-artboard-id', a3.id);
 
-  // Pin Confirm as Start Screen from player bar, then click Restart (R) -> stays on Confirm
+  // Pin Confirm as Start Screen -> toast visible & Restart stays on Confirm
   await page.getByTestId('proto-pin-start-btn').click();
-  await protoFrame.locator('h1').click(); // focus inside iframe
+  await expect(page.getByTestId('canvas-toast')).toContainText('Pinned Start Screen');
+  await protoFrame.locator('h1').click();
   await page.keyboard.press('r');
   await expect(page.getByTestId('prototype-iframe')).toHaveAttribute('data-artboard-id', a3.id);
 
-  // Toggle Hotspots (H) & Jump to Home via Screen jumper
-  await page.keyboard.press('h');
-  await page.getByTestId('proto-screen-jumper').selectOption(a1.id);
+  // Jump to Home via Screen picker, then Backspace goes Back to Confirm
+  await page.getByTestId('proto-screen-picker-btn').click();
+  await page.getByTestId(`proto-picker-option-${a1.id}`).click();
   await expect(page.getByTestId('prototype-iframe')).toHaveAttribute('data-artboard-id', a1.id);
-
-  // Backspace inside iframe goes Back to Confirm (without deleting any artboard!)
   await protoFrame.locator('#local-out').click();
   await page.keyboard.press('Backspace');
   await expect(page.getByTestId('prototype-iframe')).toHaveAttribute('data-artboard-id', a3.id);
 
-  // Stale selector on Home surfaces f12 as Next-step pill
+  // Stale selector on Home surfaces f12 as MISSING TRIGGER in Outgoing Links
   await page.request.patch(`${server.url}/api/artboards/${a1.id}`, {
     headers: { Origin: server.url },
     data: { html: '<div>Button removed</div>' },
   });
-  await page.getByTestId('proto-screen-jumper').selectOption(a1.id);
-  await expect(page.getByTestId(`proto-next-step-${f12.id}`)).toBeVisible();
+  await page.getByTestId('proto-screen-picker-btn').click();
+  await page.getByTestId(`proto-picker-option-${a1.id}`).click();
+  await expect(page.getByTestId(`proto-outgoing-link-${f12.id}`)).toContainText('MISSING TRIGGER');
 
-  // Exit via Esc from iframe focus -> Design Mode still has all 3 artboards and Start badge on Confirm
+  // Exit via Esc from iframe focus
   await protoFrame.locator('div').first().click();
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('prototype-player')).toHaveCount(0);

@@ -7,6 +7,8 @@ import { buildOpenCanvasSkillMd } from '../../src/client/lib/agent-snippets.js';
 import { buildFeedbackPrompt } from '../../src/client/lib/feedback-prompt.js';
 import {
   computeFlowArrowGeometry,
+  computeRubberBandPath,
+  groupFlowsBySource,
   resolvePrototypeStartArtboardId,
 } from '../../src/client/lib/flow-geometry.js';
 import {
@@ -277,5 +279,22 @@ describe('flow-geometry, start screen, history, prompt & handoff (AC-2, AC-3, AC
       store.close();
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('computes rubber-band Bezier paths and groups flows by source artboard', () => {
+    const path = computeRubberBandPath(100, 200, 420, 240);
+    expect(path).toMatch(/^M 100\.0 200\.0 C /);
+    expect(path).toContain('420.0 240.0');
+
+    const a1 = makeArtboard('a1', 'Home', 0, 0);
+    const a2 = makeArtboard('a2', 'Cart', 500, 0);
+    const a3 = makeArtboard('a3', 'Empty', 1000, 0);
+    const f1 = makeFlow('f1', 'a1', 'a2');
+    const f2 = makeFlow('f2', 'a2', 'a1');
+
+    const grouped = groupFlowsBySource([a1, a2, a3], [f2, f1]);
+    expect(grouped.map((g) => g.sourceArtboard.id)).toEqual(['a1', 'a2']);
+    expect(grouped[0]?.flows.map((f) => f.id)).toEqual(['f1']);
+    expect(grouped[1]?.flows.map((f) => f.id)).toEqual(['f2']);
   });
 });

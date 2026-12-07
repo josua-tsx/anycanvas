@@ -4,6 +4,7 @@
 :root[data-theme="dark"] {
   --oc-bg: #101012;
   --oc-canvas-bg: #101012;
+  --oc-stage-bg: #0b0b0d;
   --oc-surface: #18181c;
   --oc-surface-2: #222228;
   --oc-glass: rgba(24, 24, 28, 0.76);
@@ -11,8 +12,8 @@
   --oc-border: rgba(255, 255, 255, 0.085);
   --oc-border-strong: rgba(255, 255, 255, 0.14);
   --oc-text: #ededf0;
-  --oc-text-muted: #8e8e98;
-  --oc-text-subtle: #5b5b65;
+  --oc-text-muted: #b4b4c0;
+  --oc-text-subtle: #9292a0;
   --oc-brand: #e85d04;
   --oc-accent: #6ea8ff;
   --oc-accent-soft: rgba(110, 168, 255, 0.14);
@@ -45,6 +46,7 @@
 :root[data-theme="light"] {
   --oc-bg: #f5f5f7;
   --oc-canvas-bg: #f5f5f7;
+  --oc-stage-bg: #eeeef2;
   --oc-surface: #ffffff;
   --oc-surface-2: #ececf0;
   --oc-glass: rgba(255, 255, 255, 0.82);
@@ -52,8 +54,8 @@
   --oc-border: rgba(24, 24, 27, 0.09);
   --oc-border-strong: rgba(24, 24, 27, 0.15);
   --oc-text: #18181b;
-  --oc-text-muted: #71717a;
-  --oc-text-subtle: #a1a1aa;
+  --oc-text-muted: #52525b;
+  --oc-text-subtle: #686873;
   --oc-brand: #e85d04;
   --oc-accent: #2563eb;
   --oc-accent-soft: rgba(37, 99, 235, 0.1);
@@ -215,26 +217,12 @@ body.oc-space-pan iframe {
   box-shadow: var(--oc-specular), var(--oc-shadow-lg);
 }
 
-.oc-fog-bottom,
-.oc-fog-right {
-  overflow: hidden;
-}
-
 .oc-fog-bottom {
+  overflow: hidden;
   background: linear-gradient(
     0deg,
     color-mix(in srgb, var(--oc-bg) 75%, transparent) 0%,
     color-mix(in srgb, var(--oc-bg) 34%, transparent) 48%,
-    transparent 100%
-  );
-}
-
-.oc-fog-right {
-  background: linear-gradient(
-    270deg,
-    var(--oc-bg) 0%,
-    var(--oc-bg) 89%,
-    color-mix(in srgb, var(--oc-bg) 42%, transparent) 95%,
     transparent 100%
   );
 }

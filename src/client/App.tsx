@@ -250,6 +250,10 @@ export function App() {
     setUiPrefs((prev) => ({ ...prev, sidebarCollapsed: !prev.sidebarCollapsed }));
   }, []);
 
+  const togglePrototypeSidebar = useCallback(() => {
+    setUiPrefs((prev) => ({ ...prev, prototypeSidebarOpen: !prev.prototypeSidebarOpen }));
+  }, []);
+
   const toggleFlowArrows = useCallback(() => {
     setUiPrefs((prev) => ({ ...prev, showFlowArrows: !prev.showFlowArrows }));
   }, []);
@@ -324,11 +328,16 @@ export function App() {
     selectedFlowId,
     setSelectedFlowId,
     flowSelectorStatusById,
+    rubberBandPathRef,
+    rubberBandEndRef,
     resetFlowUiState,
     handleTogglePrototypeStart,
     handleFlowTriggerPicked,
     handleFlowHeaderClick,
+    handleFlowPortPointerDown,
     handleFlowTargetPick,
+    handleCreateFlowFromDrawer,
+    handleFlowNonInteractiveClick,
     handleFlowEscape,
     handleFlowSelectorStatus,
     handleUpdateFlow,
@@ -338,6 +347,8 @@ export function App() {
     activeBoardIdRef,
     artboardsRef,
     flowsRef,
+    cameraRef,
+    canvasViewportRef,
     setBoards,
     setFlows,
     setToolMode,
@@ -408,6 +419,8 @@ export function App() {
   const { isArtboardAnimating, registerIframe } = useIframeBridge({
     iframeRefs,
     pendingPngRequestsRef,
+    cameraRef,
+    canvasViewportRef,
     zoomRef,
     toolModeRef,
     commentsRef,
@@ -433,6 +446,7 @@ export function App() {
     setArtboards,
     setPinPositionsByArtboard,
     onFlowTriggerPicked: (pick) => void handleFlowTriggerPicked(pick),
+    onFlowNonInteractiveClick: handleFlowNonInteractiveClick,
     onFlowEscape: handleFlowEscape,
     onFlowSelectorStatus: handleFlowSelectorStatus,
   });
@@ -554,7 +568,7 @@ export function App() {
     ),
     workspaceMode,
     hasActiveFlowDraft: () => flowWiringStateRef.current.kind !== 'idle',
-    cancelFlowDraft: () => setFlowWiringState({ kind: 'idle' }),
+    cancelFlowDraft: handleFlowEscape,
     animateCameraTo,
     applyZoomAtClientPoint,
     fitArtboards,
@@ -1000,6 +1014,7 @@ export function App() {
                   onSelectPin={handleSelectPin}
                   onFlowHeaderClick={(target) => void handleFlowHeaderClick(target)}
                   onFlowTargetPick={(toId) => void handleFlowTargetPick(toId)}
+                  onFlowPortPointerDown={handleFlowPortPointerDown}
                 />
               );
             })}
@@ -1064,21 +1079,42 @@ export function App() {
                 setContextMenu(null);
               }}
             />
+
+            {(flowWiringState.kind === 'dragging-port' ||
+              flowWiringState.kind === 'picking-target') && (
+              <svg
+                data-testid="flow-rubber-band-layer"
+                className="absolute top-0 left-0 overflow-visible pointer-events-none"
+                style={{ width: 1, height: 1, zIndex: 35 }}
+                aria-hidden="true"
+              >
+                <path
+                  ref={rubberBandPathRef}
+                  data-testid="flow-rubber-band-path"
+                  d=""
+                  fill="none"
+                  stroke="var(--oc-accent)"
+                  strokeWidth={2.5 * invZoom}
+                  strokeDasharray={`${6 * invZoom} ${4 * invZoom}`}
+                />
+                <circle
+                  ref={rubberBandEndRef}
+                  cx={0}
+                  cy={0}
+                  r={5 * invZoom}
+                  fill="var(--oc-accent)"
+                />
+              </svg>
+            )}
           </div>
         )}
       </main>
 
-      {/* Soft edge-fog curtains on bottom & right drawer only (pointer-events: none, under chrome) */}
+      {/* Soft edge-fog curtain on bottom edge (pointer-events: none, under chrome) */}
       <div
         className="oc-fog-bottom pointer-events-none absolute bottom-0 left-0 right-0 h-14 z-10"
         aria-hidden="true"
       />
-      {rightDrawer !== null && (
-        <div
-          className="oc-fog-right pointer-events-none absolute top-11 bottom-0 right-0 w-[352px] z-10"
-          aria-hidden="true"
-        />
-      )}
 
       {workspaceMode === 'design' && toolMode === 'flow' && (
         <div
@@ -1087,11 +1123,13 @@ export function App() {
           style={{ color: 'var(--oc-text)' }}
         >
           <span>
-            {flowWiringState.kind === 'picking-target'
-              ? 'Click destination screen to connect · Esc to cancel'
-              : flowWiringState.kind === 'repicking-trigger'
-                ? 'Click a button or screen header on source to re-pick · Esc to cancel'
-                : 'Click a button or screen header to start a flow · Esc to exit'}
+            {flowWiringState.kind === 'dragging-port'
+              ? 'Drop on destination screen to connect · Esc to cancel'
+              : flowWiringState.kind === 'picking-target'
+                ? 'Click destination screen to connect · Esc to cancel'
+                : flowWiringState.kind === 'repicking-trigger'
+                  ? 'Click a button or screen header on source to re-pick · Esc to cancel'
+                  : 'Drag a + port or click a button to wire a flow · Esc to exit'}
           </span>
         </div>
       )}
@@ -1121,10 +1159,8 @@ export function App() {
       {workspaceMode === 'design' && (
         <CanvasViewportOverlays
           activeBoard={activeBoard}
-          artboardsRef={artboardsRef}
           rightDrawer={rightDrawer}
           inlineEditWarning={inlineEditWarning}
-          toastMessage={toastMessage}
           selectionActionScreenPos={selectionActionScreenPos}
           selectedDisplayedArtboards={selectedDisplayedArtboards}
           lockedSet={lockedSet}
@@ -1132,11 +1168,6 @@ export function App() {
           pendingPinPopoverData={pendingPinPopoverData}
           showWizard={showWizard}
           onDismissInlineEditWarning={() => setInlineEditWarning(null)}
-          onDismissToast={() => setToastMessage(null)}
-          onSelectAndFitArtboard={(target) => {
-            setSelectedArtboardIds([target.id]);
-            fitArtboards([target], true);
-          }}
           onInspectArtboard={(target) => handleInspectArtboard(target, 'tweaks')}
           onOpenSingleView={setSingleViewArtboardId}
           onSetBoards={setBoards}
@@ -1211,14 +1242,16 @@ export function App() {
         activeBoard={activeBoard}
         artboardCount={artboards.length}
         theme={uiPrefs.theme}
-        sidebarCollapsed={uiPrefs.sidebarCollapsed}
+        sidebarCollapsed={
+          workspaceMode === 'prototype' ? !uiPrefs.prototypeSidebarOpen : uiPrefs.sidebarCollapsed
+        }
         canUndo={historyStack.past.length > 0}
         canRedo={historyStack.future.length > 0}
         rightDrawer={rightDrawer}
         workspaceMode={workspaceMode}
         copiedPrompt={copiedPrompt}
         agentActivity={agentActivity}
-        onToggleSidebar={toggleSidebar}
+        onToggleSidebar={workspaceMode === 'prototype' ? togglePrototypeSidebar : toggleSidebar}
         onToggleTheme={toggleTheme}
         onChangeWorkspaceMode={handleChangeWorkspaceMode}
         onSelectBoard={guardedSelectBoard}
@@ -1255,6 +1288,7 @@ export function App() {
           openCommentCount={openCommentCount}
           pendingBriefCount={pendingBriefCount}
           designTokenCount={designTokenCount}
+          flowCount={flows.length}
           rightDrawer={rightDrawer}
           agentActivity={agentActivity}
           onFocusArtboard={(art) => {
@@ -1268,11 +1302,18 @@ export function App() {
               setDesignSystemTab('sources');
             }
           }}
+          onDeleteSection={handleDeleteSection}
         />
       )}
 
       {workspaceMode === 'design' && rightDrawer !== null && (
-        <div className="absolute top-11 bottom-0 right-0 z-20 flex pointer-events-auto">
+        <div
+          className="absolute top-11 bottom-0 right-0 z-20 flex pointer-events-auto"
+          style={{
+            background: 'var(--oc-bg)',
+            borderLeft: '1px solid var(--oc-border)',
+          }}
+        >
           <CanvasRightDrawers
             rightDrawer={rightDrawer}
             designSystemTab={designSystemTab}
@@ -1286,6 +1327,8 @@ export function App() {
             boardReferences={boardReferences}
             boardFonts={boardFonts}
             briefs={briefs}
+            flows={flows}
+            flowSelectorStatusById={flowSelectorStatusById}
             auditByArtboardId={auditByArtboardId}
             historyArtboard={historyArtboard}
             historyVersions={historyVersions}
@@ -1311,6 +1354,28 @@ export function App() {
             onCreateBrief={handleCreateBrief}
             onUpdateBriefStatus={handleUpdateBriefStatus}
             onDeleteBrief={handleDeleteBrief}
+            onTogglePrototypeStart={handleTogglePrototypeStart}
+            onCreateFlow={handleCreateFlowFromDrawer}
+            onUpdateFlow={handleUpdateFlow}
+            onDeleteFlow={handleDeleteFlow}
+            onJumpToFlow={(flow) => {
+              const pair = artboards.filter(
+                (a) => a.id === flow.fromArtboardId || a.id === flow.toArtboardId,
+              );
+              if (pair.length > 0) {
+                fitArtboards(pair, true);
+              }
+              setSelectedFlowId(flow.id);
+            }}
+            onStartRePickFlow={(flow) => {
+              setSelectedFlowId(null);
+              setToolMode('flow');
+              setFlowWiringState({
+                kind: 'repicking-trigger',
+                flowId: flow.id,
+                fromArtboardId: flow.fromArtboardId,
+              });
+            }}
             setBoards={setBoards}
             setArtboards={setArtboards}
             setBoardReferences={setBoardReferences}
@@ -1332,9 +1397,15 @@ export function App() {
           loadedBoardId={loadedBoardId}
           boardFonts={boardFonts}
           vendorBaseUrl={vendorBaseUrl}
+          sidebarOpen={uiPrefs.prototypeSidebarOpen}
           onTogglePrototypeStart={(artId, nextStart) =>
             void handleTogglePrototypeStart(artId, nextStart)
           }
+          onWireFlows={() => {
+            setWorkspaceMode('design');
+            setToolMode('flow');
+            setUiPrefs((prev) => (prev.showFlowArrows ? prev : { ...prev, showFlowArrows: true }));
+          }}
           onExit={() => setWorkspaceMode('design')}
         />
       )}
@@ -1397,6 +1468,39 @@ export function App() {
             });
         }}
       />
+
+      {toastMessage && (
+        <div
+          data-testid="canvas-toast"
+          onPointerDown={(e) => e.stopPropagation()}
+          className="fixed bottom-5 right-5 z-[60] oc-dock px-3 py-2 flex items-center gap-2.5 text-xs"
+          style={{ color: 'var(--oc-text)' }}
+        >
+          <span>{toastMessage.text}</span>
+          {toastMessage.actionLabel && toastMessage.artboardId && (
+            <button
+              type="button"
+              onClick={() => {
+                const target =
+                  artboardsRef.current.find((a) => a.id === toastMessage.artboardId) ??
+                  toastMessage.artboard;
+                setSingleViewArtboardId(null);
+                setShowCompareModal(false);
+                setWorkspaceMode('design');
+                if (target) {
+                  setSelectedArtboardIds([target.id]);
+                  fitArtboards([target], true);
+                }
+                setToastMessage(null);
+              }}
+              className="px-2 py-0.5 rounded font-medium text-white cursor-pointer"
+              style={{ background: 'var(--oc-brand)' }}
+            >
+              {toastMessage.actionLabel}
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

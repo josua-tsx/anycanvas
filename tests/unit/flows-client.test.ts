@@ -7,7 +7,9 @@ describe('iframe-bridge flow/prototype mode & ui-prefs (AC-1, AC-4, AC-5)', () =
     const defaultScript = buildIframeBridgeScript('art-1');
     expect(defaultScript).toContain('var mode = "select";');
     expect(defaultScript).toContain('data-flow');
+    expect(defaultScript).toContain('Click to wire: ');
     expect(defaultScript).toContain('oc:flow-trigger-picked');
+    expect(defaultScript).toContain('oc:flow-non-interactive-click');
     expect(defaultScript).toContain('oc:flow-escape');
     expect(defaultScript).toContain('oc:check-flow-selectors');
     expect(defaultScript).toContain('oc:flow-selector-status');
@@ -22,8 +24,10 @@ describe('iframe-bridge flow/prototype mode & ui-prefs (AC-1, AC-4, AC-5)', () =
     expect(protoScript).toContain("protoTarget.closest('a[href]')");
   });
 
-  it('defaults showFlowArrows to true in ui-prefs', () => {
+  it('defaults showFlowArrows and prototypeSidebarOpen to true in ui-prefs', () => {
     expect(DEFAULT_UI_PREFS.showFlowArrows).toBe(true);
+    expect(DEFAULT_UI_PREFS.prototypeSidebarOpen).toBe(true);
     expect(loadUiPrefs().showFlowArrows).toBe(true);
+    expect(loadUiPrefs().prototypeSidebarOpen).toBe(true);
   });
 });

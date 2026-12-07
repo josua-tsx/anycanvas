@@ -2,6 +2,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  GitBranch,
   Layers,
   Lock,
   MessageSquare,
@@ -10,6 +11,7 @@ import {
   Smartphone,
   Sparkles,
   Tablet,
+  Trash2,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { AgentActivitySnapshot, Artboard, Board, ViewportPreset } from '../../shared/types.js';
@@ -26,11 +28,13 @@ export interface SidebarProps {
   openCommentCount: number;
   pendingBriefCount: number;
   designTokenCount: number;
+  flowCount: number;
   rightDrawer: RightDrawerKind;
   agentActivity: AgentActivitySnapshot;
   onFocusArtboard: (artboard: Artboard) => void;
   onCreatePresetArtboard: (preset: ViewportPreset) => void;
   onToggleRightDrawer: (kind: Exclude<RightDrawerKind, null>) => void;
+  onDeleteSection?: (section: CanvasSection) => void;
 }
 
 const NEW_ARTBOARD_PRESETS: ReadonlyArray<readonly [ViewportPreset, string]> = [
@@ -70,11 +74,13 @@ export function Sidebar({
   openCommentCount,
   pendingBriefCount,
   designTokenCount,
+  flowCount,
   rightDrawer,
   agentActivity,
   onFocusArtboard,
   onCreatePresetArtboard,
   onToggleRightDrawer,
+  onDeleteSection,
 }: SidebarProps) {
   const [presetMenuOpen, setPresetMenuOpen] = useState(false);
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
@@ -241,24 +247,42 @@ export function Sidebar({
                 const isClosed = collapsedSections[section.id] === true;
                 return (
                   <div key={section.id} className="flex flex-col gap-0.5">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setCollapsedSections((prev) => ({ ...prev, [section.id]: !isClosed }))
-                      }
-                      className="px-1.5 py-1 flex items-center justify-between text-[10.5px] font-semibold cursor-pointer"
-                      style={{ color: 'var(--oc-text-subtle)' }}
-                    >
-                      <span className="flex items-center gap-1 truncate">
-                        {isClosed ? (
-                          <ChevronRight className="w-3 h-3" />
-                        ) : (
-                          <ChevronDown className="w-3 h-3" />
-                        )}
-                        <span className="truncate">{section.title}</span>
-                      </span>
-                      <span className="font-mono">{items.length}</span>
-                    </button>
+                    <div className="group flex items-center justify-between gap-1 px-1.5 py-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCollapsedSections((prev) => ({ ...prev, [section.id]: !isClosed }))
+                        }
+                        className="flex-1 min-w-0 flex items-center justify-between text-[10.5px] font-semibold cursor-pointer"
+                        style={{ color: 'var(--oc-text-subtle)' }}
+                      >
+                        <span className="flex items-center gap-1 truncate">
+                          {isClosed ? (
+                            <ChevronRight className="w-3 h-3 shrink-0" />
+                          ) : (
+                            <ChevronDown className="w-3 h-3 shrink-0" />
+                          )}
+                          <span className="truncate">{section.title}</span>
+                        </span>
+                        <span className="font-mono shrink-0">{items.length}</span>
+                      </button>
+                      {onDeleteSection && (
+                        <button
+                          type="button"
+                          data-testid={`sidebar-delete-section-${section.id}`}
+                          aria-label={`Delete section ${section.title}`}
+                          title={`Delete section ${section.title}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDeleteSection(section);
+                          }}
+                          className="w-5 h-5 rounded flex items-center justify-center opacity-60 hover:opacity-100 cursor-pointer shrink-0 transition-opacity"
+                          style={{ color: 'var(--oc-text-muted)' }}
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
                     {!isClosed && items.map(renderArtboardRow)}
                   </div>
                 );
@@ -349,6 +373,31 @@ export function Sidebar({
             }}
           >
             {openCommentCount}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          data-testid="sidebar-flows-btn"
+          onClick={() => onToggleRightDrawer('flows')}
+          className="h-8 px-2 rounded-md flex items-center justify-between text-[12px] cursor-pointer transition-colors"
+          style={{
+            background: rightDrawer === 'flows' ? 'var(--oc-surface-2)' : 'transparent',
+            color: rightDrawer === 'flows' ? 'var(--oc-text)' : 'var(--oc-text-muted)',
+            fontWeight: rightDrawer === 'flows' ? 500 : 400,
+          }}
+        >
+          <span className="flex items-center gap-2">
+            <GitBranch className="w-3.5 h-3.5" />
+            <span>Flows</span>
+          </span>
+          <span
+            className="font-mono text-[11px]"
+            style={{
+              color: rightDrawer === 'flows' ? 'var(--oc-text)' : 'var(--oc-text-subtle)',
+            }}
+          >
+            {flowCount}
           </span>
         </button>
       </nav>

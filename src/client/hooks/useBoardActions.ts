@@ -600,7 +600,7 @@ export function useBoardActions(options: UseBoardActionsOptions) {
       const prevSections = boardMetaRef.current.sections;
       const nextSection: CanvasSection = {
         id: `sec-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        title: `Flow ${prevSections.length + 1}`,
+        title: `Section ${prevSections.length + 1}`,
         x: Math.round(minX - 40),
         y: Math.round(minY - 64),
         width: Math.round(maxX - minX + 80),

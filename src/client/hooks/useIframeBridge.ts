@@ -10,12 +10,15 @@ import type { PendingCommentPick } from '../components/CommentsPanel.js';
 import * as api from '../lib/api.js';
 import type { HistoryCommand } from '../lib/history.js';
 import type { IframeBridgeEvent, ResolvedPinPosition, ToolMode } from '../lib/iframe-bridge.js';
+import type { CameraState } from './useCamera.js';
 
 export interface UseIframeBridgeOptions {
   iframeRefs: MutableRefObject<Map<string, HTMLIFrameElement>>;
   pendingPngRequestsRef: MutableRefObject<
     Map<string, (result: { dataUrl?: string; error?: string }) => void>
   >;
+  cameraRef: MutableRefObject<CameraState>;
+  canvasViewportRef: MutableRefObject<HTMLElement | null>;
   zoomRef: MutableRefObject<number>;
   toolModeRef: MutableRefObject<ToolMode>;
   commentsRef: MutableRefObject<Comment[]>;
@@ -51,7 +54,10 @@ export interface UseIframeBridgeOptions {
     selector: string;
     elementSnippet: string;
     suggestedLabel: string;
+    anchorX: number;
+    anchorY: number;
   }) => void;
+  onFlowNonInteractiveClick?: () => void;
   onFlowEscape?: () => void;
   onFlowSelectorStatus?: (artboardId: string, statusByFlowId: Record<string, boolean>) => void;
 }
@@ -60,6 +66,8 @@ export function useIframeBridge(options: UseIframeBridgeOptions) {
   const {
     iframeRefs,
     pendingPngRequestsRef,
+    cameraRef,
+    canvasViewportRef,
     zoomRef,
     toolModeRef,
     commentsRef,
@@ -85,6 +93,7 @@ export function useIframeBridge(options: UseIframeBridgeOptions) {
     setArtboards,
     setPinPositionsByArtboard,
     onFlowTriggerPicked,
+    onFlowNonInteractiveClick,
     onFlowEscape,
     onFlowSelectorStatus,
   } = options;
@@ -286,12 +295,30 @@ export function useIframeBridge(options: UseIframeBridgeOptions) {
         toolModeRef.current === 'flow' &&
         typeof msg.selector === 'string'
       ) {
+        const iframeRect = expectedIframe.getBoundingClientRect();
+        const viewportRect = canvasViewportRef.current?.getBoundingClientRect();
+        const z = Math.max(zoomRef.current, 0.1);
+        const cam = cameraRef.current;
+        const localX =
+          typeof msg.clientX === 'number' ? msg.clientX : expectedIframe.clientWidth / 2;
+        const localY =
+          typeof msg.clientY === 'number' ? msg.clientY : expectedIframe.clientHeight / 2;
+        const screenX = iframeRect.left + localX * z;
+        const screenY = iframeRect.top + localY * z;
+        const anchorX = (screenX - (viewportRect?.left ?? 0) - cam.panX) / z;
+        const anchorY = (screenY - (viewportRect?.top ?? 0) - cam.panY) / z;
         onFlowTriggerPicked?.({
           artboardId: msg.artboardId,
           selector: msg.selector,
           elementSnippet: typeof msg.elementSnippet === 'string' ? msg.elementSnippet : '',
           suggestedLabel: typeof msg.suggestedLabel === 'string' ? msg.suggestedLabel : '',
+          anchorX,
+          anchorY,
         });
+        return;
+      }
+      if (msg.type === 'oc:flow-non-interactive-click' && toolModeRef.current === 'flow') {
+        onFlowNonInteractiveClick?.();
         return;
       }
       if (msg.type === 'oc:flow-escape' && toolModeRef.current === 'flow') {

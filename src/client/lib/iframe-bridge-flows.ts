@@ -13,7 +13,7 @@ export function buildFlowBridgeHelpers(): string {
     }
     flowLabelEl = document.createElement('div');
     flowLabelEl.setAttribute('data-open-canvas-overlay', 'flow-label');
-    flowLabelEl.style.cssText = 'position:fixed;pointer-events:none;background:#18181c;color:#ededf0;border:1px solid rgba(110,168,255,0.6);font:500 11px/1.2 system-ui,sans-serif;padding:3px 7px;border-radius:6px;z-index:2147483647;display:none;max-width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 4px 12px rgba(0,0,0,0.35);';
+    flowLabelEl.style.cssText = 'position:fixed;pointer-events:none;background:#18181c;color:#ededf0;border:1px solid rgba(110,168,255,0.6);font:500 11px/1.2 system-ui,sans-serif;padding:3px 7px;border-radius:6px;z-index:2147483647;display:none;max-width:240px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 4px 12px rgba(0,0,0,0.35);';
     document.body.appendChild(flowLabelEl);
     return flowLabelEl;
   }
@@ -104,12 +104,12 @@ export function buildFlowBridgeHelpers(): string {
       return null;
     }
     if (el.closest) {
-      var snapped = el.closest('[data-flow], button, a, [role="button"]');
+      var snapped = el.closest('[data-flow], button, a, [role="button"], input[type="button"], input[type="submit"]');
       if (snapped && snapped !== document.body && snapped !== document.documentElement && !snapped.hasAttribute('data-open-canvas-overlay')) {
         return snapped;
       }
     }
-    return el;
+    return null;
   }
 
   function extractSuggestedLabel(el) {
@@ -161,17 +161,26 @@ export function buildFlowBridgeClickBranch(): string {
     if (mode === 'flow') {
       var flowTarget = findFlowTriggerTarget(e.target);
       if (!flowTarget) {
+        e.preventDefault();
+        e.stopPropagation();
+        post({
+          type: 'oc:flow-non-interactive-click',
+          artboardId: artboardId
+        });
         return;
       }
       e.preventDefault();
       e.stopPropagation();
       var suggested = extractSuggestedLabel(flowTarget);
+      var flowRect = flowTarget.getBoundingClientRect();
       post({
         type: 'oc:flow-trigger-picked',
         artboardId: artboardId,
         selector: computeSelector(flowTarget),
         elementSnippet: suggested.slice(0, 80),
-        suggestedLabel: suggested
+        suggestedLabel: suggested,
+        clientX: flowRect.left + flowRect.width / 2,
+        clientY: flowRect.top + flowRect.height / 2
       });
       return;
     }`;

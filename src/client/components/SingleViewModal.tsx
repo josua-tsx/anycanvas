@@ -99,14 +99,14 @@ export function SingleViewModal({
   const badge = [artboard.source.agent, artboard.source.model].filter(Boolean).join(' / ');
   const fitScale = Math.min(
     1,
-    Math.max(0.2, (stageSize.width - 64) / artboard.width),
-    Math.max(0.2, (stageSize.height - 64) / artboard.height),
+    Math.max(0.2, (stageSize.width - 48) / artboard.width),
+    Math.max(0.2, (stageSize.height - 48) / artboard.height),
   );
   const scale = zoomMode === 'fit' ? fitScale : 1;
   const threeUpFitScale = Math.min(
     1,
-    Math.max(0.2, (stageSize.width - 112) / (1280 + 768 + 390)),
-    Math.max(0.2, (stageSize.height - 120) / artboard.height),
+    Math.max(0.2, (stageSize.width - 96) / (1280 + 768 + 390)),
+    Math.max(0.2, (stageSize.height - 96) / artboard.height),
   );
   const threeUpScale = zoomMode === 'fit' ? threeUpFitScale : 1;
 
@@ -116,71 +116,184 @@ export function SingleViewModal({
       className="fixed inset-0 z-50 flex flex-col"
       style={{ background: 'var(--oc-bg)', color: 'var(--oc-text)' }}
     >
-      {/* Floating top-left screen navigation & identity pill */}
-      <div className="oc-glass-pill fixed top-4 left-4 z-10 h-10 px-2.5 rounded-xl flex items-center gap-2 max-w-[calc(100vw-160px)] select-none">
-        <div className="flex items-center gap-0.5 shrink-0">
+      {/* Single docked top bar */}
+      <header
+        data-testid="single-view-top-bar"
+        className="h-12 px-4 flex-none flex items-center justify-between gap-3 border-b select-none"
+        style={{ background: 'var(--oc-bg)', borderColor: 'var(--oc-border)' }}
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center gap-0.5 shrink-0">
+            <button
+              type="button"
+              aria-label="Previous artboard"
+              disabled={currentIndex <= 0}
+              onClick={() => onSelectArtboard(artboards[currentIndex - 1]!.id)}
+              className="w-7 h-7 rounded-md flex items-center justify-center disabled:opacity-35 cursor-pointer hover:bg-white/10"
+              style={{ color: 'var(--oc-text-muted)' }}
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <span
+              className="text-[11px] font-mono tabular-nums px-1"
+              style={{ color: 'var(--oc-text-muted)' }}
+            >
+              {currentIndex + 1} / {artboards.length}
+            </span>
+            <button
+              type="button"
+              aria-label="Next artboard"
+              disabled={currentIndex >= artboards.length - 1}
+              onClick={() => onSelectArtboard(artboards[currentIndex + 1]!.id)}
+              className="w-7 h-7 rounded-md flex items-center justify-center disabled:opacity-35 cursor-pointer hover:bg-white/10"
+              style={{ color: 'var(--oc-text-muted)' }}
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+          <span className="w-px h-4 shrink-0" style={{ background: 'var(--oc-border)' }} />
+          <h2 className="text-[13px] font-medium truncate">{artboard.title}</h2>
+          {badge && (
+            <span
+              className="text-[11px] font-mono shrink-0 truncate hidden xl:inline"
+              style={{ color: 'var(--oc-text-muted)' }}
+            >
+              {badge}
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0 overflow-x-auto">
+          <div
+            className="flex items-center rounded-lg p-0.5 border"
+            style={{ borderColor: 'var(--oc-border)', background: 'var(--oc-surface)' }}
+          >
+            <button
+              type="button"
+              data-testid="single-view-mode-single"
+              onClick={() => setViewMode('single')}
+              className="h-7 px-2.5 text-xs rounded-md cursor-pointer whitespace-nowrap"
+              style={
+                viewMode === 'single'
+                  ? { background: 'var(--oc-brand)', color: '#ffffff', fontWeight: 500 }
+                  : { color: 'var(--oc-text-muted)' }
+              }
+            >
+              Single
+            </button>
+            <button
+              type="button"
+              data-testid="single-view-mode-three-up"
+              onClick={() => setViewMode('three-up')}
+              className="h-7 px-2.5 text-xs rounded-md cursor-pointer whitespace-nowrap"
+              style={
+                viewMode === 'three-up'
+                  ? { background: 'var(--oc-brand)', color: '#ffffff', fontWeight: 500 }
+                  : { color: 'var(--oc-text-muted)' }
+              }
+            >
+              3-Up
+            </button>
+          </div>
+
+          {viewMode === 'single' && (
+            <div
+              className="flex items-center rounded-lg p-0.5 border"
+              style={{ borderColor: 'var(--oc-border)', background: 'var(--oc-surface)' }}
+            >
+              {PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  aria-label={`${preset.label} viewport for ${artboard.title}`}
+                  onClick={() => onChangeViewport(artboard.id, preset.id)}
+                  className="h-7 px-2.5 text-xs rounded-md cursor-pointer whitespace-nowrap"
+                  style={
+                    artboard.viewportPreset === preset.id
+                      ? { background: 'var(--oc-brand)', color: '#ffffff', fontWeight: 500 }
+                      : { color: 'var(--oc-text-muted)' }
+                  }
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div
+            className="flex items-center rounded-lg p-0.5 border font-mono text-[11px]"
+            style={{ borderColor: 'var(--oc-border)', background: 'var(--oc-surface)' }}
+          >
+            <button
+              type="button"
+              onClick={() => setZoomMode('fit')}
+              className="h-7 px-2.5 rounded-md cursor-pointer whitespace-nowrap"
+              style={
+                zoomMode === 'fit'
+                  ? { background: 'var(--oc-text)', color: 'var(--oc-bg)', fontWeight: 600 }
+                  : { color: 'var(--oc-text-muted)' }
+              }
+            >
+              Fit
+            </button>
+            <button
+              type="button"
+              onClick={() => setZoomMode('100')}
+              className="h-7 px-2.5 rounded-md cursor-pointer whitespace-nowrap"
+              style={
+                zoomMode === '100'
+                  ? { background: 'var(--oc-text)', color: 'var(--oc-bg)', fontWeight: 600 }
+                  : { color: 'var(--oc-text-muted)' }
+              }
+            >
+              100%
+            </button>
+          </div>
+
+          {onExportPng && (
+            <button
+              type="button"
+              aria-label={`Download ${artboard.title} PNG`}
+              onClick={() => onExportPng(artboard)}
+              className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs cursor-pointer hover:bg-white/10 whitespace-nowrap"
+              style={{ borderColor: 'var(--oc-border)', color: 'var(--oc-text)' }}
+            >
+              <ImageIcon className="w-3.5 h-3.5" />
+              <span>PNG</span>
+            </button>
+          )}
+
+          <a
+            href={`/api/artboards/${encodeURIComponent(artboard.id)}/export.html`}
+            download
+            aria-label={`Download ${artboard.title} HTML`}
+            className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs cursor-pointer hover:bg-white/10 whitespace-nowrap"
+            style={{ borderColor: 'var(--oc-border)', color: 'var(--oc-text)' }}
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Export HTML</span>
+          </a>
+
+          <span className="w-px h-4 shrink-0" style={{ background: 'var(--oc-border)' }} />
+
           <button
             type="button"
-            aria-label="Previous artboard"
-            disabled={currentIndex <= 0}
-            onClick={() => onSelectArtboard(artboards[currentIndex - 1]!.id)}
-            className="w-7 h-7 rounded-lg flex items-center justify-center disabled:opacity-35 cursor-pointer hover:bg-white/10"
-            style={{ color: 'var(--oc-text-muted)' }}
+            aria-label="Close Single View"
+            onClick={onClose}
+            className="h-8 px-2.5 rounded-lg border inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer hover:bg-white/10 whitespace-nowrap"
+            style={{ borderColor: 'var(--oc-border)', color: 'var(--oc-text)' }}
           >
-            <ChevronLeft className="w-4 h-4" />
-          </button>
-          <span
-            className="text-[11px] font-mono tabular-nums px-1"
-            style={{ color: 'var(--oc-text-muted)' }}
-          >
-            {currentIndex + 1} / {artboards.length}
-          </span>
-          <button
-            type="button"
-            aria-label="Next artboard"
-            disabled={currentIndex >= artboards.length - 1}
-            onClick={() => onSelectArtboard(artboards[currentIndex + 1]!.id)}
-            className="w-7 h-7 rounded-lg flex items-center justify-center disabled:opacity-35 cursor-pointer hover:bg-white/10"
-            style={{ color: 'var(--oc-text-muted)' }}
-          >
-            <ChevronRight className="w-4 h-4" />
+            <X className="w-3.5 h-3.5" />
+            <span>Close</span>
           </button>
         </div>
-        <span className="w-px h-4 shrink-0" style={{ background: 'var(--oc-border)' }} />
-        <h2 className="text-[13px] font-medium truncate">{artboard.title}</h2>
-        {badge && (
-          <span
-            className="text-[11px] font-mono shrink-0 truncate hidden sm:inline"
-            style={{ color: 'var(--oc-text-muted)' }}
-          >
-            {badge}
-          </span>
-        )}
-      </div>
+      </header>
 
-      {/* Floating top-right Close pill */}
-      <button
-        type="button"
-        aria-label="Close Single View"
-        onClick={onClose}
-        className="oc-glass-pill fixed top-4 right-4 z-10 h-10 px-3.5 rounded-xl inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer hover:bg-white/10 select-none"
-        style={{ color: 'var(--oc-text)' }}
-      >
-        <X className="w-3.5 h-3.5" />
-        <span>Close</span>
-      </button>
-
-      {/* Full-bleed stage */}
-      <div
-        ref={stageRef}
-        className={`flex-1 overflow-auto flex pt-16 pb-24 px-8 ${
-          viewMode === 'three-up'
-            ? 'items-start justify-start lg:justify-center'
-            : 'items-center justify-center'
-        }`}
-      >
+      {/* Overflow-safe stage */}
+      <div ref={stageRef} className="flex-1 overflow-auto flex p-6">
         {viewMode === 'single' ? (
           <div
+            className="m-auto shrink-0"
             style={{
               width: `${Math.round(artboard.width * scale)}px`,
               height: `${Math.round(artboard.height * scale)}px`,
@@ -202,7 +315,10 @@ export function SingleViewModal({
             />
           </div>
         ) : (
-          <div data-testid="single-view-three-up" className="flex items-start gap-6 min-w-max">
+          <div
+            data-testid="single-view-three-up"
+            className="m-auto flex items-start gap-6 min-w-max shrink-0"
+          >
             {PRESETS.map((preset) => {
               const presetWidth = VIEWPORT_WIDTHS[preset.id];
               return (
@@ -246,119 +362,6 @@ export function SingleViewModal({
             })}
           </div>
         )}
-      </div>
-
-      {/* Floating bottom-center control dock */}
-      <div className="oc-glass-panel fixed bottom-5 left-1/2 -translate-x-1/2 z-10 rounded-xl p-1.5 flex items-center gap-2 select-none">
-        <div
-          className="flex items-center rounded-lg p-0.5 border"
-          style={{ borderColor: 'var(--oc-border)', background: 'var(--oc-surface)' }}
-        >
-          <button
-            type="button"
-            data-testid="single-view-mode-single"
-            onClick={() => setViewMode('single')}
-            className="h-7 px-2.5 text-xs rounded-md cursor-pointer whitespace-nowrap"
-            style={
-              viewMode === 'single'
-                ? { background: 'var(--oc-brand)', color: '#ffffff', fontWeight: 500 }
-                : { color: 'var(--oc-text-muted)' }
-            }
-          >
-            Single
-          </button>
-          <button
-            type="button"
-            data-testid="single-view-mode-three-up"
-            onClick={() => setViewMode('three-up')}
-            className="h-7 px-2.5 text-xs rounded-md cursor-pointer whitespace-nowrap"
-            style={
-              viewMode === 'three-up'
-                ? { background: 'var(--oc-brand)', color: '#ffffff', fontWeight: 500 }
-                : { color: 'var(--oc-text-muted)' }
-            }
-          >
-            3-Up
-          </button>
-        </div>
-
-        {viewMode === 'single' && (
-          <div
-            className="flex items-center rounded-lg p-0.5 border"
-            style={{ borderColor: 'var(--oc-border)', background: 'var(--oc-surface)' }}
-          >
-            {PRESETS.map((preset) => (
-              <button
-                key={preset.id}
-                type="button"
-                aria-label={`${preset.label} viewport for ${artboard.title}`}
-                onClick={() => onChangeViewport(artboard.id, preset.id)}
-                className="h-7 px-2.5 text-xs rounded-md cursor-pointer whitespace-nowrap"
-                style={
-                  artboard.viewportPreset === preset.id
-                    ? { background: 'var(--oc-brand)', color: '#ffffff', fontWeight: 500 }
-                    : { color: 'var(--oc-text-muted)' }
-                }
-              >
-                {preset.label}
-              </button>
-            ))}
-          </div>
-        )}
-
-        <div
-          className="flex items-center rounded-lg p-0.5 border font-mono text-[11px]"
-          style={{ borderColor: 'var(--oc-border)', background: 'var(--oc-surface)' }}
-        >
-          <button
-            type="button"
-            onClick={() => setZoomMode('fit')}
-            className="h-7 px-2.5 rounded-md cursor-pointer whitespace-nowrap"
-            style={
-              zoomMode === 'fit'
-                ? { background: 'var(--oc-text)', color: 'var(--oc-bg)', fontWeight: 600 }
-                : { color: 'var(--oc-text-muted)' }
-            }
-          >
-            Fit
-          </button>
-          <button
-            type="button"
-            onClick={() => setZoomMode('100')}
-            className="h-7 px-2.5 rounded-md cursor-pointer whitespace-nowrap"
-            style={
-              zoomMode === '100'
-                ? { background: 'var(--oc-text)', color: 'var(--oc-bg)', fontWeight: 600 }
-                : { color: 'var(--oc-text-muted)' }
-            }
-          >
-            100%
-          </button>
-        </div>
-
-        {onExportPng && (
-          <button
-            type="button"
-            aria-label={`Download ${artboard.title} PNG`}
-            onClick={() => onExportPng(artboard)}
-            className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs cursor-pointer hover:bg-white/10 whitespace-nowrap"
-            style={{ borderColor: 'var(--oc-border)', color: 'var(--oc-text)' }}
-          >
-            <ImageIcon className="w-3.5 h-3.5" />
-            <span>PNG</span>
-          </button>
-        )}
-
-        <a
-          href={`/api/artboards/${encodeURIComponent(artboard.id)}/export.html`}
-          download
-          aria-label={`Download ${artboard.title} HTML`}
-          className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs cursor-pointer hover:bg-white/10 whitespace-nowrap"
-          style={{ borderColor: 'var(--oc-border)', color: 'var(--oc-text)' }}
-        >
-          <Download className="w-3.5 h-3.5" />
-          <span>Export HTML</span>
-        </a>
       </div>
     </div>
   );

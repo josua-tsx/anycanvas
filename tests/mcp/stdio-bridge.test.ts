@@ -92,6 +92,7 @@ describe('Thin stdio MCP bridge (FR-14)', () => {
       expect(instructions).toContain('tweakControls');
       expect(instructions).toContain(':root[data-');
       expect(instructions).toContain('artboardTweakStates');
+      expect(instructions?.toLowerCase()).toContain('mini-dot');
 
       const tools = await client.listTools();
       expect(tools.tools.map((t) => t.name)).toContain('export_handoff');

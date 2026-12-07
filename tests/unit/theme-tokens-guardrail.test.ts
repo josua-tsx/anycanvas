@@ -2,10 +2,12 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
+import { contrastRatioHex } from '../../src/shared/artboard-audit.js';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
 const APP_FILE = join(REPO_ROOT, 'src', 'client', 'App.tsx');
 const COMPONENTS_DIR = join(REPO_ROOT, 'src', 'client', 'components');
+const STYLES_FILE = join(REPO_ROOT, 'src', 'client', 'styles.css');
 
 const HEX_COLOR_RE = /#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\b/g;
 const ALLOWED_HEX_COLORS = new Set(['#fff', '#ffffff']);
@@ -157,5 +159,44 @@ describe('theme-token guardrail', () => {
     if (violations.length > 0) {
       throw new Error(formatViolationError(violations));
     }
+  });
+
+  it('enforces WCAG AA >= 4.5:1 contrast on semantic text tokens across dark and light themes', () => {
+    const css = readFileSync(STYLES_FILE, 'utf8');
+    const parseThemeBlock = (headerRe: RegExp) => {
+      const match = headerRe.exec(css);
+      expect(match?.[1]).toBeTruthy();
+      const vars: Record<string, string> = {};
+      for (const m of match![1]!.matchAll(/(--oc-[a-z0-9-]+)\s*:\s*(#[0-9a-fA-F]{3,6})\s*;/g)) {
+        vars[m[1]!] = m[2]!;
+      }
+      return vars;
+    };
+
+    const darkVars = parseThemeBlock(/:root,\s*\n:root\[data-theme="dark"\]\s*\{([^}]*)\}/);
+    const lightVars = parseThemeBlock(/:root\[data-theme="light"\]\s*\{([^}]*)\}/);
+
+    const fgTokens = ['--oc-text', '--oc-text-muted', '--oc-text-subtle'] as const;
+    const bgTokens = ['--oc-bg', '--oc-surface', '--oc-surface-2'] as const;
+
+    for (const [themeName, vars] of [
+      ['dark', darkVars],
+      ['light', lightVars],
+    ] as const) {
+      for (const fg of fgTokens) {
+        for (const bg of bgTokens) {
+          const ratio = contrastRatioHex(vars[fg]!, vars[bg]!);
+          expect(ratio, `${themeName} ${fg} (${vars[fg]}) on ${bg} (${vars[bg]})`).not.toBeNull();
+          expect(
+            ratio!,
+            `${themeName} ${fg} (${vars[fg]}) on ${bg} (${vars[bg]}) = ${ratio?.toFixed(2)}`,
+          ).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    }
+
+    // Negative fixtures: previous low-contrast subtle tokens must be rejected
+    expect(contrastRatioHex('#5b5b65', '#222228')!).toBeLessThan(4.5);
+    expect(contrastRatioHex('#a1a1aa', '#ececf0')!).toBeLessThan(4.5);
   });
 });

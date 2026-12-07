@@ -168,3 +168,63 @@ export function resolvePrototypeStartArtboardId(input: {
 
   return artboards[0]?.id ?? null;
 }
+
+/**
+ * Computes a smooth cubic Bezier SVG path for live rubber-band flow wiring.
+ */
+export function computeRubberBandPath(
+  startX: number,
+  startY: number,
+  endX: number,
+  endY: number,
+): string {
+  const dx = endX - startX;
+  const dy = endY - startY;
+  const dist = Math.hypot(dx, dy);
+  const handle = Math.max(36, Math.min(160, dist * 0.42));
+
+  let cp1x = startX;
+  let cp1y = startY;
+  let cp2x = endX;
+  let cp2y = endY;
+
+  if (Math.abs(dx) >= Math.abs(dy)) {
+    const sign = dx >= 0 ? 1 : -1;
+    cp1x = startX + handle * sign;
+    cp2x = endX - handle * sign;
+  } else {
+    const sign = dy >= 0 ? 1 : -1;
+    cp1y = startY + handle * sign;
+    cp2y = endY - handle * sign;
+  }
+
+  return `M ${startX.toFixed(1)} ${startY.toFixed(1)} C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${endX.toFixed(1)} ${endY.toFixed(1)}`;
+}
+
+export interface GroupedSourceFlows {
+  sourceArtboard: Artboard;
+  flows: Flow[];
+}
+
+/**
+ * Groups board flows by their source artboard in artboard display order for FlowsPanel.
+ */
+export function groupFlowsBySource(artboards: Artboard[], flows: Flow[]): GroupedSourceFlows[] {
+  const flowsBySource = new Map<string, Flow[]>();
+  for (const flow of flows) {
+    const list = flowsBySource.get(flow.fromArtboardId);
+    if (list) {
+      list.push(flow);
+    } else {
+      flowsBySource.set(flow.fromArtboardId, [flow]);
+    }
+  }
+  const groups: GroupedSourceFlows[] = [];
+  for (const artboard of artboards) {
+    const items = flowsBySource.get(artboard.id);
+    if (items && items.length > 0) {
+      groups.push({ sourceArtboard: artboard, flows: items });
+    }
+  }
+  return groups;
+}

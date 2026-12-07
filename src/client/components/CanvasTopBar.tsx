@@ -206,17 +206,24 @@ export function CanvasTopBar({
               color: 'var(--oc-text)',
             }}
           >
-            {/* Flat architectural Open Canvas frame glyph (zero glow) */}
-            <span
-              className="w-3.5 h-3.5 rounded-[3px] inline-flex items-center justify-center shrink-0"
-              style={{ border: '1.5px solid var(--oc-border-strong)' }}
+            {/* Monochrome Open Frame (C-Aperture) glyph (zero orange dot) */}
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 14 14"
+              fill="none"
               aria-hidden="true"
+              className="shrink-0"
+              style={{ color: 'var(--oc-text)' }}
             >
-              <span
-                className="w-1.5 h-1.5 rounded-[1px]"
-                style={{ background: 'var(--oc-brand)' }}
+              <path
+                d="M11 4.25V3a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1V9.75"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
               />
-            </span>
+            </svg>
             <h2
               data-testid="active-board-title"
               className="text-[12.5px] font-medium truncate tracking-[-0.01em]"

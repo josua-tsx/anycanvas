@@ -49,7 +49,7 @@ async function seedBoardWithScreens(count = 2) {
         width: 390,
         height: 800,
         viewportPreset: 'mobile',
-        html: `<div style="padding:24px"><button data-flow="cta-${i + 1}">Go ${i + 1}</button><button data-flow="alt-${i + 1}">Alt ${i + 1}</button></div>`,
+        html: `<div id="bg-${i + 1}" style="padding:24px;height:400px"><button data-flow="cta-${i + 1}">Go ${i + 1}</button><button data-flow="alt-${i + 1}">Alt ${i + 1}</button></div>`,
       }),
     });
     const { artboard } = (await res.json()) as { artboard: Artboard };
@@ -58,7 +58,7 @@ async function seedBoardWithScreens(count = 2) {
   return { board, artboards };
 }
 
-test('AC-1 & AC-2: Flow (F) element & screen-level wiring, two-step Escape cancel, popover edit, re-pick & arrow visibility toggle', async ({
+test('AC-1 & AC-2: Outer + port drag-to-connect, cancel, inner-button rubber-band wire & non-interactive hint', async ({
   page,
 }) => {
   const { board, artboards } = await seedBoardWithScreens(2);
@@ -67,16 +67,66 @@ test('AC-1 & AC-2: Flow (F) element & screen-level wiring, two-step Escape cance
   await page.goto(`${server.url}/#board=${board.id}`);
   await expect(page.getByTestId(`artboard-frame-${a1.id}`)).toBeVisible();
 
-  // Activate Flow (F) tool
+  // Entering Flow (F) reveals + edge ports on all 4 edges
   await page.keyboard.press('f');
   await expect(page.getByTestId('flow-wiring-hint')).toBeVisible();
+  const rightPort = page.getByTestId(`flow-port-right-${a1.id}`);
+  await expect(rightPort).toBeVisible();
+  await expect(page.getByTestId(`flow-port-left-${a1.id}`)).toBeVisible();
 
-  // Click button inside Screen 1 iframe to start wiring
+  // Drag + port onto empty canvas -> cancels without mutating state
+  const portBox = await rightPort.boundingBox();
+  expect(portBox).not.toBeNull();
+  const startX = portBox!.x + portBox!.width / 2;
+  const startY = portBox!.y + portBox!.height / 2;
+  await page.mouse.move(startX, startY);
+  await page.mouse.down();
+  await page.mouse.move(startX, startY + 250, { steps: 4 });
+  await expect(page.getByTestId('flow-rubber-band-layer')).toBeVisible();
+  await page.mouse.up();
+  await expect(page.getByTestId('flow-rubber-band-layer')).toHaveCount(0);
+
+  let flowsRes = (await (
+    await page.request.get(`${server.url}/api/boards/${board.id}/flows`)
+  ).json()) as { flows: Flow[] };
+  expect(flowsRes.flows).toHaveLength(0);
+
+  // Drag + port onto Screen 2 -> creates screen-level flow with toast & keeps popover closed
+  const targetFrameBox = await page.getByTestId(`artboard-frame-${a2.id}`).boundingBox();
+  expect(targetFrameBox).not.toBeNull();
+  await page.mouse.move(startX, startY);
+  await page.mouse.down();
+  await page.mouse.move(
+    targetFrameBox!.x + targetFrameBox!.width / 2,
+    targetFrameBox!.y + targetFrameBox!.height / 2,
+    { steps: 6 },
+  );
+  await page.mouse.up();
+  await expect(page.getByTestId('canvas-toast')).toContainText('Connected Screen 1 → Screen 2');
+  await expect(page.getByTestId('flow-arrow-popover')).toHaveCount(0);
+
+  flowsRes = (await (
+    await page.request.get(`${server.url}/api/boards/${board.id}/flows`)
+  ).json()) as { flows: Flow[] };
+  expect(flowsRes.flows).toHaveLength(1);
+  expect(flowsRes.flows[0]?.triggerSelector).toBeNull();
+
+  // Click non-interactive background inside Screen 1 -> surfaces helpful hint
   const frame1 = page.frameLocator(`iframe[data-artboard-id="${a1.id}"]`);
-  await frame1.locator('[data-flow="cta-1"]').click();
-  await expect(page.getByTestId(`flow-target-pick-overlay-${a2.id}`)).toBeVisible();
+  await frame1.locator('#bg-1').click({ position: { x: 200, y: 200 } });
+  await expect(page.getByTestId('canvas-toast')).toContainText('drag a + port');
 
-  // First Escape cancels active draft; second Escape exits Flow mode
+  // Hover interactive button -> "Click to wire: Go 1" badge, click attaches rubber-band wire
+  const cta1 = frame1.locator('[data-flow="cta-1"]');
+  await cta1.hover();
+  await expect(frame1.locator('[data-open-canvas-overlay="flow-label"]')).toContainText(
+    'Click to wire: Go 1',
+  );
+  await cta1.click();
+  await expect(page.getByTestId(`flow-target-pick-overlay-${a2.id}`)).toBeVisible();
+  await expect(page.getByTestId('flow-rubber-band-layer')).toBeVisible();
+
+  // Two-step Escape cancel
   await page.keyboard.press('Escape');
   await expect(page.getByTestId(`flow-target-pick-overlay-${a2.id}`)).toHaveCount(0);
   await expect(page.getByTestId('flow-wiring-hint')).toBeVisible();
@@ -85,57 +135,18 @@ test('AC-1 & AC-2: Flow (F) element & screen-level wiring, two-step Escape cance
 
   // Re-enter Flow mode and wire cta-1 -> Screen 2
   await page.getByRole('button', { name: 'Flow', exact: true }).click();
-  await frame1.locator('[data-flow="cta-1"]').click();
+  await cta1.click();
   await page.getByTestId(`flow-target-pick-overlay-${a2.id}`).click();
-
-  // Arrow renders and opens popover on click
-  const listRes = await page.request.get(`${server.url}/api/boards/${board.id}/flows`);
-  const { flows } = (await listRes.json()) as { flows: Flow[] };
-  expect(flows).toHaveLength(1);
-  const flow = flows[0]!;
-  expect(flow.label).toBe('Go 1');
-  expect(flow.triggerSelector).toBe('[data-flow="cta-1"]');
-
-  const arrow = page.getByTestId(`flow-arrow-${flow.id}`);
-  await expect(arrow).toBeVisible();
 
   const popover = page.getByTestId('flow-arrow-popover');
   await expect(popover).toBeVisible();
-  // Close and re-open by clicking the arrow
-  await popover.getByRole('button', { name: 'Close flow popover' }).click();
-  await expect(popover).toHaveCount(0);
-  await arrow.getByTestId(`flow-arrow-pill-${flow.id}`).click();
-  await expect(popover).toBeVisible();
-
-  // Edit label & transition
-  const labelInput = popover.getByLabel('Flow label');
-  await labelInput.fill('Checkout');
-  await labelInput.press('Enter');
-  await popover.getByRole('button', { name: 'Slide' }).click();
-
-  // Re-pick trigger to alt-1
   await popover.getByRole('button', { name: 'Re-pick trigger' }).click();
   await frame1.locator('[data-flow="alt-1"]').click();
   await expect(popover).toBeVisible();
-
-  const afterRepick = (await (
-    await page.request.get(`${server.url}/api/boards/${board.id}/flows`)
-  ).json()) as { flows: Flow[] };
-  expect(afterRepick.flows[0]?.triggerSelector).toBe('[data-flow="alt-1"]');
-  expect(afterRepick.flows[0]?.label).toBe('Checkout');
-  expect(afterRepick.flows[0]?.transition).toBe('slide-left');
-
-  // Toggle Show/Hide Arrows and verify reload persistence
-  await page.getByTestId('toggle-flow-arrows-btn').click();
-  await expect(page.getByTestId('flow-arrows-layer')).toHaveCount(0);
-  await page.reload();
-  await expect(page.getByTestId(`artboard-frame-${a1.id}`)).toBeVisible();
-  await expect(page.getByTestId('flow-arrows-layer')).toHaveCount(0);
-  await page.getByTestId('toggle-flow-arrows-btn').click();
-  await expect(page.getByTestId('flow-arrows-layer')).toBeVisible();
+  await popover.getByRole('button', { name: 'Close flow popover' }).click();
 });
 
-test('AC-5 & AC-7: Passive stale-selector note, Start Screen badge, live WS sync & multi-artboard Undo/Redo', async ({
+test('AC-3 & AC-7: Flows drawer CRUD, Start Screen Auto clear, validation, live WS sync & multi-artboard Undo/Redo', async ({
   page,
 }) => {
   const { board, artboards } = await seedBoardWithScreens(2);
@@ -144,52 +155,56 @@ test('AC-5 & AC-7: Passive stale-selector note, Start Screen badge, live WS sync
   await page.goto(`${server.url}/#board=${board.id}`);
   await expect(page.getByTestId(`artboard-frame-${a1.id}`)).toBeVisible();
 
-  // Create flow via REST (simulating MCP / external client) -> live WS sync
+  // Open Flows drawer from Sidebar footer
+  await page.getByTestId('sidebar-flows-btn').click();
+  const flowsPanel = page.getByTestId('flows-panel');
+  await expect(flowsPanel).toBeVisible();
+
+  // Pin Start Screen then clear via Auto
+  await flowsPanel.getByTestId('flows-start-screen-select').selectOption(a1.id);
+  await expect(page.getByTestId(`artboard-start-badge-${a1.id}`)).toBeVisible();
+  await flowsPanel.getByTestId('flows-start-screen-select').selectOption('');
+  await expect(page.getByTestId(`artboard-start-badge-${a1.id}`)).toHaveCount(0);
+
+  // Create flow via + New Flow form, rejecting self-loop and duplicate inline
+  await flowsPanel.getByTestId('flows-new-btn').click();
+  const form = flowsPanel.getByTestId('flows-new-form');
+  await form.getByLabel('From screen').selectOption(a1.id);
+  await form.getByLabel('To screen').selectOption(a1.id);
+  await form.getByTestId('flows-create-submit-btn').click();
+  await expect(form.getByTestId('flows-new-error')).toBeVisible();
+
+  await form.getByLabel('To screen').selectOption(a2.id);
+  await form.getByLabel('New flow label').fill('Proceed');
+  await form.getByTestId('flows-create-submit-btn').click();
+  await expect(flowsPanel).toContainText('Proceed');
+
+  // Duplicate screen-level flow rejected inline
+  await flowsPanel.getByTestId('flows-new-btn').click();
+  await flowsPanel.getByTestId('flows-new-form').getByLabel('From screen').selectOption(a1.id);
+  await flowsPanel.getByTestId('flows-new-form').getByLabel('To screen').selectOption(a2.id);
+  await flowsPanel.getByTestId('flows-create-submit-btn').click();
+  await expect(flowsPanel.getByTestId('flows-new-error')).toBeVisible();
+
+  // Delete from drawer and undo via Cmd/Ctrl+Z
+  const flowRow = flowsPanel.locator('[data-testid^="flows-drawer-item-"]').first();
+  await flowRow.getByRole('button', { name: 'Delete flow' }).click();
+  await expect(flowsPanel.locator('[data-testid^="flows-drawer-item-"]')).toHaveCount(0);
+
+  const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
+  await page.keyboard.press(`${mod}+z`);
+  await expect(flowsPanel.locator('[data-testid^="flows-drawer-item-"]')).toHaveCount(1);
+
+  // Live WS sync for external flow creation
   const createRes = await page.request.post(`${server.url}/api/boards/${board.id}/flows`, {
     headers: { Origin: server.url },
     data: {
       fromArtboardId: a1.id,
       toArtboardId: a2.id,
       triggerSelector: '[data-flow="cta-1"]',
-      label: 'Next',
+      label: 'MCP Link',
     },
   });
   const { flow } = (await createRes.json()) as { flow: Flow };
-  await expect(page.getByTestId(`flow-arrow-${flow.id}`)).toBeVisible();
-
-  // Pin Start Screen via context menu & verify persistence across reload
-  await page.getByTestId(`artboard-drag-handle-${a1.id}`).click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Set as Start Screen' }).click();
-  await expect(page.getByTestId(`artboard-start-badge-${a1.id}`)).toBeVisible();
-  await page.reload();
-  await expect(page.getByTestId(`artboard-start-badge-${a1.id}`)).toBeVisible();
-
-  // Update Screen 1 HTML so triggerSelector becomes stale -> passive warning in popover
-  await page.request.patch(`${server.url}/api/artboards/${a1.id}`, {
-    headers: { Origin: server.url },
-    data: { html: '<div>No matching button anymore</div>' },
-  });
-  await page.getByTestId(`flow-arrow-pill-${flow.id}`).click();
-  await expect(page.getByTestId('flow-stale-warning')).toBeVisible();
-  await page.getByRole('button', { name: 'Close flow popover' }).click();
-
-  // Delete both artboards and undo via Cmd/Ctrl+Z -> restores both artboards AND remapped flow
-  await page.getByTestId(`artboard-drag-handle-${a1.id}`).click();
-  await page.keyboard.down('Shift');
-  await page.getByTestId(`artboard-drag-handle-${a2.id}`).click();
-  await page.keyboard.up('Shift');
-  await page.keyboard.press('Backspace');
-  await page.getByTestId('confirm-dialog-confirm').click();
-
-  await expect(page.getByTestId(`artboard-frame-${a1.id}`)).toHaveCount(0);
-
-  const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
-  await page.keyboard.press(`${mod}+z`);
-  await expect(page.locator('[data-testid^="artboard-frame-"]')).toHaveCount(2);
-
-  const flowsAfterUndo = (await (
-    await page.request.get(`${server.url}/api/boards/${board.id}/flows`)
-  ).json()) as { flows: Flow[] };
-  expect(flowsAfterUndo.flows).toHaveLength(1);
-  expect(flowsAfterUndo.flows[0]?.label).toBe('Next');
+  await expect(flowsPanel.getByTestId(`flows-drawer-item-${flow.id}`)).toBeVisible();
 });

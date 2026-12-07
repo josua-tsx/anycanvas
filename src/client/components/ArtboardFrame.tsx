@@ -1,4 +1,4 @@
-import { AlertTriangle, Lock, RotateCcw, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, Lock, Plus, RotateCcw, ShieldAlert } from 'lucide-react';
 import { type MouseEvent, memo, type PointerEvent, useMemo, useState } from 'react';
 import { renderArtboardDocument } from '../../shared/html-runtime.js';
 import type { Artboard, ArtboardAuditReport, BoardFont, Comment } from '../../shared/types.js';
@@ -12,11 +12,19 @@ import type { PendingCommentPick } from './CommentsPanel.js';
 export type FlowWiringState =
   | { kind: 'idle' }
   | {
+      kind: 'dragging-port';
+      fromArtboardId: string;
+      startX: number;
+      startY: number;
+    }
+  | {
       kind: 'picking-target';
       fromArtboardId: string;
       triggerSelector: string | null;
       triggerSnippet: string | null;
       suggestedLabel: string;
+      anchorX: number;
+      anchorY: number;
     }
   | {
       kind: 'repicking-trigger';
@@ -66,6 +74,11 @@ export interface ArtboardFrameProps {
   onSelectPin?: (comment: Comment) => void;
   onFlowHeaderClick?: (artboard: Artboard) => void;
   onFlowTargetPick?: (toArtboardId: string) => void;
+  onFlowPortPointerDown?: (
+    artboard: Artboard,
+    edge: 'top' | 'right' | 'bottom' | 'left',
+    event: PointerEvent<HTMLButtonElement>,
+  ) => void;
 }
 
 export const ArtboardFrame = memo(function ArtboardFrame({
@@ -106,6 +119,7 @@ export const ArtboardFrame = memo(function ArtboardFrame({
   onSelectPin,
   onFlowHeaderClick,
   onFlowTargetPick,
+  onFlowPortPointerDown,
 }: ArtboardFrameProps) {
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(artboard.title);
@@ -132,6 +146,11 @@ export const ArtboardFrame = memo(function ArtboardFrame({
   const cornerSize = Math.max(7, Math.round(8 * invScale));
   const titleFontSize = zoom < 0.7 ? Math.round(12 * Math.min(2.6, 0.7 / Math.max(zoom, 0.1))) : 12;
   const isFlowPickingTarget = toolMode === 'flow' && flowWiringState.kind === 'picking-target';
+  const isFlowDraggingPort = toolMode === 'flow' && flowWiringState.kind === 'dragging-port';
+  const showFlowPorts =
+    toolMode === 'flow' &&
+    (flowWiringState.kind === 'idle' ||
+      (flowWiringState.kind === 'dragging-port' && flowWiringState.fromArtboardId === artboard.id));
   const isFlowRePickingOther =
     toolMode === 'flow' &&
     flowWiringState.kind === 'repicking-trigger' &&
@@ -139,6 +158,7 @@ export const ArtboardFrame = memo(function ArtboardFrame({
   const useShield =
     isInteracting ||
     isFlowPickingTarget ||
+    isFlowDraggingPort ||
     isFlowRePickingOther ||
     toolMode === 'select' ||
     toolMode === 'hand' ||
@@ -408,6 +428,90 @@ export const ArtboardFrame = memo(function ArtboardFrame({
             </span>
           </div>
         )}
+
+        {isFlowDraggingPort && flowWiringState.fromArtboardId !== artboard.id && (
+          <div
+            data-testid={`flow-target-drop-overlay-${artboard.id}`}
+            className="pointer-events-none absolute inset-0 rounded-xl z-20 flex items-center justify-center border-2 transition-colors"
+            style={{
+              background: 'var(--oc-accent-soft)',
+              borderColor: 'var(--oc-accent)',
+            }}
+          >
+            <span
+              className="px-2.5 py-1 rounded-full text-[11px] font-semibold shadow-md"
+              style={{
+                background: 'var(--oc-surface)',
+                color: 'var(--oc-text)',
+                border: '1px solid var(--oc-border-strong)',
+              }}
+            >
+              Drop to connect to {artboard.title}
+            </span>
+          </div>
+        )}
+
+        {showFlowPorts &&
+          (
+            [
+              {
+                edge: 'top',
+                style: {
+                  top: 0,
+                  left: '50%',
+                  transform: `translate(-50%, -50%) scale(${invScale})`,
+                },
+              },
+              {
+                edge: 'right',
+                style: {
+                  top: '50%',
+                  right: 0,
+                  transform: `translate(50%, -50%) scale(${invScale})`,
+                },
+              },
+              {
+                edge: 'bottom',
+                style: {
+                  bottom: 0,
+                  left: '50%',
+                  transform: `translate(-50%, 50%) scale(${invScale})`,
+                },
+              },
+              {
+                edge: 'left',
+                style: {
+                  top: '50%',
+                  left: 0,
+                  transform: `translate(-50%, -50%) scale(${invScale})`,
+                },
+              },
+            ] as const
+          ).map(({ edge, style }) => (
+            <button
+              key={edge}
+              type="button"
+              data-testid={`flow-port-${edge}-${artboard.id}`}
+              aria-label={`Wire flow from ${artboard.title} (${edge})`}
+              title="Drag to connect screen, or click to pick target"
+              onPointerDown={(e) => {
+                if (e.button !== 0) {
+                  return;
+                }
+                e.stopPropagation();
+                onFlowPortPointerDown?.(artboard, edge, e);
+              }}
+              className="absolute z-30 w-6 h-6 rounded-full flex items-center justify-center border shadow-md cursor-crosshair transition-transform hover:scale-110"
+              style={{
+                ...style,
+                background: 'var(--oc-surface)',
+                borderColor: 'var(--oc-accent)',
+                color: 'var(--oc-accent)',
+              }}
+            >
+              <Plus className="w-3.5 h-3.5" />
+            </button>
+          ))}
 
         {useShield && !isFlowPickingTarget && (
           <div

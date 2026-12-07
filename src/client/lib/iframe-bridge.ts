@@ -94,6 +94,12 @@ export type IframeBridgeEvent =
       selector: string;
       elementSnippet: string;
       suggestedLabel: string;
+      clientX?: number;
+      clientY?: number;
+    }
+  | {
+      type: 'oc:flow-non-interactive-click';
+      artboardId: string;
     }
   | {
       type: 'oc:flow-escape';
@@ -537,7 +543,7 @@ ${buildFlowBridgeHelpers()}
       var labelPill = ensureFlowLabelEl();
       if (labelPill) {
         var preview = extractSuggestedLabel(hoverTarget) || hoverTarget.tagName.toLowerCase();
-        labelPill.textContent = preview;
+        labelPill.textContent = 'Click to wire: ' + preview;
         labelPill.style.left = Math.max(4, rect.left) + 'px';
         labelPill.style.top = Math.max(4, rect.top - 24) + 'px';
         labelPill.style.display = 'block';

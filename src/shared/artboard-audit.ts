@@ -62,7 +62,7 @@ function relativeLuminance([r, g, b]: [number, number, number]): number {
   return 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
 }
 
-function contrastRatioHex(fgHex: string, bgHex: string): number | null {
+export function contrastRatioHex(fgHex: string, bgHex: string): number | null {
   const fg = parseHexToRgb(fgHex);
   const bg = parseHexToRgb(bgHex);
   if (!fg || !bg) {

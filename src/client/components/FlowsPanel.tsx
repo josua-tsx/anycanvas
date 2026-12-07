@@ -1,0 +1,606 @@
+import {
+  AlertTriangle,
+  ArrowRight,
+  Crosshair,
+  GitBranch,
+  Navigation,
+  Pencil,
+  Plus,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { type FormEvent, useMemo, useState } from 'react';
+import type { Artboard, Board, Flow, FlowTransition, UpdateFlowInput } from '../../shared/types.js';
+import { groupFlowsBySource } from '../lib/flow-geometry.js';
+
+export interface FlowsPanelProps {
+  board: Board;
+  artboards: Artboard[];
+  flows: Flow[];
+  flowSelectorStatusById: Record<string, boolean>;
+  onTogglePrototypeStart: (artboardId: string, nextStart: boolean) => Promise<void>;
+  onCreateFlow: (input: {
+    fromArtboardId: string;
+    toArtboardId: string;
+    label: string;
+    transition: FlowTransition;
+  }) => Promise<Flow | null>;
+  onUpdateFlow: (flowId: string, patch: UpdateFlowInput) => Promise<void>;
+  onDeleteFlow: (flowId: string) => Promise<void>;
+  onJumpToFlow: (flow: Flow) => void;
+  onStartRePick: (flow: Flow) => void;
+  onClose: () => void;
+}
+
+const TRANSITION_LABELS: Record<FlowTransition, string> = {
+  instant: 'Instant',
+  fade: 'Fade',
+  'slide-left': 'Slide',
+};
+
+export function FlowsPanel({
+  board,
+  artboards,
+  flows,
+  flowSelectorStatusById,
+  onTogglePrototypeStart,
+  onCreateFlow,
+  onUpdateFlow,
+  onDeleteFlow,
+  onJumpToFlow,
+  onStartRePick,
+  onClose,
+}: FlowsPanelProps) {
+  const [showNewForm, setShowNewForm] = useState(false);
+  const [fromId, setFromId] = useState<string>(() => artboards[0]?.id ?? '');
+  const [toId, setToId] = useState<string>(() => artboards[1]?.id ?? artboards[0]?.id ?? '');
+  const [newLabel, setNewLabel] = useState('');
+  const [newTransition, setNewTransition] = useState<FlowTransition>('fade');
+  const [creating, setCreating] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const [editingFlowId, setEditingFlowId] = useState<string | null>(null);
+  const [editLabel, setEditLabel] = useState('');
+  const [editToId, setEditToId] = useState('');
+  const [editTransition, setEditTransition] = useState<FlowTransition>('fade');
+
+  const artboardById = useMemo(() => new Map(artboards.map((a) => [a.id, a])), [artboards]);
+  const grouped = useMemo(() => groupFlowsBySource(artboards, flows), [artboards, flows]);
+
+  const handleOpenNewForm = () => {
+    const first = artboards[0]?.id ?? '';
+    const second = artboards[1]?.id ?? first;
+    setFromId(first);
+    setToId(second);
+    setNewLabel('');
+    setNewTransition('fade');
+    setFormError(null);
+    setShowNewForm((v) => !v);
+  };
+
+  const handleCreateSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (creating) {
+      return;
+    }
+    if (!fromId || !toId) {
+      setFormError('Select both source and destination screens.');
+      return;
+    }
+    if (fromId === toId) {
+      setFormError('Source and destination screens must be different.');
+      return;
+    }
+    if (
+      flows.some(
+        (f) => f.fromArtboardId === fromId && f.toArtboardId === toId && f.triggerSelector === null,
+      )
+    ) {
+      setFormError('A screen-level flow between these screens already exists.');
+      return;
+    }
+    const targetTitle = artboardById.get(toId)?.title ?? 'Next';
+    setCreating(true);
+    setFormError(null);
+    try {
+      await onCreateFlow({
+        fromArtboardId: fromId,
+        toArtboardId: toId,
+        label: newLabel.trim() || targetTitle,
+        transition: newTransition,
+      });
+      setShowNewForm(false);
+      setNewLabel('');
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Could not create flow.');
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const beginEdit = (flow: Flow) => {
+    setEditingFlowId(flow.id);
+    setEditLabel(flow.label);
+    setEditToId(flow.toArtboardId);
+    setEditTransition(flow.transition);
+  };
+
+  const saveEdit = async (flow: Flow) => {
+    await onUpdateFlow(flow.id, {
+      label: editLabel.trim(),
+      toArtboardId: editToId,
+      transition: editTransition,
+    });
+    setEditingFlowId(null);
+  };
+
+  return (
+    <aside
+      data-testid="flows-panel"
+      className="w-[316px] shrink-0 h-full flex flex-col px-3.5 pt-2 pb-4 relative z-20"
+      style={{ color: 'var(--oc-text)' }}
+    >
+      <div
+        className="h-9 flex items-center justify-between shrink-0"
+        style={{ borderBottom: '1px solid var(--oc-border)' }}
+      >
+        <div className="flex items-center gap-2">
+          <GitBranch className="w-3.5 h-3.5" style={{ color: 'var(--oc-text-muted)' }} />
+          <h3 className="text-[13px] font-semibold">Flows</h3>
+          <span
+            className="font-mono text-[10.5px] tabular-nums"
+            style={{ color: 'var(--oc-text-muted)' }}
+          >
+            {flows.length}
+          </span>
+        </div>
+        <button
+          type="button"
+          aria-label="Close flows"
+          onClick={onClose}
+          className="w-6 h-6 rounded flex items-center justify-center cursor-pointer hover:bg-white/5"
+          style={{ color: 'var(--oc-text-muted)' }}
+        >
+          <X className="w-3.5 h-3.5" />
+        </button>
+      </div>
+
+      {/* Start Screen selector + New Flow CTA */}
+      <div
+        className="py-3 flex flex-col gap-2.5 shrink-0"
+        style={{ borderBottom: '1px solid var(--oc-border)' }}
+      >
+        <label className="flex flex-col gap-1">
+          <span
+            className="text-[10px] font-semibold uppercase tracking-[0.07em]"
+            style={{ color: 'var(--oc-text-subtle)' }}
+          >
+            Start Screen
+          </span>
+          <select
+            data-testid="flows-start-screen-select"
+            aria-label="Start Screen"
+            value={board.prototypeStartArtboardId ?? ''}
+            onChange={(e) => {
+              const nextId = e.target.value;
+              if (!nextId) {
+                if (board.prototypeStartArtboardId) {
+                  void onTogglePrototypeStart(board.prototypeStartArtboardId, false);
+                }
+              } else {
+                void onTogglePrototypeStart(nextId, true);
+              }
+            }}
+            className="h-8 px-2 rounded-md text-[12px] border focus:outline-none cursor-pointer"
+            style={{
+              background: 'var(--oc-surface)',
+              borderColor: 'var(--oc-border)',
+              color: 'var(--oc-text)',
+            }}
+          >
+            <option value="">Auto (first entry)</option>
+            {artboards.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.title}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <button
+          type="button"
+          data-testid="flows-new-btn"
+          disabled={artboards.length < 2}
+          title={
+            artboards.length < 2
+              ? 'Add at least two screens to create a flow'
+              : 'Create a new flow connection'
+          }
+          onClick={handleOpenNewForm}
+          className="h-8 px-2.5 rounded-md text-[11.5px] font-medium border inline-flex items-center justify-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+          style={{
+            background: showNewForm ? 'var(--oc-surface-2)' : 'var(--oc-surface)',
+            borderColor: 'var(--oc-border-strong)',
+            color: 'var(--oc-text)',
+          }}
+        >
+          <Plus className="w-3.5 h-3.5" />
+          <span>New Flow</span>
+        </button>
+
+        {showNewForm && (
+          <form
+            data-testid="flows-new-form"
+            onSubmit={handleCreateSubmit}
+            className="p-2.5 rounded-lg border flex flex-col gap-2"
+            style={{
+              background: 'var(--oc-surface)',
+              borderColor: 'var(--oc-border-strong)',
+            }}
+          >
+            <label className="flex flex-col gap-1">
+              <span className="text-[10.5px]" style={{ color: 'var(--oc-text-muted)' }}>
+                From
+              </span>
+              <select
+                aria-label="From screen"
+                value={fromId}
+                onChange={(e) => {
+                  setFromId(e.target.value);
+                  setFormError(null);
+                }}
+                className="h-7 px-2 rounded text-[11.5px] border focus:outline-none"
+                style={{
+                  background: 'var(--oc-bg)',
+                  borderColor: 'var(--oc-border)',
+                  color: 'var(--oc-text)',
+                }}
+              >
+                {artboards.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="flex flex-col gap-1">
+              <span className="text-[10.5px]" style={{ color: 'var(--oc-text-muted)' }}>
+                To
+              </span>
+              <select
+                aria-label="To screen"
+                value={toId}
+                onChange={(e) => {
+                  setToId(e.target.value);
+                  setFormError(null);
+                }}
+                className="h-7 px-2 rounded text-[11.5px] border focus:outline-none"
+                style={{
+                  background: 'var(--oc-bg)',
+                  borderColor: 'var(--oc-border)',
+                  color: 'var(--oc-text)',
+                }}
+              >
+                {artboards.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="flex flex-col gap-1">
+              <span className="text-[10.5px]" style={{ color: 'var(--oc-text-muted)' }}>
+                Label
+              </span>
+              <input
+                type="text"
+                aria-label="New flow label"
+                value={newLabel}
+                placeholder="e.g. Continue"
+                onChange={(e) => setNewLabel(e.target.value)}
+                className="h-7 px-2 rounded text-[11.5px] border focus:outline-none"
+                style={{
+                  background: 'var(--oc-bg)',
+                  borderColor: 'var(--oc-border)',
+                  color: 'var(--oc-text)',
+                }}
+              />
+            </label>
+
+            <label className="flex flex-col gap-1">
+              <span className="text-[10.5px]" style={{ color: 'var(--oc-text-muted)' }}>
+                Transition
+              </span>
+              <select
+                aria-label="New flow transition"
+                value={newTransition}
+                onChange={(e) => setNewTransition(e.target.value as FlowTransition)}
+                className="h-7 px-2 rounded text-[11.5px] border focus:outline-none"
+                style={{
+                  background: 'var(--oc-bg)',
+                  borderColor: 'var(--oc-border)',
+                  color: 'var(--oc-text)',
+                }}
+              >
+                <option value="instant">Instant</option>
+                <option value="fade">Fade</option>
+                <option value="slide-left">Slide</option>
+              </select>
+            </label>
+
+            {formError && (
+              <p
+                data-testid="flows-new-error"
+                role="alert"
+                className="text-[11px] rounded px-2 py-1 border"
+                style={{
+                  background: 'var(--oc-danger-bg)',
+                  borderColor: 'var(--oc-danger)',
+                  color: 'var(--oc-danger)',
+                }}
+              >
+                {formError}
+              </p>
+            )}
+
+            <div className="flex items-center justify-end gap-1.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowNewForm(false)}
+                className="h-7 px-2.5 rounded text-[11px] border cursor-pointer"
+                style={{
+                  borderColor: 'var(--oc-border)',
+                  color: 'var(--oc-text-muted)',
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                data-testid="flows-create-submit-btn"
+                disabled={creating}
+                className="h-7 px-2.5 rounded text-[11px] font-medium text-white disabled:opacity-40 cursor-pointer"
+                style={{ background: 'var(--oc-brand)' }}
+              >
+                {creating ? 'Creating...' : 'Create Flow'}
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
+
+      {/* Grouped flows list */}
+      <div className="pt-2.5 flex-1 min-h-0 overflow-y-auto flex flex-col gap-3">
+        {grouped.length === 0 ? (
+          <p
+            className="text-[11.5px] py-2 leading-relaxed"
+            style={{ color: 'var(--oc-text-subtle)' }}
+          >
+            No flows wired yet. Press <span className="font-mono">F</span> to drag a{' '}
+            <span className="font-mono">+</span> port or click a button inside a screen, or click{' '}
+            <span className="font-medium" style={{ color: 'var(--oc-text-muted)' }}>
+              New Flow
+            </span>{' '}
+            above.
+          </p>
+        ) : (
+          grouped.map(({ sourceArtboard, flows: sourceFlows }) => (
+            <div key={sourceArtboard.id} className="flex flex-col gap-1.5">
+              <div className="flex items-center justify-between px-0.5">
+                <span
+                  className="text-[10.5px] font-semibold uppercase tracking-[0.06em] truncate"
+                  style={{ color: 'var(--oc-text-subtle)' }}
+                >
+                  {sourceArtboard.title}
+                </span>
+                <span className="font-mono text-[10px]" style={{ color: 'var(--oc-text-subtle)' }}>
+                  {sourceFlows.length}
+                </span>
+              </div>
+
+              {sourceFlows.map((flow) => {
+                const toArt = artboardById.get(flow.toArtboardId);
+                const isStale =
+                  flow.triggerSelector !== null && flowSelectorStatusById[flow.id] === false;
+                const isEditing = editingFlowId === flow.id;
+                const targetOptions = artboards.filter((a) => a.id !== flow.fromArtboardId);
+
+                return (
+                  <div
+                    key={flow.id}
+                    data-testid={`flows-drawer-item-${flow.id}`}
+                    className="p-2.5 rounded-lg border flex flex-col gap-1.5"
+                    style={{
+                      background: 'var(--oc-surface)',
+                      borderColor: isStale ? 'var(--oc-warning)' : 'var(--oc-border)',
+                    }}
+                  >
+                    {isEditing ? (
+                      <div className="flex flex-col gap-2">
+                        <input
+                          type="text"
+                          aria-label="Edit flow label"
+                          value={editLabel}
+                          onChange={(e) => setEditLabel(e.target.value)}
+                          className="h-7 px-2 rounded text-[11.5px] border focus:outline-none"
+                          style={{
+                            background: 'var(--oc-bg)',
+                            borderColor: 'var(--oc-border)',
+                            color: 'var(--oc-text)',
+                          }}
+                        />
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <select
+                            aria-label="Edit flow destination"
+                            value={editToId}
+                            onChange={(e) => setEditToId(e.target.value)}
+                            className="h-7 px-1.5 rounded text-[11px] border focus:outline-none"
+                            style={{
+                              background: 'var(--oc-bg)',
+                              borderColor: 'var(--oc-border)',
+                              color: 'var(--oc-text)',
+                            }}
+                          >
+                            {targetOptions.map((a) => (
+                              <option key={a.id} value={a.id}>
+                                {a.title}
+                              </option>
+                            ))}
+                          </select>
+                          <select
+                            aria-label="Edit flow transition"
+                            value={editTransition}
+                            onChange={(e) => setEditTransition(e.target.value as FlowTransition)}
+                            className="h-7 px-1.5 rounded text-[11px] border focus:outline-none"
+                            style={{
+                              background: 'var(--oc-bg)',
+                              borderColor: 'var(--oc-border)',
+                              color: 'var(--oc-text)',
+                            }}
+                          >
+                            <option value="instant">Instant</option>
+                            <option value="fade">Fade</option>
+                            <option value="slide-left">Slide</option>
+                          </select>
+                        </div>
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setEditingFlowId(null)}
+                            className="h-6 px-2 rounded text-[10.5px] border cursor-pointer"
+                            style={{
+                              borderColor: 'var(--oc-border)',
+                              color: 'var(--oc-text-muted)',
+                            }}
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void saveEdit(flow)}
+                            className="h-6 px-2 rounded text-[10.5px] font-medium text-white cursor-pointer"
+                            style={{ background: 'var(--oc-brand)' }}
+                          >
+                            Save
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1 min-w-0 text-[12px] font-medium">
+                            <ArrowRight
+                              className="w-3 h-3 shrink-0"
+                              style={{ color: 'var(--oc-accent)' }}
+                            />
+                            <span className="truncate">{toArt?.title ?? 'Unknown screen'}</span>
+                          </div>
+                          <span
+                            className="font-mono text-[10px] px-1.5 py-0.5 rounded shrink-0"
+                            style={{
+                              background: 'var(--oc-surface-2)',
+                              color: 'var(--oc-text-muted)',
+                            }}
+                          >
+                            {TRANSITION_LABELS[flow.transition]}
+                          </span>
+                        </div>
+
+                        {flow.label && (
+                          <div
+                            className="text-[11px] truncate"
+                            style={{ color: 'var(--oc-text-muted)' }}
+                          >
+                            {flow.label}
+                          </div>
+                        )}
+
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span
+                            className="text-[10px] font-mono truncate"
+                            style={{ color: 'var(--oc-text-subtle)' }}
+                          >
+                            {flow.triggerSelector ? flow.triggerSelector : 'Screen-level link'}
+                          </span>
+                          {isStale && (
+                            <span
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9.5px] font-semibold uppercase shrink-0"
+                              style={{
+                                background: 'var(--oc-warning-bg)',
+                                color: 'var(--oc-warning)',
+                              }}
+                            >
+                              <AlertTriangle className="w-2.5 h-2.5" />
+                              MISSING TRIGGER
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex items-center justify-end gap-1 pt-0.5">
+                          <button
+                            type="button"
+                            aria-label="Jump to flow"
+                            title="Jump to flow"
+                            onClick={() => onJumpToFlow(flow)}
+                            className="h-6 px-1.5 rounded text-[10.5px] border inline-flex items-center gap-1 cursor-pointer hover:bg-white/5"
+                            style={{
+                              borderColor: 'var(--oc-border)',
+                              color: 'var(--oc-text-muted)',
+                            }}
+                          >
+                            <Navigation className="w-2.5 h-2.5" />
+                            <span>Jump</span>
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="Edit flow"
+                            title="Edit flow"
+                            onClick={() => beginEdit(flow)}
+                            className="h-6 px-1.5 rounded text-[10.5px] border inline-flex items-center gap-1 cursor-pointer hover:bg-white/5"
+                            style={{
+                              borderColor: 'var(--oc-border)',
+                              color: 'var(--oc-text-muted)',
+                            }}
+                          >
+                            <Pencil className="w-2.5 h-2.5" />
+                            <span>Edit</span>
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="Re-pick trigger"
+                            title="Re-pick trigger"
+                            onClick={() => onStartRePick(flow)}
+                            className="h-6 px-1.5 rounded text-[10.5px] border inline-flex items-center gap-1 cursor-pointer hover:bg-white/5"
+                            style={{
+                              borderColor: 'var(--oc-border)',
+                              color: 'var(--oc-text-muted)',
+                            }}
+                          >
+                            <Crosshair className="w-2.5 h-2.5" />
+                            <span>Re-pick</span>
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="Delete flow"
+                            title="Delete flow"
+                            onClick={() => void onDeleteFlow(flow.id)}
+                            className="h-6 px-1.5 rounded text-[10.5px] cursor-pointer hover:bg-white/5"
+                            style={{ color: 'var(--oc-danger)' }}
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ))
+        )}
+      </div>
+    </aside>
+  );
+}

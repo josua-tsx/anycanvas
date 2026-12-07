@@ -28,6 +28,7 @@ export type RightDrawerKind =
   | 'design-system'
   | 'briefs'
   | 'comments'
+  | 'flows'
   | 'artboard-inspect'
   | 'connect-agent'
   | null;
@@ -381,6 +382,12 @@ export function buildCommandPaletteActions(
       group: 'Panels',
       label: 'Open All Comments',
       onRun: () => onOpenDrawer('comments'),
+    },
+    {
+      id: 'act-flows',
+      group: 'Panels',
+      label: 'Open Flows',
+      onRun: () => onOpenDrawer('flows'),
     },
     {
       id: 'act-tweaks',

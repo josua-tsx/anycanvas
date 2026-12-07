@@ -201,23 +201,28 @@ export function BriefsPanel({
           </p>
         )}
 
-        <div className="flex items-center justify-between gap-2">
-          <select
-            aria-label="Brief fidelity"
-            value={fidelity}
-            onChange={(e) => setFidelity(e.target.value as BriefFidelity)}
-            className="h-7 px-2 rounded-md text-[11px] font-mono border focus:outline-none cursor-pointer"
-            style={{
-              background: 'var(--oc-surface)',
-              borderColor: 'var(--oc-border)',
-              color: 'var(--oc-text-muted)',
-            }}
-          >
-            <option value="high-fi">High-fi</option>
-            <option value="wireframe">Wireframe</option>
-          </select>
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px]" style={{ color: 'var(--oc-text-muted)' }}>
+              Fidelity
+            </span>
+            <select
+              aria-label="Brief fidelity"
+              value={fidelity}
+              onChange={(e) => setFidelity(e.target.value as BriefFidelity)}
+              className="h-7 px-2 rounded-md text-[11px] font-mono border focus:outline-none cursor-pointer"
+              style={{
+                background: 'var(--oc-surface)',
+                borderColor: 'var(--oc-border)',
+                color: 'var(--oc-text-muted)',
+              }}
+            >
+              <option value="high-fi">High-fi</option>
+              <option value="wireframe">Wireframe</option>
+            </select>
+          </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center justify-end gap-1.5">
             <button
               type="button"
               data-testid="brief-copy-prompt-btn"

@@ -84,7 +84,7 @@ ${OPEN_CANVAS_MCP_INSTRUCTIONS}
 2. **Tokenized Anti-Slop Build**
    - Push mockups via \`create_artboard\` (with \`source: { agent, model }\` and optional \`idempotencyKey\`). \`create_artboard\` and \`update_artboard\` automatically return a viewport PNG, DOM/WCAG \`audit\`, and \`critique\` rubric by default (pass \`includeScreenshot: false\` to opt out).
    - Use semantic \`:root\` CSS variables (\`var(--*)\`), declare bounded \`tweakControls\` (CSS vars or \`:root[data-*]\` layout variants) when helpful, and use bundled fonts (\`Plus Jakarta Sans\`, \`Instrument Serif\`, \`JetBrains Mono\`) or uploaded board fonts.
-   - Avoid generic AI-slop clichés: unprompted purple/indigo gradients, \`Inter\`/\`Roboto\` overrides, lorem ipsum/dummy metrics, missing \`alt\` text, collapsed empty viewport voids, flat typography, and hardcoded hex colors bypassing tokens.
+   - Avoid generic AI-slop clichés: unprompted purple/indigo gradients, \`Inter\`/\`Roboto\` overrides, lorem ipsum/dummy metrics, missing \`alt\` text, collapsed empty viewport voids, flat typography, hardcoded hex colors bypassing tokens, and decorative mini-dots (status circles, \`rounded-full\` indicator dots in badges/headers/pills, or \`•\` chrome bullets).
    - When exploring a fresh direction, push 2–3 contrasting artboards side-by-side for visual comparison.
 3. **Inspect Returned Vision, Compare References & Full-Page Audit**
    - Inspect the PNG returned directly by \`create_artboard\` / \`update_artboard\`, call \`compare_with_reference\` when visual references are attached, and use \`screenshot_artboard\` (or \`audit_artboard\` / \`critique_artboard\`) when a full-page scrolling capture is needed.

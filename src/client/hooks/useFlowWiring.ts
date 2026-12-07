@@ -1,23 +1,28 @@
 import {
   type Dispatch,
   type MutableRefObject,
+  type PointerEvent as ReactPointerEvent,
   type SetStateAction,
   useCallback,
   useEffect,
   useRef,
   useState,
 } from 'react';
-import type { Artboard, Board, Flow, UpdateFlowInput } from '../../shared/types.js';
+import type { Artboard, Board, Flow, FlowTransition, UpdateFlowInput } from '../../shared/types.js';
 import type { FlowWiringState } from '../components/ArtboardFrame.js';
 import * as api from '../lib/api.js';
+import { computeRubberBandPath } from '../lib/flow-geometry.js';
 import { type HistoryCommand, snapshotFlow } from '../lib/history.js';
 import type { ToolMode } from '../lib/iframe-bridge.js';
+import type { CameraState } from './useCamera.js';
 
 export interface UseFlowWiringOptions {
   toolMode: ToolMode;
   activeBoardIdRef: MutableRefObject<string | null>;
   artboardsRef: MutableRefObject<Artboard[]>;
   flowsRef: MutableRefObject<Flow[]>;
+  cameraRef: MutableRefObject<CameraState>;
+  canvasViewportRef: MutableRefObject<HTMLElement | null>;
   setBoards: Dispatch<SetStateAction<Board[]>>;
   setFlows: Dispatch<SetStateAction<Flow[]>>;
   setToolMode: Dispatch<SetStateAction<ToolMode>>;
@@ -30,6 +35,8 @@ export function useFlowWiring({
   activeBoardIdRef,
   artboardsRef,
   flowsRef,
+  cameraRef,
+  canvasViewportRef,
   setBoards,
   setFlows,
   setToolMode,
@@ -42,13 +49,70 @@ export function useFlowWiring({
   const flowWiringStateRef = useRef<FlowWiringState>(flowWiringState);
   flowWiringStateRef.current = flowWiringState;
 
+  const rubberBandPathRef = useRef<SVGPathElement | null>(null);
+  const rubberBandEndRef = useRef<SVGCircleElement | null>(null);
+  const portDragCleanupRef = useRef<(() => void) | null>(null);
+  const creatingFlowRef = useRef(false);
+
+  const clientToWorld = useCallback(
+    (clientX: number, clientY: number): { x: number; y: number } => {
+      const rect = canvasViewportRef.current?.getBoundingClientRect();
+      const cam = cameraRef.current;
+      const z = Math.max(cam.zoom, 0.1);
+      return {
+        x: (clientX - (rect?.left ?? 0) - cam.panX) / z,
+        y: (clientY - (rect?.top ?? 0) - cam.panY) / z,
+      };
+    },
+    [cameraRef, canvasViewportRef],
+  );
+
+  const updateRubberBandDom = useCallback(
+    (startX: number, startY: number, endX: number, endY: number) => {
+      if (rubberBandPathRef.current) {
+        rubberBandPathRef.current.setAttribute(
+          'd',
+          computeRubberBandPath(startX, startY, endX, endY),
+        );
+      }
+      if (rubberBandEndRef.current) {
+        rubberBandEndRef.current.setAttribute('cx', endX.toFixed(1));
+        rubberBandEndRef.current.setAttribute('cy', endY.toFixed(1));
+      }
+    },
+    [],
+  );
+
   useEffect(() => {
     if (toolMode !== 'flow') {
+      portDragCleanupRef.current?.();
       setFlowWiringState({ kind: 'idle' });
     }
   }, [toolMode]);
 
+  useEffect(() => {
+    return () => {
+      portDragCleanupRef.current?.();
+    };
+  }, []);
+
+  // Cursor-following live rubber-band wire while in picking-target mode
+  useEffect(() => {
+    if (flowWiringState.kind !== 'picking-target') {
+      return;
+    }
+    const { anchorX, anchorY } = flowWiringState;
+    updateRubberBandDom(anchorX, anchorY, anchorX, anchorY);
+    const onPointerMove = (e: PointerEvent) => {
+      const world = clientToWorld(e.clientX, e.clientY);
+      updateRubberBandDom(anchorX, anchorY, world.x, world.y);
+    };
+    window.addEventListener('pointermove', onPointerMove);
+    return () => window.removeEventListener('pointermove', onPointerMove);
+  }, [clientToWorld, flowWiringState, updateRubberBandDom]);
+
   const resetFlowUiState = useCallback(() => {
+    portDragCleanupRef.current?.();
     setFlowWiringState({ kind: 'idle' });
     setSelectedFlowId(null);
     setFlowSelectorStatusById({});
@@ -65,6 +129,10 @@ export function useFlowWiring({
         const updated = await api.updateBoard(boardId, {
           prototypeStartArtboardId: nextStart ? artboardId : null,
         });
+        if (!updated || !('prototypeStartArtboardId' in updated)) {
+          showToast('Local server may be outdated — restart Open Canvas');
+          return;
+        }
         setBoards((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
         showToast(nextStart ? 'Pinned Start Screen' : 'Cleared Start Screen');
       } catch (err) {
@@ -81,6 +149,8 @@ export function useFlowWiring({
       selector: string;
       elementSnippet: string;
       suggestedLabel: string;
+      anchorX: number;
+      anchorY: number;
     }) => {
       const wiring = flowWiringStateRef.current;
       if (wiring.kind === 'repicking-trigger') {
@@ -124,6 +194,8 @@ export function useFlowWiring({
           triggerSelector: pick.selector,
           triggerSnippet: pick.elementSnippet || null,
           suggestedLabel: pick.suggestedLabel,
+          anchorX: pick.anchorX,
+          anchorY: pick.anchorY,
         });
       }
     },
@@ -171,10 +243,139 @@ export function useFlowWiring({
           triggerSelector: null,
           triggerSnippet: null,
           suggestedLabel: '',
+          anchorX: artboard.x + artboard.width / 2,
+          anchorY: artboard.y,
         });
       }
     },
     [recordHistory, showToast],
+  );
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refs and React state setters are stable
+  const handleFlowPortPointerDown = useCallback(
+    (
+      artboard: Artboard,
+      _edge: 'top' | 'right' | 'bottom' | 'left',
+      event: ReactPointerEvent<HTMLButtonElement>,
+    ) => {
+      portDragCleanupRef.current?.();
+      const portRect = event.currentTarget.getBoundingClientRect();
+      const startWorld = clientToWorld(
+        portRect.left + portRect.width / 2,
+        portRect.top + portRect.height / 2,
+      );
+      const startClientX = event.clientX;
+      const startClientY = event.clientY;
+      let didDrag = false;
+
+      setSelectedFlowId(null);
+      setFlowWiringState({
+        kind: 'dragging-port',
+        fromArtboardId: artboard.id,
+        startX: startWorld.x,
+        startY: startWorld.y,
+      });
+      document.body.classList.add('oc-dragging');
+      window.requestAnimationFrame(() => {
+        updateRubberBandDom(startWorld.x, startWorld.y, startWorld.x, startWorld.y);
+      });
+
+      const onPointerMove = (e: PointerEvent) => {
+        if (Math.hypot(e.clientX - startClientX, e.clientY - startClientY) >= 6) {
+          didDrag = true;
+        }
+        const cur = clientToWorld(e.clientX, e.clientY);
+        updateRubberBandDom(startWorld.x, startWorld.y, cur.x, cur.y);
+      };
+
+      const cleanup = () => {
+        window.removeEventListener('pointermove', onPointerMove);
+        window.removeEventListener('pointerup', onPointerUp);
+        window.removeEventListener('pointercancel', onPointerCancel);
+        document.body.classList.remove('oc-dragging');
+        if (portDragCleanupRef.current === cleanup) {
+          portDragCleanupRef.current = null;
+        }
+      };
+
+      const onPointerCancel = () => {
+        cleanup();
+        setFlowWiringState({ kind: 'idle' });
+      };
+
+      const onPointerUp = async (e: PointerEvent) => {
+        cleanup();
+        if (!didDrag) {
+          setFlowWiringState({
+            kind: 'picking-target',
+            fromArtboardId: artboard.id,
+            triggerSelector: null,
+            triggerSnippet: null,
+            suggestedLabel: '',
+            anchorX: startWorld.x,
+            anchorY: startWorld.y,
+          });
+          return;
+        }
+
+        const hitEl = document.elementFromPoint(e.clientX, e.clientY);
+        let toId = hitEl?.closest('[data-artboard-id]')?.getAttribute('data-artboard-id') ?? null;
+
+        if (!toId) {
+          const dropWorld = clientToWorld(e.clientX, e.clientY);
+          const fallbackTarget = artboardsRef.current.find(
+            (a) =>
+              dropWorld.x >= a.x &&
+              dropWorld.x <= a.x + a.width &&
+              dropWorld.y >= a.y &&
+              dropWorld.y <= a.y + a.height,
+          );
+          toId = fallbackTarget?.id ?? null;
+        }
+
+        setFlowWiringState({ kind: 'idle' });
+
+        if (!toId || toId === artboard.id) {
+          return;
+        }
+
+        const boardId = activeBoardIdRef.current;
+        const toArt = artboardsRef.current.find((a) => a.id === toId);
+        if (!boardId || !toArt || creatingFlowRef.current) {
+          return;
+        }
+
+        creatingFlowRef.current = true;
+        try {
+          const created = await api.createFlow(boardId, {
+            fromArtboardId: artboard.id,
+            toArtboardId: toId,
+            triggerSelector: null,
+            triggerSnippet: null,
+            label: toArt.title,
+            transition: 'fade',
+          });
+          setFlows((prev) => (prev.some((f) => f.id === created.id) ? prev : [...prev, created]));
+          recordHistory({
+            type: 'flow-create',
+            label: `Connect ${artboard.title} → ${toArt.title}`,
+            flowId: created.id,
+            snapshot: snapshotFlow(created),
+          });
+          showToast(`Connected ${artboard.title} → ${toArt.title}`);
+        } catch (err) {
+          showToast(err instanceof Error ? err.message : 'Could not create flow');
+        } finally {
+          creatingFlowRef.current = false;
+        }
+      };
+
+      portDragCleanupRef.current = cleanup;
+      window.addEventListener('pointermove', onPointerMove);
+      window.addEventListener('pointerup', onPointerUp);
+      window.addEventListener('pointercancel', onPointerCancel);
+    },
+    [clientToWorld, recordHistory, showToast, updateRubberBandDom],
   );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: refs and React state setters are stable
@@ -184,17 +385,18 @@ export function useFlowWiring({
       if (wiring.kind !== 'picking-target') {
         return;
       }
+      setFlowWiringState({ kind: 'idle' });
       if (toArtboardId === wiring.fromArtboardId) {
-        setFlowWiringState({ kind: 'idle' });
         return;
       }
       const boardId = activeBoardIdRef.current;
-      if (!boardId) {
-        setFlowWiringState({ kind: 'idle' });
+      if (!boardId || creatingFlowRef.current) {
         return;
       }
+      const fromArt = artboardsRef.current.find((a) => a.id === wiring.fromArtboardId);
       const toArt = artboardsRef.current.find((a) => a.id === toArtboardId);
       const label = wiring.suggestedLabel.trim() || toArt?.title || '';
+      creatingFlowRef.current = true;
       try {
         const created = await api.createFlow(boardId, {
           fromArtboardId: wiring.fromArtboardId,
@@ -204,25 +406,73 @@ export function useFlowWiring({
           label,
           transition: 'fade',
         });
-        setFlows((prev) => [...prev, created]);
+        setFlows((prev) => (prev.some((f) => f.id === created.id) ? prev : [...prev, created]));
         recordHistory({
           type: 'flow-create',
           label: `Create flow to ${toArt?.title ?? 'screen'}`,
           flowId: created.id,
           snapshot: snapshotFlow(created),
         });
-        setFlowWiringState({ kind: 'idle' });
         setSelectedFlowId(created.id);
+        showToast(`Connected ${fromArt?.title ?? 'Screen'} → ${toArt?.title ?? 'Screen'}`);
       } catch (err) {
-        setFlowWiringState({ kind: 'idle' });
         showToast(err instanceof Error ? err.message : 'Could not create flow');
+      } finally {
+        creatingFlowRef.current = false;
       }
     },
     [recordHistory, showToast],
   );
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refs and React state setters are stable
+  const handleCreateFlowFromDrawer = useCallback(
+    async (input: {
+      fromArtboardId: string;
+      toArtboardId: string;
+      label: string;
+      transition: FlowTransition;
+    }): Promise<Flow | null> => {
+      const boardId = activeBoardIdRef.current;
+      if (!boardId || creatingFlowRef.current) {
+        return null;
+      }
+      creatingFlowRef.current = true;
+      try {
+        const created = await api.createFlow(boardId, {
+          fromArtboardId: input.fromArtboardId,
+          toArtboardId: input.toArtboardId,
+          triggerSelector: null,
+          triggerSnippet: null,
+          label: input.label,
+          transition: input.transition,
+        });
+        setFlows((prev) => (prev.some((f) => f.id === created.id) ? prev : [...prev, created]));
+        const fromArt = artboardsRef.current.find((a) => a.id === input.fromArtboardId);
+        const toArt = artboardsRef.current.find((a) => a.id === input.toArtboardId);
+        recordHistory({
+          type: 'flow-create',
+          label: `Connect ${fromArt?.title ?? 'Screen'} → ${toArt?.title ?? 'Screen'}`,
+          flowId: created.id,
+          snapshot: snapshotFlow(created),
+        });
+        showToast(`Connected ${fromArt?.title ?? 'Screen'} → ${toArt?.title ?? 'Screen'}`);
+        return created;
+      } finally {
+        creatingFlowRef.current = false;
+      }
+    },
+    [recordHistory, showToast],
+  );
+
+  const handleFlowNonInteractiveClick = useCallback(() => {
+    showToast('Click a button or link inside a screen, or drag a + port on the edge');
+  }, [showToast]);
+
   // biome-ignore lint/correctness/useExhaustiveDependencies: React state setters are stable
   const handleFlowEscape = useCallback(() => {
+    if (portDragCleanupRef.current) {
+      portDragCleanupRef.current();
+    }
     if (flowWiringStateRef.current.kind !== 'idle') {
       setFlowWiringState({ kind: 'idle' });
     } else {
@@ -302,11 +552,16 @@ export function useFlowWiring({
     selectedFlowId,
     setSelectedFlowId,
     flowSelectorStatusById,
+    rubberBandPathRef,
+    rubberBandEndRef,
     resetFlowUiState,
     handleTogglePrototypeStart,
     handleFlowTriggerPicked,
     handleFlowHeaderClick,
+    handleFlowPortPointerDown,
     handleFlowTargetPick,
+    handleCreateFlowFromDrawer,
+    handleFlowNonInteractiveClick,
     handleFlowEscape,
     handleFlowSelectorStatus,
     handleUpdateFlow,
