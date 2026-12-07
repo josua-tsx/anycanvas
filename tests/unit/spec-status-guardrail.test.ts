@@ -1,0 +1,49 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
+const SPECS_DIR = join(REPO_ROOT, 'docs', 'specs');
+const DESIGN_MD_PATH = join(REPO_ROOT, 'docs', 'design.md');
+
+describe('spec-status guardrail', () => {
+  it('keeps docs/design.md spec index status in sync with every docs/specs/*/spec.md frontmatter', () => {
+    const designMd = readFileSync(DESIGN_MD_PATH, 'utf8');
+    const dirs = readdirSync(SPECS_DIR, { withFileTypes: true }).filter((d) => d.isDirectory());
+    expect(dirs.length).toBeGreaterThan(0);
+
+    const mismatches: string[] = [];
+    for (const dir of dirs) {
+      const specPath = join(SPECS_DIR, dir.name, 'spec.md');
+      const content = readFileSync(specPath, 'utf8');
+      const statusMatch = /^status:\s*(\S+)/m.exec(content);
+      if (!statusMatch) {
+        mismatches.push(`docs/specs/${dir.name}/spec.md: missing frontmatter "status:"`);
+        continue;
+      }
+      const expectedStatus = statusMatch[1]!;
+      const relSpecLink = `specs/${dir.name}/spec.md`;
+      const matchingLine = designMd.split('\n').find((line) => line.includes(relSpecLink));
+
+      if (!matchingLine) {
+        mismatches.push(
+          `docs/design.md: missing entry linking "${relSpecLink}" (expected \`status: ${expectedStatus}\`)`,
+        );
+        continue;
+      }
+
+      const designStatusMatch = /status:\s*([a-zA-Z0-9_-]+)/.exec(matchingLine);
+      if (!designStatusMatch || designStatusMatch[1] !== expectedStatus) {
+        mismatches.push(
+          `docs/design.md: "${relSpecLink}" says "status: ${designStatusMatch?.[1] ?? 'none'}", expected "status: ${expectedStatus}"`,
+        );
+      }
+    }
+
+    if (mismatches.length > 0) {
+      throw new Error(
+        `Spec status mismatch between docs/specs/*/spec.md and docs/design.md:\n  - ${mismatches.join('\n  - ')}`,
+      );
+    }
+  });
+});

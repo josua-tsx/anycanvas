@@ -12,4 +12,6 @@ Run `pnpm check` (`typecheck && lint && build && test:all`, or `pnpm check:local
 - **MCP `initialize` parity:** `src/mcp/stdio-bridge.ts` handles `initialize` locally so `ServerOptions` / `instructions` changes must update both `src/server/mcp.ts` and `src/mcp/stdio-bridge.ts`.
 - **Post-commit store events:** `SqliteCanvasStore` emits `StoreChangeEvent` notifications strictly post-commit after `withTransaction(...)` so subscribers never observe uncommitted or rolled-back writes.
 - **`node:sqlite` under Vitest:** `node:sqlite` loads via `createRequire(import.meta.url)('node:sqlite')` under Vitest to avoid Vite SSR ESM resolution errors.
+- **SQLite insertion ordering:** Tie-break `ORDER BY created_at` queries with `rowid` (not UUID `id`) so same-millisecond inserts preserve creation order.
+- **Client module boundaries:** Keep `src/client/App.tsx` as a composition shell; put new feature state machines and CRUD handlers in `src/client/hooks/use<Feature>.ts` and new iframe-bridge modes in sibling `src/client/lib/iframe-bridge-*.ts` modules.
 - **Sandboxed shell searches:** Prefer `grep -rn` over `rg` if `rg` is blocked by the sandbox.
