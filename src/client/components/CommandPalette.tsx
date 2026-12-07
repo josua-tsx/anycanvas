@@ -129,7 +129,10 @@ export function CommandPalette({ actions, onClose }: CommandPaletteProps) {
                 className="w-full px-3.5 py-2 flex items-center justify-between gap-3 text-left text-xs cursor-pointer"
                 style={
                   idx === activeIndex
-                    ? { background: 'rgba(232, 93, 4, 0.16)', color: '#fff' }
+                    ? {
+                        background: 'color-mix(in srgb, var(--oc-brand) 16%, transparent)',
+                        color: 'var(--oc-text)',
+                      }
                     : undefined
                 }
               >

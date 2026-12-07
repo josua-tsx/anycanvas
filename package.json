@@ -16,6 +16,7 @@
     "dev": "node scripts/dev.mjs",
     "dev:server": "tsx src/server/index.ts",
     "dev:client": "vite",
+    "visual-check": "tsx scripts/visual-check.mjs",
     "test:probe": "playwright test tests/probe",
     "test:store": "vitest run tests/store",
     "test:server": "vitest run tests/server",

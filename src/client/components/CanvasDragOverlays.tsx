@@ -89,18 +89,18 @@ export function CanvasDragOverlays({
             width: `${Math.max(2, Math.abs(dragState.currentWorldX - dragState.startWorldX))}px`,
             height: `${Math.max(2, Math.abs(dragState.currentWorldY - dragState.startWorldY))}px`,
             border: `${Math.max(1.5, 2 * invZoom)}px dashed ${
-              dragState.type === 'draw-artboard' ? 'var(--oc-accent)' : '#10b981'
+              dragState.type === 'draw-artboard' ? 'var(--oc-accent)' : 'var(--oc-success)'
             }`,
             background:
-              dragState.type === 'draw-artboard'
-                ? 'rgba(255,255,255,0.08)'
-                : 'rgba(16,185,129,0.1)',
+              dragState.type === 'draw-artboard' ? 'var(--oc-accent-soft)' : 'var(--oc-success-bg)',
           }}
         >
           <span
-            className="inline-block px-1.5 py-0.5 rounded text-[11px] font-mono text-white"
+            className="inline-block px-1.5 py-0.5 rounded text-[11px] font-mono"
             style={{
               background: 'var(--oc-surface)',
+              color: 'var(--oc-text)',
+              border: '1px solid var(--oc-border-strong)',
               transform: `scale(${invZoom})`,
               transformOrigin: 'top left',
             }}

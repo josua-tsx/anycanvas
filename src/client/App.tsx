@@ -1,6 +1,5 @@
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { auditArtboardStatic } from '../shared/artboard-audit.js';
-import { extractRootCssVariables } from '../shared/css-tokens.js';
 import type {
   AgentActivitySnapshot,
   Artboard,
@@ -9,10 +8,7 @@ import type {
   BoardBrief,
   BoardFont,
   BoardReference,
-  BriefFidelity,
-  BriefIntent,
   Comment,
-  CommentTag,
   PromotedSystemPreview,
 } from '../shared/types.js';
 import { ArtboardFrame } from './components/ArtboardFrame.js';
@@ -31,6 +27,7 @@ import type { DesignSystemTab } from './components/DesignSystemPanel.js';
 import { Sidebar } from './components/Sidebar.js';
 import { useBoardActions } from './hooks/useBoardActions.js';
 import { useBoardSync } from './hooks/useBoardSync.js';
+import { useBoardWorkflow } from './hooks/useBoardWorkflow.js';
 import { type CameraSafeInsets, clampZoom, useCamera } from './hooks/useCamera.js';
 import {
   computeSelectionGroupBox,
@@ -144,8 +141,6 @@ export function App() {
   const [runtimeErrors, setRuntimeErrors] = useState<Record<string, string>>({});
   const [boardReferences, setBoardReferences] = useState<BoardReference[]>([]);
   const [boardFonts, setBoardFonts] = useState<BoardFont[]>([]);
-  const [dismissedOnboardingIds, setDismissedOnboardingIds] = useState<Record<string, boolean>>({});
-  const [latchedWizardIds, setLatchedWizardIds] = useState<Record<string, boolean>>({});
   const [decidedPromotePreview, setDecidedPromotePreview] = useState<{
     boardId: string;
     artboard: Artboard;
@@ -230,25 +225,6 @@ export function App() {
     [boards, activeBoardId],
   );
   activeBoardRef.current = activeBoard;
-
-  // Latch the 3-step Guided New-Board Wizard open through Step 3 until completed or dismissed.
-  useEffect(() => {
-    if (!activeBoard) {
-      return;
-    }
-    if (dismissedOnboardingIds[activeBoard.id]) {
-      return;
-    }
-    if (
-      artboards.length === 0 &&
-      activeBoard.designMd.trim().length === 0 &&
-      activeBoard.tokensCss.trim().length === 0
-    ) {
-      setLatchedWizardIds((prev) =>
-        prev[activeBoard.id] ? prev : { ...prev, [activeBoard.id]: true },
-      );
-    }
-  }, [activeBoard, artboards.length, dismissedOnboardingIds]);
 
   const lockedSet = useMemo(() => new Set(boardMeta.lockedIds), [boardMeta.lockedIds]);
 
@@ -473,40 +449,6 @@ export function App() {
     setConfirmDelete,
   });
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: cameraRef and canvasViewportRef are stable React refs returned by useCamera
-  const navigateToComment = useCallback(
-    (comment: Comment) => {
-      const art = artboardsRef.current.find((a) => a.id === comment.artboardId);
-      if (!art) {
-        return;
-      }
-      setActivePinCommentId(comment.id);
-      setHighlightedCommentId(comment.id);
-      setSelectedArtboardIds([art.id]);
-
-      const resolvedList = pinPositionsRef.current[art.id] ?? [];
-      const resolved = resolvedList.find((p) => p.id === comment.id);
-      const localX = resolved ? resolved.left : (comment.xPct / 100) * art.width;
-      const localY = resolved ? resolved.top : (comment.yPct / 100) * art.height;
-
-      const worldX = art.x + localX;
-      const worldY = art.y + localY;
-      const vw = canvasViewportRef.current?.clientWidth || viewportSizeRef.current.width || 1280;
-      const vh = canvasViewportRef.current?.clientHeight || viewportSizeRef.current.height || 800;
-      const targetZoom = clampZoom(Math.max(cameraRef.current.zoom, 0.85));
-
-      animateCameraTo(
-        {
-          panX: vw / 2 - worldX * targetZoom,
-          panY: vh / 2 - worldY * targetZoom,
-          zoom: targetZoom,
-        },
-        260,
-      );
-    },
-    [animateCameraTo],
-  );
-
   useCanvasShortcuts({
     canvasViewportRef,
     artboardsRef,
@@ -658,82 +600,70 @@ export function App() {
     };
   }, [camera, dragState, selectionGroupBox, viewportSize]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: canvasViewportRef is a stable React ref returned by useCamera
-  const pendingPinPopoverData = useMemo(() => {
-    if (!pendingCommentPick) {
-      return null;
-    }
-    const art = displayedArtboards.find((a) => a.id === pendingCommentPick.artboardId);
-    if (!art) {
-      return null;
-    }
-    const rect = canvasViewportRef.current?.getBoundingClientRect();
-    if (!rect) {
-      return null;
-    }
-    const anchorX =
-      typeof pendingCommentPick.wPct === 'number'
-        ? ((pendingCommentPick.xPct + pendingCommentPick.wPct) / 100) * art.width
-        : (pendingCommentPick.xPct / 100) * art.width;
-    const anchorY = (pendingCommentPick.yPct / 100) * art.height;
-    return {
-      pendingPick: pendingCommentPick,
-      artboardTitle: art.title,
-      screenX: rect.left + camera.panX + (art.x + anchorX) * camera.zoom,
-      screenY: rect.top + camera.panY + (art.y + anchorY) * camera.zoom,
-    };
-  }, [camera, displayedArtboards, pendingCommentPick]);
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: canvasViewportRef is a stable React ref returned by useCamera
-  const activePinPopoverData = useMemo(() => {
-    if (!activePinCommentId) {
-      return null;
-    }
-    const comment = comments.find((c) => c.id === activePinCommentId);
-    if (!comment) {
-      return null;
-    }
-    const art = displayedArtboards.find((a) => a.id === comment.artboardId);
-    if (!art) {
-      return null;
-    }
-    const rect = canvasViewportRef.current?.getBoundingClientRect();
-    if (!rect) {
-      return null;
-    }
-    const resolved = (pinPositionsByArtboard[art.id] ?? []).find((p) => p.id === comment.id);
-    const localX = resolved ? resolved.left : (comment.xPct / 100) * art.width;
-    const localY = resolved ? resolved.top : (comment.yPct / 100) * art.height;
-    return {
-      comment,
-      artboardTitle: art.title,
-      screenX: rect.left + camera.panX + (art.x + localX) * camera.zoom,
-      screenY: rect.top + camera.panY + (art.y + localY) * camera.zoom,
-    };
-  }, [activePinCommentId, camera, comments, displayedArtboards, pinPositionsByArtboard]);
-
-  const openCommentsByArtboard = useMemo(() => {
-    const map: Record<string, Comment[]> = {};
-    for (const c of comments) {
-      if (c.status === 'open') {
-        const list = map[c.artboardId];
-        if (list) {
-          list.push(c);
-        } else {
-          map[c.artboardId] = [c];
-        }
-      }
-    }
-    return map;
-  }, [comments]);
+  const {
+    showWizard,
+    dismissOnboarding,
+    applyOnboardingPreset,
+    navigateToComment,
+    handleSelectPin,
+    pendingPinPopoverData,
+    activePinPopoverData,
+    openCommentsByArtboard,
+    artboardTitles,
+    openCommentCount,
+    pendingBriefCount,
+    designTokenCount,
+    auditByArtboardId,
+    handleInspectArtboard,
+    handleCreateBrief,
+    handleUpdateBriefStatus,
+    handleDeleteBrief,
+    handleSubmitInlineComment,
+    handleCommitSectionEdit,
+    handleDeleteSection,
+    handleCommitTextNoteChange,
+    handleChangeTextNoteFontSize,
+    handleChangeTextNoteColor,
+    handleDeleteTextNote,
+  } = useBoardWorkflow({
+    activeBoard,
+    activeBoardIdRef,
+    artboards,
+    displayedArtboards,
+    artboardsRef,
+    comments,
+    briefs,
+    boardMetaRef,
+    camera,
+    cameraRef,
+    canvasViewportRef,
+    viewportSizeRef,
+    pinPositionsByArtboard,
+    pinPositionsRef,
+    pendingCommentPick,
+    activePinCommentId,
+    animateCameraTo,
+    loadVersions,
+    recordHistory,
+    updateBoardMeta,
+    setBoards,
+    setComments,
+    setBriefs,
+    setPendingCommentPick,
+    setActivePinCommentId,
+    setHighlightedCommentId,
+    setSelectedArtboardIds,
+    setTweakArtboardId,
+    setHistoryArtboardId,
+    setInspectTab,
+    setRightDrawer,
+    setEditingSectionId,
+    setSelectedTextNoteId,
+    setEditingTextNoteId,
+  });
 
   const handleOpenSingleView = useCallback((target: Artboard) => {
     setSingleViewArtboardId(target.id);
-  }, []);
-
-  const handleSelectPin = useCallback((comment: Comment) => {
-    setActivePinCommentId(comment.id);
-    setHighlightedCommentId(comment.id);
   }, []);
 
   const shouldVirtualize = displayedArtboards.length > VIRTUALIZATION_THRESHOLD;
@@ -759,101 +689,6 @@ export function App() {
     const right = artboards.find((a) => a.id === compareIds[1]);
     return left && right ? { left, right } : null;
   }, [compareIds, artboards]);
-
-  const artboardTitles = useMemo(() => {
-    const map: Record<string, string> = {};
-    for (const a of artboards) {
-      map[a.id] = a.title;
-    }
-    return map;
-  }, [artboards]);
-
-  const openCommentCount = useMemo(
-    () => comments.filter((c) => c.status === 'open').length,
-    [comments],
-  );
-  const pendingBriefCount = useMemo(
-    () => briefs.filter((b) => b.status === 'pending').length,
-    [briefs],
-  );
-  const designTokenCount = useMemo(
-    () => (activeBoard ? extractRootCssVariables(activeBoard.tokensCss, 'board-tokens').length : 0),
-    [activeBoard],
-  );
-  const auditByArtboardId = useMemo(() => {
-    if (!activeBoard) {
-      return {};
-    }
-    const map: Record<string, ReturnType<typeof auditArtboardStatic>> = {};
-    for (const art of artboards) {
-      map[art.id] = auditArtboardStatic(art, activeBoard.tokensCss);
-    }
-    return map;
-  }, [activeBoard, artboards]);
-
-  const handleInspectArtboard = useCallback(
-    (artboard: Artboard, tab: ArtboardInspectTab = 'tweaks') => {
-      setSelectedArtboardIds([artboard.id]);
-      setTweakArtboardId(artboard.id);
-      setHistoryArtboardId(artboard.id);
-      void loadVersions(artboard.id);
-      setInspectTab(tab);
-      setRightDrawer('artboard-inspect');
-    },
-    [loadVersions],
-  );
-
-  const handleCreateBrief = useCallback(
-    async (input: {
-      intent: BriefIntent;
-      fidelity: BriefFidelity;
-      prompt: string;
-      targetArtboardIds: string[];
-    }) => {
-      if (!activeBoardIdRef.current) {
-        return;
-      }
-      const created = await api.createBoardBrief(activeBoardIdRef.current, input);
-      setBriefs((prev) => [created, ...prev.filter((b) => b.id !== created.id)]);
-    },
-    [],
-  );
-
-  const handleUpdateBriefStatus = useCallback(
-    async (briefId: string, status: 'pending' | 'done') => {
-      const updated = await api.updateBoardBrief(briefId, { status });
-      setBriefs((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
-    },
-    [],
-  );
-
-  const handleDeleteBrief = useCallback(async (briefId: string) => {
-    await api.deleteBoardBrief(briefId);
-    setBriefs((prev) => prev.filter((b) => b.id !== briefId));
-  }, []);
-
-  const handleSubmitInlineComment = useCallback(
-    async (input: { body: string; tag: CommentTag | null }) => {
-      if (!pendingCommentPick) {
-        return;
-      }
-      const created = await api.createComment(pendingCommentPick.artboardId, {
-        selector: pendingCommentPick.selector,
-        elementSnippet: pendingCommentPick.elementSnippet,
-        xPct: pendingCommentPick.xPct,
-        yPct: pendingCommentPick.yPct,
-        tag: input.tag,
-        wPct: pendingCommentPick.wPct ?? null,
-        hPct: pendingCommentPick.hPct ?? null,
-        body: input.body,
-      });
-      setComments((prev) => [...prev.filter((c) => c.id !== created.id), created]);
-      setPendingCommentPick(null);
-      setActivePinCommentId(created.id);
-      setHighlightedCommentId(created.id);
-    },
-    [pendingCommentPick],
-  );
 
   const commandPaletteActions = useMemo<CommandPaletteAction[]>(
     () =>
@@ -904,13 +739,6 @@ export function App() {
   };
   const liveCam = cameraRef.current;
   const invZoom = 1 / Math.max(liveCam.zoom, 0.1);
-  const showWizard = Boolean(
-    activeBoard &&
-      artboards.length === 0 &&
-      !dismissedOnboardingIds[activeBoard.id] &&
-      (latchedWizardIds[activeBoard.id] ||
-        (activeBoard.designMd.trim().length === 0 && activeBoard.tokensCss.trim().length === 0)),
-  );
 
   return (
     <div
@@ -990,35 +818,9 @@ export function App() {
                 setEditingSectionId(section.id);
               }}
               onChangeDraftTitle={setSectionDraftTitle}
-              onCommitEdit={(section) => {
-                const nextTitle = sectionDraftTitle.trim();
-                setEditingSectionId(null);
-                if (nextTitle && nextTitle !== section.title) {
-                  const before = boardMetaRef.current.sections;
-                  const after = before.map((s) =>
-                    s.id === section.id ? { ...s, title: nextTitle } : s,
-                  );
-                  recordHistory({
-                    type: 'sections',
-                    label: 'Rename section',
-                    before,
-                    after,
-                  });
-                  updateBoardMeta((prev) => ({ ...prev, sections: after }));
-                }
-              }}
+              onCommitEdit={(section) => handleCommitSectionEdit(section, sectionDraftTitle)}
               onCancelEdit={() => setEditingSectionId(null)}
-              onDeleteSection={(section) => {
-                const before = boardMetaRef.current.sections;
-                const after = before.filter((s) => s.id !== section.id);
-                recordHistory({
-                  type: 'sections',
-                  label: `Remove section "${section.title}"`,
-                  before,
-                  after,
-                });
-                updateBoardMeta((prev) => ({ ...prev, sections: after }));
-              }}
+              onDeleteSection={handleDeleteSection}
             />
 
             {displayedArtboards.map((artboard) => {
@@ -1034,7 +836,10 @@ export function App() {
                   artboard={artboard}
                   boardTokensCss={activeBoard.tokensCss}
                   boardFonts={boardFonts}
-                  auditReport={auditArtboardStatic(artboard, activeBoard.tokensCss)}
+                  auditReport={
+                    auditByArtboardId[artboard.id] ??
+                    auditArtboardStatic(artboard, activeBoard.tokensCss)
+                  }
                   vendorBaseUrl={vendorBaseUrl}
                   zoom={camera.zoom}
                   toolMode={toolMode}
@@ -1102,70 +907,10 @@ export function App() {
                 setEditingTextNoteId(noteId);
               }}
               onCancelEditNote={() => setEditingTextNoteId(null)}
-              onCommitTextChange={(note, nextText) => {
-                setEditingTextNoteId(null);
-                const trimmed = nextText.trim();
-                const prevNotes = boardMetaRef.current.textNotes;
-                if (!trimmed) {
-                  const after = prevNotes.filter((n) => n.id !== note.id);
-                  recordHistory({
-                    type: 'text-notes',
-                    label: 'Delete text note',
-                    before: prevNotes,
-                    after,
-                  });
-                  updateBoardMeta((prev) => ({ ...prev, textNotes: after }));
-                  setSelectedTextNoteId(null);
-                  return;
-                }
-                if (trimmed === note.text) {
-                  return;
-                }
-                const after = prevNotes.map((n) =>
-                  n.id === note.id ? { ...n, text: nextText } : n,
-                );
-                recordHistory({
-                  type: 'text-notes',
-                  label: 'Edit text note',
-                  before: prevNotes,
-                  after,
-                });
-                updateBoardMeta((prev) => ({ ...prev, textNotes: after }));
-              }}
-              onChangeFontSize={(note, sz) => {
-                const before = boardMetaRef.current.textNotes;
-                const after = before.map((n) => (n.id === note.id ? { ...n, fontSize: sz } : n));
-                recordHistory({
-                  type: 'text-notes',
-                  label: 'Resize text note',
-                  before,
-                  after,
-                });
-                updateBoardMeta((prev) => ({ ...prev, textNotes: after }));
-              }}
-              onChangeColor={(note, col) => {
-                const before = boardMetaRef.current.textNotes;
-                const after = before.map((n) => (n.id === note.id ? { ...n, color: col } : n));
-                recordHistory({
-                  type: 'text-notes',
-                  label: 'Color text note',
-                  before,
-                  after,
-                });
-                updateBoardMeta((prev) => ({ ...prev, textNotes: after }));
-              }}
-              onDeleteNote={(noteId) => {
-                const before = boardMetaRef.current.textNotes;
-                const after = before.filter((n) => n.id !== noteId);
-                recordHistory({
-                  type: 'text-notes',
-                  label: 'Delete text note',
-                  before,
-                  after,
-                });
-                updateBoardMeta((prev) => ({ ...prev, textNotes: after }));
-                setSelectedTextNoteId(null);
-              }}
+              onCommitTextChange={handleCommitTextNoteChange}
+              onChangeFontSize={handleChangeTextNoteFontSize}
+              onChangeColor={handleChangeTextNoteColor}
+              onDeleteNote={handleDeleteTextNote}
             />
 
             <CanvasDragOverlays
@@ -1230,22 +975,13 @@ export function App() {
         onCancelPendingComment={() => setPendingCommentPick(null)}
         onClosePinPopover={() => setActivePinCommentId(null)}
         onCopySingleCommentPrompt={handleCopySingleCommentPrompt}
-        onDismissOnboarding={(boardId) => {
-          setDismissedOnboardingIds((prev) => ({ ...prev, [boardId]: true }));
-          setLatchedWizardIds((prev) => ({ ...prev, [boardId]: false }));
-        }}
+        onDismissOnboarding={dismissOnboarding}
         onOpenDesignSystem={(tab = 'sources') => {
           setDesignSystemTab(tab);
           setRightDrawer('design-system');
         }}
         onOpenConnectAgent={() => setRightDrawer('connect-agent')}
-        onApplyPreset={async (presetId) => {
-          if (!activeBoard) {
-            return;
-          }
-          const updated = await api.applyDesignPreset(activeBoard.id, presetId, 'replace');
-          setBoards((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
-        }}
+        onApplyPreset={applyOnboardingPreset}
         onQueueBrief={handleCreateBrief}
       />
 

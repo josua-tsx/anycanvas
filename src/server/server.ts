@@ -305,6 +305,8 @@ export async function startCanvasServer(
           if (err) rejectClose(err);
           else resolveClose();
         });
+        // Close lingering HTTP keep-alive sockets (e.g. from test clients) so shutdown never stalls.
+        httpServer.closeAllConnections?.();
       });
       if (ownsStore) {
         store.close();

@@ -9,24 +9,16 @@ const { DatabaseSync } = require('node:sqlite') as typeof import('node:sqlite');
 
 import {
   type Artboard,
-  type ArtboardSource,
   type ArtboardVersion,
   AUTO_STAGGER_GAP_PX,
   type Board,
   type BoardBrief,
   type BoardFont,
-  type BoardFontFormat,
-  type BoardFontStyle,
   type BoardReference,
   type BoardReferenceKind,
-  type BoardReferenceRole,
   type BoardReferenceStatus,
-  type BriefFidelity,
-  type BriefIntent,
   type BriefStatus,
   type Comment,
-  type CommentStatus,
-  type CommentTag,
   type CreateArtboardInput,
   type CreateBoardBriefInput,
   type CreateBoardFontInput,
@@ -34,9 +26,6 @@ import {
   type CreateBoardReferenceInput,
   type CreateCommentInput,
   DEFAULT_ARTBOARD_HEIGHT,
-  MAX_ARTBOARD_HTML_BYTES,
-  MAX_BOARD_TEXT_BYTES,
-  MAX_BRIEF_TEXT_BYTES,
   type StoreChangeEvent,
   StoreError,
   type UpdateArtboardInput,
@@ -47,438 +36,47 @@ import {
   type ViewportPreset,
 } from '../../shared/types.js';
 import type { CanvasStore, ListCommentsOptions } from './canvas-store.js';
-
-interface BoardRow {
-  id: string;
-  name: string;
-  design_md: string;
-  linked_design_md_path: string | null;
-  tokens_css: string;
-  decided_artboard_id: string | null;
-  created_at: string;
-  updated_at: string;
-}
-
-interface ArtboardRow {
-  id: string;
-  board_id: string;
-  idempotency_key: string | null;
-  title: string;
-  html: string;
-  tokens_css: string | null;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  viewport_preset: string;
-  source_json: string;
-  current_version_id: string;
-  created_at: string;
-  updated_at: string;
-}
-
-interface ArtboardVersionRow {
-  id: string;
-  artboard_id: string;
-  version_number: number;
-  html: string;
-  note: string | null;
-  source_json: string;
-  created_at: string;
-}
-
-interface CommentRow {
-  id: string;
-  board_id: string;
-  artboard_id: string;
-  selector: string;
-  element_snippet: string;
-  x_pct: number;
-  y_pct: number;
-  tag: string | null;
-  w_pct: number | null;
-  h_pct: number | null;
-  body: string;
-  status: string;
-  created_at: string;
-  resolved_at: string | null;
-}
-
-interface BoardBriefRow {
-  id: string;
-  board_id: string;
-  intent: string;
-  fidelity: string;
-  prompt: string;
-  target_artboard_ids: string;
-  status: string;
-  created_at: string;
-  completed_at: string | null;
-}
-
-interface BoardReferenceRow {
-  id: string;
-  board_id: string;
-  filename: string;
-  role: string;
-  kind: string;
-  mime_type: string;
-  bytes: number;
-  asset_key: string | null;
-  extracted_text: string | null;
-  preview_asset_keys_json: string;
-  status: string;
-  status_note: string | null;
-  created_at: string;
-}
-
-interface BoardFontRow {
-  id: string;
-  board_id: string;
-  family: string;
-  format: string;
-  weight: string;
-  style: string;
-  asset_key: string;
-  bytes: number;
-  created_at: string;
-}
+import {
+  type ArtboardRow,
+  type ArtboardVersionRow,
+  type BoardBriefRow,
+  type BoardFontRow,
+  type BoardReferenceRow,
+  type BoardRow,
+  type CommentRow,
+  initializeSqliteSchema,
+  mapArtboard,
+  mapBoard,
+  mapBoardBrief,
+  mapBoardFont,
+  mapBoardReference,
+  mapComment,
+  mapVersion,
+} from './sqlite-schema.js';
+import {
+  normalizeSource,
+  validateBoardTextSize,
+  validateBriefFidelity,
+  validateBriefIntent,
+  validateBriefPrompt,
+  validateBriefStatus,
+  validateCommentRegion,
+  validateCommentTag,
+  validateFinite,
+  validateFontFamily,
+  validateFontFormat,
+  validateFontStyle,
+  validateFontWeight,
+  validateHtmlSize,
+  validateNonEmpty,
+  validatePercentCoord,
+  validatePositive,
+  validateReferenceRole,
+  validateViewportPreset,
+} from './store-validators.js';
 
 function nowIso(): string {
   return new Date().toISOString();
-}
-
-function validateNonEmpty(value: string, fieldName: string): string {
-  if (typeof value !== 'string' || value.trim().length === 0) {
-    throw new StoreError('VALIDATION_ERROR', `${fieldName} must be a non-empty string`);
-  }
-  return value.trim();
-}
-
-function validateHtmlSize(html: string): void {
-  if (typeof html !== 'string') {
-    throw new StoreError('VALIDATION_ERROR', 'html must be a string');
-  }
-  const bytes = Buffer.byteLength(html, 'utf8');
-  if (bytes > MAX_ARTBOARD_HTML_BYTES) {
-    throw new StoreError(
-      'PAYLOAD_TOO_LARGE',
-      `Artboard HTML exceeds ${MAX_ARTBOARD_HTML_BYTES} bytes (got ${bytes} bytes)`,
-    );
-  }
-}
-
-function validateBoardTextSize(value: string, fieldName: string): string {
-  if (typeof value !== 'string') {
-    throw new StoreError('VALIDATION_ERROR', `${fieldName} must be a string`);
-  }
-  const bytes = Buffer.byteLength(value, 'utf8');
-  if (bytes > MAX_BOARD_TEXT_BYTES) {
-    throw new StoreError(
-      'PAYLOAD_TOO_LARGE',
-      `${fieldName} exceeds ${MAX_BOARD_TEXT_BYTES} bytes (got ${bytes} bytes)`,
-    );
-  }
-  return value;
-}
-
-const VALID_REF_ROLES = new Set<BoardReferenceRole>([
-  'brand',
-  'inspiration',
-  'wireframe',
-  'spec',
-  'tokens',
-  'other',
-]);
-const VALID_FONT_FAMILY_RE = /^[a-zA-Z0-9 _-]{1,80}$/;
-const VALID_FONT_WEIGHT_RE = /^(?:normal|bold|[1-9]00(?:\s+[1-9]00)?)$/;
-
-function validateReferenceRole(role?: BoardReferenceRole): BoardReferenceRole {
-  if (role === undefined) {
-    return 'other';
-  }
-  if (!VALID_REF_ROLES.has(role)) {
-    throw new StoreError('VALIDATION_ERROR', `Invalid reference role: ${String(role)}`);
-  }
-  return role;
-}
-
-function validateFontFamily(family: string): string {
-  const trimmed = validateNonEmpty(family, 'family');
-  if (!VALID_FONT_FAMILY_RE.test(trimmed)) {
-    throw new StoreError(
-      'VALIDATION_ERROR',
-      'Font family may only contain letters, numbers, spaces, hyphens, and underscores (1-80 chars).',
-    );
-  }
-  return trimmed;
-}
-
-function validateFontWeight(weight?: string): string {
-  if (weight === undefined) {
-    return '400';
-  }
-  const trimmed = validateNonEmpty(weight, 'weight');
-  if (!VALID_FONT_WEIGHT_RE.test(trimmed)) {
-    throw new StoreError(
-      'VALIDATION_ERROR',
-      `Invalid font weight "${weight}". Expected normal, bold, 100-900, or "<min> <max>".`,
-    );
-  }
-  return trimmed;
-}
-
-function validateFontFormat(format: string): BoardFontFormat {
-  if (format === 'woff2' || format === 'ttf' || format === 'otf') {
-    return format;
-  }
-  throw new StoreError('VALIDATION_ERROR', `Invalid font format: ${format}`);
-}
-
-function validateFontStyle(style?: string): BoardFontStyle {
-  if (style === undefined) {
-    return 'normal';
-  }
-  if (style === 'normal' || style === 'italic') {
-    return style;
-  }
-  throw new StoreError('VALIDATION_ERROR', `Invalid font style: ${style}`);
-}
-
-function validateViewportPreset(preset: string): ViewportPreset {
-  if (preset === 'desktop' || preset === 'tablet' || preset === 'mobile') {
-    return preset;
-  }
-  throw new StoreError(
-    'VALIDATION_ERROR',
-    `Invalid viewportPreset "${preset}". Expected desktop, tablet, or mobile.`,
-  );
-}
-
-const VALID_COMMENT_TAGS = new Set<CommentTag>(['spacing', 'contrast', 'copy', 'layout', 'bug']);
-const VALID_BRIEF_INTENTS = new Set<BriefIntent>([
-  'explore',
-  'wireframe',
-  'polish',
-  'fix-comments',
-  'sync-design-system',
-  'custom',
-]);
-const VALID_BRIEF_FIDELITIES = new Set<BriefFidelity>(['wireframe', 'high-fi']);
-const VALID_BRIEF_STATUSES = new Set<BriefStatus>(['pending', 'done']);
-
-function validateCommentTag(tag?: CommentTag | null): CommentTag | null {
-  if (tag === undefined || tag === null) {
-    return null;
-  }
-  if (!VALID_COMMENT_TAGS.has(tag)) {
-    throw new StoreError('VALIDATION_ERROR', `Invalid comment tag: ${String(tag)}`);
-  }
-  return tag;
-}
-
-function validatePercentCoord(value: number, fieldName: string): number {
-  const num = validateFinite(value, fieldName);
-  if (num < 0 || num > 100) {
-    throw new StoreError('VALIDATION_ERROR', `${fieldName} must be between 0 and 100`);
-  }
-  return num;
-}
-
-function validateCommentRegion(
-  xPct: number,
-  yPct: number,
-  wPct?: number | null,
-  hPct?: number | null,
-): { wPct: number | null; hPct: number | null } {
-  const hasW = wPct !== undefined && wPct !== null;
-  const hasH = hPct !== undefined && hPct !== null;
-  if (!hasW && !hasH) {
-    return { wPct: null, hPct: null };
-  }
-  if (hasW !== hasH) {
-    throw new StoreError('VALIDATION_ERROR', 'Both wPct and hPct must be provided together');
-  }
-  const w = validateFinite(wPct as number, 'wPct');
-  const h = validateFinite(hPct as number, 'hPct');
-  if (w <= 0 || w > 100 || h <= 0 || h > 100) {
-    throw new StoreError('VALIDATION_ERROR', 'wPct and hPct must be > 0 and <= 100');
-  }
-  if (xPct + w > 100.0001 || yPct + h > 100.0001) {
-    throw new StoreError('VALIDATION_ERROR', 'Region bounds exceed 100% artboard area');
-  }
-  const clampedW = Math.min(w, 100 - xPct);
-  const clampedH = Math.min(h, 100 - yPct);
-  if (clampedW <= 0 || clampedH <= 0) {
-    throw new StoreError(
-      'VALIDATION_ERROR',
-      'wPct and hPct must remain > 0 within artboard bounds',
-    );
-  }
-  return { wPct: clampedW, hPct: clampedH };
-}
-
-function validateBriefIntent(intent: BriefIntent): BriefIntent {
-  if (!VALID_BRIEF_INTENTS.has(intent)) {
-    throw new StoreError('VALIDATION_ERROR', `Invalid brief intent: ${String(intent)}`);
-  }
-  return intent;
-}
-
-function validateBriefFidelity(
-  fidelity: BriefFidelity | undefined,
-  intent: BriefIntent,
-): BriefFidelity {
-  if (fidelity === undefined) {
-    return intent === 'wireframe' ? 'wireframe' : 'high-fi';
-  }
-  if (!VALID_BRIEF_FIDELITIES.has(fidelity)) {
-    throw new StoreError('VALIDATION_ERROR', `Invalid brief fidelity: ${String(fidelity)}`);
-  }
-  return fidelity;
-}
-
-function validateBriefStatus(status: BriefStatus): BriefStatus {
-  if (!VALID_BRIEF_STATUSES.has(status)) {
-    throw new StoreError('VALIDATION_ERROR', `Invalid brief status: ${String(status)}`);
-  }
-  return status;
-}
-
-function validateBriefPrompt(prompt: string): string {
-  const trimmed = validateNonEmpty(prompt, 'prompt');
-  const bytes = Buffer.byteLength(trimmed, 'utf8');
-  if (bytes > MAX_BRIEF_TEXT_BYTES) {
-    throw new StoreError(
-      'PAYLOAD_TOO_LARGE',
-      `Brief prompt exceeds ${MAX_BRIEF_TEXT_BYTES} bytes (got ${bytes} bytes)`,
-    );
-  }
-  return trimmed;
-}
-
-function validateFinite(value: number, fieldName: string): number {
-  if (typeof value !== 'number' || !Number.isFinite(value)) {
-    throw new StoreError('VALIDATION_ERROR', `${fieldName} must be a finite number`);
-  }
-  return value;
-}
-
-function validatePositive(value: number, fieldName: string): number {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
-    throw new StoreError('VALIDATION_ERROR', `${fieldName} must be a positive number`);
-  }
-  return value;
-}
-
-function normalizeSource(source?: ArtboardSource): ArtboardSource {
-  if (!source) {
-    return {};
-  }
-  const normalized: ArtboardSource = {};
-  if (typeof source.agent === 'string' && source.agent.trim().length > 0) {
-    normalized.agent = source.agent.trim();
-  }
-  if (typeof source.model === 'string' && source.model.trim().length > 0) {
-    normalized.model = source.model.trim();
-  }
-  return normalized;
-}
-
-function parseSource(sourceJson: string): ArtboardSource {
-  try {
-    const parsed = JSON.parse(sourceJson) as ArtboardSource;
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    return {};
-  }
-}
-
-function mapBoard(row: BoardRow): Board {
-  return {
-    id: row.id,
-    name: row.name,
-    designMd: row.design_md,
-    linkedDesignMdPath: row.linked_design_md_path,
-    tokensCss: row.tokens_css,
-    decidedArtboardId: row.decided_artboard_id ?? null,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  };
-}
-
-function mapArtboard(row: ArtboardRow): Artboard {
-  return {
-    id: row.id,
-    boardId: row.board_id,
-    idempotencyKey: row.idempotency_key,
-    title: row.title,
-    html: row.html,
-    tokensCss: row.tokens_css,
-    x: row.x,
-    y: row.y,
-    width: row.width,
-    height: row.height,
-    viewportPreset: row.viewport_preset as ViewportPreset,
-    source: parseSource(row.source_json),
-    currentVersionId: row.current_version_id,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  };
-}
-
-function mapVersion(row: ArtboardVersionRow): ArtboardVersion {
-  return {
-    id: row.id,
-    artboardId: row.artboard_id,
-    versionNumber: row.version_number,
-    html: row.html,
-    note: row.note,
-    source: parseSource(row.source_json),
-    createdAt: row.created_at,
-  };
-}
-
-function mapComment(row: CommentRow): Comment {
-  return {
-    id: row.id,
-    boardId: row.board_id,
-    artboardId: row.artboard_id,
-    selector: row.selector,
-    elementSnippet: row.element_snippet,
-    xPct: row.x_pct,
-    yPct: row.y_pct,
-    tag: (row.tag ?? null) as CommentTag | null,
-    wPct: row.w_pct ?? null,
-    hPct: row.h_pct ?? null,
-    body: row.body,
-    status: row.status as CommentStatus,
-    createdAt: row.created_at,
-    resolvedAt: row.resolved_at,
-  };
-}
-
-function mapBoardBrief(row: BoardBriefRow): BoardBrief {
-  let targetArtboardIds: string[] = [];
-  try {
-    const parsed = JSON.parse(row.target_artboard_ids) as unknown;
-    if (Array.isArray(parsed)) {
-      targetArtboardIds = parsed.filter((id): id is string => typeof id === 'string');
-    }
-  } catch {
-    targetArtboardIds = [];
-  }
-  return {
-    id: row.id,
-    boardId: row.board_id,
-    intent: row.intent as BriefIntent,
-    fidelity: row.fidelity as BriefFidelity,
-    prompt: row.prompt,
-    targetArtboardIds,
-    status: row.status as BriefStatus,
-    createdAt: row.created_at,
-    completedAt: row.completed_at ?? null,
-  };
 }
 
 /**
@@ -493,130 +91,7 @@ export class SqliteCanvasStore implements CanvasStore {
     mkdirSync(dirname(dbPath), { recursive: true });
     this.db = new DatabaseSync(dbPath);
     try {
-      this.db.exec(`
-        PRAGMA busy_timeout = 5000;
-        PRAGMA journal_mode = WAL;
-        PRAGMA foreign_keys = ON;
-
-        CREATE TABLE IF NOT EXISTS boards (
-        id TEXT PRIMARY KEY,
-        name TEXT NOT NULL,
-        design_md TEXT NOT NULL,
-        linked_design_md_path TEXT,
-        tokens_css TEXT NOT NULL,
-        decided_artboard_id TEXT,
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
-      );
-
-      CREATE TABLE IF NOT EXISTS artboards (
-        id TEXT PRIMARY KEY,
-        board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
-        idempotency_key TEXT,
-        title TEXT NOT NULL,
-        html TEXT NOT NULL,
-        tokens_css TEXT,
-        x REAL NOT NULL,
-        y REAL NOT NULL,
-        width REAL NOT NULL,
-        height REAL NOT NULL,
-        viewport_preset TEXT NOT NULL,
-        source_json TEXT NOT NULL,
-        current_version_id TEXT,
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL,
-        UNIQUE(board_id, idempotency_key)
-      );
-
-      CREATE TABLE IF NOT EXISTS artboard_versions (
-        id TEXT PRIMARY KEY,
-        artboard_id TEXT NOT NULL REFERENCES artboards(id) ON DELETE CASCADE,
-        version_number INTEGER NOT NULL,
-        html TEXT NOT NULL,
-        note TEXT,
-        source_json TEXT NOT NULL,
-        created_at TEXT NOT NULL,
-        UNIQUE(artboard_id, version_number)
-      );
-
-      CREATE TABLE IF NOT EXISTS comments (
-        id TEXT PRIMARY KEY,
-        board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
-        artboard_id TEXT NOT NULL REFERENCES artboards(id) ON DELETE CASCADE,
-        selector TEXT NOT NULL,
-        element_snippet TEXT NOT NULL,
-        x_pct REAL NOT NULL,
-        y_pct REAL NOT NULL,
-        body TEXT NOT NULL,
-        status TEXT NOT NULL,
-        created_at TEXT NOT NULL,
-        resolved_at TEXT
-      );
-
-      CREATE TABLE IF NOT EXISTS board_references (
-        id TEXT PRIMARY KEY,
-        board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
-        filename TEXT NOT NULL,
-        role TEXT NOT NULL,
-        kind TEXT NOT NULL,
-        mime_type TEXT NOT NULL,
-        bytes INTEGER NOT NULL,
-        asset_key TEXT,
-        extracted_text TEXT,
-        preview_asset_keys_json TEXT NOT NULL,
-        status TEXT NOT NULL,
-        status_note TEXT,
-        created_at TEXT NOT NULL
-      );
-
-      CREATE TABLE IF NOT EXISTS board_fonts (
-        id TEXT PRIMARY KEY,
-        board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
-        family TEXT NOT NULL,
-        format TEXT NOT NULL,
-        weight TEXT NOT NULL,
-        style TEXT NOT NULL,
-        asset_key TEXT NOT NULL,
-        bytes INTEGER NOT NULL,
-        created_at TEXT NOT NULL
-      );
-
-      CREATE TABLE IF NOT EXISTS board_briefs (
-        id TEXT PRIMARY KEY,
-        board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
-        intent TEXT NOT NULL,
-        fidelity TEXT NOT NULL,
-        prompt TEXT NOT NULL,
-        target_artboard_ids TEXT NOT NULL DEFAULT '[]',
-        status TEXT NOT NULL DEFAULT 'pending',
-        created_at TEXT NOT NULL,
-        completed_at TEXT
-      );
-
-      CREATE INDEX IF NOT EXISTS idx_board_references_board ON board_references(board_id, created_at);
-      CREATE INDEX IF NOT EXISTS idx_board_fonts_board ON board_fonts(board_id, created_at);
-      CREATE INDEX IF NOT EXISTS idx_board_briefs_board_created ON board_briefs(board_id, created_at DESC);
-      `);
-
-      const boardCols = this.db.prepare('PRAGMA table_info(boards)').all() as Array<{
-        name: string;
-      }>;
-      if (!boardCols.some((c) => c.name === 'decided_artboard_id')) {
-        this.db.exec('ALTER TABLE boards ADD COLUMN decided_artboard_id TEXT;');
-      }
-
-      const commentCols = this.db.prepare('PRAGMA table_info(comments)').all() as Array<{
-        name: string;
-      }>;
-      if (!commentCols.some((c) => c.name === 'tag')) {
-        this.db.exec('ALTER TABLE comments ADD COLUMN tag TEXT;');
-      }
-      if (!commentCols.some((c) => c.name === 'w_pct')) {
-        this.db.exec('ALTER TABLE comments ADD COLUMN w_pct REAL;');
-      }
-      if (!commentCols.some((c) => c.name === 'h_pct')) {
-        this.db.exec('ALTER TABLE comments ADD COLUMN h_pct REAL;');
-      }
+      initializeSqliteSchema(this.db);
     } catch (err) {
       this.db.close();
       throw err;
@@ -1246,45 +721,14 @@ export class SqliteCanvasStore implements CanvasStore {
     const rows = this.db
       .prepare('SELECT * FROM board_references WHERE board_id = ? ORDER BY created_at ASC, id ASC')
       .all(boardId) as unknown as BoardReferenceRow[];
-    return rows.map((row) => ({
-      id: row.id,
-      boardId: row.board_id,
-      filename: row.filename,
-      role: row.role as BoardReferenceRole,
-      kind: row.kind as BoardReferenceKind,
-      mimeType: row.mime_type,
-      bytes: row.bytes,
-      assetKey: row.asset_key,
-      extractedText: row.extracted_text,
-      previewAssetKeys: JSON.parse(row.preview_asset_keys_json) as string[],
-      status: row.status as BoardReferenceStatus,
-      statusNote: row.status_note,
-      createdAt: row.created_at,
-    }));
+    return rows.map(mapBoardReference);
   }
 
   async getBoardReference(referenceId: string): Promise<BoardReference | null> {
     const row = this.db.prepare('SELECT * FROM board_references WHERE id = ?').get(referenceId) as
       | BoardReferenceRow
       | undefined;
-    if (!row) {
-      return null;
-    }
-    return {
-      id: row.id,
-      boardId: row.board_id,
-      filename: row.filename,
-      role: row.role as BoardReferenceRole,
-      kind: row.kind as BoardReferenceKind,
-      mimeType: row.mime_type,
-      bytes: row.bytes,
-      assetKey: row.asset_key,
-      extractedText: row.extracted_text,
-      previewAssetKeys: JSON.parse(row.preview_asset_keys_json) as string[],
-      status: row.status as BoardReferenceStatus,
-      statusNote: row.status_note,
-      createdAt: row.created_at,
-    };
+    return row ? mapBoardReference(row) : null;
   }
 
   async createBoardReference(input: CreateBoardReferenceInput): Promise<BoardReference> {
@@ -1376,37 +820,14 @@ export class SqliteCanvasStore implements CanvasStore {
     const rows = this.db
       .prepare('SELECT * FROM board_fonts WHERE board_id = ? ORDER BY created_at ASC, id ASC')
       .all(boardId) as unknown as BoardFontRow[];
-    return rows.map((row) => ({
-      id: row.id,
-      boardId: row.board_id,
-      family: row.family,
-      format: row.format as BoardFontFormat,
-      weight: row.weight,
-      style: row.style as BoardFontStyle,
-      assetKey: row.asset_key,
-      bytes: row.bytes,
-      createdAt: row.created_at,
-    }));
+    return rows.map(mapBoardFont);
   }
 
   async getBoardFont(fontId: string): Promise<BoardFont | null> {
     const row = this.db.prepare('SELECT * FROM board_fonts WHERE id = ?').get(fontId) as
       | BoardFontRow
       | undefined;
-    if (!row) {
-      return null;
-    }
-    return {
-      id: row.id,
-      boardId: row.board_id,
-      family: row.family,
-      format: row.format as BoardFontFormat,
-      weight: row.weight,
-      style: row.style as BoardFontStyle,
-      assetKey: row.asset_key,
-      bytes: row.bytes,
-      createdAt: row.created_at,
-    };
+    return row ? mapBoardFont(row) : null;
   }
 
   async createBoardFont(input: CreateBoardFontInput): Promise<BoardFont> {

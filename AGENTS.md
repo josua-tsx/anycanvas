@@ -1,7 +1,7 @@
 # Open Canvas Agent Guide
 
 Architecture, FR/NFR specs, and invariants live in [docs/design.md](docs/design.md).
-Living feature map (`v1`–`v2.1b`) lives in [docs/features.md](docs/features.md), and feature specs live in [docs/specs/](docs/specs/).
+Living feature map lives in [docs/features.md](docs/features.md), and feature specs live in [docs/specs/](docs/specs/).
 Run `pnpm check` (`typecheck && lint && build && test:all`) before completing work.
 
 ## Non-Obvious Invariants

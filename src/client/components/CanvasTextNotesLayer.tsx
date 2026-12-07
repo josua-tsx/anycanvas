@@ -72,30 +72,38 @@ export function CanvasTextNotesLayer({
                     type="button"
                     aria-label={`Text size ${sz}`}
                     onClick={() => onChangeFontSize(note, sz)}
-                    className={`px-1.5 py-0.5 rounded text-[10px] font-mono cursor-pointer ${
+                    className="px-1.5 py-0.5 rounded text-[10px] font-mono cursor-pointer transition-colors"
+                    style={
                       note.fontSize === sz
-                        ? 'bg-white/20 text-white'
-                        : 'text-stone-400 hover:text-white'
-                    }`}
+                        ? { background: 'var(--oc-surface-2)', color: 'var(--oc-text)' }
+                        : { color: 'var(--oc-text-muted)' }
+                    }
                   >
                     {sz === 16 ? 'S' : sz === 24 ? 'M' : 'L'}
                   </button>
                 ))}
-                <span className="w-px h-3.5 bg-white/15 mx-0.5" />
+                <span
+                  className="w-px h-3.5 mx-0.5"
+                  style={{ background: 'var(--oc-border-strong)' }}
+                />
                 {TEXT_NOTE_COLORS.map((col) => (
                   <button
                     key={col}
                     type="button"
                     aria-label={`Text color ${col}`}
                     onClick={() => onChangeColor(note, col)}
-                    className="w-3.5 h-3.5 rounded-full cursor-pointer border border-white/25"
+                    className="w-3.5 h-3.5 rounded-full cursor-pointer"
                     style={{
                       background: col,
-                      outline: note.color === col ? '2px solid #fff' : 'none',
+                      border: '1px solid var(--oc-border-strong)',
+                      outline: note.color === col ? '2px solid var(--oc-text)' : 'none',
                     }}
                   />
                 ))}
-                <span className="w-px h-3.5 bg-white/15 mx-0.5" />
+                <span
+                  className="w-px h-3.5 mx-0.5"
+                  style={{ background: 'var(--oc-border-strong)' }}
+                />
                 <button
                   type="button"
                   aria-label="Delete text note"

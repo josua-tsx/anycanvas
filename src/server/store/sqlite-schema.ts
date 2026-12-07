@@ -1,0 +1,369 @@
+import type { DatabaseSync as DatabaseSyncType } from 'node:sqlite';
+import type {
+  Artboard,
+  ArtboardSource,
+  ArtboardVersion,
+  Board,
+  BoardBrief,
+  BoardFont,
+  BoardFontFormat,
+  BoardFontStyle,
+  BoardReference,
+  BoardReferenceKind,
+  BoardReferenceRole,
+  BoardReferenceStatus,
+  BriefFidelity,
+  BriefIntent,
+  BriefStatus,
+  Comment,
+  CommentStatus,
+  CommentTag,
+  ViewportPreset,
+} from '../../shared/types.js';
+
+export interface BoardRow {
+  id: string;
+  name: string;
+  design_md: string;
+  linked_design_md_path: string | null;
+  tokens_css: string;
+  decided_artboard_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ArtboardRow {
+  id: string;
+  board_id: string;
+  idempotency_key: string | null;
+  title: string;
+  html: string;
+  tokens_css: string | null;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  viewport_preset: string;
+  source_json: string;
+  current_version_id: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ArtboardVersionRow {
+  id: string;
+  artboard_id: string;
+  version_number: number;
+  html: string;
+  note: string | null;
+  source_json: string;
+  created_at: string;
+}
+
+export interface CommentRow {
+  id: string;
+  board_id: string;
+  artboard_id: string;
+  selector: string;
+  element_snippet: string;
+  x_pct: number;
+  y_pct: number;
+  tag: string | null;
+  w_pct: number | null;
+  h_pct: number | null;
+  body: string;
+  status: string;
+  created_at: string;
+  resolved_at: string | null;
+}
+
+export interface BoardBriefRow {
+  id: string;
+  board_id: string;
+  intent: string;
+  fidelity: string;
+  prompt: string;
+  target_artboard_ids: string;
+  status: string;
+  created_at: string;
+  completed_at: string | null;
+}
+
+export interface BoardReferenceRow {
+  id: string;
+  board_id: string;
+  filename: string;
+  role: string;
+  kind: string;
+  mime_type: string;
+  bytes: number;
+  asset_key: string | null;
+  extracted_text: string | null;
+  preview_asset_keys_json: string;
+  status: string;
+  status_note: string | null;
+  created_at: string;
+}
+
+export interface BoardFontRow {
+  id: string;
+  board_id: string;
+  family: string;
+  format: string;
+  weight: string;
+  style: string;
+  asset_key: string;
+  bytes: number;
+  created_at: string;
+}
+
+function parseSource(sourceJson: string): ArtboardSource {
+  try {
+    const parsed = JSON.parse(sourceJson) as ArtboardSource;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function mapBoard(row: BoardRow): Board {
+  return {
+    id: row.id,
+    name: row.name,
+    designMd: row.design_md,
+    linkedDesignMdPath: row.linked_design_md_path,
+    tokensCss: row.tokens_css,
+    decidedArtboardId: row.decided_artboard_id ?? null,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export function mapArtboard(row: ArtboardRow): Artboard {
+  return {
+    id: row.id,
+    boardId: row.board_id,
+    idempotencyKey: row.idempotency_key,
+    title: row.title,
+    html: row.html,
+    tokensCss: row.tokens_css,
+    x: row.x,
+    y: row.y,
+    width: row.width,
+    height: row.height,
+    viewportPreset: row.viewport_preset as ViewportPreset,
+    source: parseSource(row.source_json),
+    currentVersionId: row.current_version_id,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export function mapVersion(row: ArtboardVersionRow): ArtboardVersion {
+  return {
+    id: row.id,
+    artboardId: row.artboard_id,
+    versionNumber: row.version_number,
+    html: row.html,
+    note: row.note,
+    source: parseSource(row.source_json),
+    createdAt: row.created_at,
+  };
+}
+
+export function mapComment(row: CommentRow): Comment {
+  return {
+    id: row.id,
+    boardId: row.board_id,
+    artboardId: row.artboard_id,
+    selector: row.selector,
+    elementSnippet: row.element_snippet,
+    xPct: row.x_pct,
+    yPct: row.y_pct,
+    tag: (row.tag ?? null) as CommentTag | null,
+    wPct: row.w_pct ?? null,
+    hPct: row.h_pct ?? null,
+    body: row.body,
+    status: row.status as CommentStatus,
+    createdAt: row.created_at,
+    resolvedAt: row.resolved_at,
+  };
+}
+
+export function mapBoardBrief(row: BoardBriefRow): BoardBrief {
+  let targetArtboardIds: string[] = [];
+  try {
+    const parsed = JSON.parse(row.target_artboard_ids) as unknown;
+    if (Array.isArray(parsed)) {
+      targetArtboardIds = parsed.filter((id): id is string => typeof id === 'string');
+    }
+  } catch {
+    targetArtboardIds = [];
+  }
+  return {
+    id: row.id,
+    boardId: row.board_id,
+    intent: row.intent as BriefIntent,
+    fidelity: row.fidelity as BriefFidelity,
+    prompt: row.prompt,
+    targetArtboardIds,
+    status: row.status as BriefStatus,
+    createdAt: row.created_at,
+    completedAt: row.completed_at ?? null,
+  };
+}
+
+export function mapBoardReference(row: BoardReferenceRow): BoardReference {
+  return {
+    id: row.id,
+    boardId: row.board_id,
+    filename: row.filename,
+    role: row.role as BoardReferenceRole,
+    kind: row.kind as BoardReferenceKind,
+    mimeType: row.mime_type,
+    bytes: row.bytes,
+    assetKey: row.asset_key,
+    extractedText: row.extracted_text,
+    previewAssetKeys: JSON.parse(row.preview_asset_keys_json) as string[],
+    status: row.status as BoardReferenceStatus,
+    statusNote: row.status_note,
+    createdAt: row.created_at,
+  };
+}
+
+export function mapBoardFont(row: BoardFontRow): BoardFont {
+  return {
+    id: row.id,
+    boardId: row.board_id,
+    family: row.family,
+    format: row.format as BoardFontFormat,
+    weight: row.weight,
+    style: row.style as BoardFontStyle,
+    assetKey: row.asset_key,
+    bytes: row.bytes,
+    createdAt: row.created_at,
+  };
+}
+
+export function initializeSqliteSchema(db: DatabaseSyncType): void {
+  db.exec(`
+    PRAGMA busy_timeout = 5000;
+    PRAGMA journal_mode = WAL;
+    PRAGMA foreign_keys = ON;
+
+    CREATE TABLE IF NOT EXISTS boards (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      design_md TEXT NOT NULL,
+      linked_design_md_path TEXT,
+      tokens_css TEXT NOT NULL,
+      decided_artboard_id TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS artboards (
+      id TEXT PRIMARY KEY,
+      board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+      idempotency_key TEXT,
+      title TEXT NOT NULL,
+      html TEXT NOT NULL,
+      tokens_css TEXT,
+      x REAL NOT NULL,
+      y REAL NOT NULL,
+      width REAL NOT NULL,
+      height REAL NOT NULL,
+      viewport_preset TEXT NOT NULL,
+      source_json TEXT NOT NULL,
+      current_version_id TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE(board_id, idempotency_key)
+    );
+
+    CREATE TABLE IF NOT EXISTS artboard_versions (
+      id TEXT PRIMARY KEY,
+      artboard_id TEXT NOT NULL REFERENCES artboards(id) ON DELETE CASCADE,
+      version_number INTEGER NOT NULL,
+      html TEXT NOT NULL,
+      note TEXT,
+      source_json TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      UNIQUE(artboard_id, version_number)
+    );
+
+    CREATE TABLE IF NOT EXISTS comments (
+      id TEXT PRIMARY KEY,
+      board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+      artboard_id TEXT NOT NULL REFERENCES artboards(id) ON DELETE CASCADE,
+      selector TEXT NOT NULL,
+      element_snippet TEXT NOT NULL,
+      x_pct REAL NOT NULL,
+      y_pct REAL NOT NULL,
+      body TEXT NOT NULL,
+      status TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      resolved_at TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS board_references (
+      id TEXT PRIMARY KEY,
+      board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+      filename TEXT NOT NULL,
+      role TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      mime_type TEXT NOT NULL,
+      bytes INTEGER NOT NULL,
+      asset_key TEXT,
+      extracted_text TEXT,
+      preview_asset_keys_json TEXT NOT NULL,
+      status TEXT NOT NULL,
+      status_note TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS board_fonts (
+      id TEXT PRIMARY KEY,
+      board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+      family TEXT NOT NULL,
+      format TEXT NOT NULL,
+      weight TEXT NOT NULL,
+      style TEXT NOT NULL,
+      asset_key TEXT NOT NULL,
+      bytes INTEGER NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS board_briefs (
+      id TEXT PRIMARY KEY,
+      board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+      intent TEXT NOT NULL,
+      fidelity TEXT NOT NULL,
+      prompt TEXT NOT NULL,
+      target_artboard_ids TEXT NOT NULL DEFAULT '[]',
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_at TEXT NOT NULL,
+      completed_at TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_board_references_board ON board_references(board_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_board_fonts_board ON board_fonts(board_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_board_briefs_board_created ON board_briefs(board_id, created_at DESC);
+  `);
+
+  const boardCols = db.prepare('PRAGMA table_info(boards)').all() as Array<{ name: string }>;
+  if (!boardCols.some((c) => c.name === 'decided_artboard_id')) {
+    db.exec('ALTER TABLE boards ADD COLUMN decided_artboard_id TEXT;');
+  }
+
+  const commentCols = db.prepare('PRAGMA table_info(comments)').all() as Array<{ name: string }>;
+  if (!commentCols.some((c) => c.name === 'tag')) {
+    db.exec('ALTER TABLE comments ADD COLUMN tag TEXT;');
+  }
+  if (!commentCols.some((c) => c.name === 'w_pct')) {
+    db.exec('ALTER TABLE comments ADD COLUMN w_pct REAL;');
+  }
+  if (!commentCols.some((c) => c.name === 'h_pct')) {
+    db.exec('ALTER TABLE comments ADD COLUMN h_pct REAL;');
+  }
+}
