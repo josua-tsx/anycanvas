@@ -203,5 +203,5 @@ For the concise cross-release overview, see [docs/features.md](features.md).
 - [Interactive Flow Connectors & Clickable Prototype Mode (v3.2 — Spec 2B)](specs/interactive-flows-prototype/spec.md) — `status: shipped`
 - [Client & MCP Structural Refactor](specs/client-mcp-refactor/spec.md) — `status: shipped`
 - [Repo Hardening, Guardrails & Backend Hygiene](specs/repo-hardening-and-hygiene/spec.md) — `status: shipped`
-- [Workspace UI Polish, Accessibility & UI/UX Principles (v3.3a)](specs/workspace-ui-polish/spec.md) — `status: implemented`
-- [Interactive Flows & Prototype Player UX Redesign (v3.3b)](specs/flows-prototype-ux-redesign/spec.md) — `status: implemented`
+- [Workspace UI Polish, Accessibility & UI/UX Principles (v3.3a)](specs/workspace-ui-polish/spec.md) — `status: shipped`
+- [Interactive Flows & Prototype Player UX Redesign (v3.3b)](specs/flows-prototype-ux-redesign/spec.md) — `status: shipped`

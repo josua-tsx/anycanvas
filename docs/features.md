@@ -1,4 +1,4 @@
-# Open Canvas Feature Map (`v1`–`v3.2`)
+# Open Canvas Feature Map (`v1`–`v3.3`)
 
 One-page living reference of shipped capabilities across releases. For architecture and invariants, see [docs/design.md](design.md).
 
@@ -55,6 +55,11 @@ One-page living reference of shipped capabilities across releases. For architect
 ## Interactive Flow Connectors & Clickable Prototype Mode (`v3.2`)
 
 - **Screen Flows & Clickable Prototype Player:** Persisted SQLite `flows` and `prototypeStartArtboardId`, calm focus-aware SVG flow arrows with the **Flow (`F`)** wiring tool and arrow popover, `list_flows` / `create_flow` / `update_flow` / `delete_flow` / `set_prototype_start_artboard` MCP tools + handoff/feedback integration, Undo/Redo across multi-artboard deletes, and the top-bar **`Design | Prototype`** full-stage clickable player with transitions, hotspot flash, safe link/form blocking, and Next-step fallback pills ([spec](specs/interactive-flows-prototype/spec.md)).
+
+## Workspace Polish & Redesigned Flows / Prototype UX (`v3.3`)
+
+- **Workspace UI Polish, Accessibility & UI/UX Principles (`v3.3a`):** Codified [docs/ui-ux-principles.md](ui-ux-principles.md) with an anti-mini-dot ban across chrome and MCP instructions, enforced WCAG AA `>= 4.5:1` theme tokens, docked Single View top bar with overflow-safe centering, opaque `var(--oc-bg)` right drawers with wrapped CodeMirror + fit-safe Briefs actions, `Section N` naming + Sidebar delete, and `z-[60]` global toasts with stale-server warnings ([spec](specs/workspace-ui-polish/spec.md)).
+- **Interactive Flows & Prototype Player UX Redesign (`v3.3b`):** Added inverse-zoom `+` edge port drag-wiring and inner-button rubber-band wires in `Flow (F)`, a dedicated `Flows` right drawer (`FlowsPanel`) with Start Screen management and `+ New Flow` validation, and a docked 3-column Prototype sub-bar + collapsible `Screens & Flows` left drawer with custom Screen picker, 0-flow `Wire Flows` strip, and `Show Clickable Areas (N)` ([spec](specs/flows-prototype-ux-redesign/spec.md)).
 
 ## MCP Integration & Repo Guardrails
 
