@@ -1,4 +1,4 @@
-import type { CssTokenEntry, CssTokenKind } from './types.js';
+import type { CssTokenEntry, CssTokenKind, TweakControl } from './types.js';
 
 const COMMENT_RE = /\/\*[\s\S]*?\*\//g;
 const ROOT_BLOCK_RE = /:root\s*\{([^}]*)\}/gi;
@@ -72,18 +72,42 @@ export function extractStyleBlocksFromHtml(html: string): string[] {
 }
 
 /**
+ * Serializes `css-var` custom tweak control values into a `:root { ... }` block.
+ */
+export function buildTweakControlCss(tweakControls?: readonly TweakControl[]): string {
+  if (!tweakControls || tweakControls.length === 0) {
+    return '';
+  }
+  const tokens: Record<string, string> = {};
+  for (const control of tweakControls) {
+    if (control.target.type === 'css-var') {
+      tokens[control.target.name] = control.value;
+    }
+  }
+  return serializeRootTokensCss(tokens);
+}
+
+/**
  * Resolves effective `:root` CSS variables in deterministic cascade order:
- * `artboard <style>` -> `Board.tokensCss` -> `Artboard.tokensCss`.
+ * `artboard <style>` -> `artboard-tweak-defaults` -> `Board.tokensCss` -> `Artboard.tokensCss`.
  */
 export function resolveEffectiveTokens(
   artboardHtml: string,
   boardTokensCss: string,
   artboardTokensCss?: string | null,
+  tweakControls?: readonly TweakControl[],
 ): CssTokenEntry[] {
   const merged = new Map<string, CssTokenEntry>();
 
   for (const styleBlock of extractStyleBlocksFromHtml(artboardHtml)) {
     for (const entry of extractRootCssVariables(styleBlock, 'artboard-style')) {
+      merged.set(entry.name, entry);
+    }
+  }
+
+  const tweakDefaultsCss = buildTweakControlCss(tweakControls);
+  if (tweakDefaultsCss) {
+    for (const entry of extractRootCssVariables(tweakDefaultsCss, 'artboard-tweak-defaults')) {
       merged.set(entry.name, entry);
     }
   }
@@ -99,6 +123,19 @@ export function resolveEffectiveTokens(
   }
 
   return Array.from(merged.values());
+}
+
+/**
+ * Resolves the effective display/export value for a TweakControl against merged `:root` tokens.
+ */
+export function resolveEffectiveTweakValue(
+  control: TweakControl,
+  effectiveTokensByName: ReadonlyMap<string, CssTokenEntry>,
+): string {
+  if (control.target.type === 'css-var') {
+    return effectiveTokensByName.get(control.target.name)?.value ?? control.value;
+  }
+  return control.value;
 }
 
 /**

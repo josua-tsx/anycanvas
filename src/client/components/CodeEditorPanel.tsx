@@ -1,0 +1,489 @@
+import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
+import { html } from '@codemirror/lang-html';
+import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
+import { openSearchPanel, search, searchKeymap } from '@codemirror/search';
+import { EditorState } from '@codemirror/state';
+import { EditorView, keymap, lineNumbers } from '@codemirror/view';
+import { tags } from '@lezer/highlight';
+import { AlertTriangle, Check, Copy, Maximize2, Minimize2, RotateCcw, Search } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { type Artboard, MAX_ARTBOARD_HTML_BYTES } from '../../shared/types.js';
+import {
+  beginCodeSave,
+  type CodeBufferState,
+  completeCodeSave,
+  createCodeBufferState,
+  discardCodeDraft,
+  editCodeDraft,
+  failCodeSave,
+  isCodeBufferDirty,
+  receiveExternalArtboardUpdate,
+  resolveConflictKeepMine,
+  resolveConflictReloadExternal,
+} from '../lib/code-editor-state.js';
+
+export interface CodeEditorPanelProps {
+  artboard: Artboard;
+  expanded: boolean;
+  discardSignal: number;
+  onToggleExpand: () => void;
+  onDirtyChange: (dirty: boolean) => void;
+  onPreviewHtmlChange: (artboardId: string, html: string | null) => void;
+  onSaveHtml: (artboardId: string, html: string) => Promise<Artboard>;
+}
+
+const OC_CODEMIRROR_THEME = EditorView.theme({
+  '&': {
+    backgroundColor: 'var(--oc-bg)',
+    color: 'var(--oc-text)',
+    fontFamily: 'var(--oc-font-mono, monospace)',
+    fontSize: '12px',
+    height: '100%',
+  },
+  '.cm-scroller': {
+    overflow: 'auto',
+    fontFamily: 'inherit',
+  },
+  '.cm-content': {
+    caretColor: 'var(--oc-brand)',
+    padding: '8px 0',
+  },
+  '.cm-gutters': {
+    backgroundColor: 'var(--oc-surface)',
+    color: 'var(--oc-text-subtle)',
+    borderRight: '1px solid var(--oc-border)',
+  },
+  '.cm-activeLineGutter, .cm-activeLine': {
+    backgroundColor: 'var(--oc-surface)',
+  },
+  '&.cm-focused .cm-cursor': {
+    borderLeftColor: 'var(--oc-brand)',
+  },
+  '&.cm-focused .cm-selectionBackground, ::selection': {
+    backgroundColor: 'var(--oc-accent-soft)',
+  },
+  '.cm-panels': {
+    backgroundColor: 'var(--oc-surface)',
+    color: 'var(--oc-text)',
+    borderTop: '1px solid var(--oc-border)',
+    borderBottom: '1px solid var(--oc-border)',
+  },
+  '.cm-searchMatch': {
+    backgroundColor: 'var(--oc-warning-bg)',
+    outline: '1px solid var(--oc-warning)',
+  },
+});
+
+const OC_HIGHLIGHT_STYLE = HighlightStyle.define([
+  { tag: tags.tagName, color: 'var(--oc-brand)' },
+  { tag: tags.attributeName, color: 'var(--oc-accent)' },
+  { tag: tags.attributeValue, color: 'var(--oc-success)' },
+  { tag: tags.string, color: 'var(--oc-success)' },
+  { tag: tags.comment, color: 'var(--oc-text-subtle)', fontStyle: 'italic' },
+  { tag: tags.keyword, color: 'var(--oc-warning)' },
+  { tag: tags.number, color: 'var(--oc-accent)' },
+]);
+
+export function CodeEditorPanel({
+  artboard,
+  expanded,
+  discardSignal,
+  onToggleExpand,
+  onDirtyChange,
+  onPreviewHtmlChange,
+  onSaveHtml,
+}: CodeEditorPanelProps) {
+  const [buffer, setBuffer] = useState<CodeBufferState>(() =>
+    createCodeBufferState(artboard.html, artboard.currentVersionId),
+  );
+  const [copied, setCopied] = useState(false);
+
+  const bufferRef = useRef(buffer);
+  bufferRef.current = buffer;
+  const artboardIdRef = useRef(artboard.id);
+  const editorHostRef = useRef<HTMLDivElement | null>(null);
+  const viewRef = useRef<EditorView | null>(null);
+  const isSyncingDocRef = useRef(false);
+  const saveActionRef = useRef<() => Promise<void>>(async () => {});
+  const lastArtboardIdRef = useRef(artboard.id);
+  const lastDiscardSignalRef = useRef(discardSignal);
+
+  const dirty = isCodeBufferDirty(buffer);
+
+  useEffect(() => {
+    onDirtyChange(dirty);
+  }, [dirty, onDirtyChange]);
+
+  useEffect(() => {
+    return () => {
+      onDirtyChange(false);
+    };
+  }, [onDirtyChange]);
+
+  // Clear preview on unmount or artboard switch
+  useEffect(() => {
+    const activeId = artboard.id;
+    return () => {
+      onPreviewHtmlChange(activeId, null);
+      onDirtyChange(false);
+    };
+  }, [artboard.id, onDirtyChange, onPreviewHtmlChange]);
+
+  const syncEditorDoc = (nextText: string) => {
+    const view = viewRef.current;
+    if (!view) {
+      return;
+    }
+    const currentText = view.state.doc.toString();
+    if (currentText === nextText) {
+      return;
+    }
+    isSyncingDocRef.current = true;
+    try {
+      view.dispatch({
+        changes: { from: 0, to: currentText.length, insert: nextText },
+      });
+    } finally {
+      isSyncingDocRef.current = false;
+    }
+  };
+
+  const handleSave = async () => {
+    const current = bufferRef.current;
+    if (!isCodeBufferDirty(current) || current.oversized || current.saving) {
+      return;
+    }
+    const targetId = artboardIdRef.current;
+    const submittedHtml = current.draftHtml;
+    setBuffer((prev) => beginCodeSave(prev));
+    try {
+      const updated = await onSaveHtml(targetId, submittedHtml);
+      if (artboardIdRef.current !== targetId) {
+        return;
+      }
+      setBuffer((prev) =>
+        completeCodeSave(prev, updated.html, updated.currentVersionId, submittedHtml),
+      );
+      if (bufferRef.current.draftHtml === submittedHtml) {
+        onPreviewHtmlChange(targetId, null);
+      }
+    } catch (err) {
+      if (artboardIdRef.current !== targetId) {
+        return;
+      }
+      const message = err instanceof Error ? err.message : 'Failed to save HTML.';
+      setBuffer((prev) => failCodeSave(prev, message));
+    }
+  };
+  saveActionRef.current = handleSave;
+
+  // Initialize CodeMirror 6 once per mounted panel
+  useEffect(() => {
+    const host = editorHostRef.current;
+    if (!host) {
+      return;
+    }
+
+    const startState = EditorState.create({
+      doc: bufferRef.current.draftHtml,
+      extensions: [
+        lineNumbers(),
+        history(),
+        search(),
+        html(),
+        syntaxHighlighting(OC_HIGHLIGHT_STYLE),
+        OC_CODEMIRROR_THEME,
+        keymap.of([
+          {
+            key: 'Mod-s',
+            preventDefault: true,
+            run: () => {
+              void saveActionRef.current();
+              return true;
+            },
+          },
+          ...defaultKeymap,
+          ...historyKeymap,
+          ...searchKeymap,
+        ]),
+        EditorView.updateListener.of((update) => {
+          if (!update.docChanged || isSyncingDocRef.current) {
+            return;
+          }
+          const nextDoc = update.state.doc.toString();
+          setBuffer((prev) => editCodeDraft(prev, nextDoc));
+        }),
+      ],
+    });
+
+    const view = new EditorView({
+      state: startState,
+      parent: host,
+    });
+    viewRef.current = view;
+
+    return () => {
+      view.destroy();
+      viewRef.current = null;
+    };
+  }, []);
+
+  // Reset on artboard switch, or handle external /ws artboard:changed updates
+  // biome-ignore lint/correctness/useExhaustiveDependencies: syncs CodeMirror doc intentionally when artboard props change
+  useEffect(() => {
+    if (lastArtboardIdRef.current !== artboard.id) {
+      lastArtboardIdRef.current = artboard.id;
+      artboardIdRef.current = artboard.id;
+      const fresh = createCodeBufferState(artboard.html, artboard.currentVersionId);
+      setBuffer(fresh);
+      syncEditorDoc(fresh.draftHtml);
+      onPreviewHtmlChange(artboard.id, null);
+      return;
+    }
+
+    const nextState = receiveExternalArtboardUpdate(
+      bufferRef.current,
+      artboard.html,
+      artboard.currentVersionId,
+    );
+    if (nextState !== bufferRef.current) {
+      setBuffer(nextState);
+      if (!isCodeBufferDirty(nextState)) {
+        syncEditorDoc(nextState.draftHtml);
+        onPreviewHtmlChange(artboard.id, null);
+      }
+    }
+  }, [artboard.id, artboard.html, artboard.currentVersionId, onPreviewHtmlChange]);
+
+  // Respond to external Discard Preview action from canvas error banner
+  // biome-ignore lint/correctness/useExhaustiveDependencies: responds strictly to discardSignal increments
+  useEffect(() => {
+    if (discardSignal === lastDiscardSignalRef.current) {
+      return;
+    }
+    lastDiscardSignalRef.current = discardSignal;
+    const reset = discardCodeDraft(bufferRef.current);
+    setBuffer(reset);
+    syncEditorDoc(reset.draftHtml);
+    onPreviewHtmlChange(artboard.id, null);
+  }, [discardSignal, artboard.id, onPreviewHtmlChange]);
+
+  // Debounced 350ms live preview while dirty and within 512 KB
+  useEffect(() => {
+    if (!dirty) {
+      onPreviewHtmlChange(artboard.id, null);
+      return;
+    }
+    if (buffer.oversized) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      onPreviewHtmlChange(artboard.id, buffer.draftHtml);
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [artboard.id, buffer.draftHtml, buffer.oversized, dirty, onPreviewHtmlChange]);
+
+  const handleDiscard = () => {
+    const reset = discardCodeDraft(buffer);
+    setBuffer(reset);
+    syncEditorDoc(reset.draftHtml);
+    onPreviewHtmlChange(artboard.id, null);
+  };
+
+  const handleReloadExternal = () => {
+    const reloaded = resolveConflictReloadExternal(buffer);
+    setBuffer(reloaded);
+    syncEditorDoc(reloaded.draftHtml);
+    onPreviewHtmlChange(artboard.id, null);
+  };
+
+  const handleKeepMine = () => {
+    setBuffer((prev) => resolveConflictKeepMine(prev));
+  };
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(buffer.draftHtml);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // Ignore clipboard failures in restricted environments
+    }
+  };
+
+  const kbUsed = (buffer.bytes / 1024).toFixed(1);
+  const maxKb = Math.round(MAX_ARTBOARD_HTML_BYTES / 1024);
+
+  return (
+    <div data-testid="code-editor-panel" className="flex-1 min-h-0 flex flex-col pt-2.5 gap-2">
+      <div className="flex items-center justify-between gap-1.5 shrink-0">
+        <span
+          data-testid="code-byte-counter"
+          className="text-[10.5px] font-mono tabular-nums"
+          style={{ color: buffer.oversized ? 'var(--oc-danger)' : 'var(--oc-text-muted)' }}
+        >
+          {kbUsed} / {maxKb} KB
+        </span>
+
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            aria-label="Search in HTML"
+            title="Find (⌘F)"
+            onClick={() => {
+              if (viewRef.current) {
+                viewRef.current.focus();
+                openSearchPanel(viewRef.current);
+              }
+            }}
+            className="h-6 px-2 rounded border inline-flex items-center gap-1 text-[11px] cursor-pointer"
+            style={{
+              background: 'var(--oc-surface)',
+              borderColor: 'var(--oc-border)',
+              color: 'var(--oc-text-muted)',
+            }}
+          >
+            <Search className="w-3 h-3" />
+          </button>
+          <button
+            type="button"
+            aria-label="Copy HTML"
+            onClick={() => void handleCopy()}
+            className="h-6 px-2 rounded border inline-flex items-center gap-1 text-[11px] cursor-pointer"
+            style={{
+              background: 'var(--oc-surface)',
+              borderColor: 'var(--oc-border)',
+              color: 'var(--oc-text-muted)',
+            }}
+          >
+            {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+          </button>
+          <button
+            type="button"
+            data-testid="code-expand-toggle"
+            aria-label={expanded ? 'Collapse code drawer' : 'Expand code drawer'}
+            onClick={onToggleExpand}
+            className="h-6 px-2 rounded border inline-flex items-center gap-1 text-[11px] cursor-pointer"
+            style={{
+              background: 'var(--oc-surface)',
+              borderColor: 'var(--oc-border)',
+              color: 'var(--oc-text-muted)',
+            }}
+          >
+            {expanded ? <Minimize2 className="w-3 h-3" /> : <Maximize2 className="w-3 h-3" />}
+          </button>
+        </div>
+      </div>
+
+      {buffer.oversized && (
+        <div
+          data-testid="code-oversized-banner"
+          className="rounded-md border px-2.5 py-2 text-[11px] flex items-center gap-2 shrink-0"
+          style={{
+            background: 'var(--oc-danger-bg)',
+            borderColor: 'var(--oc-danger)',
+            color: 'var(--oc-danger)',
+          }}
+        >
+          <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+          <span>HTML exceeds {maxKb} KB UTF-8 limit. Trim before saving.</span>
+        </div>
+      )}
+
+      {buffer.conflict && (
+        <div
+          data-testid="code-conflict-banner"
+          className="rounded-md border px-2.5 py-2 text-[11px] space-y-1.5 shrink-0"
+          style={{
+            background: 'var(--oc-warning-bg)',
+            borderColor: 'var(--oc-warning)',
+            color: 'var(--oc-text)',
+          }}
+        >
+          <div className="font-medium" style={{ color: 'var(--oc-warning)' }}>
+            External HTML update received while editing.
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              data-testid="code-conflict-reload"
+              onClick={handleReloadExternal}
+              className="px-2 py-1 rounded border text-[11px] font-medium cursor-pointer"
+              style={{
+                background: 'var(--oc-bg)',
+                borderColor: 'var(--oc-border-strong)',
+                color: 'var(--oc-text)',
+              }}
+            >
+              Reload External
+            </button>
+            <button
+              type="button"
+              data-testid="code-conflict-keep"
+              onClick={handleKeepMine}
+              className="px-2 py-1 rounded text-[11px] font-medium text-white cursor-pointer"
+              style={{ background: 'var(--oc-brand)' }}
+            >
+              Keep Mine
+            </button>
+          </div>
+        </div>
+      )}
+
+      {buffer.saveError && (
+        <div
+          data-testid="code-save-error"
+          className="rounded-md border px-2.5 py-1.5 text-[11px] shrink-0"
+          style={{
+            background: 'var(--oc-danger-bg)',
+            borderColor: 'var(--oc-danger)',
+            color: 'var(--oc-danger)',
+          }}
+        >
+          {buffer.saveError}
+        </div>
+      )}
+
+      <div
+        ref={editorHostRef}
+        data-testid="code-editor-host"
+        className="flex-1 min-h-0 rounded-md border overflow-hidden"
+        style={{
+          background: 'var(--oc-bg)',
+          borderColor: 'var(--oc-border)',
+        }}
+      />
+
+      <div
+        className="pt-2.5 flex items-center gap-2 shrink-0"
+        style={{ borderTop: '1px solid var(--oc-border)' }}
+      >
+        <button
+          type="button"
+          data-testid="code-save-btn"
+          disabled={!dirty || buffer.oversized || buffer.saving}
+          onClick={() => void handleSave()}
+          className="flex-1 rounded-md disabled:opacity-40 py-2 text-xs font-semibold text-white cursor-pointer"
+          style={{ background: 'var(--oc-brand)' }}
+        >
+          {buffer.saving ? 'Saving…' : 'Save (⌘S)'}
+        </button>
+        <button
+          type="button"
+          data-testid="code-discard-btn"
+          disabled={!dirty || buffer.saving}
+          onClick={handleDiscard}
+          className="inline-flex items-center gap-1 rounded-md border disabled:opacity-40 px-3 py-2 text-xs font-medium cursor-pointer"
+          style={{
+            background: 'var(--oc-surface-2)',
+            borderColor: 'var(--oc-border-strong)',
+            color: 'var(--oc-text)',
+          }}
+        >
+          <RotateCcw className="w-3 h-3" />
+          <span>Discard</span>
+        </button>
+      </div>
+    </div>
+  );
+}

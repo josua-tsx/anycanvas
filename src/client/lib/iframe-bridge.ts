@@ -758,6 +758,29 @@ export function buildIframeBridgeScript(artboardId: string): string {
       if (styleEl) {
         styleEl.textContent = typeof msg.css === 'string' ? msg.css : '';
       }
+    } else if (msg.type === 'oc:preview-tweaks') {
+      if (typeof msg.css === 'string') {
+        var tweakLayerName = msg.layer === 'board' ? 'board-tokens' : 'artboard-tokens';
+        var tweakStyleEl = document.querySelector('style[data-open-canvas-layer="' + tweakLayerName + '"]');
+        if (tweakStyleEl) {
+          tweakStyleEl.textContent = msg.css;
+        }
+      }
+      if (msg.dataAttrs && typeof msg.dataAttrs === 'object' && document.documentElement) {
+        var attrKeys = Object.keys(msg.dataAttrs);
+        for (var aIdx = 0; aIdx < attrKeys.length; aIdx += 1) {
+          var attrName = attrKeys[aIdx];
+          if (attrName.indexOf('data-') !== 0 || attrName.indexOf('data-open-canvas-') === 0) {
+            continue;
+          }
+          var attrVal = msg.dataAttrs[attrName];
+          if (attrVal === null || attrVal === undefined) {
+            document.documentElement.removeAttribute(attrName);
+          } else {
+            document.documentElement.setAttribute(attrName, String(attrVal));
+          }
+        }
+      }
     } else if (msg.type === 'oc:resolve-pins') {
       pendingPins = Array.isArray(msg.pins) ? msg.pins : [];
       resolvePins();

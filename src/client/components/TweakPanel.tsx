@@ -1,7 +1,17 @@
-import { SlidersHorizontal, X } from 'lucide-react';
+import { RotateCcw, SlidersHorizontal, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { resolveEffectiveTokens, upsertRootCssVariables } from '../../shared/css-tokens.js';
-import type { Artboard, Board, CssTokenEntry } from '../../shared/types.js';
+import {
+  resolveEffectiveTokens,
+  resolveEffectiveTweakValue,
+  upsertRootCssVariables,
+} from '../../shared/css-tokens.js';
+import type { Artboard, Board, CssTokenEntry, TweakControl } from '../../shared/types.js';
+
+export interface TweakPreviewPayload {
+  layer?: 'artboard' | 'board';
+  css?: string;
+  dataAttrs?: Record<string, string | null>;
+}
 
 export interface TweakPanelProps {
   embedded?: boolean;
@@ -9,8 +19,13 @@ export interface TweakPanelProps {
   artboards: Artboard[];
   selectedArtboardId: string | null;
   onSelectArtboard: (artboardId: string) => void;
-  onPreviewTokens: (artboardId: string, artboardTokensCss: string) => void;
-  onSaveArtboardTokens: (artboardId: string, tokensCss: string) => Promise<void>;
+  onPreviewTweaks: (artboardId: string, payload: TweakPreviewPayload) => void;
+  onSaveArtboardTweaks: (
+    artboardId: string,
+    tokensCss: string | null,
+    tweakControls: TweakControl[],
+    label?: string,
+  ) => Promise<void>;
   onSaveBoardTokens: (tokensCss: string) => Promise<void>;
   onClose: () => void;
 }
@@ -72,8 +87,8 @@ export function TweakPanel({
   artboards,
   selectedArtboardId,
   onSelectArtboard,
-  onPreviewTokens,
-  onSaveArtboardTokens,
+  onPreviewTweaks,
+  onSaveArtboardTweaks,
   onSaveBoardTokens,
   onClose,
 }: TweakPanelProps) {
@@ -81,6 +96,8 @@ export function TweakPanel({
     () => artboards.find((a) => a.id === selectedArtboardId) ?? artboards[0] ?? null,
     [artboards, selectedArtboardId],
   );
+
+  const customControls = selectedArtboard?.tweakControls ?? [];
 
   const effectiveTokens = useMemo(() => {
     if (!selectedArtboard) {
@@ -90,58 +107,248 @@ export function TweakPanel({
       selectedArtboard.html,
       board.tokensCss,
       selectedArtboard.tokensCss,
+      selectedArtboard.tweakControls,
     );
   }, [selectedArtboard, board.tokensCss]);
 
+  const effectiveTokenMap = useMemo(
+    () => new Map(effectiveTokens.map((t) => [t.name, t])),
+    [effectiveTokens],
+  );
+
+  const ownedCssVars = useMemo(() => {
+    const set = new Set<string>();
+    for (const control of customControls) {
+      if (control.target.type === 'css-var') {
+        set.add(control.target.name);
+      }
+    }
+    return set;
+  }, [customControls]);
+
+  const autoDetectedTokens = useMemo(
+    () => effectiveTokens.filter((t) => !ownedCssVars.has(t.name)),
+    [effectiveTokens, ownedCssVars],
+  );
+
+  const groupedCustomControls = useMemo(() => {
+    const groups = new Map<string, TweakControl[]>();
+    for (const control of customControls) {
+      const groupName = control.group?.trim() || 'Controls';
+      const list = groups.get(groupName);
+      if (list) {
+        list.push(control);
+      } else {
+        groups.set(groupName, [control]);
+      }
+    }
+    return Array.from(groups.entries());
+  }, [customControls]);
+
   const [draftValues, setDraftValues] = useState<Record<string, string>>({});
-  const [dirtyValues, setDirtyValues] = useState<Record<string, string>>({});
+  const [dirtyCssVars, setDirtyCssVars] = useState<Record<string, string>>({});
+  const [draftControlValues, setDraftControlValues] = useState<Record<string, string>>({});
+  const [dirtyDataAttrs, setDirtyDataAttrs] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reset dirty token drafts when selected artboard changes
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset dirty drafts when selected artboard or saved tokens/controls change
   useEffect(() => {
-    const next: Record<string, string> = {};
+    const nextTokens: Record<string, string> = {};
     for (const token of effectiveTokens) {
-      next[token.name] = token.value;
+      nextTokens[token.name] = token.value;
     }
-    setDraftValues(next);
-    setDirtyValues({});
-  }, [effectiveTokens, selectedArtboard?.id]);
+    const nextControls: Record<string, string> = {};
+    for (const control of customControls) {
+      nextControls[control.id] = resolveEffectiveTweakValue(control, effectiveTokenMap);
+    }
+    setDraftValues(nextTokens);
+    setDraftControlValues(nextControls);
+    setDirtyCssVars({});
+    setDirtyDataAttrs({});
+  }, [effectiveTokens, effectiveTokenMap, customControls, selectedArtboard?.id]);
+
+  const sendPreview = (
+    nextDirtyCssVars: Record<string, string>,
+    nextDirtyDataAttrs: Record<string, string>,
+  ) => {
+    if (!selectedArtboard) {
+      return;
+    }
+    const css =
+      Object.keys(nextDirtyCssVars).length > 0
+        ? upsertRootCssVariables(selectedArtboard.tokensCss ?? '', nextDirtyCssVars)
+        : (selectedArtboard.tokensCss ?? '');
+    onPreviewTweaks(selectedArtboard.id, {
+      layer: 'artboard',
+      css,
+      dataAttrs: Object.keys(nextDirtyDataAttrs).length > 0 ? nextDirtyDataAttrs : undefined,
+    });
+  };
 
   const handleTokenChange = (name: string, nextVal: string) => {
     setDraftValues((prev) => ({ ...prev, [name]: nextVal }));
-    const nextDirty = { ...dirtyValues, [name]: nextVal };
-    setDirtyValues(nextDirty);
+    const nextDirtyCss = { ...dirtyCssVars, [name]: nextVal };
+    setDirtyCssVars(nextDirtyCss);
     setStatusMessage(null);
+    sendPreview(nextDirtyCss, dirtyDataAttrs);
+  };
 
-    if (selectedArtboard) {
-      const previewCss = upsertRootCssVariables(selectedArtboard.tokensCss ?? '', nextDirty);
-      onPreviewTokens(selectedArtboard.id, previewCss);
+  const handleCustomControlChange = (control: TweakControl, nextVal: string) => {
+    setDraftControlValues((prev) => ({ ...prev, [control.id]: nextVal }));
+    setStatusMessage(null);
+    if (control.target.type === 'css-var') {
+      const nextDirtyCss = { ...dirtyCssVars, [control.target.name]: nextVal };
+      setDraftValues((prev) => ({ ...prev, [control.target.name]: nextVal }));
+      setDirtyCssVars(nextDirtyCss);
+      sendPreview(nextDirtyCss, dirtyDataAttrs);
+    } else {
+      const nextDirtyAttrs = { ...dirtyDataAttrs, [control.target.name]: nextVal };
+      setDirtyDataAttrs(nextDirtyAttrs);
+      sendPreview(dirtyCssVars, nextDirtyAttrs);
     }
   };
+
+  const isDirtyCss = Object.keys(dirtyCssVars).length > 0;
+  const isDirtyAttrs = Object.keys(dirtyDataAttrs).length > 0;
+  const hasDirtyChanges = isDirtyCss || isDirtyAttrs;
+
+  const hasPersistedNonDefault = useMemo(
+    () =>
+      customControls.some(
+        (c) => resolveEffectiveTweakValue(c, effectiveTokenMap) !== c.defaultValue,
+      ),
+    [customControls, effectiveTokenMap],
+  );
+
+  const hasLiveDiffFromDefault = useMemo(
+    () =>
+      customControls.some(
+        (c) =>
+          (draftControlValues[c.id] ?? resolveEffectiveTweakValue(c, effectiveTokenMap)) !==
+          c.defaultValue,
+      ),
+    [customControls, draftControlValues, effectiveTokenMap],
+  );
+
+  const canResetToDefaults =
+    customControls.length > 0 && (hasPersistedNonDefault || hasLiveDiffFromDefault);
 
   const handleSaveArtboard = async () => {
     if (!selectedArtboard) {
       return;
     }
     setSaving(true);
+    setStatusMessage(null);
+    setErrorMessage(null);
     try {
-      const nextCss = upsertRootCssVariables(selectedArtboard.tokensCss ?? '', dirtyValues);
-      await onSaveArtboardTokens(selectedArtboard.id, nextCss);
-      setDirtyValues({});
+      const nextCss = isDirtyCss
+        ? upsertRootCssVariables(selectedArtboard.tokensCss ?? '', dirtyCssVars)
+        : selectedArtboard.tokensCss;
+      const nextControls = customControls.map((control) => {
+        const nextVal = draftControlValues[control.id];
+        return nextVal !== undefined ? { ...control, value: nextVal } : control;
+      });
+      await onSaveArtboardTweaks(selectedArtboard.id, nextCss, nextControls);
+      setDirtyCssVars({});
+      setDirtyDataAttrs({});
       setStatusMessage(`Saved overrides to ${selectedArtboard.title}.`);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Failed to save artboard tweaks.');
     } finally {
       setSaving(false);
     }
   };
 
   const handleSaveBoard = async () => {
+    if (!isDirtyCss) {
+      return;
+    }
+    setSaving(true);
+    setStatusMessage(null);
+    setErrorMessage(null);
+    try {
+      const nextCss = upsertRootCssVariables(board.tokensCss, dirtyCssVars);
+      await onSaveBoardTokens(nextCss);
+      setDirtyCssVars({});
+      setStatusMessage('Saved tokens to board.');
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Failed to save board tokens.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleResetToDefaults = async () => {
+    if (!selectedArtboard || !canResetToDefaults) {
+      return;
+    }
+    setStatusMessage(null);
+    setErrorMessage(null);
+
+    if (!hasPersistedNonDefault) {
+      // Live-only draft: restore saved state locally with zero server write.
+      const savedTokens: Record<string, string> = {};
+      for (const token of effectiveTokens) {
+        savedTokens[token.name] = token.value;
+      }
+      const savedControls: Record<string, string> = {};
+      const savedDataAttrs: Record<string, string> = {};
+      for (const control of customControls) {
+        const val = resolveEffectiveTweakValue(control, effectiveTokenMap);
+        savedControls[control.id] = val;
+        if (control.target.type === 'data-attr') {
+          savedDataAttrs[control.target.name] = val;
+        }
+      }
+      setDraftValues(savedTokens);
+      setDraftControlValues(savedControls);
+      setDirtyCssVars({});
+      setDirtyDataAttrs({});
+      onPreviewTweaks(selectedArtboard.id, {
+        layer: 'artboard',
+        css: selectedArtboard.tokensCss ?? '',
+        dataAttrs: Object.keys(savedDataAttrs).length > 0 ? savedDataAttrs : undefined,
+      });
+      return;
+    }
+
     setSaving(true);
     try {
-      const nextCss = upsertRootCssVariables(board.tokensCss, dirtyValues);
-      await onSaveBoardTokens(nextCss);
-      setDirtyValues({});
-      setStatusMessage('Saved tokens to board.');
+      const ownedCssDefaults: Record<string, string> = {};
+      const defaultDataAttrs: Record<string, string> = {};
+      for (const control of customControls) {
+        if (control.target.type === 'css-var') {
+          ownedCssDefaults[control.target.name] = control.defaultValue;
+        } else {
+          defaultDataAttrs[control.target.name] = control.defaultValue;
+        }
+      }
+      const nextCss =
+        Object.keys(ownedCssDefaults).length > 0
+          ? upsertRootCssVariables(selectedArtboard.tokensCss ?? '', ownedCssDefaults)
+          : selectedArtboard.tokensCss;
+      const nextControls = customControls.map((control) => ({
+        ...control,
+        value: control.defaultValue,
+      }));
+      onPreviewTweaks(selectedArtboard.id, {
+        layer: 'artboard',
+        css: nextCss ?? '',
+        dataAttrs: Object.keys(defaultDataAttrs).length > 0 ? defaultDataAttrs : undefined,
+      });
+      await onSaveArtboardTweaks(
+        selectedArtboard.id,
+        nextCss,
+        nextControls,
+        `Reset tweaks on ${selectedArtboard.title}`,
+      );
+      setDirtyCssVars({});
+      setDirtyDataAttrs({});
+      setStatusMessage(`Reset tweaks to defaults on ${selectedArtboard.title}.`);
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Failed to reset tweaks.');
     } finally {
       setSaving(false);
     }
@@ -198,13 +405,190 @@ export function TweakPanel({
           </div>
         )}
 
-        {effectiveTokens.length === 0 ? (
+        {errorMessage && (
+          <div
+            role="alert"
+            className="rounded-md border px-2.5 py-2 text-xs"
+            style={{
+              background: 'var(--oc-danger-bg)',
+              borderColor: 'var(--oc-danger)',
+              color: 'var(--oc-danger)',
+            }}
+          >
+            {errorMessage}
+          </div>
+        )}
+
+        {customControls.length > 0 && (
+          <div data-testid="custom-tweaks-section" className="space-y-3">
+            {groupedCustomControls.map(([groupName, controls]) => (
+              <div key={groupName} className="space-y-2">
+                <div
+                  className="text-[10.5px] font-semibold uppercase tracking-wider"
+                  style={{ color: 'var(--oc-text-muted)' }}
+                >
+                  {groupName}
+                </div>
+                {controls.map((control) => {
+                  const currentValue =
+                    draftControlValues[control.id] ??
+                    resolveEffectiveTweakValue(control, effectiveTokenMap);
+                  const sliderNum =
+                    control.kind === 'slider'
+                      ? Number(
+                          control.unit && currentValue.endsWith(control.unit)
+                            ? currentValue.slice(0, currentValue.length - control.unit.length)
+                            : currentValue,
+                        )
+                      : 0;
+
+                  return (
+                    <div
+                      key={control.id}
+                      data-testid={`tweak-control-${control.id}`}
+                      className="rounded-md border p-2.5 space-y-1.5"
+                      style={{
+                        background: 'var(--oc-surface)',
+                        borderColor: 'var(--oc-border)',
+                      }}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-medium truncate">{control.label}</span>
+                        <span
+                          className="text-[10px] font-mono shrink-0"
+                          style={{ color: 'var(--oc-text-muted)' }}
+                        >
+                          {currentValue}
+                        </span>
+                      </div>
+
+                      {control.kind === 'slider' && (
+                        <input
+                          type="range"
+                          aria-label={control.label}
+                          min={control.min}
+                          max={control.max}
+                          step={control.step}
+                          value={Number.isFinite(sliderNum) ? sliderNum : control.min}
+                          onChange={(e) =>
+                            handleCustomControlChange(
+                              control,
+                              `${e.target.value}${control.unit ?? ''}`,
+                            )
+                          }
+                          className="w-full cursor-pointer"
+                          style={{ accentColor: 'var(--oc-brand)' }}
+                        />
+                      )}
+
+                      {control.kind === 'color' && (
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="color"
+                            aria-label={`Color picker for ${control.label}`}
+                            value={toColorPickerHex(currentValue)}
+                            onChange={(e) => handleCustomControlChange(control, e.target.value)}
+                            className="h-7 w-9 rounded border bg-transparent cursor-pointer"
+                            style={{ borderColor: 'var(--oc-border)' }}
+                          />
+                          <input
+                            type="text"
+                            aria-label={control.label}
+                            value={currentValue}
+                            onChange={(e) => handleCustomControlChange(control, e.target.value)}
+                            className="flex-1 min-w-0 rounded border px-2 py-1 text-xs font-mono focus:outline-none"
+                            style={{
+                              background: 'var(--oc-bg)',
+                              borderColor: 'var(--oc-border)',
+                              color: 'var(--oc-text)',
+                            }}
+                          />
+                        </div>
+                      )}
+
+                      {control.kind === 'select' && (
+                        <select
+                          aria-label={control.label}
+                          value={currentValue}
+                          onChange={(e) => handleCustomControlChange(control, e.target.value)}
+                          className="w-full rounded border px-2 py-1 text-xs focus:outline-none"
+                          style={{
+                            background: 'var(--oc-bg)',
+                            borderColor: 'var(--oc-border)',
+                            color: 'var(--oc-text)',
+                          }}
+                        >
+                          {control.options.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+
+                      {control.kind === 'toggle' && (
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-label={control.label}
+                          aria-checked={currentValue === control.onValue}
+                          onClick={() =>
+                            handleCustomControlChange(
+                              control,
+                              currentValue === control.onValue ? control.offValue : control.onValue,
+                            )
+                          }
+                          className="w-full flex items-center justify-between rounded border px-2.5 py-1.5 text-xs cursor-pointer"
+                          style={{
+                            background: 'var(--oc-bg)',
+                            borderColor: 'var(--oc-border)',
+                            color: 'var(--oc-text)',
+                          }}
+                        >
+                          <span>
+                            {currentValue === control.onValue ? control.onValue : control.offValue}
+                          </span>
+                          <span
+                            className="inline-block w-7 h-4 rounded-full relative transition-colors"
+                            style={{
+                              background:
+                                currentValue === control.onValue
+                                  ? 'var(--oc-brand)'
+                                  : 'var(--oc-border-strong)',
+                            }}
+                          >
+                            <span
+                              className="block w-3 h-3 rounded-full bg-white absolute top-0.5 transition-all"
+                              style={{
+                                left: currentValue === control.onValue ? '14px' : '2px',
+                              }}
+                            />
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {autoDetectedTokens.length === 0 && customControls.length === 0 ? (
           <p className="text-xs py-6 text-center" style={{ color: 'var(--oc-text-subtle)' }}>
             No `:root` CSS variables detected on this board or artboard.
           </p>
-        ) : (
-          <div className="space-y-2.5">
-            {effectiveTokens.map((token) => {
+        ) : autoDetectedTokens.length > 0 ? (
+          <div data-testid="auto-tokens-section" className="space-y-2.5">
+            {customControls.length > 0 && (
+              <div
+                className="text-[10.5px] font-semibold uppercase tracking-wider pt-1"
+                style={{ color: 'var(--oc-text-muted)' }}
+              >
+                CSS Tokens
+              </div>
+            )}
+            {autoDetectedTokens.map((token) => {
               const currentValue = draftValues[token.name] ?? token.value;
               const slider = getSliderConfig(token, currentValue);
 
@@ -283,7 +667,7 @@ export function TweakPanel({
               );
             })}
           </div>
-        )}
+        ) : null}
       </div>
 
       <div
@@ -292,7 +676,7 @@ export function TweakPanel({
       >
         <button
           type="button"
-          disabled={saving || !selectedArtboard || Object.keys(dirtyValues).length === 0}
+          disabled={saving || !selectedArtboard || !hasDirtyChanges}
           onClick={() => void handleSaveArtboard()}
           className="w-full rounded-md disabled:opacity-40 py-2 text-xs font-semibold text-white cursor-pointer"
           style={{ background: 'var(--oc-brand)' }}
@@ -301,7 +685,7 @@ export function TweakPanel({
         </button>
         <button
           type="button"
-          disabled={saving || Object.keys(dirtyValues).length === 0}
+          disabled={saving || !isDirtyCss}
           onClick={() => void handleSaveBoard()}
           className="w-full rounded-md border disabled:opacity-40 py-2 text-xs font-semibold cursor-pointer"
           style={{
@@ -312,6 +696,23 @@ export function TweakPanel({
         >
           Save to Board
         </button>
+        {customControls.length > 0 && (
+          <button
+            type="button"
+            data-testid="tweak-reset-defaults"
+            disabled={saving || !canResetToDefaults}
+            onClick={() => void handleResetToDefaults()}
+            className="w-full rounded-md border disabled:opacity-40 py-1.5 text-xs font-medium cursor-pointer flex items-center justify-center gap-1.5"
+            style={{
+              background: 'transparent',
+              borderColor: 'var(--oc-border)',
+              color: 'var(--oc-text-muted)',
+            }}
+          >
+            <RotateCcw className="w-3 h-3" />
+            <span>Reset to Defaults</span>
+          </button>
+        )}
       </div>
     </>
   );

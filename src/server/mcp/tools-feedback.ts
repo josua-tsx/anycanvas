@@ -1,6 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { auditArtboardStatic } from '../../shared/artboard-audit.js';
+import { resolveEffectiveTokens, resolveEffectiveTweakValue } from '../../shared/css-tokens.js';
 import { StoreError } from '../../shared/types.js';
 import { buildHandoffPayload } from '../handoff.js';
 import { errorResult, okResult, type ResolvedCanvasMcpDeps } from './helpers.js';
@@ -12,7 +13,7 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
     'get_board_feedback',
     {
       description:
-        'Return all open pinned comments for a board plus Board.tokensCss and per-artboard Artboard.tokensCss overrides.',
+        'Return all open pinned comments, pending briefs, open audit issues, artboardTweakStates, Board.tokensCss, and per-artboard Artboard.tokensCss overrides.',
       inputSchema: {
         boardId: z.string().min(1),
       },
@@ -46,10 +47,31 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
             };
           })
           .filter((entry) => entry.issues.length > 0);
+        const artboardTweakStates = artboards
+          .filter((a) => a.tweakControls.length > 0)
+          .map((a) => {
+            const effectiveByName = new Map(
+              resolveEffectiveTokens(a.html, board.tokensCss, a.tokensCss, a.tweakControls).map(
+                (t) => [t.name, t],
+              ),
+            );
+            return {
+              artboardId: a.id,
+              title: a.title,
+              controls: a.tweakControls.map((control) => ({
+                id: control.id,
+                label: control.label,
+                target: control.target,
+                value: resolveEffectiveTweakValue(control, effectiveByName),
+                defaultValue: control.defaultValue,
+              })),
+            };
+          });
         return okResult({
           boardId: board.id,
           tokensCss: board.tokensCss,
           artboardTokenOverrides,
+          artboardTweakStates,
           openComments,
           pendingBriefs,
           openAuditIssues,

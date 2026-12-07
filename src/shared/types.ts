@@ -1,4 +1,5 @@
 export const MAX_ARTBOARD_HTML_BYTES = 512 * 1024;
+export const MAX_TWEAK_CONTROLS_PER_ARTBOARD = 24;
 export const MAX_DESIGN_MD_BYTES = 256 * 1024;
 export const MAX_BOARD_TEXT_BYTES = 256 * 1024;
 export const MAX_BRIEF_TEXT_BYTES = 16 * 1024;
@@ -45,6 +46,48 @@ export interface Board {
   updatedAt: string;
 }
 
+export type TweakControlTarget =
+  | { type: 'css-var'; name: string }
+  | { type: 'data-attr'; name: string };
+
+export interface TweakControlBase {
+  id: string;
+  label: string;
+  group?: string;
+  target: TweakControlTarget;
+  value: string;
+  defaultValue: string;
+}
+
+export interface SliderTweakControl extends TweakControlBase {
+  kind: 'slider';
+  min: number;
+  max: number;
+  step: number;
+  unit?: string;
+}
+
+export interface ColorTweakControl extends TweakControlBase {
+  kind: 'color';
+}
+
+export interface SelectTweakControl extends TweakControlBase {
+  kind: 'select';
+  options: Array<{ label: string; value: string }>;
+}
+
+export interface ToggleTweakControl extends TweakControlBase {
+  kind: 'toggle';
+  onValue: string;
+  offValue: string;
+}
+
+export type TweakControl =
+  | SliderTweakControl
+  | ColorTweakControl
+  | SelectTweakControl
+  | ToggleTweakControl;
+
 export interface Artboard {
   id: string;
   boardId: string;
@@ -52,6 +95,7 @@ export interface Artboard {
   title: string;
   html: string;
   tokensCss: string | null;
+  tweakControls: TweakControl[];
   x: number;
   y: number;
   width: number;
@@ -179,6 +223,7 @@ export interface CreateArtboardInput {
   html: string;
   idempotencyKey?: string | null;
   tokensCss?: string | null;
+  tweakControls?: TweakControl[];
   x?: number;
   y?: number;
   width?: number;
@@ -192,6 +237,7 @@ export interface UpdateArtboardInput {
   title?: string;
   html?: string;
   tokensCss?: string | null;
+  tweakControls?: TweakControl[] | null;
   viewportPreset?: ViewportPreset;
   width?: number;
   height?: number;
@@ -236,6 +282,7 @@ export interface HandoffArtboard {
   title: string;
   html: string;
   tokensCss: string | null;
+  tweakControls: TweakControl[];
   source: ArtboardSource;
   versionNumber: number;
 }
@@ -254,7 +301,7 @@ export interface CssTokenEntry {
   name: string;
   value: string;
   kind: CssTokenKind;
-  source: 'artboard-style' | 'board-tokens' | 'artboard-tokens';
+  source: 'artboard-style' | 'artboard-tweak-defaults' | 'board-tokens' | 'artboard-tokens';
 }
 
 export interface InlineTextPatch {

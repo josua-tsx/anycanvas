@@ -58,6 +58,7 @@ export function buildHandoffZip(payload: HandoffPayload): Uint8Array {
       title: artboard.title,
       filename,
       tokensCss: artboard.tokensCss,
+      tweakControls: artboard.tweakControls,
       source: artboard.source,
       versionNumber: artboard.versionNumber,
     })),

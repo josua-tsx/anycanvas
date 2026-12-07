@@ -1,4 +1,4 @@
-# Open Canvas Feature Map (`v1`–`v3.0`)
+# Open Canvas Feature Map (`v1`–`v3.1`)
 
 One-page living reference of shipped capabilities across releases. For architecture and invariants, see [docs/design.md](design.md).
 
@@ -45,6 +45,12 @@ One-page living reference of shipped capabilities across releases. For architect
 ## Workspace UX/UI & Guided Workflow (`v3.0`)
 
 - **Workspace UX & Guided Workflow Overhaul:** Unified Dark/Light neutral studio shell (`open-canvas:ui-prefs`), collapsible 240px `Screens & Sections` sidebar, 44px top bar with live MCP `AgentActivityTracker` status & per-screen `working` indicator, 5-tool floating dock, 3-step Guided New-Board Wizard, 4-tab Design System inspector, inline click/drag-region tagged comments (`tag`, `wPct`/`hPct`), persisted `board_briefs` queue (`list_board_briefs` / `complete_board_brief`), and floating Single View chrome ([spec](specs/workspace-ux-workflow-overhaul/spec.md)).
+
+## Agent-Declared Tweaks, Multi-Viewport Compare & Code Peek (`v3.1`)
+
+- **Agent-Declared Custom Tweak Controls:** Up to 24 validated `slider`, `color`, `select`, and `toggle` controls per artboard (`tweakControls`, targeting `:root` CSS vars or `<html data-*>` attributes) with 4-layer cascade, live `oc:preview-tweaks` preview, **Save to Artboard** / **Save to Board** / **Reset to Defaults**, Undo/Redo, and `artboardTweakStates` in MCP `get_board_feedback` + Feedback Prompt + Handoff.
+- **Single View 3-Up & 2–4 Screen Compare:** Single View `Single | 3-Up` simultaneous Desktop/Tablet/Mobile preview (`Fit | 100%`, arrow-key stepping) and 2–4 screen Compare grid with shared viewport, in-modal add/remove, and 1-click **Set as Decided**.
+- **Inline Code Peek & Quick Edit:** Offline CodeMirror 6 `Code` tab in the Right Inspector (`316px` ↔ `560px` toggle, `350 ms` debounced live preview, `⌘S` versioned save + `⌘Z` Undo, `Discard Preview` runtime error recovery, `512 KB` guard, and `/ws` external-HTML conflict banner) ([spec](specs/tweaks-compare-code/spec.md)).
 
 ## MCP Integration & Repo Guardrails
 

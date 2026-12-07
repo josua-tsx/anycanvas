@@ -1,7 +1,12 @@
 import { ChevronLeft, ChevronRight, Download, Image as ImageIcon, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { buildArtboardSrcdoc } from '../../shared/html-runtime.js';
-import type { Artboard, BoardFont, ViewportPreset } from '../../shared/types.js';
+import {
+  type Artboard,
+  type BoardFont,
+  VIEWPORT_WIDTHS,
+  type ViewportPreset,
+} from '../../shared/types.js';
 
 export interface SingleViewModalProps {
   artboards: Artboard[];
@@ -32,6 +37,7 @@ export function SingleViewModal({
   onExportPng,
   onClose,
 }: SingleViewModalProps) {
+  const [viewMode, setViewMode] = useState<'single' | 'three-up'>('single');
   const [zoomMode, setZoomMode] = useState<'fit' | '100'>('fit');
   const [stageSize, setStageSize] = useState({ width: 1200, height: 800 });
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -83,6 +89,7 @@ export function SingleViewModal({
       html: artboard.html,
       boardTokensCss,
       artboardTokensCss: artboard.tokensCss,
+      tweakControls: artboard.tweakControls,
       boardFonts,
       vendorBaseUrl,
     });
@@ -99,6 +106,12 @@ export function SingleViewModal({
     Math.max(0.2, (stageSize.height - 64) / artboard.height),
   );
   const scale = zoomMode === 'fit' ? fitScale : 1;
+  const threeUpFitScale = Math.min(
+    1,
+    Math.max(0.2, (stageSize.width - 112) / (1280 + 768 + 390)),
+    Math.max(0.2, (stageSize.height - 120) / artboard.height),
+  );
+  const threeUpScale = zoomMode === 'fit' ? threeUpFitScale : 1;
 
   return (
     <div
@@ -163,29 +176,79 @@ export function SingleViewModal({
       {/* Full-bleed stage */}
       <div
         ref={stageRef}
-        className="flex-1 overflow-auto flex items-center justify-center pt-16 pb-24 px-8"
+        className={`flex-1 overflow-auto flex pt-16 pb-24 px-8 ${
+          viewMode === 'three-up'
+            ? 'items-start justify-start lg:justify-center'
+            : 'items-center justify-center'
+        }`}
       >
-        <div
-          style={{
-            width: `${Math.round(artboard.width * scale)}px`,
-            height: `${Math.round(artboard.height * scale)}px`,
-            position: 'relative',
-          }}
-        >
-          <iframe
-            title={`Single View ${artboard.title}`}
-            data-single-view-artboard-id={artboard.id}
-            sandbox="allow-scripts"
-            srcDoc={srcdoc}
+        {viewMode === 'single' ? (
+          <div
             style={{
-              width: `${artboard.width}px`,
-              height: `${artboard.height}px`,
-              transform: `scale(${scale})`,
-              transformOrigin: 'top left',
+              width: `${Math.round(artboard.width * scale)}px`,
+              height: `${Math.round(artboard.height * scale)}px`,
+              position: 'relative',
             }}
-            className="block bg-white border-0 rounded-xl shadow-2xl"
-          />
-        </div>
+          >
+            <iframe
+              title={`Single View ${artboard.title}`}
+              data-single-view-artboard-id={artboard.id}
+              sandbox="allow-scripts"
+              srcDoc={srcdoc}
+              style={{
+                width: `${artboard.width}px`,
+                height: `${artboard.height}px`,
+                transform: `scale(${scale})`,
+                transformOrigin: 'top left',
+              }}
+              className="block bg-white border-0 rounded-xl shadow-2xl"
+            />
+          </div>
+        ) : (
+          <div data-testid="single-view-three-up" className="flex items-start gap-6 min-w-max">
+            {PRESETS.map((preset) => {
+              const presetWidth = VIEWPORT_WIDTHS[preset.id];
+              return (
+                <div
+                  key={preset.id}
+                  data-testid={`three-up-pane-${preset.id}`}
+                  className="flex flex-col gap-2 shrink-0"
+                >
+                  <div
+                    className="text-[11px] font-mono flex items-center justify-between px-1"
+                    style={{ color: 'var(--oc-text-muted)' }}
+                  >
+                    <span>
+                      {preset.label} · {presetWidth}px
+                    </span>
+                  </div>
+                  <div
+                    style={{
+                      width: `${Math.round(presetWidth * threeUpScale)}px`,
+                      height: `${Math.round(artboard.height * threeUpScale)}px`,
+                      position: 'relative',
+                    }}
+                  >
+                    <iframe
+                      title={`Single View ${artboard.title} ${preset.label}`}
+                      data-single-view-artboard-id={artboard.id}
+                      data-three-up-viewport={preset.id}
+                      sandbox="allow-scripts"
+                      srcDoc={srcdoc}
+                      style={{
+                        width: `${presetWidth}px`,
+                        height: `${artboard.height}px`,
+                        transform: `scale(${threeUpScale})`,
+                        transformOrigin: 'top left',
+                      }}
+                      className="block bg-white border-0 rounded-xl shadow-2xl"
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Floating bottom-center control dock */}
@@ -194,23 +257,57 @@ export function SingleViewModal({
           className="flex items-center rounded-lg p-0.5 border"
           style={{ borderColor: 'var(--oc-border)', background: 'var(--oc-surface)' }}
         >
-          {PRESETS.map((preset) => (
-            <button
-              key={preset.id}
-              type="button"
-              aria-label={`${preset.label} viewport for ${artboard.title}`}
-              onClick={() => onChangeViewport(artboard.id, preset.id)}
-              className="h-7 px-2.5 text-xs rounded-md cursor-pointer whitespace-nowrap"
-              style={
-                artboard.viewportPreset === preset.id
-                  ? { background: 'var(--oc-brand)', color: '#ffffff', fontWeight: 500 }
-                  : { color: 'var(--oc-text-muted)' }
-              }
-            >
-              {preset.label}
-            </button>
-          ))}
+          <button
+            type="button"
+            data-testid="single-view-mode-single"
+            onClick={() => setViewMode('single')}
+            className="h-7 px-2.5 text-xs rounded-md cursor-pointer whitespace-nowrap"
+            style={
+              viewMode === 'single'
+                ? { background: 'var(--oc-brand)', color: '#ffffff', fontWeight: 500 }
+                : { color: 'var(--oc-text-muted)' }
+            }
+          >
+            Single
+          </button>
+          <button
+            type="button"
+            data-testid="single-view-mode-three-up"
+            onClick={() => setViewMode('three-up')}
+            className="h-7 px-2.5 text-xs rounded-md cursor-pointer whitespace-nowrap"
+            style={
+              viewMode === 'three-up'
+                ? { background: 'var(--oc-brand)', color: '#ffffff', fontWeight: 500 }
+                : { color: 'var(--oc-text-muted)' }
+            }
+          >
+            3-Up
+          </button>
         </div>
+
+        {viewMode === 'single' && (
+          <div
+            className="flex items-center rounded-lg p-0.5 border"
+            style={{ borderColor: 'var(--oc-border)', background: 'var(--oc-surface)' }}
+          >
+            {PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                aria-label={`${preset.label} viewport for ${artboard.title}`}
+                onClick={() => onChangeViewport(artboard.id, preset.id)}
+                className="h-7 px-2.5 text-xs rounded-md cursor-pointer whitespace-nowrap"
+                style={
+                  artboard.viewportPreset === preset.id
+                    ? { background: 'var(--oc-brand)', color: '#ffffff', fontWeight: 500 }
+                    : { color: 'var(--oc-text-muted)' }
+                }
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+        )}
 
         <div
           className="flex items-center rounded-lg p-0.5 border font-mono text-[11px]"

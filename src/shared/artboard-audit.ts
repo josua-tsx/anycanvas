@@ -7,6 +7,7 @@ import type {
   AuditRuleId,
   AuditSeverity,
   DomAuditMetrics,
+  TweakControl,
 } from './types.js';
 
 type Element = DefaultTreeAdapterTypes.Element;
@@ -75,7 +76,7 @@ function contrastRatioHex(fgHex: string, bgHex: string): number | null {
 }
 
 function stripRootBlocks(css: string): string {
-  return css.replace(/:root\s*\{[^}]*\}/gi, '');
+  return css.replace(/:root(?:\[[^\]]+\])*\s*\{[^}]*\}/gi, '');
 }
 
 function describeElement(el: Element): string {
@@ -104,7 +105,7 @@ export function isAuditPassing(report: ArtboardAuditReport): boolean {
  * Deterministic static anti-slop HTML/CSS audit (AC-7).
  */
 export function auditArtboardStatic(
-  artboard: Pick<Artboard, 'html' | 'tokensCss' | 'source'>,
+  artboard: Pick<Artboard, 'html' | 'tokensCss' | 'source'> & { tweakControls?: TweakControl[] },
   boardTokensCss: string,
 ): ArtboardAuditReport {
   if (artboard.source?.agent === 'screenshot') {
@@ -128,7 +129,12 @@ export function auditArtboardStatic(
     issues.push({ ruleId, severity, message, selector, fixHint });
   };
 
-  const effectiveTokens = resolveEffectiveTokens(artboard.html, boardTokensCss, artboard.tokensCss);
+  const effectiveTokens = resolveEffectiveTokens(
+    artboard.html,
+    boardTokensCss,
+    artboard.tokensCss,
+    artboard.tweakControls,
+  );
   const hasAnyTokens = effectiveTokens.length > 0;
   const hasFontToken = effectiveTokens.some((t) => /font/i.test(t.name));
 

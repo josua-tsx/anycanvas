@@ -486,6 +486,7 @@ export function mountApiRoutes(
         html: artboard.html,
         boardTokensCss: board?.tokensCss ?? '',
         artboardTokensCss: artboard.tokensCss,
+        tweakControls: artboard.tweakControls,
         boardFonts,
         vendorBaseUrl,
       });

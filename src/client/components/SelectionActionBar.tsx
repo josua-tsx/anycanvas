@@ -29,7 +29,7 @@ export interface SelectionActionBarProps {
   onToggleLock: (artboardIds: string[]) => void;
   onDownloadPng: (artboard: Artboard) => void;
   onCopyScopedPrompt: (artboards: Artboard[]) => void;
-  onCompare: (leftId: string, rightId: string) => void;
+  onCompare: (artboardIds: string[]) => void;
   onTidyRow: (artboards: Artboard[]) => void;
   onGroupSection: (artboards: Artboard[]) => void;
   onRequestDelete: (artboards: Artboard[]) => void;
@@ -137,11 +137,11 @@ export function SelectionActionBar({
         </button>
       )}
 
-      {selectedArtboards.length === 2 && (
+      {selectedArtboards.length >= 2 && selectedArtboards.length <= 4 && (
         <button
           type="button"
           title="Compare selected screens"
-          onClick={() => onCompare(selectedArtboards[0]!.id, selectedArtboards[1]!.id)}
+          onClick={() => onCompare(ids)}
           className="h-7 px-2 rounded-md inline-flex items-center gap-1 hover:bg-white/10 cursor-pointer"
           style={{ color: 'var(--oc-dock-mute)' }}
         >

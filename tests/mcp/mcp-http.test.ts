@@ -20,6 +20,8 @@ import {
   type DesignPreset,
   type HandoffPayload,
   MAX_ARTBOARD_HTML_BYTES,
+  type TweakControl,
+  type TweakControlTarget,
 } from '../../src/shared/types.js';
 
 function parseToolJson<T>(result: Awaited<ReturnType<Client['callTool']>>): T {
@@ -1455,5 +1457,226 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
       activity: { status: string; lastError: string | null };
     };
     expect(clearedActivity.activity.lastError).toBeNull();
+  }, 30_000);
+
+  it('supports tweakControls on create/update/get_artboard, auto-vision on tweak-only update, get_board_feedback artboardTweakStates, and export_handoff', async () => {
+    const capturedHtmls: string[] = [];
+    const spyRenderer: ScreenshotRenderer = {
+      isAvailable: async () => true,
+      captureHtml: async ({ html }) => {
+        capturedHtmls.push(html);
+        return {
+          mode: 'chromium',
+          pngBytes: new Uint8Array([137, 80, 78, 71]),
+          domMetrics: {
+            horizontalOverflowPx: 0,
+            clippedSelectors: [],
+            lowContrastSelectors: [],
+            brokenImages: [],
+            runtimeErrors: [],
+          },
+        };
+      },
+      renderPdfPages: async () => [],
+      close: async () => {},
+    };
+
+    const mcpDir = mkdtempSync(join(tmpdir(), 'oc-mcp-tweaks-'));
+    const srv = await startCanvasServer({
+      port: 0,
+      dbPath: join(mcpDir, 'canvas.db'),
+      screenshotRenderer: spyRenderer,
+    });
+    const mcpClient = new Client({ name: 'tweak-mcp-client', version: '1.0.0' });
+    await mcpClient.connect(
+      new StreamableHTTPClientTransport(new URL(`${srv.url}/mcp`), {
+        requestInit: { headers: { Connection: 'close' } },
+      }),
+    );
+
+    try {
+      const { board } = parseToolJson<{ board: Board }>(
+        await mcpClient.callTool({
+          name: 'create_board',
+          arguments: { name: 'MCP Tweaks Board', tokensCss: ':root { --accent: #3b82f6; }' },
+        }),
+      );
+
+      const controls: TweakControl[] = [
+        {
+          id: 'accent',
+          label: 'Accent',
+          kind: 'color',
+          target: { type: 'css-var', name: '--accent' },
+          value: '#3b82f6',
+          defaultValue: '#3b82f6',
+        },
+        {
+          id: 'density',
+          label: 'Density',
+          kind: 'select',
+          target: { type: 'data-attr', name: 'data-density' },
+          options: [
+            { label: 'Compact', value: 'compact' },
+            { label: 'Comfortable', value: 'comfortable' },
+          ],
+          value: 'compact',
+          defaultValue: 'comfortable',
+        },
+      ];
+
+      // 1. create_artboard with tweakControls
+      const createdRes = await mcpClient.callTool({
+        name: 'create_artboard',
+        arguments: {
+          boardId: board.id,
+          title: 'Hero',
+          html: '<main>Hero</main>',
+          tweakControls: controls,
+          includeScreenshot: false,
+        },
+      });
+      expect(createdRes.isError).not.toBe(true);
+      const { artboard } = parseToolJson<{ artboard: Artboard }>(createdRes);
+      expect(artboard.tweakControls).toEqual(controls);
+
+      // 2. get_artboard returns tweakControls
+      const fetched = parseToolJson<{ artboard: Artboard }>(
+        await mcpClient.callTool({
+          name: 'get_artboard',
+          arguments: { artboardId: artboard.id },
+        }),
+      );
+      expect(fetched.artboard.tweakControls).toEqual(controls);
+
+      // 3. Invalid tweakControls (e.g. data-open-canvas-*) rejects without mutating stored state
+      const invalidRes = await mcpClient.callTool({
+        name: 'update_artboard',
+        arguments: {
+          artboardId: artboard.id,
+          tweakControls: [
+            {
+              ...controls[1]!,
+              target: { type: 'data-attr', name: 'data-open-canvas-layer' },
+            },
+          ],
+          includeScreenshot: false,
+        },
+      });
+      expect(invalidRes.isError).toBe(true);
+      const afterInvalid = parseToolJson<{ artboard: Artboard }>(
+        await mcpClient.callTool({ name: 'get_artboard', arguments: { artboardId: artboard.id } }),
+      );
+      expect(afterInvalid.artboard.tweakControls).toEqual(controls);
+
+      // 4. Omitting tweakControls on update_artboard preserves existing controls
+      await mcpClient.callTool({
+        name: 'update_artboard',
+        arguments: {
+          artboardId: artboard.id,
+          tokensCss: ':root { --accent: #10b981; }',
+          includeScreenshot: false,
+        },
+      });
+      const afterOmit = parseToolJson<{ artboard: Artboard }>(
+        await mcpClient.callTool({ name: 'get_artboard', arguments: { artboardId: artboard.id } }),
+      );
+      expect(afterOmit.artboard.tweakControls).toEqual(controls);
+
+      // 5. tweakControls-only update_artboard triggers auto-vision capture (and honors includeScreenshot: false)
+      expect(capturedHtmls).toHaveLength(0);
+      const updatedWithShot = await mcpClient.callTool({
+        name: 'update_artboard',
+        arguments: {
+          artboardId: artboard.id,
+          tweakControls: controls,
+        },
+      });
+      expect(updatedWithShot.isError).not.toBe(true);
+      expect(capturedHtmls).toHaveLength(1);
+      expect(capturedHtmls[0]).toContain('data-open-canvas-layer="artboard-tweak-defaults"');
+      expect(capturedHtmls[0]).toContain('data-density="compact"');
+      expect(
+        (updatedWithShot.content as Array<{ type: string }>).some((b) => b.type === 'image'),
+      ).toBe(true);
+
+      await mcpClient.callTool({
+        name: 'update_artboard',
+        arguments: {
+          artboardId: artboard.id,
+          tweakControls: controls,
+          includeScreenshot: false,
+        },
+      });
+      expect(capturedHtmls).toHaveLength(1);
+
+      // 6. get_board_feedback projects artboardTweakStates with effective css-var and data-attr values
+      const feedback = parseToolJson<{
+        artboardTweakStates: Array<{
+          artboardId: string;
+          title: string;
+          controls: Array<{
+            id: string;
+            label: string;
+            target: TweakControlTarget;
+            value: string;
+            defaultValue: string;
+          }>;
+        }>;
+      }>(
+        await mcpClient.callTool({
+          name: 'get_board_feedback',
+          arguments: { boardId: board.id },
+        }),
+      );
+      expect(feedback.artboardTweakStates).toEqual([
+        {
+          artboardId: artboard.id,
+          title: 'Hero',
+          controls: [
+            {
+              id: 'accent',
+              label: 'Accent',
+              target: { type: 'css-var', name: '--accent' },
+              value: '#10b981',
+              defaultValue: '#3b82f6',
+            },
+            {
+              id: 'density',
+              label: 'Density',
+              target: { type: 'data-attr', name: 'data-density' },
+              value: 'compact',
+              defaultValue: 'comfortable',
+            },
+          ],
+        },
+      ]);
+
+      // 7. export_handoff includes tweakControls on each HandoffArtboard
+      const handoff = parseToolJson<HandoffPayload>(
+        await mcpClient.callTool({
+          name: 'export_handoff',
+          arguments: { boardId: board.id },
+        }),
+      );
+      expect(handoff.artboards[0]?.tweakControls).toEqual(controls);
+
+      // 8. Passing null clears tweakControls
+      const cleared = parseToolJson<{ artboard: Artboard }>(
+        await mcpClient.callTool({
+          name: 'update_artboard',
+          arguments: {
+            artboardId: artboard.id,
+            tweakControls: null,
+            includeScreenshot: false,
+          },
+        }),
+      );
+      expect(cleared.artboard.tweakControls).toEqual([]);
+    } finally {
+      await mcpClient.close();
+      await srv.close();
+      rmSync(mcpDir, { recursive: true, force: true });
+    }
   }, 30_000);
 });

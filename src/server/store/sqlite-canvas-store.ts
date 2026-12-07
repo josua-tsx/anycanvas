@@ -72,6 +72,7 @@ import {
   validatePercentCoord,
   validatePositive,
   validateReferenceRole,
+  validateTweakControls,
   validateViewportPreset,
 } from './store-validators.js';
 
@@ -286,6 +287,9 @@ export class SqliteCanvasStore implements CanvasStore {
         ? input.idempotencyKey.trim()
         : null;
     const tokensCss = input.tokensCss ?? null;
+    const tweakControlsJson = JSON.stringify(
+      input.tweakControls !== undefined ? validateTweakControls(input.tweakControls) : [],
+    );
     const source = normalizeSource(input.source);
     const sourceJson = JSON.stringify(source);
     const note = input.note ?? null;
@@ -326,10 +330,10 @@ export class SqliteCanvasStore implements CanvasStore {
       this.db
         .prepare(
           `INSERT INTO artboards (
-             id, board_id, idempotency_key, title, html, tokens_css,
+             id, board_id, idempotency_key, title, html, tokens_css, tweak_controls_json,
              x, y, width, height, viewport_preset, source_json,
              current_version_id, created_at, updated_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           artboardId,
@@ -338,6 +342,7 @@ export class SqliteCanvasStore implements CanvasStore {
           title,
           input.html,
           tokensCss,
+          tweakControlsJson,
           x,
           y,
           width,
@@ -372,6 +377,12 @@ export class SqliteCanvasStore implements CanvasStore {
     if (input.html !== undefined) {
       validateHtmlSize(input.html);
     }
+    const nextTweakControlsJson =
+      input.tweakControls === undefined
+        ? undefined
+        : input.tweakControls === null
+          ? '[]'
+          : JSON.stringify(validateTweakControls(input.tweakControls));
     const ts = nowIso();
 
     const updated = this.withTransaction(() => {
@@ -397,6 +408,10 @@ export class SqliteCanvasStore implements CanvasStore {
       const height =
         input.height !== undefined ? validatePositive(input.height, 'height') : existing.height;
       const tokensCss = input.tokensCss !== undefined ? input.tokensCss : existing.tokens_css;
+      const tweakControlsJson =
+        nextTweakControlsJson !== undefined
+          ? nextTweakControlsJson
+          : (existing.tweak_controls_json ?? '[]');
       const sourceJson =
         input.source !== undefined
           ? JSON.stringify(normalizeSource(input.source))
@@ -434,7 +449,7 @@ export class SqliteCanvasStore implements CanvasStore {
       this.db
         .prepare(
           `UPDATE artboards
-           SET title = ?, html = ?, tokens_css = ?, width = ?, height = ?,
+           SET title = ?, html = ?, tokens_css = ?, tweak_controls_json = ?, width = ?, height = ?,
                viewport_preset = ?, source_json = ?, current_version_id = ?, updated_at = ?
            WHERE id = ?`,
         )
@@ -442,6 +457,7 @@ export class SqliteCanvasStore implements CanvasStore {
           title,
           html,
           tokensCss,
+          tweakControlsJson,
           width,
           height,
           viewportPreset,

@@ -3,6 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { strFromU8, unzipSync } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AssetStore, StoredAsset, SupportedBinaryExt } from '../../src/server/asset-store.js';
 import type { ScreenshotRenderer } from '../../src/server/screenshot-renderer.js';
@@ -21,6 +22,7 @@ import {
   MAX_BINARY_ASSET_BYTES,
   MAX_BRIEF_TEXT_BYTES,
   MAX_DESIGN_MD_BYTES,
+  type TweakControl,
 } from '../../src/shared/types.js';
 
 let tempDir = '';
@@ -935,5 +937,107 @@ describe('REST API CRUD, versioning, and linked DESIGN.md reads', () => {
     expect(activityRes.data.activity.status).toBe('idle');
     expect(activityRes.data.activity.activeCount).toBe(0);
     expect(activityRes.data.activity.artboardId).toBeNull();
+  });
+
+  it('persists tweakControls via REST, exports tweaks in /export.html and handoff.zip manifest, and rejects >512KB HTML', async () => {
+    const boardRes = await api<{ board: Board }>('/api/boards', {
+      method: 'POST',
+      body: { name: 'REST Tweaks Board' },
+    });
+    const board = boardRes.data.board;
+
+    const controls: TweakControl[] = [
+      {
+        id: 'gap',
+        label: 'Section Gap',
+        kind: 'slider',
+        target: { type: 'css-var', name: '--gap' },
+        min: 8,
+        max: 48,
+        step: 4,
+        unit: 'px',
+        value: '24px',
+        defaultValue: '16px',
+      },
+      {
+        id: 'density',
+        label: 'Density',
+        kind: 'select',
+        target: { type: 'data-attr', name: 'data-density' },
+        options: [
+          { label: 'Compact', value: 'compact' },
+          { label: 'Comfortable', value: 'comfortable' },
+        ],
+        value: 'compact',
+        defaultValue: 'comfortable',
+      },
+    ];
+
+    // Invalid tweakControls returns 400 VALIDATION_ERROR
+    const badCreate = await api<{ error: string; code: string }>(
+      `/api/boards/${board.id}/artboards`,
+      {
+        method: 'POST',
+        body: {
+          title: 'Bad',
+          html: '<main>Bad</main>',
+          tweakControls: [
+            { ...controls[1]!, target: { type: 'data-attr', name: 'data-open-canvas-id' } },
+          ],
+        },
+      },
+    );
+    expect(badCreate.status).toBe(400);
+    expect(badCreate.data.code).toBe('VALIDATION_ERROR');
+
+    const created = await api<{ artboard: Artboard }>(`/api/boards/${board.id}/artboards`, {
+      method: 'POST',
+      body: {
+        title: 'Pricing',
+        html: '<main>Pricing</main>',
+        tweakControls: controls,
+      },
+    });
+    expect(created.status).toBe(201);
+    const artboard = created.data.artboard;
+    expect(artboard.tweakControls).toEqual(controls);
+
+    // Versionless tweak save preserves currentVersionId
+    const patched = await api<{ artboard: Artboard }>(`/api/artboards/${artboard.id}`, {
+      method: 'PATCH',
+      body: {
+        tokensCss: ':root { --gap: 32px; }',
+        tweakControls: controls,
+      },
+    });
+    expect(patched.status).toBe(200);
+    expect(patched.data.artboard.currentVersionId).toBe(artboard.currentVersionId);
+
+    // > 512KB HTML returns 413 PAYLOAD_TOO_LARGE
+    const oversize = await api<{ error: string; code: string }>(`/api/artboards/${artboard.id}`, {
+      method: 'PATCH',
+      body: {
+        html: 'x'.repeat(MAX_ARTBOARD_HTML_BYTES + 1),
+      },
+    });
+    expect(oversize.status).toBe(413);
+    expect(oversize.data.code).toBe('PAYLOAD_TOO_LARGE');
+
+    // /export.html includes artboard-tweak-defaults and data-density="compact"
+    const exportRes = await fetch(`${handle.url}/api/artboards/${artboard.id}/export.html`);
+    expect(exportRes.status).toBe(200);
+    const exportHtml = await exportRes.text();
+    expect(exportHtml).toContain('data-open-canvas-layer="artboard-tweak-defaults"');
+    expect(exportHtml).toContain('data-density="compact"');
+
+    // handoff.zip manifest.json includes tweakControls
+    const zipRes = await fetch(`${handle.url}/api/boards/${board.id}/handoff.zip`);
+    expect(zipRes.status).toBe(200);
+    const zipBytes = new Uint8Array(await zipRes.arrayBuffer());
+    const unzipped = unzipSync(zipBytes);
+    const manifest = JSON.parse(strFromU8(unzipped['manifest.json']!)) as {
+      artboards: Array<{ id: string; tweakControls: TweakControl[] }>;
+    };
+    expect(manifest.artboards[0]?.tweakControls).toEqual(controls);
   });
 });

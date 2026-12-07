@@ -1,10 +1,11 @@
-import type { Artboard, ArtboardSource, ViewportPreset } from '../../shared/types.js';
+import type { Artboard, ArtboardSource, TweakControl, ViewportPreset } from '../../shared/types.js';
 import type { CanvasSection, CanvasTextNote } from './board-meta.js';
 
 export interface ArtboardSnapshot {
   title: string;
   html: string;
   tokensCss: string | null;
+  tweakControls: TweakControl[];
   x: number;
   y: number;
   width: number;
@@ -18,6 +19,7 @@ export function snapshotArtboard(artboard: Artboard): ArtboardSnapshot {
     title: artboard.title,
     html: artboard.html,
     tokensCss: artboard.tokensCss,
+    tweakControls: structuredClone(artboard.tweakControls),
     x: artboard.x,
     y: artboard.y,
     width: artboard.width,
@@ -75,6 +77,15 @@ export type HistoryCommand =
       targetId: string;
       beforeCss: string;
       afterCss: string;
+    }
+  | {
+      type: 'tweaks';
+      label: string;
+      artboardId: string;
+      beforeCss: string | null;
+      afterCss: string | null;
+      beforeTweakControls: TweakControl[];
+      afterTweakControls: TweakControl[];
     }
   | {
       type: 'sections';
@@ -137,6 +148,7 @@ export function remapHistoryArtboardId(
       case 'rename':
       case 'create':
       case 'version':
+      case 'tweaks':
         return cmd.artboardId === oldId ? { ...cmd, artboardId: newId } : cmd;
       case 'delete':
         return {

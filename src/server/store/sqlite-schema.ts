@@ -18,6 +18,7 @@ import type {
   Comment,
   CommentStatus,
   CommentTag,
+  TweakControl,
   ViewportPreset,
 } from '../../shared/types.js';
 
@@ -39,6 +40,7 @@ export interface ArtboardRow {
   title: string;
   html: string;
   tokens_css: string | null;
+  tweak_controls_json?: string;
   x: number;
   y: number;
   width: number;
@@ -126,6 +128,18 @@ function parseSource(sourceJson: string): ArtboardSource {
   }
 }
 
+function parseTweakControls(json: string | null | undefined): TweakControl[] {
+  if (!json) {
+    return [];
+  }
+  try {
+    const parsed = JSON.parse(json) as unknown;
+    return Array.isArray(parsed) ? (parsed as TweakControl[]) : [];
+  } catch {
+    return [];
+  }
+}
+
 export function mapBoard(row: BoardRow): Board {
   return {
     id: row.id,
@@ -147,6 +161,7 @@ export function mapArtboard(row: ArtboardRow): Artboard {
     title: row.title,
     html: row.html,
     tokensCss: row.tokens_css,
+    tweakControls: parseTweakControls(row.tweak_controls_json),
     x: row.x,
     y: row.y,
     width: row.width,
@@ -269,6 +284,7 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
       title TEXT NOT NULL,
       html TEXT NOT NULL,
       tokens_css TEXT,
+      tweak_controls_json TEXT NOT NULL DEFAULT '[]',
       x REAL NOT NULL,
       y REAL NOT NULL,
       width REAL NOT NULL,
@@ -354,6 +370,11 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
   const boardCols = db.prepare('PRAGMA table_info(boards)').all() as Array<{ name: string }>;
   if (!boardCols.some((c) => c.name === 'decided_artboard_id')) {
     db.exec('ALTER TABLE boards ADD COLUMN decided_artboard_id TEXT;');
+  }
+
+  const artboardCols = db.prepare('PRAGMA table_info(artboards)').all() as Array<{ name: string }>;
+  if (!artboardCols.some((c) => c.name === 'tweak_controls_json')) {
+    db.exec("ALTER TABLE artboards ADD COLUMN tweak_controls_json TEXT NOT NULL DEFAULT '[]';");
   }
 
   const commentCols = db.prepare('PRAGMA table_info(comments)').all() as Array<{ name: string }>;

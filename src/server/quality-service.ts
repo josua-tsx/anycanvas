@@ -605,6 +605,7 @@ export async function captureArtboardScreenshot(
     html: artboard.html,
     boardTokensCss,
     artboardTokensCss: artboard.tokensCss,
+    tweakControls: artboard.tweakControls,
     boardFonts,
     vendorBaseUrl: serverOrigin,
     pauseAnimations: true,

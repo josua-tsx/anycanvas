@@ -199,3 +199,4 @@ For the concise cross-release overview, see [docs/features.md](features.md).
 - [Quality & Auto-Vision Loop (v2.1a)](specs/quality-auto-vision-loop/spec.md) — `status: shipped`
 - [Source-First Design System & Output-Type Blueprints (v2.1b)](specs/source-first-design-system/spec.md) — `status: shipped` (`AC-7` evolved by `workspace-ux-workflow-overhaul`)
 - [Workspace UX/UI & Guided Workflow Overhaul (v3.0 — Spec 1)](specs/workspace-ux-workflow-overhaul/spec.md) — `status: shipped`
+- [Agent-Declared Tweaks, Multi-Viewport Compare & Code Peek (v3.1 — Spec 2A)](specs/tweaks-compare-code/spec.md) — `status: shipped`

@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   extractRootCssVariables,
   resolveEffectiveTokens,
+  resolveEffectiveTweakValue,
   serializeRootTokensCss,
   upsertRootCssVariables,
 } from '../../src/shared/css-tokens.js';
 import { buildArtboardSrcdoc } from '../../src/shared/html-runtime.js';
+import type { TweakControl } from '../../src/shared/types.js';
 
 describe('Sandboxed artboard HTML runtime shell (FR-6, FR-9)', () => {
   it('wraps a body fragment into a full offline-capable document without mutating input', () => {
@@ -187,5 +189,97 @@ describe(':root CSS token parsing, cascade resolution, and serialization (FR-9)'
     expect(srcdoc).toContain('http://127.0.0.1:4399/oc-assets/333333333333333333333333.woff2');
     expect(srcdoc).toContain('http://127.0.0.1:4399/oc-assets/111111111111111111111111.png');
     expect(srcdoc).toContain('src="http://127.0.0.1:4399/oc-assets/222222222222222222222222.png"');
+  });
+
+  it('resolves 4-layer css-var cascade and injects artboard-tweak-defaults + escaped data-attr on <html>', () => {
+    const controls: TweakControl[] = [
+      {
+        id: 'gap',
+        label: 'Gap',
+        kind: 'slider',
+        target: { type: 'css-var', name: '--gap' },
+        min: 4,
+        max: 48,
+        step: 4,
+        unit: 'px',
+        value: '20px',
+        defaultValue: '16px',
+      },
+      {
+        id: 'accent',
+        label: 'Accent',
+        kind: 'color',
+        target: { type: 'css-var', name: '--accent' },
+        value: '#10b981',
+        defaultValue: '#3b82f6',
+      },
+      {
+        id: 'density',
+        label: 'Density',
+        kind: 'select',
+        target: { type: 'data-attr', name: 'data-density' },
+        options: [
+          { label: 'Compact', value: 'compact' },
+          { label: 'Wide', value: 'wide"x<>' },
+        ],
+        value: 'wide"x<>',
+        defaultValue: 'compact',
+      },
+    ];
+
+    const html = `<!doctype html><html lang="en" data-density="old" data-theme="light"><head><style>:root { --gap: 8px; --accent: #111111; --base-only: 2px; }</style></head><body><main>Hi</main></body></html>`;
+    const boardTokens = ':root { --accent: #4f46e5; --board-only: 1px; }';
+    const artboardTokens = ':root { --gap: 32px; }';
+
+    const effective = resolveEffectiveTokens(html, boardTokens, artboardTokens, controls);
+    const byName = new Map(effective.map((t) => [t.name, t]));
+    expect(byName.get('--base-only')).toMatchObject({ value: '2px', source: 'artboard-style' });
+    expect(byName.get('--gap')).toMatchObject({ value: '32px', source: 'artboard-tokens' });
+    expect(byName.get('--accent')).toMatchObject({ value: '#4f46e5', source: 'board-tokens' });
+    expect(resolveEffectiveTweakValue(controls[0]!, byName)).toBe('32px');
+    expect(resolveEffectiveTweakValue(controls[1]!, byName)).toBe('#4f46e5');
+    expect(resolveEffectiveTweakValue(controls[2]!, byName)).toBe('wide"x<>');
+
+    // Also verify artboard-tweak-defaults wins over artboard <style> when board/artboard tokens omit it
+    const effectiveNoOverrides = resolveEffectiveTokens(html, '', null, controls);
+    const byNameNoOverrides = new Map(effectiveNoOverrides.map((t) => [t.name, t]));
+    expect(byNameNoOverrides.get('--gap')).toMatchObject({
+      value: '20px',
+      source: 'artboard-tweak-defaults',
+    });
+
+    const snapshot = html;
+    const srcdoc = buildArtboardSrcdoc({
+      artboardId: 'art-tweaks',
+      html,
+      boardTokensCss: boardTokens,
+      artboardTokensCss: artboardTokens,
+      tweakControls: controls,
+      vendorBaseUrl: 'http://127.0.0.1:4321',
+    });
+
+    expect(html).toBe(snapshot);
+    expect(srcdoc).toContain('data-open-canvas-layer="artboard-tweak-defaults"');
+    const styleIdx = srcdoc.indexOf('--base-only: 2px;');
+    const tweakDefaultsIdx = srcdoc.indexOf('data-open-canvas-layer="artboard-tweak-defaults"');
+    const boardIdx = srcdoc.indexOf('data-open-canvas-layer="board-tokens"');
+    const artIdx = srcdoc.indexOf('data-open-canvas-layer="artboard-tokens"');
+    expect(styleIdx).toBeLessThan(tweakDefaultsIdx);
+    expect(tweakDefaultsIdx).toBeLessThan(boardIdx);
+    expect(boardIdx).toBeLessThan(artIdx);
+
+    // data-attr merged onto <html> overriding pre-existing data-density and preserving data-theme
+    expect(srcdoc).toContain('data-theme="light"');
+    expect(srcdoc).toContain('data-density="wide&quot;x&lt;&gt;"');
+    expect(srcdoc).not.toContain('data-density="old"');
+
+    // Fragment HTML also gets data-attr merged onto <html>
+    const fragSrcdoc = buildArtboardSrcdoc({
+      artboardId: 'art-frag',
+      html: '<div>Fragment</div>',
+      tweakControls: controls,
+      vendorBaseUrl: 'http://127.0.0.1:4321',
+    });
+    expect(fragSrcdoc).toContain('<html lang="en" data-density="wide&quot;x&lt;&gt;">');
   });
 });

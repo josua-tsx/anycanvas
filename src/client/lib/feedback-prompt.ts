@@ -1,3 +1,4 @@
+import { resolveEffectiveTokens, resolveEffectiveTweakValue } from '../../shared/css-tokens.js';
 import type {
   Artboard,
   ArtboardAuditReport,
@@ -84,6 +85,30 @@ export function buildFeedbackPrompt({
     }
   }
 
+  const artboardsWithTweaks = targetedArtboards.filter((a) => a.tweakControls.length > 0);
+  if (artboardsWithTweaks.length > 0) {
+    lines.push('', 'Active custom tweak values:');
+    for (const artboard of artboardsWithTweaks) {
+      const effectiveByName = new Map(
+        resolveEffectiveTokens(
+          artboard.html,
+          board.tokensCss,
+          artboard.tokensCss,
+          artboard.tweakControls,
+        ).map((t) => [t.name, t]),
+      );
+      lines.push(`- ${artboard.title} (${artboard.id}):`);
+      for (const control of artboard.tweakControls) {
+        const effectiveValue = resolveEffectiveTweakValue(control, effectiveByName);
+        const defaultNote =
+          effectiveValue !== control.defaultValue ? ` (default: ${control.defaultValue})` : '';
+        lines.push(
+          `  - ${control.label} (${control.target.name}): ${effectiveValue}${defaultNote}`,
+        );
+      }
+    }
+  }
+
   if (scopeSet && scopedComments.length > 0) {
     const titles = new Map(artboards.map((a) => [a.id, a.title]));
     lines.push('', 'Open comments for selected screen(s):');
@@ -121,7 +146,7 @@ export function buildFeedbackPrompt({
 
   lines.push(
     '',
-    'Call `get_board_feedback` with this boardId to inspect all open pinned comments (including tags and region bounds) and pending briefs, update the affected artboards via `update_artboard`, mark completed comments via `resolve_comment`, and close completed briefs via `complete_board_brief`.',
+    'Call `get_board_feedback` with this boardId to inspect all open pinned comments (including tags and region bounds), pending briefs, and `artboardTweakStates`, update the affected artboards via `update_artboard`, mark completed comments via `resolve_comment`, and close completed briefs via `complete_board_brief`.',
   );
 
   return lines.join('\n');

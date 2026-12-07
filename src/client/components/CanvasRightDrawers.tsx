@@ -1,5 +1,5 @@
 import { ShieldAlert, X } from 'lucide-react';
-import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
+import { type Dispatch, type MutableRefObject, type SetStateAction, useState } from 'react';
 import type {
   Artboard,
   ArtboardAuditReport,
@@ -16,13 +16,14 @@ import * as api from '../lib/api.js';
 import type { RightDrawerKind } from '../lib/canvas-menus.js';
 import type { HistoryCommand } from '../lib/history.js';
 import { BriefsPanel } from './BriefsPanel.js';
+import { CodeEditorPanel } from './CodeEditorPanel.js';
 import { CommentsPanel, type PendingCommentPick } from './CommentsPanel.js';
 import { ConnectAgentDrawer } from './ConnectAgentDrawer.js';
 import { DesignSystemPanel, type DesignSystemTab } from './DesignSystemPanel.js';
 import { TweakPanel } from './TweakPanel.js';
 import { VersionHistoryDrawer } from './VersionHistoryDrawer.js';
 
-export type ArtboardInspectTab = 'tweaks' | 'versions' | 'audit';
+export type ArtboardInspectTab = 'tweaks' | 'code' | 'versions' | 'audit';
 
 export interface CanvasRightDrawersProps {
   rightDrawer: RightDrawerKind;
@@ -52,7 +53,17 @@ export interface CanvasRightDrawersProps {
   recordHistory: (cmd: HistoryCommand) => void;
   loadComments: (boardId: string | null) => Promise<void>;
   onSelectTweakArtboard: Dispatch<SetStateAction<string | null>>;
-  onPreviewTokens: (artboardId: string, artboardTokensCss: string) => void;
+  onPreviewTweaks: (
+    artboardId: string,
+    payload: {
+      layer?: 'artboard' | 'board';
+      css?: string;
+      dataAttrs?: Record<string, string | null>;
+    },
+  ) => void;
+  codeDiscardNonce: number;
+  onCodeDirtyChange: (dirty: boolean) => void;
+  onPreviewHtmlChange: (artboardId: string, html: string | null) => void;
   onRevertVersion: (artboardId: string, versionId: string) => Promise<void>;
   onSelectComment: (comment: Comment) => void;
   onCopyCommentPrompt: (comment: Comment) => Promise<void>;
@@ -102,7 +113,10 @@ export function CanvasRightDrawers({
   recordHistory,
   loadComments,
   onSelectTweakArtboard,
-  onPreviewTokens,
+  onPreviewTweaks,
+  codeDiscardNonce,
+  onCodeDirtyChange,
+  onPreviewHtmlChange,
   onRevertVersion,
   onSelectComment,
   onCopyCommentPrompt,
@@ -118,6 +132,8 @@ export function CanvasRightDrawers({
   setHistoryArtboardId,
   setRightDrawer,
 }: CanvasRightDrawersProps) {
+  const [codeExpanded, setCodeExpanded] = useState(false);
+
   const inspectedArtboard =
     artboards.find(
       (a) => a.id === (tweakArtboardId ?? selectedArtboardIds[0] ?? historyArtboard?.id),
@@ -126,6 +142,10 @@ export function CanvasRightDrawers({
     artboards[0] ??
     null;
   const inspectedAudit = inspectedArtboard ? auditByArtboardId[inspectedArtboard.id] : undefined;
+
+  const handleCloseInspectDrawer = () => {
+    setRightDrawer(null);
+  };
 
   return (
     <>
@@ -201,7 +221,9 @@ export function CanvasRightDrawers({
       {rightDrawer === 'artboard-inspect' && activeBoard && inspectedArtboard && (
         <aside
           data-testid="artboard-inspect-panel"
-          className="w-[316px] shrink-0 flex flex-col h-full px-3.5 pt-2 pb-4 relative z-20"
+          className={`${
+            inspectTab === 'code' && codeExpanded ? 'w-[560px]' : 'w-[316px]'
+          } shrink-0 flex flex-col h-full px-3.5 pt-2 pb-4 relative z-20 transition-[width] duration-150`}
           style={{ color: 'var(--oc-text)' }}
         >
           <div className="h-9 flex items-center justify-between gap-2 shrink-0">
@@ -209,7 +231,7 @@ export function CanvasRightDrawers({
             <button
               type="button"
               aria-label="Close Inspector"
-              onClick={() => setRightDrawer(null)}
+              onClick={handleCloseInspectDrawer}
               className="w-6 h-6 rounded flex items-center justify-center cursor-pointer hover:bg-white/5"
               style={{ color: 'var(--oc-text-muted)' }}
             >
@@ -224,6 +246,7 @@ export function CanvasRightDrawers({
             {(
               [
                 { id: 'tweaks', label: 'Tweaks' },
+                { id: 'code', label: 'Code' },
                 { id: 'versions', label: 'Versions' },
                 {
                   id: 'audit',
@@ -259,20 +282,24 @@ export function CanvasRightDrawers({
                 artboards={artboards}
                 selectedArtboardId={inspectedArtboard.id}
                 onSelectArtboard={onSelectTweakArtboard}
-                onPreviewTokens={onPreviewTokens}
-                onSaveArtboardTokens={async (artboardId, tokensCss) => {
+                onPreviewTweaks={onPreviewTweaks}
+                onSaveArtboardTweaks={async (artboardId, tokensCss, tweakControls, label) => {
                   const existing = artboardsRef.current.find((a) => a.id === artboardId);
                   markLocalMutation(artboardId);
-                  const updated = await api.updateArtboard(artboardId, { tokensCss });
+                  const updated = await api.updateArtboard(artboardId, {
+                    tokensCss,
+                    tweakControls,
+                  });
                   setArtboards((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
                   if (existing) {
                     recordHistory({
-                      type: 'tokens',
-                      label: `Update tokens on ${updated.title}`,
-                      scope: 'artboard',
-                      targetId: artboardId,
-                      beforeCss: existing.tokensCss ?? '',
+                      type: 'tweaks',
+                      label: label ?? `Update tweaks on ${updated.title}`,
+                      artboardId,
+                      beforeCss: existing.tokensCss,
                       afterCss: tokensCss,
+                      beforeTweakControls: structuredClone(existing.tweakControls),
+                      afterTweakControls: structuredClone(tweakControls),
                     });
                   }
                 }}
@@ -290,6 +317,36 @@ export function CanvasRightDrawers({
                   });
                 }}
                 onClose={() => setRightDrawer(null)}
+              />
+            )}
+
+            {inspectTab === 'code' && (
+              <CodeEditorPanel
+                artboard={inspectedArtboard}
+                expanded={codeExpanded}
+                discardSignal={codeDiscardNonce}
+                onToggleExpand={() => setCodeExpanded((prev) => !prev)}
+                onDirtyChange={onCodeDirtyChange}
+                onPreviewHtmlChange={onPreviewHtmlChange}
+                onSaveHtml={async (artboardId, html) => {
+                  const existing = artboardsRef.current.find((a) => a.id === artboardId);
+                  markLocalMutation(artboardId);
+                  const updated = await api.updateArtboard(artboardId, {
+                    html,
+                    note: 'Code Peek edit',
+                  });
+                  setArtboards((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+                  if (existing && existing.currentVersionId !== updated.currentVersionId) {
+                    recordHistory({
+                      type: 'version',
+                      label: `Edit HTML on ${updated.title}`,
+                      artboardId,
+                      beforeVersionId: existing.currentVersionId,
+                      afterVersionId: updated.currentVersionId,
+                    });
+                  }
+                  return updated;
+                }}
               />
             )}
 

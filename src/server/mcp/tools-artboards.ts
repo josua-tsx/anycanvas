@@ -9,6 +9,7 @@ import {
   okResult,
   type ResolvedCanvasMcpDeps,
   sourceSchema,
+  tweakControlSchema,
   viewportPresetSchema,
 } from './helpers.js';
 
@@ -42,7 +43,7 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
     'get_artboard',
     {
       description:
-        'Fetch full HTML, parent Board.tokensCss, per-artboard Artboard.tokensCss, and version metadata for one artboard.',
+        'Fetch full HTML, parent Board.tokensCss, per-artboard Artboard.tokensCss, tweakControls, and version metadata for one artboard.',
       inputSchema: {
         artboardId: z.string().min(1),
       },
@@ -79,6 +80,7 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
         html: z.string(),
         idempotencyKey: z.string().nullable().optional(),
         tokensCss: z.string().nullable().optional(),
+        tweakControls: z.array(tweakControlSchema).optional(),
         x: z.number().optional(),
         y: z.number().optional(),
         width: z.number().optional(),
@@ -110,12 +112,13 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
     'update_artboard',
     {
       description:
-        'Update an artboard (creating a new immutable ArtboardVersion when HTML changes) and return audit, critique, and viewport screenshot PNG when HTML or tokensCss changes.',
+        'Update an artboard (creating a new immutable ArtboardVersion when HTML changes) and return audit, critique, and viewport screenshot PNG when HTML, tokensCss, or tweakControls changes.',
       inputSchema: {
         artboardId: z.string().min(1),
         title: z.string().min(1).optional(),
         html: z.string().optional(),
         tokensCss: z.string().nullable().optional(),
+        tweakControls: z.array(tweakControlSchema).nullable().optional(),
         viewportPreset: viewportPresetSchema.optional(),
         width: z.number().optional(),
         height: z.number().optional(),
@@ -126,7 +129,10 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
     },
     async ({ artboardId, includeScreenshot, ...input }) => {
       try {
-        const visualInputChanged = input.html !== undefined || input.tokensCss !== undefined;
+        const visualInputChanged =
+          input.html !== undefined ||
+          input.tokensCss !== undefined ||
+          input.tweakControls !== undefined;
         const artboard = await store.updateArtboard(artboardId, input);
         const isScreenshotFrame = artboard.source?.agent === 'screenshot';
         const shouldCapture =

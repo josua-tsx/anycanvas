@@ -5,7 +5,13 @@ import {
   buildFeedbackPrompt,
   buildSingleCommentPrompt,
 } from '../../src/client/lib/feedback-prompt.js';
-import { EMPTY_HISTORY, type HistoryStack, pushHistory } from '../../src/client/lib/history.js';
+import {
+  EMPTY_HISTORY,
+  type HistoryStack,
+  pushHistory,
+  remapHistoryArtboardId,
+  snapshotArtboard,
+} from '../../src/client/lib/history.js';
 import { computeSnapPosition } from '../../src/client/lib/snap-guides.js';
 import { OPEN_CANVAS_MCP_INSTRUCTIONS } from '../../src/shared/mcp-instructions.js';
 import type {
@@ -50,6 +56,7 @@ describe('Canvas snap guides, scoped prompts, and undo stack helpers', () => {
       title: 'Home',
       html: '<div>Home</div>',
       tokensCss: ':root { --radius: 12px; }',
+      tweakControls: [],
       x: 0,
       y: 0,
       width: 1280,
@@ -148,6 +155,7 @@ describe('Canvas snap guides, scoped prompts, and undo stack helpers', () => {
       title: 'Hero',
       html: '<div>Hero</div>',
       tokensCss: null,
+      tweakControls: [],
       x: 0,
       y: 0,
       width: 1280,
@@ -246,6 +254,7 @@ describe('Canvas snap guides, scoped prompts, and undo stack helpers', () => {
       idempotencyKey: null,
       html: '<main></main>',
       tokensCss: null,
+      tweakControls: [],
       source: { agent: 'antigravity', model: 'gemini' },
       currentVersionId: 'v1',
       createdAt: '2026-01-01T00:00:00Z',
@@ -304,5 +313,112 @@ describe('Canvas snap guides, scoped prompts, and undo stack helpers', () => {
     expect(feedbackPrompt).toContain('Open comments: 1');
     expect(feedbackPrompt).toContain('Pending briefs (1)');
     expect(feedbackPrompt).toContain(brief.id);
+  });
+
+  it('includes active tweakControls in buildFeedbackPrompt, documents tweakControls in instructions/SKILL.md, and remaps tweaks history', () => {
+    const board: Board = {
+      id: 'b1',
+      name: 'Tweak Board',
+      designMd: '',
+      linkedDesignMdPath: null,
+      tokensCss: ':root { --accent: #3b82f6; }',
+      decidedArtboardId: null,
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+    };
+    const art1: Artboard = {
+      id: 'a1',
+      boardId: 'b1',
+      idempotencyKey: null,
+      title: 'Pricing',
+      html: '<main>Pricing</main>',
+      tokensCss: ':root { --accent: #10b981; }',
+      tweakControls: [
+        {
+          id: 'accent',
+          label: 'Accent',
+          kind: 'color',
+          target: { type: 'css-var', name: '--accent' },
+          value: '#3b82f6',
+          defaultValue: '#3b82f6',
+        },
+        {
+          id: 'density',
+          label: 'Density',
+          kind: 'select',
+          target: { type: 'data-attr', name: 'data-density' },
+          options: [
+            { label: 'Compact', value: 'compact' },
+            { label: 'Comfortable', value: 'comfortable' },
+          ],
+          value: 'compact',
+          defaultValue: 'comfortable',
+        },
+      ],
+      x: 0,
+      y: 0,
+      width: 1280,
+      height: 800,
+      viewportPreset: 'desktop',
+      source: {},
+      currentVersionId: 'v1',
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+    };
+    const art2: Artboard = {
+      ...art1,
+      id: 'a2',
+      title: 'About',
+      tokensCss: null,
+      tweakControls: [
+        {
+          id: 'mode',
+          label: 'Mode',
+          kind: 'toggle',
+          target: { type: 'data-attr', name: 'data-mode' },
+          onValue: 'dark',
+          offValue: 'light',
+          value: 'dark',
+          defaultValue: 'light',
+        },
+      ],
+    };
+
+    const scopedPrompt = buildFeedbackPrompt({
+      board,
+      openComments: [],
+      artboards: [art1, art2],
+      scopedArtboardIds: ['a1'],
+    });
+    expect(scopedPrompt).toContain('Active custom tweak values:');
+    expect(scopedPrompt).toContain('Accent (--accent): #10b981 (default: #3b82f6)');
+    expect(scopedPrompt).toContain('Density (data-density): compact (default: comfortable)');
+    expect(scopedPrompt).not.toContain('data-mode');
+    expect(scopedPrompt).toContain('artboardTweakStates');
+
+    expect(OPEN_CANVAS_MCP_INSTRUCTIONS).toContain('tweakControls');
+    expect(OPEN_CANVAS_MCP_INSTRUCTIONS).toContain(':root[data-');
+    expect(OPEN_CANVAS_MCP_INSTRUCTIONS).toContain('artboardTweakStates');
+
+    const skillMd = buildOpenCanvasSkillMd('http://127.0.0.1:4321/mcp');
+    expect(skillMd).toContain('tweakControls');
+    expect(skillMd).toContain('artboardTweakStates');
+
+    const snap = snapshotArtboard(art1);
+    expect(snap.tweakControls).toEqual(art1.tweakControls);
+    expect(snap.tweakControls).not.toBe(art1.tweakControls);
+
+    let stack: HistoryStack = EMPTY_HISTORY;
+    stack = pushHistory(stack, {
+      type: 'tweaks',
+      label: 'Save tweaks',
+      artboardId: 'a1',
+      beforeCss: null,
+      afterCss: art1.tokensCss,
+      beforeTweakControls: [],
+      afterTweakControls: art1.tweakControls,
+    });
+    const remapped = remapHistoryArtboardId(stack, 'a1', 'a1-new');
+    expect(remapped.past[0]?.type === 'tweaks' && remapped.past[0].artboardId).toBe('a1-new');
   });
 });

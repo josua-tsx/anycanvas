@@ -199,6 +199,7 @@ export function useBoardActions(options: UseBoardActionsOptions) {
             title: `${snap.title} copy`,
             html: snap.html,
             tokensCss: snap.tokensCss,
+            tweakControls: snap.tweakControls,
             x: Math.round(snap.x + offset),
             y: Math.round(snap.y + offset),
             width: snap.width,
@@ -527,6 +528,15 @@ export function useBoardActions(options: UseBoardActionsOptions) {
           }
           break;
         }
+        case 'tweaks': {
+          markLocalMutation(cmd.artboardId);
+          const updated = await api.updateArtboard(cmd.artboardId, {
+            tokensCss: cmd.beforeCss,
+            tweakControls: cmd.beforeTweakControls,
+          });
+          setArtboards((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+          break;
+        }
         case 'sections': {
           updateBoardMeta((prev) => ({ ...prev, sections: cmd.before }));
           break;
@@ -624,6 +634,15 @@ export function useBoardActions(options: UseBoardActionsOptions) {
             const updated = await api.updateArtboard(cmd.targetId, { tokensCss: cmd.afterCss });
             setArtboards((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
           }
+          break;
+        }
+        case 'tweaks': {
+          markLocalMutation(cmd.artboardId);
+          const updated = await api.updateArtboard(cmd.artboardId, {
+            tokensCss: cmd.afterCss,
+            tweakControls: cmd.afterTweakControls,
+          });
+          setArtboards((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
           break;
         }
         case 'sections': {
@@ -882,13 +901,20 @@ export function useBoardActions(options: UseBoardActionsOptions) {
   );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: iframeRefs is a stable React RefObject
-  const handlePreviewTokens = useCallback((artboardId: string, artboardTokensCss: string) => {
-    const iframeEl = iframeRefs.current.get(artboardId);
-    iframeEl?.contentWindow?.postMessage(
-      { type: 'oc:preview-tokens', layer: 'artboard', css: artboardTokensCss },
-      '*',
-    );
-  }, []);
+  const handlePreviewTweaks = useCallback(
+    (
+      artboardId: string,
+      payload: {
+        layer?: 'artboard' | 'board';
+        css?: string;
+        dataAttrs?: Record<string, string | null>;
+      },
+    ) => {
+      const iframeEl = iframeRefs.current.get(artboardId);
+      iframeEl?.contentWindow?.postMessage({ type: 'oc:preview-tweaks', ...payload }, '*');
+    },
+    [],
+  );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: refs and React state setters are stable
   const handleRevertVersion = useCallback(
@@ -964,7 +990,7 @@ export function useBoardActions(options: UseBoardActionsOptions) {
     handleChangeViewport,
     handleToggleCompare,
     handleOpenHistory,
-    handlePreviewTokens,
+    handlePreviewTweaks,
     handleRevertVersion,
     handleRevertPrevious,
     handleDeleteArtboardSingle,

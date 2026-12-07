@@ -32,6 +32,7 @@ export interface ArtboardFrameProps {
   activePinCommentId?: string | null;
   highlightedCommentId?: string | null;
   runtimeError?: string;
+  previewHtml?: string;
   registerIframe: (artboardId: string, el: HTMLIFrameElement | null) => void;
   onStartDrag: (artboard: Artboard, event: PointerEvent<HTMLDivElement>) => void;
   onStartResize: (
@@ -44,6 +45,7 @@ export interface ArtboardFrameProps {
   onOpenSingleView: (artboard: Artboard) => void;
   onOpenAudit: (artboard: Artboard) => void;
   onRevertPrevious: (artboard: Artboard) => void;
+  onDiscardPreview?: (artboardId: string) => void;
   onSelectPin?: (comment: Comment) => void;
 }
 
@@ -70,6 +72,7 @@ export const ArtboardFrame = memo(function ArtboardFrame({
   activePinCommentId,
   highlightedCommentId,
   runtimeError,
+  previewHtml,
   registerIframe,
   onStartDrag,
   onStartResize,
@@ -78,6 +81,7 @@ export const ArtboardFrame = memo(function ArtboardFrame({
   onOpenSingleView,
   onOpenAudit,
   onRevertPrevious,
+  onDiscardPreview,
   onSelectPin,
 }: ArtboardFrameProps) {
   const [editingTitle, setEditingTitle] = useState(false);
@@ -90,9 +94,10 @@ export const ArtboardFrame = memo(function ArtboardFrame({
     }
     return buildArtboardSrcdoc({
       artboardId: artboard.id,
-      html: artboard.html,
+      html: previewHtml ?? artboard.html,
       boardTokensCss,
       artboardTokensCss: artboard.tokensCss,
+      tweakControls: artboard.tweakControls,
       boardFonts,
       vendorBaseUrl,
       bridgeScript: buildIframeBridgeScript(artboard.id),
@@ -102,7 +107,9 @@ export const ArtboardFrame = memo(function ArtboardFrame({
     isVirtualized,
     artboard.id,
     artboard.html,
+    previewHtml,
     artboard.tokensCss,
+    artboard.tweakControls,
     boardTokensCss,
     boardFonts,
     vendorBaseUrl,
@@ -276,11 +283,18 @@ export const ArtboardFrame = memo(function ArtboardFrame({
           </div>
           <button
             type="button"
-            onClick={() => onRevertPrevious(artboard)}
+            data-testid={`artboard-error-action-${artboard.id}`}
+            onClick={() =>
+              previewHtml !== undefined && onDiscardPreview
+                ? onDiscardPreview(artboard.id)
+                : onRevertPrevious(artboard)
+            }
             className="shrink-0 inline-flex items-center gap-1 rounded bg-rose-600 hover:bg-rose-500 px-2 py-1 text-[11px] font-medium text-white cursor-pointer"
           >
             <RotateCcw className="w-3 h-3" />
-            Revert to Previous Version
+            {previewHtml !== undefined && onDiscardPreview
+              ? 'Discard Preview'
+              : 'Revert to Previous Version'}
           </button>
         </div>
       )}

@@ -67,7 +67,7 @@ export interface CanvasViewportOverlaysProps {
   onToggleLock: (ids: string[]) => void;
   onExportPng: (artboard: Artboard) => void;
   onCopyScopedPrompt: (ids: string[]) => void;
-  onCompare: (leftId: string, rightId: string) => void;
+  onCompare: (artboardIds: string[]) => void;
   onTidyRow: (items: Artboard[]) => void;
   onGroupSection: (items: Artboard[]) => void;
   onRequestDelete: (items: Artboard[]) => void;

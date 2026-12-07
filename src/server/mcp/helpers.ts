@@ -49,6 +49,57 @@ export const sourceSchema = z
   })
   .optional();
 
+export const tweakControlTargetSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('css-var'),
+    name: z.string(),
+  }),
+  z.object({
+    type: z.literal('data-attr'),
+    name: z.string(),
+  }),
+]);
+
+const tweakControlBaseFields = {
+  id: z.string(),
+  label: z.string(),
+  group: z.string().optional(),
+  target: tweakControlTargetSchema,
+  value: z.string(),
+  defaultValue: z.string(),
+};
+
+export const tweakControlSchema = z.discriminatedUnion('kind', [
+  z.object({
+    ...tweakControlBaseFields,
+    kind: z.literal('slider'),
+    min: z.number(),
+    max: z.number(),
+    step: z.number(),
+    unit: z.string().optional(),
+  }),
+  z.object({
+    ...tweakControlBaseFields,
+    kind: z.literal('color'),
+  }),
+  z.object({
+    ...tweakControlBaseFields,
+    kind: z.literal('select'),
+    options: z.array(
+      z.object({
+        label: z.string(),
+        value: z.string(),
+      }),
+    ),
+  }),
+  z.object({
+    ...tweakControlBaseFields,
+    kind: z.literal('toggle'),
+    onValue: z.string(),
+    offValue: z.string(),
+  }),
+]);
+
 function isCanvasMcpDeps(input: CanvasStore | CanvasMcpDeps): input is CanvasMcpDeps {
   return 'store' in input;
 }

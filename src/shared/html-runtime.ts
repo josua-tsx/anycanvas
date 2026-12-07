@@ -7,7 +7,8 @@ import {
   serializeOuter,
 } from 'parse5';
 import { BUNDLED_FONT_FACES } from './bundled-fonts.js';
-import type { BoardFont } from './types.js';
+import { buildTweakControlCss } from './css-tokens.js';
+import type { BoardFont, TweakControl } from './types.js';
 
 type Element = DefaultTreeAdapterTypes.Element;
 type ChildNode = DefaultTreeAdapterTypes.ChildNode;
@@ -18,6 +19,7 @@ export interface BuildArtboardSrcdocOptions {
   html: string;
   boardTokensCss?: string;
   artboardTokensCss?: string | null;
+  tweakControls?: readonly TweakControl[];
   boardFonts?: BoardFont[];
   vendorBaseUrl: string;
   bridgeScript?: string;
@@ -72,16 +74,44 @@ function escapeInlineScript(js: string): string {
   return js.replace(/<\/script/gi, '<\\/script');
 }
 
-function serializeAttrs(el: Element | undefined): string {
-  if (!el || el.attrs.length === 0) {
+function serializeAttrsList(attrs: Array<{ name: string; value: string }>): string {
+  if (attrs.length === 0) {
     return '';
   }
   return (
     ' ' +
-    el.attrs
+    attrs
       .map((attr) => (attr.value === '' ? attr.name : `${attr.name}="${escapeAttr(attr.value)}"`))
       .join(' ')
   );
+}
+
+function serializeAttrs(el: Element | undefined): string {
+  return el ? serializeAttrsList(el.attrs) : '';
+}
+
+function mergeHtmlDataAttrs(
+  baseAttrs: Array<{ name: string; value: string }>,
+  tweakControls?: readonly TweakControl[],
+): Array<{ name: string; value: string }> {
+  const attrs = baseAttrs.map((a) => ({ name: a.name, value: a.value }));
+  if (!tweakControls || tweakControls.length === 0) {
+    return attrs;
+  }
+  for (const control of tweakControls) {
+    if (control.target.type !== 'data-attr') {
+      continue;
+    }
+    const attrName = control.target.name;
+    const lower = attrName.toLowerCase();
+    const existing = attrs.find((a) => a.name.toLowerCase() === lower);
+    if (existing) {
+      existing.value = control.value;
+    } else {
+      attrs.push({ name: attrName, value: control.value });
+    }
+  }
+  return attrs;
 }
 
 function findDirectElement(parent: ParentNode, tagName: string): Element | undefined {
@@ -211,11 +241,15 @@ function stripCdnScriptsRecursive(
 export function buildArtboardSrcdoc(options: BuildArtboardSrcdocOptions): string {
   const baseUrl = options.vendorBaseUrl.replace(/\/+$/, '');
   const boardTokensCss = rewriteOcAssetUrlsInCss(options.boardTokensCss ?? '', baseUrl);
+  const artboardTweakDefaultsCss = rewriteOcAssetUrlsInCss(
+    buildTweakControlCss(options.tweakControls),
+    baseUrl,
+  );
   const artboardTokensCss = rewriteOcAssetUrlsInCss(options.artboardTokensCss ?? '', baseUrl);
   const bundledFontsCss = buildBundledFontsCss(baseUrl);
   const boardFontsCss = buildBoardFontsCss(options.boardFonts, baseUrl);
 
-  let htmlAttrs = ' lang="en"';
+  let htmlAttrsList: Array<{ name: string; value: string }> = [{ name: 'lang', value: 'en' }];
   let bodyAttrs = '';
   let headMetaAndLinks: string[] = [];
   let artboardStyles: string[] = [];
@@ -226,9 +260,8 @@ export function buildArtboardSrcdoc(options: BuildArtboardSrcdocOptions): string
     const doc = parse(options.html);
     const htmlEl = findDirectElement(doc, 'html');
     if (htmlEl) {
-      const serializedHtmlAttrs = serializeAttrs(htmlEl);
-      if (serializedHtmlAttrs) {
-        htmlAttrs = serializedHtmlAttrs;
+      if (htmlEl.attrs.length > 0) {
+        htmlAttrsList = htmlEl.attrs;
       }
       const headEl = findDirectElement(htmlEl, 'head');
       if (headEl) {
@@ -251,6 +284,8 @@ export function buildArtboardSrcdoc(options: BuildArtboardSrcdocOptions): string
     bodyInnerHtml = serialize(fragment);
   }
 
+  const htmlAttrs = serializeAttrsList(mergeHtmlDataAttrs(htmlAttrsList, options.tweakControls));
+
   const lucideInitScript = `(function(){function initIcons(){if(window.lucide&&typeof window.lucide.createIcons==='function'){window.lucide.createIcons();}}if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',initIcons);}else{initIcons();}})();`;
 
   const bridgeTag = options.bridgeScript
@@ -272,6 +307,9 @@ ${escapeCssForStyleTag(boardFontsCss)}
   </style>
   ${headScripts.join('\n  ')}
   ${artboardStyles.join('\n  ')}
+  <style data-open-canvas-layer="artboard-tweak-defaults">
+${escapeCssForStyleTag(artboardTweakDefaultsCss)}
+  </style>
   <style data-open-canvas-layer="board-tokens">
 ${escapeCssForStyleTag(boardTokensCss)}
   </style>

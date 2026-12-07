@@ -87,7 +87,11 @@ describe('Thin stdio MCP bridge (FR-14)', () => {
     await client.connect(transport);
 
     try {
-      expect(client.getInstructions()).toBe(OPEN_CANVAS_MCP_INSTRUCTIONS);
+      const instructions = client.getInstructions();
+      expect(instructions).toBe(OPEN_CANVAS_MCP_INSTRUCTIONS);
+      expect(instructions).toContain('tweakControls');
+      expect(instructions).toContain(':root[data-');
+      expect(instructions).toContain('artboardTweakStates');
 
       const tools = await client.listTools();
       expect(tools.tools.map((t) => t.name)).toContain('export_handoff');

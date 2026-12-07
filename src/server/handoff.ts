@@ -45,6 +45,7 @@ export async function buildHandoffPayload(
         title: artboard.title,
         html: artboard.html,
         tokensCss: artboard.tokensCss,
+        tweakControls: artboard.tweakControls,
         source: artboard.source,
         versionNumber: currentVersion?.versionNumber ?? 1,
       };

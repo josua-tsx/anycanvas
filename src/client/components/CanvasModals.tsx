@@ -29,7 +29,7 @@ export interface CanvasModalsProps {
   boardFonts: BoardFont[];
   vendorBaseUrl: string;
   showCompareModal: boolean;
-  comparePair: { left: Artboard; right: Artboard } | null;
+  compareArtboardIds: string[];
   singleViewArtboardId: string | null;
   contextMenu: { x: number; y: number; entries: ContextMenuEntry[] } | null;
   confirmDelete: ConfirmDeleteTarget | null;
@@ -37,6 +37,7 @@ export interface CanvasModalsProps {
   commandPaletteActions: CommandPaletteAction[];
   showShortcutsModal: boolean;
   decidedPromotePreview: DecidedPromotePreviewState | null;
+  onToggleCompareDecided: (artboard: Artboard) => Promise<void>;
   onCloseCompare: () => void;
   onSelectSingleView: (artboardId: string) => void;
   onChangeViewport: (artboardId: string, preset: ViewportPreset) => Promise<void>;
@@ -57,7 +58,7 @@ export function CanvasModals({
   boardFonts,
   vendorBaseUrl,
   showCompareModal,
-  comparePair,
+  compareArtboardIds,
   singleViewArtboardId,
   contextMenu,
   confirmDelete,
@@ -65,6 +66,7 @@ export function CanvasModals({
   commandPaletteActions,
   showShortcutsModal,
   decidedPromotePreview,
+  onToggleCompareDecided,
   onCloseCompare,
   onSelectSingleView,
   onChangeViewport,
@@ -80,13 +82,15 @@ export function CanvasModals({
 }: CanvasModalsProps) {
   return (
     <>
-      {showCompareModal && comparePair && activeBoard && (
+      {showCompareModal && compareArtboardIds.length >= 2 && activeBoard && (
         <CompareModal
-          left={comparePair.left}
-          right={comparePair.right}
+          artboards={artboards}
+          initialArtboardIds={compareArtboardIds}
           boardTokensCss={activeBoard.tokensCss}
           boardFonts={boardFonts}
+          decidedArtboardId={activeBoard.decidedArtboardId}
           vendorBaseUrl={vendorBaseUrl}
+          onToggleDecided={onToggleCompareDecided}
           onClose={onCloseCompare}
         />
       )}

@@ -83,7 +83,7 @@ ${OPEN_CANVAS_MCP_INSTRUCTIONS}
    - Optionally invoke the \`design_brief\` MCP prompt for structured guidelines.
 2. **Tokenized Anti-Slop Build**
    - Push mockups via \`create_artboard\` (with \`source: { agent, model }\` and optional \`idempotencyKey\`). \`create_artboard\` and \`update_artboard\` automatically return a viewport PNG, DOM/WCAG \`audit\`, and \`critique\` rubric by default (pass \`includeScreenshot: false\` to opt out).
-   - Use semantic \`:root\` CSS variables (\`var(--*)\`) and bundled fonts (\`Plus Jakarta Sans\`, \`Instrument Serif\`, \`JetBrains Mono\`) or uploaded board fonts.
+   - Use semantic \`:root\` CSS variables (\`var(--*)\`), declare bounded \`tweakControls\` (CSS vars or \`:root[data-*]\` layout variants) when helpful, and use bundled fonts (\`Plus Jakarta Sans\`, \`Instrument Serif\`, \`JetBrains Mono\`) or uploaded board fonts.
    - Avoid generic AI-slop clichés: unprompted purple/indigo gradients, \`Inter\`/\`Roboto\` overrides, lorem ipsum/dummy metrics, missing \`alt\` text, collapsed empty viewport voids, flat typography, and hardcoded hex colors bypassing tokens.
    - When exploring a fresh direction, push 2–3 contrasting artboards side-by-side for visual comparison.
 3. **Inspect Returned Vision, Compare References & Full-Page Audit**
@@ -91,7 +91,7 @@ ${OPEN_CANVAS_MCP_INSTRUCTIONS}
 4. **Self-Fix, Complete Briefs & Promote Decided Direction**
    - Fix every \`error\` and address layout/hierarchy warnings (\`VIEWPORT_UNDERFILL\`, \`FLAT_TYPOGRAPHY\`) via \`update_artboard\` before presenting results.
    - Lock an approved screen as canonical via \`set_decided_artboard\`.
-   - When revising from user feedback or queued briefs, call \`get_board_feedback\` (which returns \`pendingBriefs\`, \`openComments\` with \`tag\` and optional \`wPct\`/\`hPct\` region bounds, \`openAuditIssues\`, and token overrides), apply changes via \`update_artboard\` / \`create_artboard\`, call \`resolve_comment\` for fixed comments, and call \`complete_board_brief\` for completed briefs.
+   - When revising from user feedback or queued briefs, call \`get_board_feedback\` (which returns \`pendingBriefs\`, \`openComments\` with \`tag\` and optional \`wPct\`/\`hPct\` region bounds, \`openAuditIssues\`, \`artboardTweakStates\`, and token overrides), apply changes via \`update_artboard\` / \`create_artboard\`, call \`resolve_comment\` for fixed comments, and call \`complete_board_brief\` for completed briefs.
    - When approved, call \`export_handoff\` to retrieve the structured JSON handoff bundle.
 `;
 }

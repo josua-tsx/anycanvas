@@ -15,6 +15,7 @@ function makeArtboard(overrides: Partial<Artboard> = {}): Artboard {
     title: 'Sample',
     html: '<main style="background:#ffffff;color:#111827;font-family:var(--font-sans)"><h1 style="color:var(--ink)">Dashboard</h1><img src="/oc-assets/abc.png" alt="Sales chart" /></main>',
     tokensCss: null,
+    tweakControls: [],
     x: 0,
     y: 0,
     width: 1280,
@@ -265,5 +266,28 @@ describe('Artboard static anti-slop audit & DOM metric folding (AC-7, AC-9)', ()
       isScreenshotFrame: true,
     });
     expect(screenshotFrame.nextAction.toLowerCase()).toContain('screenshot');
+  });
+
+  it('ignores :root[data-*] variant token blocks in stripRootBlocks without false HARDCODED_COLOR warnings', () => {
+    const boardTokens =
+      ':root { --bg: #ffffff; --ink: #111827; --font-sans: "Plus Jakarta Sans", sans-serif; }';
+    const cleanVariantArt = makeArtboard({
+      html: `<style>
+        :root[data-theme="dark"] { --bg: #0f172a; --ink: #f8fafc; }
+        :root[data-density="compact"][data-theme="dark"] { --bg: #020617; }
+        main { background: var(--bg); color: var(--ink); font-family: var(--font-sans); }
+      </style><main><h1>Variant Ready</h1></main>`,
+    });
+    const cleanReport = auditArtboardStatic(cleanVariantArt, boardTokens);
+    expect(cleanReport.issues.some((i) => i.ruleId === 'HARDCODED_COLOR')).toBe(false);
+
+    const badRuleArt = makeArtboard({
+      html: `<style>
+        :root[data-theme="dark"] { --bg: #0f172a; }
+        .card { color: #ff00ff; }
+      </style><main><div class="card">Bad</div></main>`,
+    });
+    const badReport = auditArtboardStatic(badRuleArt, boardTokens);
+    expect(badReport.issues.some((i) => i.ruleId === 'HARDCODED_COLOR')).toBe(true);
   });
 });
