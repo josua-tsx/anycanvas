@@ -76,7 +76,7 @@ test('AC-1 & AC-2: Soft Fog-Edge dark default, light theme persistence, collapsi
     .locator('button')
     .count();
   expect(toolCount).toBeLessThanOrEqual(6);
-  expect(toolCount).toBe(5);
+  expect(toolCount).toBe(6);
   expect(art1.id).toBeTruthy();
 });
 

@@ -12,13 +12,16 @@ import type {
   CreateArtboardInput,
   CreateBoardInput,
   CreateCommentInput,
+  CreateFlowInput,
   DesignPreset,
   DesignSystemApplyMode,
+  Flow,
   InlineTextPatch,
   PromotedSystemPreview,
   UpdateArtboardInput,
   UpdateArtboardLayoutInput,
   UpdateBoardInput,
+  UpdateFlowInput,
 } from '../../shared/types.js';
 
 export class ApiError extends Error {
@@ -197,6 +200,41 @@ export async function resolveComment(commentId: string): Promise<Comment> {
 
 export async function deleteComment(commentId: string): Promise<void> {
   await requestJson<{ deleted: boolean }>(`/api/comments/${encodeURIComponent(commentId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function listFlows(boardId: string): Promise<Flow[]> {
+  const data = await requestJson<{ flows: Flow[] }>(
+    `/api/boards/${encodeURIComponent(boardId)}/flows`,
+  );
+  return data.flows;
+}
+
+export async function createFlow(
+  boardId: string,
+  input: Omit<CreateFlowInput, 'boardId'>,
+): Promise<Flow> {
+  const data = await requestJson<{ flow: Flow }>(
+    `/api/boards/${encodeURIComponent(boardId)}/flows`,
+    {
+      method: 'POST',
+      body: JSON.stringify(input),
+    },
+  );
+  return data.flow;
+}
+
+export async function updateFlow(flowId: string, input: UpdateFlowInput): Promise<Flow> {
+  const data = await requestJson<{ flow: Flow }>(`/api/flows/${encodeURIComponent(flowId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+  return data.flow;
+}
+
+export async function deleteFlow(flowId: string): Promise<void> {
+  await requestJson<{ deleted?: boolean }>(`/api/flows/${encodeURIComponent(flowId)}`, {
     method: 'DELETE',
   });
 }

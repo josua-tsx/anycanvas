@@ -92,6 +92,7 @@ ${OPEN_CANVAS_MCP_INSTRUCTIONS}
    - Fix every \`error\` and address layout/hierarchy warnings (\`VIEWPORT_UNDERFILL\`, \`FLAT_TYPOGRAPHY\`) via \`update_artboard\` before presenting results.
    - Lock an approved screen as canonical via \`set_decided_artboard\`.
    - When revising from user feedback or queued briefs, call \`get_board_feedback\` (which returns \`pendingBriefs\`, \`openComments\` with \`tag\` and optional \`wPct\`/\`hPct\` region bounds, \`openAuditIssues\`, \`artboardTweakStates\`, and token overrides), apply changes via \`update_artboard\` / \`create_artboard\`, call \`resolve_comment\` for fixed comments, and call \`complete_board_brief\` for completed briefs.
-   - When approved, call \`export_handoff\` to retrieve the structured JSON handoff bundle.
-`;
+   - When approved, call \`export_handoff\` to retrieve the structured JSON handoff bundle (including \`flows\` and \`prototypeStartArtboardId\`).
+5. **Interactive Flows & Prototypes**
+   - Add stable \`data-flow="..."\` or \`#id\` attributes on interactive triggers, connect screens with \`create_flow\` / \`update_flow\` / \`delete_flow\` / \`list_flows\`, and pin the entry screen with \`set_prototype_start_artboard\`.`;
 }

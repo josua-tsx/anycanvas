@@ -9,6 +9,21 @@ import {
 } from '../lib/iframe-bridge.js';
 import type { PendingCommentPick } from './CommentsPanel.js';
 
+export type FlowWiringState =
+  | { kind: 'idle' }
+  | {
+      kind: 'picking-target';
+      fromArtboardId: string;
+      triggerSelector: string | null;
+      triggerSnippet: string | null;
+      suggestedLabel: string;
+    }
+  | {
+      kind: 'repicking-trigger';
+      flowId: string;
+      fromArtboardId: string;
+    };
+
 export interface ArtboardFrameProps {
   artboard: Artboard;
   boardTokensCss: string;
@@ -17,12 +32,14 @@ export interface ArtboardFrameProps {
   vendorBaseUrl: string;
   zoom: number;
   toolMode: ToolMode;
+  flowWiringState?: FlowWiringState;
   isVirtualized: boolean;
   isInteracting: boolean;
   isSelected: boolean;
   isSingleSelected: boolean;
   isLocked: boolean;
   isDecided?: boolean;
+  isPrototypeStart?: boolean;
   isSelectedForCompare: boolean;
   isMcpHighlighted?: boolean;
   isAgentWorking?: boolean;
@@ -47,6 +64,8 @@ export interface ArtboardFrameProps {
   onRevertPrevious: (artboard: Artboard) => void;
   onDiscardPreview?: (artboardId: string) => void;
   onSelectPin?: (comment: Comment) => void;
+  onFlowHeaderClick?: (artboard: Artboard) => void;
+  onFlowTargetPick?: (toArtboardId: string) => void;
 }
 
 export const ArtboardFrame = memo(function ArtboardFrame({
@@ -57,12 +76,14 @@ export const ArtboardFrame = memo(function ArtboardFrame({
   vendorBaseUrl,
   zoom,
   toolMode,
+  flowWiringState = { kind: 'idle' },
   isVirtualized,
   isInteracting,
   isSelected,
   isSingleSelected,
   isLocked,
   isDecided = false,
+  isPrototypeStart = false,
   isSelectedForCompare,
   isMcpHighlighted = false,
   isAgentWorking = false,
@@ -83,6 +104,8 @@ export const ArtboardFrame = memo(function ArtboardFrame({
   onRevertPrevious,
   onDiscardPreview,
   onSelectPin,
+  onFlowHeaderClick,
+  onFlowTargetPick,
 }: ArtboardFrameProps) {
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(artboard.title);
@@ -108,8 +131,15 @@ export const ArtboardFrame = memo(function ArtboardFrame({
   const ringPx = Math.max(2, Math.round(2.5 * invScale * 10) / 10);
   const cornerSize = Math.max(7, Math.round(8 * invScale));
   const titleFontSize = zoom < 0.7 ? Math.round(12 * Math.min(2.6, 0.7 / Math.max(zoom, 0.1))) : 12;
+  const isFlowPickingTarget = toolMode === 'flow' && flowWiringState.kind === 'picking-target';
+  const isFlowRePickingOther =
+    toolMode === 'flow' &&
+    flowWiringState.kind === 'repicking-trigger' &&
+    flowWiringState.fromArtboardId !== artboard.id;
   const useShield =
     isInteracting ||
+    isFlowPickingTarget ||
+    isFlowRePickingOther ||
     toolMode === 'select' ||
     toolMode === 'hand' ||
     toolMode === 'artboard' ||
@@ -139,10 +169,25 @@ export const ArtboardFrame = memo(function ArtboardFrame({
     >
       <div
         data-testid={`artboard-drag-handle-${artboard.id}`}
-        onPointerDown={(e) => onStartDrag(artboard, e)}
+        onPointerDown={(e) => {
+          if (toolMode === 'flow' && e.button === 0) {
+            e.stopPropagation();
+            if (isFlowPickingTarget) {
+              onFlowTargetPick?.(artboard.id);
+            } else {
+              onFlowHeaderClick?.(artboard);
+            }
+            return;
+          }
+          onStartDrag(artboard, e);
+        }}
         onContextMenu={(e) => onContextMenu(artboard, e)}
         className={`flex items-center justify-between gap-2 px-0.5 py-1.5 select-none ${
-          isLocked ? 'cursor-default' : 'cursor-grab active:cursor-grabbing'
+          toolMode === 'flow'
+            ? 'cursor-crosshair'
+            : isLocked
+              ? 'cursor-default'
+              : 'cursor-grab active:cursor-grabbing'
         }`}
       >
         <div className="flex items-center gap-1.5 min-w-0">
@@ -191,6 +236,15 @@ export const ArtboardFrame = memo(function ArtboardFrame({
               className="truncate"
             >
               {artboard.title}
+            </span>
+          )}
+          {isPrototypeStart && (
+            <span
+              data-testid={`artboard-start-badge-${artboard.id}`}
+              className="shrink-0 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold"
+              style={{ background: 'var(--oc-accent-soft)', color: 'var(--oc-accent)' }}
+            >
+              Start
             </span>
           )}
           {isDecided && (
@@ -319,7 +373,43 @@ export const ArtboardFrame = memo(function ArtboardFrame({
           />
         )}
 
-        {useShield && (
+        {isFlowPickingTarget && (
+          <div
+            data-testid={`flow-target-pick-overlay-${artboard.id}`}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              if (e.button === 0) {
+                onFlowTargetPick?.(artboard.id);
+              }
+            }}
+            className="absolute inset-0 rounded-xl z-20 cursor-crosshair flex items-center justify-center border-2 transition-colors"
+            style={{
+              background:
+                flowWiringState.fromArtboardId === artboard.id
+                  ? 'rgba(24, 24, 28, 0.35)'
+                  : 'var(--oc-accent-soft)',
+              borderColor:
+                flowWiringState.fromArtboardId === artboard.id
+                  ? 'var(--oc-border-strong)'
+                  : 'var(--oc-accent)',
+            }}
+          >
+            <span
+              className="px-2.5 py-1 rounded-full text-[11px] font-semibold shadow-md"
+              style={{
+                background: 'var(--oc-surface)',
+                color: 'var(--oc-text)',
+                border: '1px solid var(--oc-border-strong)',
+              }}
+            >
+              {flowWiringState.fromArtboardId === artboard.id
+                ? 'Source screen (click to cancel)'
+                : `Connect to ${artboard.title}`}
+            </span>
+          </div>
+        )}
+
+        {useShield && !isFlowPickingTarget && (
           <div
             data-testid={`artboard-shield-${artboard.id}`}
             onPointerDown={(e) => onStartDrag(artboard, e)}

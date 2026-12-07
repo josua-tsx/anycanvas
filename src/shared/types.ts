@@ -3,6 +3,7 @@ export const MAX_TWEAK_CONTROLS_PER_ARTBOARD = 24;
 export const MAX_DESIGN_MD_BYTES = 256 * 1024;
 export const MAX_BOARD_TEXT_BYTES = 256 * 1024;
 export const MAX_BRIEF_TEXT_BYTES = 16 * 1024;
+export const MAX_FLOWS_PER_BOARD = 100;
 export const MAX_BINARY_ASSET_BYTES = 10 * 1024 * 1024;
 export const MAX_PDF_PREVIEW_PAGES = 5;
 export const MAX_SCREENSHOT_HEIGHT_PX = 4096;
@@ -42,6 +43,7 @@ export interface Board {
   linkedDesignMdPath: string | null;
   tokensCss: string;
   decidedArtboardId: string | null;
+  prototypeStartArtboardId: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -169,7 +171,9 @@ export type StoreChangeEventType =
   | 'reference:changed'
   | 'reference:deleted'
   | 'font:changed'
-  | 'font:deleted';
+  | 'font:deleted'
+  | 'flow:changed'
+  | 'flow:deleted';
 
 export interface StoreChangeEvent {
   type: StoreChangeEventType;
@@ -215,6 +219,7 @@ export interface UpdateBoardInput {
   linkedDesignMdPath?: string | null;
   tokensCss?: string;
   decidedArtboardId?: string | null;
+  prototypeStartArtboardId?: string | null;
 }
 
 export interface CreateArtboardInput {
@@ -287,12 +292,46 @@ export interface HandoffArtboard {
   versionNumber: number;
 }
 
+export type FlowTransition = 'instant' | 'fade' | 'slide-left';
+
+export interface Flow {
+  id: string;
+  boardId: string;
+  fromArtboardId: string;
+  toArtboardId: string;
+  triggerSelector: string | null;
+  triggerSnippet: string | null;
+  label: string;
+  transition: FlowTransition;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateFlowInput {
+  boardId: string;
+  fromArtboardId: string;
+  toArtboardId: string;
+  triggerSelector?: string | null;
+  triggerSnippet?: string | null;
+  label?: string;
+  transition?: FlowTransition;
+}
+
+export interface UpdateFlowInput {
+  toArtboardId?: string;
+  triggerSelector?: string | null;
+  triggerSnippet?: string | null;
+  label?: string;
+  transition?: FlowTransition;
+}
+
 export interface HandoffPayload {
   board: Board;
   designMd: string;
   tokensCss: string;
   artboards: HandoffArtboard[];
   resolvedComments: Comment[];
+  flows: Flow[];
 }
 
 export type CssTokenKind = 'color' | 'length' | 'number' | 'string';

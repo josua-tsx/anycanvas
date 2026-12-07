@@ -14,11 +14,14 @@ import type {
   CreateBoardInput,
   CreateBoardReferenceInput,
   CreateCommentInput,
+  CreateFlowInput,
+  Flow,
   StoreChangeEvent,
   UpdateArtboardInput,
   UpdateArtboardLayoutInput,
   UpdateBoardBriefInput,
   UpdateBoardInput,
+  UpdateFlowInput,
 } from '../../shared/types.js';
 
 export interface ListCommentsOptions {
@@ -68,6 +71,12 @@ export interface CanvasStore {
   getBoardFont(fontId: string): Promise<BoardFont | null>;
   createBoardFont(input: CreateBoardFontInput): Promise<BoardFont>;
   deleteBoardFont(fontId: string): Promise<void>;
+
+  listFlows(boardId: string): Promise<Flow[]>;
+  getFlow(flowId: string): Promise<Flow | null>;
+  createFlow(input: CreateFlowInput): Promise<Flow>;
+  updateFlow(flowId: string, input: UpdateFlowInput): Promise<Flow>;
+  deleteFlow(flowId: string): Promise<void>;
 
   subscribe(listener: (event: StoreChangeEvent) => void): () => void;
   close(): void;

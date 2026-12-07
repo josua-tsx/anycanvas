@@ -6,6 +6,7 @@ import {
   AUTO_STAGGER_GAP_PX,
   type Board,
   type Comment,
+  type Flow,
   VIEWPORT_WIDTHS,
   type ViewportPreset,
 } from '../../shared/types.js';
@@ -25,6 +26,7 @@ import {
   type HistoryCommand,
   type HistoryStack,
   snapshotArtboard,
+  snapshotFlow,
 } from '../lib/history.js';
 import { useArtboardHistory } from './useArtboardHistory.js';
 
@@ -41,6 +43,7 @@ export interface UseBoardActionsOptions {
   activeBoardIdRef: MutableRefObject<string | null>;
   artboardsRef: MutableRefObject<Artboard[]>;
   commentsRef: MutableRefObject<Comment[]>;
+  flowsRef: MutableRefObject<Flow[]>;
   boardMetaRef: MutableRefObject<BoardMeta>;
   historyRef: MutableRefObject<HistoryStack>;
   pendingLocalCreateCountRef: MutableRefObject<number>;
@@ -49,12 +52,14 @@ export interface UseBoardActionsOptions {
   updateBoardMeta: (updater: (prev: BoardMeta) => BoardMeta) => void;
   loadBoards: (selectBoardId?: string | null) => Promise<void>;
   loadArtboards: (boardId: string | null) => Promise<void>;
+  loadFlows: (boardId: string | null) => Promise<void>;
   loadVersions: (artboardId: string) => Promise<void>;
   historyArtboardId: string | null;
   fitArtboards: (list: Artboard[], animate?: boolean) => void;
   showToast: (text: string) => void;
   setBoards: Dispatch<SetStateAction<Board[]>>;
   setArtboards: Dispatch<SetStateAction<Artboard[]>>;
+  setFlows: Dispatch<SetStateAction<Flow[]>>;
   setSelectedArtboardIds: Dispatch<SetStateAction<string[]>>;
   setSelectedTextNoteId: Dispatch<SetStateAction<string | null>>;
   setEditingTextNoteId: Dispatch<SetStateAction<string | null>>;
@@ -79,6 +84,7 @@ export function useBoardActions(options: UseBoardActionsOptions) {
     activeBoardIdRef,
     artboardsRef,
     commentsRef,
+    flowsRef,
     boardMetaRef,
     historyRef,
     pendingLocalCreateCountRef,
@@ -87,12 +93,14 @@ export function useBoardActions(options: UseBoardActionsOptions) {
     updateBoardMeta,
     loadBoards,
     loadArtboards,
+    loadFlows,
     loadVersions,
     historyArtboardId,
     fitArtboards,
     showToast,
     setBoards,
     setArtboards,
+    setFlows,
     setSelectedArtboardIds,
     setSelectedTextNoteId,
     setEditingTextNoteId,
@@ -237,6 +245,18 @@ export function useBoardActions(options: UseBoardActionsOptions) {
         oldId: a.id,
         snapshot: snapshotArtboard(a),
       }));
+      const deletedIdSet = new Set(deletable.map((a) => a.id));
+      const seenFlowIds = new Set<string>();
+      const deletedFlows = flowsRef.current
+        .filter((f) => deletedIdSet.has(f.fromArtboardId) || deletedIdSet.has(f.toArtboardId))
+        .filter((f) => {
+          if (seenFlowIds.has(f.id)) {
+            return false;
+          }
+          seenFlowIds.add(f.id);
+          return true;
+        })
+        .map((f) => ({ oldFlowId: f.id, snapshot: snapshotFlow(f) }));
       recordHistory({
         type: 'delete',
         label:
@@ -244,16 +264,20 @@ export function useBoardActions(options: UseBoardActionsOptions) {
             ? `Delete ${deletable[0]!.title}`
             : `Delete ${deletable.length} artboards`,
         snapshots,
+        deletedFlows: deletedFlows.length > 0 ? deletedFlows : undefined,
       });
       for (const a of deletable) {
         markLocalMutation(a.id);
         await api.deleteArtboard(a.id);
       }
       if (activeBoardIdRef.current) {
-        await loadArtboards(activeBoardIdRef.current);
+        await Promise.all([
+          loadArtboards(activeBoardIdRef.current),
+          loadFlows(activeBoardIdRef.current),
+        ]);
       }
     },
-    [loadArtboards, markLocalMutation, recordHistory, showToast],
+    [loadArtboards, loadFlows, markLocalMutation, recordHistory, showToast],
   );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: boardMetaRef and setConfirmDelete are stable
@@ -442,13 +466,16 @@ export function useBoardActions(options: UseBoardActionsOptions) {
 
   const { performUndo, performRedo } = useArtboardHistory({
     activeBoardIdRef,
+    artboardsRef,
     historyRef,
     markLocalMutation,
     updateBoardMeta,
     loadArtboards,
+    loadFlows,
     showToast,
     setBoards,
     setArtboards,
+    setFlows,
     setSelectedArtboardIds,
     setHistoryStack,
   });
@@ -483,6 +510,7 @@ export function useBoardActions(options: UseBoardActionsOptions) {
         board,
         openComments,
         artboards: artboardsRef.current,
+        flows: flowsRef.current,
         scopedArtboardIds,
         auditByArtboardId: auditMap,
       });

@@ -3,6 +3,7 @@ export type UiTheme = 'dark' | 'light';
 export interface UiPrefs {
   theme: UiTheme;
   sidebarCollapsed: boolean;
+  showFlowArrows: boolean;
 }
 
 const UI_PREFS_STORAGE_KEY = 'open-canvas:ui-prefs';
@@ -10,6 +11,7 @@ const UI_PREFS_STORAGE_KEY = 'open-canvas:ui-prefs';
 export const DEFAULT_UI_PREFS: UiPrefs = {
   theme: 'dark',
   sidebarCollapsed: false,
+  showFlowArrows: true,
 };
 
 export function loadUiPrefs(): UiPrefs {
@@ -25,6 +27,7 @@ export function loadUiPrefs(): UiPrefs {
     return {
       theme: parsed.theme === 'light' ? 'light' : 'dark',
       sidebarCollapsed: parsed.sidebarCollapsed === true,
+      showFlowArrows: parsed.showFlowArrows !== false,
     };
   } catch {
     return DEFAULT_UI_PREFS;

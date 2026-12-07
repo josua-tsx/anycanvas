@@ -30,6 +30,9 @@ export interface UseCanvasShortcutsOptions {
   clipboardRef: MutableRefObject<ArtboardSnapshot[]>;
   toolModeRef: MutableRefObject<ToolMode>;
   isModalOpen: boolean;
+  workspaceMode?: 'design' | 'prototype';
+  hasActiveFlowDraft?: () => boolean;
+  cancelFlowDraft?: () => void;
   animateCameraTo: (target: CameraState, durationMs?: number) => void;
   applyZoomAtClientPoint: (clientX: number, clientY: number, factor: number) => void;
   fitArtboards: (list: Artboard[], animate?: boolean) => void;
@@ -63,6 +66,9 @@ export function useCanvasShortcuts(options: UseCanvasShortcutsOptions): void {
     clipboardRef,
     toolModeRef,
     isModalOpen,
+    workspaceMode = 'design',
+    hasActiveFlowDraft,
+    cancelFlowDraft,
     animateCameraTo,
     applyZoomAtClientPoint,
     fitArtboards,
@@ -114,8 +120,8 @@ export function useCanvasShortcuts(options: UseCanvasShortcutsOptions): void {
         return;
       }
 
-      // Skip canvas shortcuts if a modal is open
-      if (isModalOpen) {
+      // Skip canvas shortcuts if a modal is open or Prototype Mode is active
+      if (isModalOpen || workspaceMode === 'prototype') {
         return;
       }
 
@@ -252,6 +258,10 @@ export function useCanvasShortcuts(options: UseCanvasShortcutsOptions): void {
               setToolMode('interact');
               setInlineEditWarning(null);
               return;
+            case 'f':
+              setToolMode('flow');
+              setInlineEditWarning(null);
+              return;
           }
         }
         if (e.key === 'Backspace' || e.key === 'Delete') {
@@ -268,6 +278,10 @@ export function useCanvasShortcuts(options: UseCanvasShortcutsOptions): void {
           onClearContextMenuRef.current();
           setActivePinCommentId(null);
           setHighlightedCommentId(null);
+          if (toolModeRef.current === 'flow' && hasActiveFlowDraft?.()) {
+            cancelFlowDraft?.();
+            return;
+          }
           if (toolModeRef.current !== 'select') {
             setToolMode('select');
           } else {
@@ -305,6 +319,7 @@ export function useCanvasShortcuts(options: UseCanvasShortcutsOptions): void {
     fitArtboards,
     handleCopyBoardLink,
     isModalOpen,
+    workspaceMode,
     performRedo,
     performUndo,
     requestDeleteArtboards,

@@ -63,6 +63,7 @@ export function buildHandoffZip(payload: HandoffPayload): Uint8Array {
       versionNumber: artboard.versionNumber,
     })),
     resolvedComments: payload.resolvedComments,
+    flows: payload.flows,
   };
   files['manifest.json'] = strToU8(JSON.stringify(manifest, null, 2));
 

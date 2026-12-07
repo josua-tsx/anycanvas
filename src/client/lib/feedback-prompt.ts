@@ -7,6 +7,7 @@ import type {
   BriefFidelity,
   BriefIntent,
   Comment,
+  Flow,
 } from '../../shared/types.js';
 
 export interface BuildFeedbackPromptInput {
@@ -14,6 +15,7 @@ export interface BuildFeedbackPromptInput {
   openComments: Comment[];
   artboards: Artboard[];
   pendingBriefs?: BoardBrief[];
+  flows?: Flow[];
   scopedArtboardIds?: string[];
   auditByArtboardId?: Record<string, ArtboardAuditReport>;
 }
@@ -43,6 +45,7 @@ export function buildFeedbackPrompt({
   openComments,
   artboards,
   pendingBriefs = [],
+  flows = [],
   scopedArtboardIds,
   auditByArtboardId,
 }: BuildFeedbackPromptInput): string {
@@ -141,6 +144,27 @@ export function buildFeedbackPrompt({
     }
     if (auditLines.length > 0) {
       lines.push('', `Open audit issues (${auditLines.length}):`, ...auditLines);
+    }
+  }
+
+  const artboardTitleById = new Map(artboards.map((a) => [a.id, a.title]));
+  if (board.prototypeStartArtboardId) {
+    const startTitle =
+      artboardTitleById.get(board.prototypeStartArtboardId) ?? board.prototypeStartArtboardId;
+    lines.push('', `Prototype Start Screen: ${startTitle} (${board.prototypeStartArtboardId})`);
+  }
+
+  const relevantFlows = scopeSet
+    ? flows.filter((f) => scopeSet.has(f.fromArtboardId) || scopeSet.has(f.toArtboardId))
+    : flows;
+  if (relevantFlows.length > 0) {
+    lines.push('', `Screen Flows (${relevantFlows.length}):`);
+    for (const f of relevantFlows) {
+      const fromTitle = artboardTitleById.get(f.fromArtboardId) ?? f.fromArtboardId;
+      const toTitle = artboardTitleById.get(f.toArtboardId) ?? f.toArtboardId;
+      const trigger = f.triggerSelector ? `via \`${f.triggerSelector}\`` : 'screen-level';
+      const labelPart = f.label ? `"${f.label}" ` : '';
+      lines.push(`- ${fromTitle} → ${toTitle} (${labelPart}${trigger}, ${f.transition})`);
     }
   }
 

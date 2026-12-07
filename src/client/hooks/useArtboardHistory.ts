@@ -1,35 +1,43 @@
 import { type Dispatch, type MutableRefObject, type SetStateAction, useCallback } from 'react';
-import type { Artboard, Board } from '../../shared/types.js';
+import type { Artboard, Board, Flow } from '../../shared/types.js';
 import * as api from '../lib/api.js';
 import type { BoardMeta } from '../lib/board-meta.js';
 import {
   artboardSnapshotToCreateInput,
+  flowSnapshotToCreateInput,
   type HistoryStack,
   remapHistoryArtboardId,
+  remapHistoryFlowId,
 } from '../lib/history.js';
 
 export interface UseArtboardHistoryOptions {
   activeBoardIdRef: MutableRefObject<string | null>;
+  artboardsRef: MutableRefObject<Artboard[]>;
   historyRef: MutableRefObject<HistoryStack>;
   markLocalMutation: (artboardId: string) => void;
   updateBoardMeta: (updater: (prev: BoardMeta) => BoardMeta) => void;
   loadArtboards: (boardId: string | null) => Promise<void>;
+  loadFlows: (boardId: string | null) => Promise<void>;
   showToast: (text: string) => void;
   setBoards: Dispatch<SetStateAction<Board[]>>;
   setArtboards: Dispatch<SetStateAction<Artboard[]>>;
+  setFlows: Dispatch<SetStateAction<Flow[]>>;
   setSelectedArtboardIds: Dispatch<SetStateAction<string[]>>;
   setHistoryStack: Dispatch<SetStateAction<HistoryStack>>;
 }
 
 export function useArtboardHistory({
   activeBoardIdRef,
+  artboardsRef,
   historyRef,
   markLocalMutation,
   updateBoardMeta,
   loadArtboards,
+  loadFlows,
   showToast,
   setBoards,
   setArtboards,
+  setFlows,
   setSelectedArtboardIds,
   setHistoryStack,
 }: UseArtboardHistoryOptions) {
@@ -88,6 +96,7 @@ export function useArtboardHistory({
             break;
           }
           const restoredIds: string[] = [];
+          const idMap = new Map<string, string>();
           for (const entry of cmd.snapshots) {
             const recreated = await api.createArtboard(
               boardId,
@@ -95,10 +104,44 @@ export function useArtboardHistory({
             );
             markLocalMutation(recreated.id);
             restoredIds.push(recreated.id);
+            idMap.set(entry.oldId, recreated.id);
             nextStack = remapHistoryArtboardId(nextStack, entry.oldId, recreated.id);
           }
           await loadArtboards(boardId);
           setSelectedArtboardIds(restoredIds);
+
+          if (cmd.deletedFlows && cmd.deletedFlows.length > 0) {
+            const existingIds = new Set(artboardsRef.current.map((a) => a.id));
+            for (const id of restoredIds) {
+              existingIds.add(id);
+            }
+            const seenFlows = new Set<string>();
+            for (const df of cmd.deletedFlows) {
+              if (seenFlows.has(df.oldFlowId)) {
+                continue;
+              }
+              seenFlows.add(df.oldFlowId);
+              const fromId = idMap.get(df.snapshot.fromArtboardId) ?? df.snapshot.fromArtboardId;
+              const toId = idMap.get(df.snapshot.toArtboardId) ?? df.snapshot.toArtboardId;
+              if (!existingIds.has(fromId) || !existingIds.has(toId)) {
+                continue;
+              }
+              try {
+                const recreatedFlow = await api.createFlow(boardId, {
+                  ...flowSnapshotToCreateInput(df.snapshot),
+                  fromArtboardId: fromId,
+                  toArtboardId: toId,
+                });
+                nextStack = remapHistoryFlowId(nextStack, df.oldFlowId, recreatedFlow.id);
+              } catch (err) {
+                if (err instanceof api.ApiError && (err.status === 400 || err.status === 404)) {
+                  continue;
+                }
+                throw err;
+              }
+            }
+            await loadFlows(boardId);
+          }
           break;
         }
         case 'version': {
@@ -135,13 +178,38 @@ export function useArtboardHistory({
           updateBoardMeta((prev) => ({ ...prev, textNotes: cmd.before }));
           break;
         }
+        case 'flow-create': {
+          await api.deleteFlow(cmd.flowId);
+          setFlows((prev) => prev.filter((f) => f.id !== cmd.flowId));
+          break;
+        }
+        case 'flow-update': {
+          const updated = await api.updateFlow(cmd.flowId, {
+            toArtboardId: cmd.before.toArtboardId,
+            triggerSelector: cmd.before.triggerSelector,
+            triggerSnippet: cmd.before.triggerSnippet,
+            label: cmd.before.label,
+            transition: cmd.before.transition,
+          });
+          setFlows((prev) => prev.map((f) => (f.id === updated.id ? updated : f)));
+          break;
+        }
+        case 'flow-delete': {
+          if (!boardId) {
+            break;
+          }
+          const recreated = await api.createFlow(boardId, flowSnapshotToCreateInput(cmd.snapshot));
+          nextStack = remapHistoryFlowId(nextStack, cmd.flowId, recreated.id);
+          await loadFlows(boardId);
+          break;
+        }
       }
       setHistoryStack(nextStack);
       showToast(`Undid ${cmd.label}`);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Nothing to undo');
     }
-  }, [loadArtboards, markLocalMutation, showToast, updateBoardMeta]);
+  }, [loadArtboards, loadFlows, markLocalMutation, showToast, updateBoardMeta]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: refs and React state setters are stable
   const performRedo = useCallback(async () => {
@@ -205,7 +273,7 @@ export function useArtboardHistory({
             await api.deleteArtboard(entry.oldId);
           }
           if (boardId) {
-            await loadArtboards(boardId);
+            await Promise.all([loadArtboards(boardId), loadFlows(boardId)]);
           }
           break;
         }
@@ -243,13 +311,38 @@ export function useArtboardHistory({
           updateBoardMeta((prev) => ({ ...prev, textNotes: cmd.after }));
           break;
         }
+        case 'flow-create': {
+          if (!boardId) {
+            break;
+          }
+          const recreated = await api.createFlow(boardId, flowSnapshotToCreateInput(cmd.snapshot));
+          nextStack = remapHistoryFlowId(nextStack, cmd.flowId, recreated.id);
+          await loadFlows(boardId);
+          break;
+        }
+        case 'flow-update': {
+          const updated = await api.updateFlow(cmd.flowId, {
+            toArtboardId: cmd.after.toArtboardId,
+            triggerSelector: cmd.after.triggerSelector,
+            triggerSnippet: cmd.after.triggerSnippet,
+            label: cmd.after.label,
+            transition: cmd.after.transition,
+          });
+          setFlows((prev) => prev.map((f) => (f.id === updated.id ? updated : f)));
+          break;
+        }
+        case 'flow-delete': {
+          await api.deleteFlow(cmd.flowId);
+          setFlows((prev) => prev.filter((f) => f.id !== cmd.flowId));
+          break;
+        }
       }
       setHistoryStack(nextStack);
       showToast(`Redid ${cmd.label}`);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Nothing to redo');
     }
-  }, [loadArtboards, markLocalMutation, showToast, updateBoardMeta]);
+  }, [loadArtboards, loadFlows, markLocalMutation, showToast, updateBoardMeta]);
 
   return { performUndo, performRedo };
 }

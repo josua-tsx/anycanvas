@@ -179,6 +179,7 @@ export function useInspectDrawerState({
     tweakArtboardId,
     setTweakArtboardId: guardedSetTweakArtboardId,
     setCodeDirty,
+    confirmDiscardDirtyCode,
     previewHtmlByArtboardId,
     codeDiscardNonce,
     guardedSelectBoard,

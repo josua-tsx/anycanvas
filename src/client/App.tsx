@@ -9,9 +9,11 @@ import type {
   BoardFont,
   BoardReference,
   Comment,
+  Flow,
   PromotedSystemPreview,
+  UpdateFlowInput,
 } from '../shared/types.js';
-import { ArtboardFrame } from './components/ArtboardFrame.js';
+import { ArtboardFrame, type FlowWiringState } from './components/ArtboardFrame.js';
 import { CanvasDock } from './components/CanvasDock.js';
 import { CanvasDragOverlays } from './components/CanvasDragOverlays.js';
 import { CanvasModals } from './components/CanvasModals.js';
@@ -23,6 +25,9 @@ import { CanvasViewportOverlays } from './components/CanvasViewportOverlays.js';
 import type { CommandPaletteAction } from './components/CommandPalette.js';
 import type { PendingCommentPick } from './components/CommentsPanel.js';
 import type { ContextMenuEntry } from './components/ContextMenu.js';
+import { FlowArrowPopover } from './components/FlowArrowPopover.js';
+import { FlowArrowsLayer } from './components/FlowArrowsLayer.js';
+import { PrototypePlayer } from './components/PrototypePlayer.js';
 import { Sidebar } from './components/Sidebar.js';
 import { useBoardActions } from './hooks/useBoardActions.js';
 import { useBoardSync } from './hooks/useBoardSync.js';
@@ -42,12 +47,14 @@ import { useInspectDrawerState } from './hooks/useInspectDrawerState.js';
 import * as api from './lib/api.js';
 import { type BoardMeta, loadBoardMeta, saveBoardMeta } from './lib/board-meta.js';
 import { buildCommandPaletteActions } from './lib/canvas-menus.js';
+import { computeFlowArrowGeometry } from './lib/flow-geometry.js';
 import {
   type ArtboardSnapshot,
   EMPTY_HISTORY,
   type HistoryCommand,
   type HistoryStack,
   pushHistory,
+  snapshotFlow,
 } from './lib/history.js';
 import type { ResolvedPinPosition, ToolMode } from './lib/iframe-bridge.js';
 import { applyThemeToDocument, loadUiPrefs, saveUiPrefs, type UiPrefs } from './lib/ui-prefs.js';
@@ -72,6 +79,11 @@ export function App() {
   const [activeBoardId, setActiveBoardId] = useState<string | null>(null);
   const [artboards, setArtboards] = useState<Artboard[]>([]);
   const [comments, setComments] = useState<Comment[]>([]);
+  const [flows, setFlows] = useState<Flow[]>([]);
+  const [loadedBoardId, setLoadedBoardId] = useState<string | null>(null);
+  const [flowWiringState, setFlowWiringState] = useState<FlowWiringState>({ kind: 'idle' });
+  const [selectedFlowId, setSelectedFlowId] = useState<string | null>(null);
+  const [flowSelectorStatusById, setFlowSelectorStatusById] = useState<Record<string, boolean>>({});
   const [briefs, setBriefs] = useState<BoardBrief[]>([]);
   const [agentActivity, setAgentActivity] = useState<AgentActivitySnapshot>(INITIAL_AGENT_ACTIVITY);
   const [uiPrefs, setUiPrefs] = useState<UiPrefs>(() => loadUiPrefs());
@@ -104,6 +116,7 @@ export function App() {
   } = useCamera(viewportSizeRef, safeInsetsRef);
 
   const [toolMode, setToolMode] = useState<ToolMode>('select');
+  const [workspaceMode, setWorkspaceMode] = useState<'design' | 'prototype'>('design');
   const [pendingCommentPick, setPendingCommentPick] = useState<PendingCommentPick | null>(null);
   const [pinPositionsByArtboard, setPinPositionsByArtboard] = useState<
     Record<string, ResolvedPinPosition[]>
@@ -177,6 +190,7 @@ export function App() {
     tweakArtboardId,
     setTweakArtboardId: guardedSetTweakArtboardId,
     setCodeDirty,
+    confirmDiscardDirtyCode,
     previewHtmlByArtboardId,
     codeDiscardNonce,
     guardedSelectBoard,
@@ -201,6 +215,8 @@ export function App() {
   const toolModeRef = useRef<ToolMode>(toolMode);
   const artboardsRef = useRef<Artboard[]>(artboards);
   const commentsRef = useRef<Comment[]>(comments);
+  const flowsRef = useRef<Flow[]>(flows);
+  const flowWiringStateRef = useRef<FlowWiringState>(flowWiringState);
   const selectedArtboardIdsRef = useRef<string[]>(selectedArtboardIds);
   const boardMetaRef = useRef<BoardMeta>(boardMeta);
   const historyRef = useRef<HistoryStack>(historyStack);
@@ -216,6 +232,8 @@ export function App() {
   toolModeRef.current = toolMode;
   artboardsRef.current = artboards;
   commentsRef.current = comments;
+  flowsRef.current = flows;
+  flowWiringStateRef.current = flowWiringState;
   selectedArtboardIdsRef.current = selectedArtboardIds;
   boardMetaRef.current = boardMeta;
   historyRef.current = historyStack;
@@ -236,6 +254,10 @@ export function App() {
 
   const toggleSidebar = useCallback(() => {
     setUiPrefs((prev) => ({ ...prev, sidebarCollapsed: !prev.sidebarCollapsed }));
+  }, []);
+
+  const toggleFlowArrows = useCallback(() => {
+    setUiPrefs((prev) => ({ ...prev, showFlowArrows: !prev.showFlowArrows }));
   }, []);
 
   const activeBoard = useMemo(
@@ -302,7 +324,7 @@ export function App() {
 
   const cancelDragRef = useRef<() => void>(() => {});
 
-  const { loadBoards, loadArtboards, loadComments, loadVersions } = useBoardSync({
+  const { loadBoards, loadArtboards, loadFlows, loadComments, loadVersions } = useBoardSync({
     activeBoardId,
     artboards,
     activeBoardIdRef,
@@ -320,6 +342,8 @@ export function App() {
     setActiveBoardId,
     setArtboards,
     setComments,
+    setFlows,
+    setLoadedBoardId,
     setBriefs,
     setAgentActivity,
     setBoardReferences,
@@ -356,8 +380,251 @@ export function App() {
       cancelDragRef.current();
       setContextMenu(null);
       setRuntimeErrors({});
+      setFlowWiringState({ kind: 'idle' });
+      setSelectedFlowId(null);
+      setFlowSelectorStatusById({});
     },
   });
+
+  useEffect(() => {
+    if (toolMode !== 'flow') {
+      setFlowWiringState({ kind: 'idle' });
+    }
+  }, [toolMode]);
+
+  const handleTogglePrototypeStart = useCallback(
+    async (artboardId: string, nextStart: boolean) => {
+      const boardId = activeBoardIdRef.current;
+      if (!boardId) {
+        return;
+      }
+      try {
+        const updated = await api.updateBoard(boardId, {
+          prototypeStartArtboardId: nextStart ? artboardId : null,
+        });
+        setBoards((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
+        showToast(nextStart ? 'Pinned Start Screen' : 'Cleared Start Screen');
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Failed to update Start Screen');
+      }
+    },
+    [showToast],
+  );
+
+  const handleFlowTriggerPicked = useCallback(
+    async (pick: {
+      artboardId: string;
+      selector: string;
+      elementSnippet: string;
+      suggestedLabel: string;
+    }) => {
+      const wiring = flowWiringStateRef.current;
+      if (wiring.kind === 'repicking-trigger') {
+        if (pick.artboardId !== wiring.fromArtboardId) {
+          return;
+        }
+        const existing = flowsRef.current.find((f) => f.id === wiring.flowId);
+        if (!existing) {
+          setFlowWiringState({ kind: 'idle' });
+          return;
+        }
+        try {
+          const updated = await api.updateFlow(existing.id, {
+            triggerSelector: pick.selector,
+            triggerSnippet: pick.elementSnippet || null,
+            ...(existing.label.trim().length === 0 && pick.suggestedLabel
+              ? { label: pick.suggestedLabel }
+              : {}),
+          });
+          setFlows((prev) => prev.map((f) => (f.id === updated.id ? updated : f)));
+          recordHistory({
+            type: 'flow-update',
+            label: 'Re-pick flow trigger',
+            flowId: updated.id,
+            before: snapshotFlow(existing),
+            after: snapshotFlow(updated),
+          });
+          setFlowWiringState({ kind: 'idle' });
+          setSelectedFlowId(updated.id);
+        } catch (err) {
+          showToast(err instanceof Error ? err.message : 'Could not update flow trigger');
+        }
+        return;
+      }
+
+      if (wiring.kind === 'idle') {
+        setSelectedFlowId(null);
+        setFlowWiringState({
+          kind: 'picking-target',
+          fromArtboardId: pick.artboardId,
+          triggerSelector: pick.selector,
+          triggerSnippet: pick.elementSnippet || null,
+          suggestedLabel: pick.suggestedLabel,
+        });
+      }
+    },
+    [recordHistory, showToast],
+  );
+
+  const handleFlowHeaderClick = useCallback(
+    async (artboard: Artboard) => {
+      const wiring = flowWiringStateRef.current;
+      if (wiring.kind === 'repicking-trigger') {
+        if (artboard.id !== wiring.fromArtboardId) {
+          return;
+        }
+        const existing = flowsRef.current.find((f) => f.id === wiring.flowId);
+        if (!existing) {
+          setFlowWiringState({ kind: 'idle' });
+          return;
+        }
+        try {
+          const updated = await api.updateFlow(existing.id, {
+            triggerSelector: null,
+            triggerSnippet: null,
+          });
+          setFlows((prev) => prev.map((f) => (f.id === updated.id ? updated : f)));
+          recordHistory({
+            type: 'flow-update',
+            label: 'Switch flow to screen-level',
+            flowId: updated.id,
+            before: snapshotFlow(existing),
+            after: snapshotFlow(updated),
+          });
+          setFlowWiringState({ kind: 'idle' });
+          setSelectedFlowId(updated.id);
+        } catch (err) {
+          showToast(err instanceof Error ? err.message : 'Could not update flow trigger');
+        }
+        return;
+      }
+      if (wiring.kind === 'idle') {
+        setSelectedFlowId(null);
+        setFlowWiringState({
+          kind: 'picking-target',
+          fromArtboardId: artboard.id,
+          triggerSelector: null,
+          triggerSnippet: null,
+          suggestedLabel: '',
+        });
+      }
+    },
+    [recordHistory, showToast],
+  );
+
+  const handleFlowTargetPick = useCallback(
+    async (toArtboardId: string) => {
+      const wiring = flowWiringStateRef.current;
+      if (wiring.kind !== 'picking-target') {
+        return;
+      }
+      if (toArtboardId === wiring.fromArtboardId) {
+        setFlowWiringState({ kind: 'idle' });
+        return;
+      }
+      const boardId = activeBoardIdRef.current;
+      if (!boardId) {
+        setFlowWiringState({ kind: 'idle' });
+        return;
+      }
+      const toArt = artboardsRef.current.find((a) => a.id === toArtboardId);
+      const label = wiring.suggestedLabel.trim() || toArt?.title || '';
+      try {
+        const created = await api.createFlow(boardId, {
+          fromArtboardId: wiring.fromArtboardId,
+          toArtboardId,
+          triggerSelector: wiring.triggerSelector,
+          triggerSnippet: wiring.triggerSnippet,
+          label,
+          transition: 'fade',
+        });
+        setFlows((prev) => [...prev, created]);
+        recordHistory({
+          type: 'flow-create',
+          label: `Create flow to ${toArt?.title ?? 'screen'}`,
+          flowId: created.id,
+          snapshot: snapshotFlow(created),
+        });
+        setFlowWiringState({ kind: 'idle' });
+        setSelectedFlowId(created.id);
+      } catch (err) {
+        setFlowWiringState({ kind: 'idle' });
+        showToast(err instanceof Error ? err.message : 'Could not create flow');
+      }
+    },
+    [recordHistory, showToast],
+  );
+
+  const handleFlowEscape = useCallback(() => {
+    if (flowWiringStateRef.current.kind !== 'idle') {
+      setFlowWiringState({ kind: 'idle' });
+    } else {
+      setToolMode('select');
+    }
+  }, []);
+
+  const handleFlowSelectorStatus = useCallback(
+    (_artboardId: string, statusByFlowId: Record<string, boolean>) => {
+      setFlowSelectorStatusById((prev) => {
+        let changed = false;
+        const next = { ...prev };
+        for (const [id, ok] of Object.entries(statusByFlowId)) {
+          if (next[id] !== ok) {
+            next[id] = ok;
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    },
+    [],
+  );
+
+  const handleUpdateFlow = useCallback(
+    async (flowId: string, patch: UpdateFlowInput) => {
+      const existing = flowsRef.current.find((f) => f.id === flowId);
+      if (!existing) {
+        return;
+      }
+      try {
+        const updated = await api.updateFlow(flowId, patch);
+        setFlows((prev) => prev.map((f) => (f.id === updated.id ? updated : f)));
+        recordHistory({
+          type: 'flow-update',
+          label: 'Update flow',
+          flowId: updated.id,
+          before: snapshotFlow(existing),
+          after: snapshotFlow(updated),
+        });
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Could not update flow');
+      }
+    },
+    [recordHistory, showToast],
+  );
+
+  const handleDeleteFlow = useCallback(
+    async (flowId: string) => {
+      const existing = flowsRef.current.find((f) => f.id === flowId);
+      if (!existing) {
+        return;
+      }
+      try {
+        await api.deleteFlow(flowId);
+        setFlows((prev) => prev.filter((f) => f.id !== flowId));
+        setSelectedFlowId((curr) => (curr === flowId ? null : curr));
+        recordHistory({
+          type: 'flow-delete',
+          label: 'Delete flow',
+          flowId: existing.id,
+          snapshot: snapshotFlow(existing),
+        });
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Could not delete flow');
+      }
+    },
+    [recordHistory, showToast],
+  );
 
   const { isArtboardAnimating, registerIframe } = useIframeBridge({
     iframeRefs,
@@ -366,12 +633,14 @@ export function App() {
     toolModeRef,
     commentsRef,
     artboardsRef,
+    flowsRef,
     activeBoardIdRef,
     globalPlayAnimationsRef,
     playingAnimationIdsRef,
     toolMode,
     comments,
     artboards,
+    flows,
     globalPlayAnimations,
     playingAnimationIds,
     scheduleWheelFlush,
@@ -384,6 +653,9 @@ export function App() {
     setInlineEditWarning,
     setArtboards,
     setPinPositionsByArtboard,
+    onFlowTriggerPicked: (pick) => void handleFlowTriggerPicked(pick),
+    onFlowEscape: handleFlowEscape,
+    onFlowSelectorStatus: handleFlowSelectorStatus,
   });
 
   // Measure canvas container for off-screen virtualization (NFR-Perf-Virt).
@@ -436,6 +708,7 @@ export function App() {
     activeBoardIdRef,
     artboardsRef,
     commentsRef,
+    flowsRef,
     boardMetaRef,
     historyRef,
     pendingLocalCreateCountRef,
@@ -444,12 +717,14 @@ export function App() {
     updateBoardMeta,
     loadBoards,
     loadArtboards,
+    loadFlows,
     loadVersions,
     historyArtboardId,
     fitArtboards,
     showToast,
     setBoards,
     setArtboards,
+    setFlows,
     setSelectedArtboardIds,
     setSelectedTextNoteId,
     setEditingTextNoteId,
@@ -461,6 +736,27 @@ export function App() {
     setRuntimeErrors,
     setConfirmDelete,
   });
+
+  const handleChangeWorkspaceMode = useCallback(
+    (nextMode: 'design' | 'prototype') => {
+      if (nextMode === workspaceMode) {
+        return;
+      }
+      if (nextMode === 'prototype') {
+        if (artboardsRef.current.length === 0) {
+          return;
+        }
+        if (!confirmDiscardDirtyCode()) {
+          return;
+        }
+        setSelectedFlowId(null);
+        setContextMenu(null);
+        setFlowWiringState({ kind: 'idle' });
+      }
+      setWorkspaceMode(nextMode);
+    },
+    [confirmDiscardDirtyCode, workspaceMode],
+  );
 
   useCanvasShortcuts({
     canvasViewportRef,
@@ -477,6 +773,9 @@ export function App() {
         singleViewArtboardId ||
         decidedPromotePreview,
     ),
+    workspaceMode,
+    hasActiveFlowDraft: () => flowWiringStateRef.current.kind !== 'idle',
+    cancelFlowDraft: () => setFlowWiringState({ kind: 'idle' }),
     animateCameraTo,
     applyZoomAtClientPoint,
     fitArtboards,
@@ -495,7 +794,10 @@ export function App() {
     setClipboardSnapshots,
     setToolMode,
     setInlineEditWarning,
-    onClearContextMenu: () => setContextMenu(null),
+    onClearContextMenu: () => {
+      setContextMenu(null);
+      setSelectedFlowId(null);
+    },
     setActivePinCommentId,
     setHighlightedCommentId,
     setSelectedArtboardIds,
@@ -536,6 +838,10 @@ export function App() {
     onClearOverlays: () => {
       setContextMenu(null);
       setActivePinCommentId(null);
+      setSelectedFlowId(null);
+      if (flowWiringStateRef.current.kind !== 'idle') {
+        setFlowWiringState({ kind: 'idle' });
+      }
     },
   });
   cancelDragRef.current = cancelDrag;
@@ -550,6 +856,8 @@ export function App() {
     playingAnimationIdsRef,
     cameraRef,
     isArtboardAnimating,
+    prototypeStartArtboardId: activeBoard?.prototypeStartArtboardId ?? null,
+    onTogglePrototypeStart: (id, nextStart) => void handleTogglePrototypeStart(id, nextStart),
     duplicateSnapshots,
     executeDeleteArtboards,
     exportArtboardPng,
@@ -724,6 +1032,7 @@ export function App() {
           }
           guardedSetRightDrawer(kind);
         },
+        onToggleFlowArrows: toggleFlowArrows,
         onOpenShortcuts: () => setShowShortcutsModal(true),
       }),
     [
@@ -736,9 +1045,33 @@ export function App() {
       guardedSetRightDrawer,
       handleInspectArtboard,
       selectedArtboardIds,
+      toggleFlowArrows,
       uiPrefs.sidebarCollapsed,
     ],
   );
+
+  const selectedFlow = useMemo(
+    () => (selectedFlowId ? (flows.find((f) => f.id === selectedFlowId) ?? null) : null),
+    [flows, selectedFlowId],
+  );
+  const selectedFlowAnchor = useMemo(() => {
+    if (!selectedFlow) {
+      return null;
+    }
+    const fromArt = displayedArtboards.find((a) => a.id === selectedFlow.fromArtboardId);
+    const toArt = displayedArtboards.find((a) => a.id === selectedFlow.toArtboardId);
+    if (!fromArt || !toArt) {
+      return null;
+    }
+    const geom = computeFlowArrowGeometry(fromArt, toArt);
+    const rect = canvasViewportRef.current?.getBoundingClientRect();
+    const baseLeft = rect?.left ?? 0;
+    const baseTop = rect?.top ?? 0;
+    return {
+      x: baseLeft + geom.midX * camera.zoom + camera.panX,
+      y: baseTop + geom.midY * camera.zoom + camera.panY,
+    };
+  }, [selectedFlow, displayedArtboards, camera, canvasViewportRef]);
 
   const vendorBaseUrl = window.location.origin;
   const dockShifted = rightDrawer !== null;
@@ -854,6 +1187,7 @@ export function App() {
                   vendorBaseUrl={vendorBaseUrl}
                   zoom={camera.zoom}
                   toolMode={toolMode}
+                  flowWiringState={flowWiringState}
                   isVirtualized={shouldVirtualize && !isVisible}
                   isInteracting={dragState !== null}
                   isSelected={selectedArtboardIds.includes(artboard.id)}
@@ -862,6 +1196,7 @@ export function App() {
                   }
                   isLocked={lockedSet.has(artboard.id)}
                   isDecided={activeBoard.decidedArtboardId === artboard.id}
+                  isPrototypeStart={activeBoard.prototypeStartArtboardId === artboard.id}
                   isSelectedForCompare={compareIds.includes(artboard.id)}
                   isMcpHighlighted={mcpHighlightedArtboardId === artboard.id}
                   isAgentWorking={
@@ -884,6 +1219,8 @@ export function App() {
                   onRevertPrevious={handleRevertPrevious}
                   onDiscardPreview={handleDiscardPreview}
                   onSelectPin={handleSelectPin}
+                  onFlowHeaderClick={(target) => void handleFlowHeaderClick(target)}
+                  onFlowTargetPick={(toId) => void handleFlowTargetPick(toId)}
                 />
               );
             })}
@@ -934,6 +1271,20 @@ export function App() {
               artboards={artboards}
               invZoom={invZoom}
             />
+
+            <FlowArrowsLayer
+              artboards={displayedArtboards}
+              flows={flows}
+              selectedArtboardIds={selectedArtboardIds}
+              selectedFlowId={selectedFlowId}
+              flowSelectorStatusById={flowSelectorStatusById}
+              toolMode={toolMode}
+              visible={uiPrefs.showFlowArrows}
+              onSelectFlow={(flowId) => {
+                setSelectedFlowId(flowId);
+                setContextMenu(null);
+              }}
+            />
           </div>
         )}
       </main>
@@ -950,60 +1301,101 @@ export function App() {
         />
       )}
 
-      <CanvasViewportOverlays
-        activeBoard={activeBoard}
-        artboardsRef={artboardsRef}
-        rightDrawer={rightDrawer}
-        inlineEditWarning={inlineEditWarning}
-        toastMessage={toastMessage}
-        selectionActionScreenPos={selectionActionScreenPos}
-        selectedDisplayedArtboards={selectedDisplayedArtboards}
-        lockedSet={lockedSet}
-        activePinPopoverData={activePinPopoverData}
-        pendingPinPopoverData={pendingPinPopoverData}
-        showWizard={showWizard}
-        onDismissInlineEditWarning={() => setInlineEditWarning(null)}
-        onDismissToast={() => setToastMessage(null)}
-        onSelectAndFitArtboard={(target) => {
-          setSelectedArtboardIds([target.id]);
-          fitArtboards([target], true);
-        }}
-        onInspectArtboard={(target) => handleInspectArtboard(target, 'tweaks')}
-        onOpenSingleView={setSingleViewArtboardId}
-        onSetBoards={setBoards}
-        onSetDecidedPromotePreview={setDecidedPromotePreview}
-        onDuplicateSnapshots={(snaps) => void duplicateSnapshots(snaps)}
-        onToggleLock={toggleLockArtboards}
-        onExportPng={(art) => void exportArtboardPng(art, false)}
-        onCopyScopedPrompt={(ids) => void handleCopyFeedbackPrompt(ids)}
-        onCompare={(ids) => {
-          setCompareIds(ids.slice(0, 4));
-          setShowCompareModal(true);
-        }}
-        onTidyRow={(items) => void handleTidyRow(items)}
-        onGroupSection={handleGroupIntoSection}
-        onRequestDelete={requestDeleteArtboards}
-        onSetComments={setComments}
-        onSubmitInlineComment={handleSubmitInlineComment}
-        onCancelPendingComment={() => setPendingCommentPick(null)}
-        onClosePinPopover={() => setActivePinCommentId(null)}
-        onCopySingleCommentPrompt={handleCopySingleCommentPrompt}
-        onDismissOnboarding={dismissOnboarding}
-        onOpenDesignSystem={(tab = 'sources') => {
-          setDesignSystemTab(tab);
-          guardedSetRightDrawer('design-system');
-        }}
-        onOpenConnectAgent={() => guardedSetRightDrawer('connect-agent')}
-        onApplyPreset={applyOnboardingPreset}
-        onQueueBrief={handleCreateBrief}
-      />
+      {workspaceMode === 'design' && toolMode === 'flow' && (
+        <div
+          data-testid="flow-wiring-hint"
+          className="oc-glass-pill fixed top-14 left-1/2 -translate-x-1/2 z-30 h-8 px-3.5 rounded-full flex items-center gap-2 text-[11.5px] font-medium pointer-events-none"
+          style={{ color: 'var(--oc-text)' }}
+        >
+          <span>
+            {flowWiringState.kind === 'picking-target'
+              ? 'Click destination screen to connect · Esc to cancel'
+              : flowWiringState.kind === 'repicking-trigger'
+                ? 'Click a button or screen header on source to re-pick · Esc to cancel'
+                : 'Click a button or screen header to start a flow · Esc to exit'}
+          </span>
+        </div>
+      )}
 
-      {activeBoard && (
+      {workspaceMode === 'design' && selectedFlow && selectedFlowAnchor && (
+        <FlowArrowPopover
+          flow={selectedFlow}
+          artboards={artboards}
+          anchorX={selectedFlowAnchor.x}
+          anchorY={selectedFlowAnchor.y}
+          isStale={flowSelectorStatusById[selectedFlow.id] === false}
+          onUpdateFlow={handleUpdateFlow}
+          onDeleteFlow={handleDeleteFlow}
+          onStartRePick={(flow) => {
+            setSelectedFlowId(null);
+            setToolMode('flow');
+            setFlowWiringState({
+              kind: 'repicking-trigger',
+              flowId: flow.id,
+              fromArtboardId: flow.fromArtboardId,
+            });
+          }}
+          onClose={() => setSelectedFlowId(null)}
+        />
+      )}
+
+      {workspaceMode === 'design' && (
+        <CanvasViewportOverlays
+          activeBoard={activeBoard}
+          artboardsRef={artboardsRef}
+          rightDrawer={rightDrawer}
+          inlineEditWarning={inlineEditWarning}
+          toastMessage={toastMessage}
+          selectionActionScreenPos={selectionActionScreenPos}
+          selectedDisplayedArtboards={selectedDisplayedArtboards}
+          lockedSet={lockedSet}
+          activePinPopoverData={activePinPopoverData}
+          pendingPinPopoverData={pendingPinPopoverData}
+          showWizard={showWizard}
+          onDismissInlineEditWarning={() => setInlineEditWarning(null)}
+          onDismissToast={() => setToastMessage(null)}
+          onSelectAndFitArtboard={(target) => {
+            setSelectedArtboardIds([target.id]);
+            fitArtboards([target], true);
+          }}
+          onInspectArtboard={(target) => handleInspectArtboard(target, 'tweaks')}
+          onOpenSingleView={setSingleViewArtboardId}
+          onSetBoards={setBoards}
+          onSetDecidedPromotePreview={setDecidedPromotePreview}
+          onDuplicateSnapshots={(snaps) => void duplicateSnapshots(snaps)}
+          onToggleLock={toggleLockArtboards}
+          onExportPng={(art) => void exportArtboardPng(art, false)}
+          onCopyScopedPrompt={(ids) => void handleCopyFeedbackPrompt(ids)}
+          onCompare={(ids) => {
+            setCompareIds(ids.slice(0, 4));
+            setShowCompareModal(true);
+          }}
+          onTidyRow={(items) => void handleTidyRow(items)}
+          onGroupSection={handleGroupIntoSection}
+          onRequestDelete={requestDeleteArtboards}
+          onSetComments={setComments}
+          onSubmitInlineComment={handleSubmitInlineComment}
+          onCancelPendingComment={() => setPendingCommentPick(null)}
+          onClosePinPopover={() => setActivePinCommentId(null)}
+          onCopySingleCommentPrompt={handleCopySingleCommentPrompt}
+          onDismissOnboarding={dismissOnboarding}
+          onOpenDesignSystem={(tab = 'sources') => {
+            setDesignSystemTab(tab);
+            guardedSetRightDrawer('design-system');
+          }}
+          onOpenConnectAgent={() => guardedSetRightDrawer('connect-agent')}
+          onApplyPreset={applyOnboardingPreset}
+          onQueueBrief={handleCreateBrief}
+        />
+      )}
+
+      {workspaceMode === 'design' && activeBoard && (
         <CanvasDock
           dockShifted={dockShifted}
           toolMode={toolMode}
           artboardCount={artboards.length}
           globalPlayAnimations={globalPlayAnimations}
+          showFlowArrows={uiPrefs.showFlowArrows}
           zoomPercentRef={zoomPercentRef}
           zoomPercent={Math.round(liveCam.zoom * 100)}
           onSelectToolMode={(mode) => {
@@ -1011,6 +1403,7 @@ export function App() {
             setInlineEditWarning(null);
           }}
           onToggleGlobalAnimations={() => setGlobalPlayAnimations((v) => !v)}
+          onToggleFlowArrows={toggleFlowArrows}
           onZoomOut={() =>
             commitCamera({
               ...cameraRef.current,
@@ -1043,10 +1436,12 @@ export function App() {
         canUndo={historyStack.past.length > 0}
         canRedo={historyStack.future.length > 0}
         rightDrawer={rightDrawer}
+        workspaceMode={workspaceMode}
         copiedPrompt={copiedPrompt}
         agentActivity={agentActivity}
         onToggleSidebar={toggleSidebar}
         onToggleTheme={toggleTheme}
+        onChangeWorkspaceMode={handleChangeWorkspaceMode}
         onSelectBoard={guardedSelectBoard}
         onCreateBoard={handleCreateBoard}
         onRenameBoard={handleRenameBoard}
@@ -1070,32 +1465,34 @@ export function App() {
         }}
       />
 
-      <Sidebar
-        collapsed={uiPrefs.sidebarCollapsed}
-        activeBoard={activeBoard}
-        artboards={artboards}
-        sections={boardMeta.sections}
-        selectedArtboardIds={selectedArtboardIds}
-        lockedIds={boardMeta.lockedIds}
-        openCommentCount={openCommentCount}
-        pendingBriefCount={pendingBriefCount}
-        designTokenCount={designTokenCount}
-        rightDrawer={rightDrawer}
-        agentActivity={agentActivity}
-        onFocusArtboard={(art) => {
-          setSelectedArtboardIds([art.id]);
-          fitArtboards([art], true);
-        }}
-        onCreatePresetArtboard={(preset) => void createPresetArtboard(preset)}
-        onToggleRightDrawer={(kind) => {
-          guardedSetRightDrawer((curr) => (curr === kind ? null : kind));
-          if (kind === 'design-system') {
-            setDesignSystemTab('sources');
-          }
-        }}
-      />
+      {workspaceMode === 'design' && (
+        <Sidebar
+          collapsed={uiPrefs.sidebarCollapsed}
+          activeBoard={activeBoard}
+          artboards={artboards}
+          sections={boardMeta.sections}
+          selectedArtboardIds={selectedArtboardIds}
+          lockedIds={boardMeta.lockedIds}
+          openCommentCount={openCommentCount}
+          pendingBriefCount={pendingBriefCount}
+          designTokenCount={designTokenCount}
+          rightDrawer={rightDrawer}
+          agentActivity={agentActivity}
+          onFocusArtboard={(art) => {
+            setSelectedArtboardIds([art.id]);
+            fitArtboards([art], true);
+          }}
+          onCreatePresetArtboard={(preset) => void createPresetArtboard(preset)}
+          onToggleRightDrawer={(kind) => {
+            guardedSetRightDrawer((curr) => (curr === kind ? null : kind));
+            if (kind === 'design-system') {
+              setDesignSystemTab('sources');
+            }
+          }}
+        />
+      )}
 
-      {rightDrawer !== null && (
+      {workspaceMode === 'design' && rightDrawer !== null && (
         <div className="absolute top-11 bottom-0 right-0 z-20 flex pointer-events-auto">
           <CanvasRightDrawers
             rightDrawer={rightDrawer}
@@ -1145,6 +1542,22 @@ export function App() {
             setRightDrawer={guardedSetRightDrawer}
           />
         </div>
+      )}
+
+      {workspaceMode === 'prototype' && activeBoard && (
+        <PrototypePlayer
+          board={activeBoard}
+          artboards={artboards}
+          flows={flows}
+          selectedArtboardIds={selectedArtboardIds}
+          loadedBoardId={loadedBoardId}
+          boardFonts={boardFonts}
+          vendorBaseUrl={vendorBaseUrl}
+          onTogglePrototypeStart={(artId, nextStart) =>
+            void handleTogglePrototypeStart(artId, nextStart)
+          }
+          onExit={() => setWorkspaceMode('design')}
+        />
       )}
 
       <CanvasModals

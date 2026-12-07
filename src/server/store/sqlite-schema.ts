@@ -18,6 +18,8 @@ import type {
   Comment,
   CommentStatus,
   CommentTag,
+  Flow,
+  FlowTransition,
   TweakControl,
   ViewportPreset,
 } from '../../shared/types.js';
@@ -29,6 +31,7 @@ export interface BoardRow {
   linked_design_md_path: string | null;
   tokens_css: string;
   decided_artboard_id: string | null;
+  prototype_start_artboard_id: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -119,6 +122,19 @@ export interface BoardFontRow {
   created_at: string;
 }
 
+export interface FlowRow {
+  id: string;
+  board_id: string;
+  from_artboard_id: string;
+  to_artboard_id: string;
+  trigger_selector: string | null;
+  trigger_snippet: string | null;
+  label: string;
+  transition: string;
+  created_at: string;
+  updated_at: string;
+}
+
 function parseSource(sourceJson: string): ArtboardSource {
   try {
     const parsed = JSON.parse(sourceJson) as ArtboardSource;
@@ -148,6 +164,7 @@ export function mapBoard(row: BoardRow): Board {
     linkedDesignMdPath: row.linked_design_md_path,
     tokensCss: row.tokens_css,
     decidedArtboardId: row.decided_artboard_id ?? null,
+    prototypeStartArtboardId: row.prototype_start_artboard_id ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -260,6 +277,21 @@ export function mapBoardFont(row: BoardFontRow): BoardFont {
   };
 }
 
+export function mapFlow(row: FlowRow): Flow {
+  return {
+    id: row.id,
+    boardId: row.board_id,
+    fromArtboardId: row.from_artboard_id,
+    toArtboardId: row.to_artboard_id,
+    triggerSelector: row.trigger_selector ?? null,
+    triggerSnippet: row.trigger_snippet ?? null,
+    label: row.label,
+    transition: row.transition as FlowTransition,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
 export function initializeSqliteSchema(db: DatabaseSyncType): void {
   db.exec(`
     PRAGMA busy_timeout = 5000;
@@ -273,6 +305,7 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
       linked_design_md_path TEXT,
       tokens_css TEXT NOT NULL,
       decided_artboard_id TEXT,
+      prototype_start_artboard_id TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -362,14 +395,31 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
       completed_at TEXT
     );
 
+    CREATE TABLE IF NOT EXISTS flows (
+      id TEXT PRIMARY KEY,
+      board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+      from_artboard_id TEXT NOT NULL REFERENCES artboards(id) ON DELETE CASCADE,
+      to_artboard_id TEXT NOT NULL REFERENCES artboards(id) ON DELETE CASCADE,
+      trigger_selector TEXT,
+      trigger_snippet TEXT,
+      label TEXT NOT NULL DEFAULT '',
+      transition TEXT NOT NULL DEFAULT 'fade',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
     CREATE INDEX IF NOT EXISTS idx_board_references_board ON board_references(board_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_board_fonts_board ON board_fonts(board_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_board_briefs_board_created ON board_briefs(board_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_flows_board ON flows(board_id, created_at);
   `);
 
   const boardCols = db.prepare('PRAGMA table_info(boards)').all() as Array<{ name: string }>;
   if (!boardCols.some((c) => c.name === 'decided_artboard_id')) {
     db.exec('ALTER TABLE boards ADD COLUMN decided_artboard_id TEXT;');
+  }
+  if (!boardCols.some((c) => c.name === 'prototype_start_artboard_id')) {
+    db.exec('ALTER TABLE boards ADD COLUMN prototype_start_artboard_id TEXT;');
   }
 
   const artboardCols = db.prepare('PRAGMA table_info(artboards)').all() as Array<{ name: string }>;

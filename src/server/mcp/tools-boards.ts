@@ -190,6 +190,28 @@ export function registerBoardTools(server: McpServer, deps: ResolvedCanvasMcpDep
   );
 
   server.registerTool(
+    'set_prototype_start_artboard',
+    {
+      description:
+        'Pin a same-board artboard as the Prototype Mode Start Screen (or pass null to clear).',
+      inputSchema: {
+        boardId: z.string().min(1),
+        artboardId: z.string().min(1).nullable(),
+      },
+    },
+    async ({ boardId, artboardId }) => {
+      try {
+        const board = await store.updateBoard(boardId, {
+          prototypeStartArtboardId: artboardId,
+        });
+        return okResult({ board });
+      } catch (err) {
+        return errorResult(err);
+      }
+    },
+  );
+
+  server.registerTool(
     'import_design_tokens',
     {
       description:

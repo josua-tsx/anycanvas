@@ -1,4 +1,4 @@
-# Open Canvas Feature Map (`v1`–`v3.1`)
+# Open Canvas Feature Map (`v1`–`v3.2`)
 
 One-page living reference of shipped capabilities across releases. For architecture and invariants, see [docs/design.md](design.md).
 
@@ -51,6 +51,10 @@ One-page living reference of shipped capabilities across releases. For architect
 - **Agent-Declared Custom Tweak Controls:** Up to 24 validated `slider`, `color`, `select`, and `toggle` controls per artboard (`tweakControls`, targeting `:root` CSS vars or `<html data-*>` attributes) with 4-layer cascade, live `oc:preview-tweaks` preview, **Save to Artboard** / **Save to Board** / **Reset to Defaults**, Undo/Redo, and `artboardTweakStates` in MCP `get_board_feedback` + Feedback Prompt + Handoff.
 - **Single View 3-Up & 2–4 Screen Compare:** Single View `Single | 3-Up` simultaneous Desktop/Tablet/Mobile preview (`Fit | 100%`, arrow-key stepping) and 2–4 screen Compare grid with shared viewport, in-modal add/remove, and 1-click **Set as Decided**.
 - **Inline Code Peek & Quick Edit:** Offline CodeMirror 6 `Code` tab in the Right Inspector (`316px` ↔ `560px` toggle, `350 ms` debounced live preview, `⌘S` versioned save + `⌘Z` Undo, `Discard Preview` runtime error recovery, `512 KB` guard, and `/ws` external-HTML conflict banner) ([spec](specs/tweaks-compare-code/spec.md)).
+
+## Interactive Flow Connectors & Clickable Prototype Mode (`v3.2`)
+
+- **Screen Flows & Clickable Prototype Player:** Persisted SQLite `flows` and `prototypeStartArtboardId`, calm focus-aware SVG flow arrows with the **Flow (`F`)** wiring tool and arrow popover, `list_flows` / `create_flow` / `update_flow` / `delete_flow` / `set_prototype_start_artboard` MCP tools + handoff/feedback integration, Undo/Redo across multi-artboard deletes, and the top-bar **`Design | Prototype`** full-stage clickable player with transitions, hotspot flash, safe link/form blocking, and Next-step fallback pills ([spec](specs/interactive-flows-prototype/spec.md)).
 
 ## MCP Integration & Repo Guardrails
 

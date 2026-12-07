@@ -5,7 +5,7 @@ import {
   useCallback,
   useEffect,
 } from 'react';
-import type { Artboard, Comment } from '../../shared/types.js';
+import type { Artboard, Comment, Flow } from '../../shared/types.js';
 import type { PendingCommentPick } from '../components/CommentsPanel.js';
 import * as api from '../lib/api.js';
 import type { HistoryCommand } from '../lib/history.js';
@@ -20,12 +20,14 @@ export interface UseIframeBridgeOptions {
   toolModeRef: MutableRefObject<ToolMode>;
   commentsRef: MutableRefObject<Comment[]>;
   artboardsRef: MutableRefObject<Artboard[]>;
+  flowsRef: MutableRefObject<Flow[]>;
   activeBoardIdRef: MutableRefObject<string | null>;
   globalPlayAnimationsRef: MutableRefObject<boolean>;
   playingAnimationIdsRef: MutableRefObject<string[]>;
   toolMode: ToolMode;
   comments: Comment[];
   artboards: Artboard[];
+  flows: Flow[];
   globalPlayAnimations: boolean;
   playingAnimationIds: string[];
   scheduleWheelFlush: (
@@ -44,6 +46,14 @@ export interface UseIframeBridgeOptions {
   setInlineEditWarning: Dispatch<SetStateAction<string | null>>;
   setArtboards: Dispatch<SetStateAction<Artboard[]>>;
   setPinPositionsByArtboard: Dispatch<SetStateAction<Record<string, ResolvedPinPosition[]>>>;
+  onFlowTriggerPicked?: (pick: {
+    artboardId: string;
+    selector: string;
+    elementSnippet: string;
+    suggestedLabel: string;
+  }) => void;
+  onFlowEscape?: () => void;
+  onFlowSelectorStatus?: (artboardId: string, statusByFlowId: Record<string, boolean>) => void;
 }
 
 export function useIframeBridge(options: UseIframeBridgeOptions) {
@@ -54,12 +64,14 @@ export function useIframeBridge(options: UseIframeBridgeOptions) {
     toolModeRef,
     commentsRef,
     artboardsRef,
+    flowsRef,
     activeBoardIdRef,
     globalPlayAnimationsRef,
     playingAnimationIdsRef,
     toolMode,
     comments,
     artboards,
+    flows,
     globalPlayAnimations,
     playingAnimationIds,
     scheduleWheelFlush,
@@ -72,6 +84,9 @@ export function useIframeBridge(options: UseIframeBridgeOptions) {
     setInlineEditWarning,
     setArtboards,
     setPinPositionsByArtboard,
+    onFlowTriggerPicked,
+    onFlowEscape,
+    onFlowSelectorStatus,
   } = options;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: refs are stable React RefObjects passed from App
@@ -103,16 +118,28 @@ export function useIframeBridge(options: UseIframeBridgeOptions) {
           hPct: c.hPct,
         }));
       win.postMessage({ type: 'oc:resolve-pins', pins }, '*');
+      const outgoingFlows = flowsRef.current
+        .filter((f) => f.fromArtboardId === artboardId && f.triggerSelector !== null)
+        .map((f) => ({ id: f.id, triggerSelector: f.triggerSelector }));
+      win.postMessage({ type: 'oc:check-flow-selectors', flows: outgoingFlows }, '*');
     },
     [isArtboardAnimating],
   );
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: re-sync iframes whenever mode, comments, artboards, or animation state changes
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-sync iframes whenever mode, comments, artboards, flows, or animation state changes
   useEffect(() => {
     for (const [artboardId, iframeEl] of iframeRefs.current) {
       syncIframeState(artboardId, iframeEl);
     }
-  }, [toolMode, comments, artboards, globalPlayAnimations, playingAnimationIds, syncIframeState]);
+  }, [
+    toolMode,
+    comments,
+    artboards,
+    flows,
+    globalPlayAnimations,
+    playingAnimationIds,
+    syncIframeState,
+  ]);
 
   // Verified postMessage handler for sandboxed iframes.
   // biome-ignore lint/correctness/useExhaustiveDependencies: refs and React state setters are stable across renders
@@ -252,6 +279,31 @@ export function useIframeBridge(options: UseIframeBridgeOptions) {
               void loadArtboards(activeBoardIdRef.current);
             }
           });
+        return;
+      }
+      if (
+        msg.type === 'oc:flow-trigger-picked' &&
+        toolModeRef.current === 'flow' &&
+        typeof msg.selector === 'string'
+      ) {
+        onFlowTriggerPicked?.({
+          artboardId: msg.artboardId,
+          selector: msg.selector,
+          elementSnippet: typeof msg.elementSnippet === 'string' ? msg.elementSnippet : '',
+          suggestedLabel: typeof msg.suggestedLabel === 'string' ? msg.suggestedLabel : '',
+        });
+        return;
+      }
+      if (msg.type === 'oc:flow-escape' && toolModeRef.current === 'flow') {
+        onFlowEscape?.();
+        return;
+      }
+      if (
+        msg.type === 'oc:flow-selector-status' &&
+        msg.statusByFlowId &&
+        typeof msg.statusByFlowId === 'object'
+      ) {
+        onFlowSelectorStatus?.(msg.artboardId, msg.statusByFlowId);
         return;
       }
       if (msg.type === 'oc:pin-positions' && Array.isArray(msg.positions)) {

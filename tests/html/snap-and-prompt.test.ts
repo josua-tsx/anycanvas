@@ -46,6 +46,7 @@ describe('Canvas snap guides, scoped prompts, and undo stack helpers', () => {
       linkedDesignMdPath: null,
       tokensCss: ':root { --brand: #e85d04; }',
       decidedArtboardId: null,
+      prototypeStartArtboardId: null,
       createdAt: '2026-01-01T00:00:00Z',
       updatedAt: '2026-01-01T00:00:00Z',
     };
@@ -145,6 +146,7 @@ describe('Canvas snap guides, scoped prompts, and undo stack helpers', () => {
       linkedDesignMdPath: null,
       tokensCss: ':root { --ink: #111111; }',
       decidedArtboardId: null,
+      prototypeStartArtboardId: null,
       createdAt: '2026-01-01T00:00:00Z',
       updatedAt: '2026-01-01T00:00:00Z',
     };
@@ -239,6 +241,7 @@ describe('Canvas snap guides, scoped prompts, and undo stack helpers', () => {
       linkedDesignMdPath: null,
       tokensCss: '',
       decidedArtboardId: null,
+      prototypeStartArtboardId: null,
       createdAt: '2026-01-01T00:00:00Z',
       updatedAt: '2026-01-01T00:00:00Z',
     };
@@ -323,6 +326,7 @@ describe('Canvas snap guides, scoped prompts, and undo stack helpers', () => {
       linkedDesignMdPath: null,
       tokensCss: ':root { --accent: #3b82f6; }',
       decidedArtboardId: null,
+      prototypeStartArtboardId: null,
       createdAt: '2026-01-01T00:00:00Z',
       updatedAt: '2026-01-01T00:00:00Z',
     };

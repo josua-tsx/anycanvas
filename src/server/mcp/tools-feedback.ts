@@ -24,10 +24,11 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
         if (!board) {
           throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
         }
-        const [artboards, openComments, pendingBriefs] = await Promise.all([
+        const [artboards, openComments, pendingBriefs, flows] = await Promise.all([
           store.listArtboards(boardId),
           store.listComments(boardId, { status: 'open' }),
           store.listBoardBriefs(boardId, 'pending'),
+          store.listFlows(boardId),
         ]);
         const artboardTokenOverrides = artboards
           .filter((a): a is typeof a & { tokensCss: string } => a.tokensCss !== null)
@@ -69,12 +70,14 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
           });
         return okResult({
           boardId: board.id,
+          prototypeStartArtboardId: board.prototypeStartArtboardId,
           tokensCss: board.tokensCss,
           artboardTokenOverrides,
           artboardTweakStates,
           openComments,
           pendingBriefs,
           openAuditIssues,
+          flows,
         });
       } catch (err) {
         return errorResult(err);

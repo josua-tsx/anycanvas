@@ -546,6 +546,10 @@ export function useCanvasDrag(options: UseCanvasDragOptions) {
       return;
     }
 
+    if (toolModeRef.current === 'flow') {
+      return;
+    }
+
     beginDrag(
       {
         type: 'marquee',
@@ -589,7 +593,7 @@ export function useCanvasDrag(options: UseCanvasDragOptions) {
       return;
     }
 
-    if (e.button !== 0) {
+    if (e.button !== 0 || toolModeRef.current === 'flow') {
       return;
     }
 

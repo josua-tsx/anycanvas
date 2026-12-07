@@ -2,10 +2,44 @@ import type {
   Artboard,
   ArtboardSource,
   CreateArtboardInput,
+  CreateFlowInput,
+  Flow,
+  FlowTransition,
   TweakControl,
   ViewportPreset,
 } from '../../shared/types.js';
 import type { CanvasSection, CanvasTextNote } from './board-meta.js';
+
+export interface FlowSnapshot {
+  fromArtboardId: string;
+  toArtboardId: string;
+  triggerSelector: string | null;
+  triggerSnippet: string | null;
+  label: string;
+  transition: FlowTransition;
+}
+
+export function snapshotFlow(flow: Flow): FlowSnapshot {
+  return {
+    fromArtboardId: flow.fromArtboardId,
+    toArtboardId: flow.toArtboardId,
+    triggerSelector: flow.triggerSelector,
+    triggerSnippet: flow.triggerSnippet,
+    label: flow.label,
+    transition: flow.transition,
+  };
+}
+
+export function flowSnapshotToCreateInput(snap: FlowSnapshot): Omit<CreateFlowInput, 'boardId'> {
+  return {
+    fromArtboardId: snap.fromArtboardId,
+    toArtboardId: snap.toArtboardId,
+    triggerSelector: snap.triggerSelector,
+    triggerSnippet: snap.triggerSnippet,
+    label: snap.label,
+    transition: snap.transition,
+  };
+}
 
 export interface ArtboardSnapshot {
   title: string;
@@ -87,6 +121,7 @@ export type HistoryCommand =
       type: 'delete';
       label: string;
       snapshots: Array<{ oldId: string; snapshot: ArtboardSnapshot }>;
+      deletedFlows?: Array<{ oldFlowId: string; snapshot: FlowSnapshot }>;
     }
   | {
       type: 'version';
@@ -123,6 +158,25 @@ export type HistoryCommand =
       label: string;
       before: CanvasTextNote[];
       after: CanvasTextNote[];
+    }
+  | {
+      type: 'flow-create';
+      label: string;
+      flowId: string;
+      snapshot: FlowSnapshot;
+    }
+  | {
+      type: 'flow-update';
+      label: string;
+      flowId: string;
+      before: FlowSnapshot;
+      after: FlowSnapshot;
+    }
+  | {
+      type: 'flow-delete';
+      label: string;
+      flowId: string;
+      snapshot: FlowSnapshot;
     };
 
 export interface HistoryStack {
@@ -179,13 +233,80 @@ export function remapHistoryArtboardId(
         return {
           ...cmd,
           snapshots: cmd.snapshots.map((s) => (s.oldId === oldId ? { ...s, oldId: newId } : s)),
+          deletedFlows: cmd.deletedFlows?.map((df) => ({
+            ...df,
+            snapshot: {
+              ...df.snapshot,
+              fromArtboardId:
+                df.snapshot.fromArtboardId === oldId ? newId : df.snapshot.fromArtboardId,
+              toArtboardId: df.snapshot.toArtboardId === oldId ? newId : df.snapshot.toArtboardId,
+            },
+          })),
         };
       case 'tokens':
         return cmd.scope === 'artboard' && cmd.targetId === oldId
           ? { ...cmd, targetId: newId }
           : cmd;
+      case 'flow-create':
+      case 'flow-delete':
+        return {
+          ...cmd,
+          snapshot: {
+            ...cmd.snapshot,
+            fromArtboardId:
+              cmd.snapshot.fromArtboardId === oldId ? newId : cmd.snapshot.fromArtboardId,
+            toArtboardId: cmd.snapshot.toArtboardId === oldId ? newId : cmd.snapshot.toArtboardId,
+          },
+        };
+      case 'flow-update':
+        return {
+          ...cmd,
+          before: {
+            ...cmd.before,
+            fromArtboardId: cmd.before.fromArtboardId === oldId ? newId : cmd.before.fromArtboardId,
+            toArtboardId: cmd.before.toArtboardId === oldId ? newId : cmd.before.toArtboardId,
+          },
+          after: {
+            ...cmd.after,
+            fromArtboardId: cmd.after.fromArtboardId === oldId ? newId : cmd.after.fromArtboardId,
+            toArtboardId: cmd.after.toArtboardId === oldId ? newId : cmd.after.toArtboardId,
+          },
+        };
       case 'sections':
       case 'text-notes':
+        return cmd;
+    }
+  };
+  return {
+    past: stack.past.map(remapCmd),
+    future: stack.future.map(remapCmd),
+  };
+}
+
+/**
+ * Replaces references to an old flow ID with a newly recreated flow ID (when undoing/redoing flow recreation).
+ */
+export function remapHistoryFlowId(
+  stack: HistoryStack,
+  oldFlowId: string,
+  newFlowId: string,
+): HistoryStack {
+  const remapCmd = (cmd: HistoryCommand): HistoryCommand => {
+    switch (cmd.type) {
+      case 'flow-create':
+      case 'flow-update':
+      case 'flow-delete':
+        return cmd.flowId === oldFlowId ? { ...cmd, flowId: newFlowId } : cmd;
+      case 'delete':
+        return cmd.deletedFlows
+          ? {
+              ...cmd,
+              deletedFlows: cmd.deletedFlows.map((df) =>
+                df.oldFlowId === oldFlowId ? { ...df, oldFlowId: newFlowId } : df,
+              ),
+            }
+          : cmd;
+      default:
         return cmd;
     }
   };

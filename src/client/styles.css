@@ -276,3 +276,31 @@ body.oc-space-pan iframe {
   background: var(--oc-surface-2);
   color: var(--oc-brand);
 }
+
+@keyframes ocProtoFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ocProtoSlideLeftIn {
+  from {
+    opacity: 0;
+    transform: translate3d(28px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.oc-proto-fade {
+  animation: ocProtoFadeIn 200ms ease-out;
+}
+
+.oc-proto-slide-left {
+  animation: ocProtoSlideLeftIn 200ms ease-out;
+}

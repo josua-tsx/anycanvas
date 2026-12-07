@@ -47,8 +47,10 @@ export interface ArtboardContextMenuParams {
   targetIds: string[];
   allLocked: boolean;
   isAnimating: boolean;
+  isPrototypeStart?: boolean;
   canPaste: boolean;
   onOpenSingleView: (artboardId: string) => void;
+  onTogglePrototypeStart?: (artboardId: string, nextStart: boolean) => void;
   onToggleAnimations: (targetIds: string[]) => void;
   onCut: (targets: Artboard[]) => void;
   onCopy: (targets: Artboard[]) => void;
@@ -71,8 +73,10 @@ export function buildArtboardContextMenuEntries(
     targetIds,
     allLocked,
     isAnimating,
+    isPrototypeStart = false,
     canPaste,
     onOpenSingleView,
+    onTogglePrototypeStart,
     onToggleAnimations,
     onCut,
     onCopy,
@@ -93,6 +97,16 @@ export function buildArtboardContextMenuEntries(
       icon: <Maximize2 className="w-3.5 h-3.5" />,
       onSelect: () => onOpenSingleView(artboard.id),
     },
+    ...(onTogglePrototypeStart
+      ? [
+          {
+            id: 'ctx-proto-start',
+            label: isPrototypeStart ? 'Clear Start Screen' : 'Set as Start Screen',
+            icon: <Play className="w-3.5 h-3.5" />,
+            onSelect: () => onTogglePrototypeStart(artboard.id, !isPrototypeStart),
+          } satisfies ContextMenuEntry,
+        ]
+      : []),
     {
       id: 'ctx-anim',
       label: isAnimating ? 'Pause animations' : 'Play animations',
@@ -283,6 +297,7 @@ export interface CommandPaletteActionsParams {
   onResetZoom: () => void;
   onCreatePreset: (preset: ViewportPreset) => void;
   onOpenDrawer: (drawer: Exclude<RightDrawerKind, null>) => void;
+  onToggleFlowArrows?: () => void;
   onOpenShortcuts: () => void;
 }
 
@@ -298,6 +313,7 @@ export function buildCommandPaletteActions(
     onResetZoom,
     onCreatePreset,
     onOpenDrawer,
+    onToggleFlowArrows,
     onOpenShortcuts,
   } = params;
 
@@ -337,6 +353,16 @@ export function buildCommandPaletteActions(
       shortcut: '⌘0',
       onRun: onResetZoom,
     },
+    ...(onToggleFlowArrows
+      ? [
+          {
+            id: 'act-toggle-flows',
+            group: 'View',
+            label: 'Toggle Flow Arrows',
+            onRun: onToggleFlowArrows,
+          } satisfies CommandPaletteAction,
+        ]
+      : []),
     {
       id: 'act-new-desktop',
       group: 'Create',

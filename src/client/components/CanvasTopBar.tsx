@@ -29,10 +29,12 @@ export interface CanvasTopBarProps {
   canUndo: boolean;
   canRedo: boolean;
   rightDrawer: RightDrawerKind;
+  workspaceMode: 'design' | 'prototype';
   copiedPrompt: boolean;
   agentActivity: AgentActivitySnapshot;
   onToggleSidebar: () => void;
   onToggleTheme: () => void;
+  onChangeWorkspaceMode: (mode: 'design' | 'prototype') => void;
   onSelectBoard: (boardId: string) => void;
   onCreateBoard: (name: string) => Promise<void>;
   onRenameBoard: (boardId: string, name: string) => Promise<void>;
@@ -71,10 +73,12 @@ export function CanvasTopBar({
   canUndo,
   canRedo,
   rightDrawer,
+  workspaceMode,
   copiedPrompt,
   agentActivity,
   onToggleSidebar,
   onToggleTheme,
+  onChangeWorkspaceMode,
   onSelectBoard,
   onCreateBoard,
   onRenameBoard,
@@ -365,8 +369,50 @@ export function CanvasTopBar({
         )}
       </div>
 
-      {/* Center: Honest reserved empty slot for future Spec 2-3 modes */}
-      <div className="min-w-[80px]" aria-hidden="true" />
+      {/* Center: Design | Prototype segmented switcher */}
+      <div
+        role="group"
+        aria-label="Workspace mode"
+        data-testid="workspace-mode-switcher"
+        className="inline-flex items-center p-0.5 rounded-lg border shrink-0"
+        style={{
+          background: 'var(--oc-surface-2)',
+          borderColor: 'var(--oc-border)',
+        }}
+      >
+        <button
+          type="button"
+          data-testid="mode-design-btn"
+          aria-pressed={workspaceMode === 'design'}
+          onClick={() => onChangeWorkspaceMode('design')}
+          className="h-6 px-2.5 rounded-md text-[11px] font-medium cursor-pointer transition-colors"
+          style={{
+            background: workspaceMode === 'design' ? 'var(--oc-surface)' : 'transparent',
+            color: workspaceMode === 'design' ? 'var(--oc-text)' : 'var(--oc-text-muted)',
+          }}
+        >
+          Design
+        </button>
+        <button
+          type="button"
+          data-testid="mode-prototype-btn"
+          aria-pressed={workspaceMode === 'prototype'}
+          disabled={artboardCount === 0}
+          title={
+            artboardCount === 0
+              ? 'Add at least one screen to preview prototype'
+              : 'Preview clickable prototype'
+          }
+          onClick={() => onChangeWorkspaceMode('prototype')}
+          className="h-6 px-2.5 rounded-md text-[11px] font-medium cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+          style={{
+            background: workspaceMode === 'prototype' ? 'var(--oc-brand)' : 'transparent',
+            color: workspaceMode === 'prototype' ? '#ffffff' : 'var(--oc-text-muted)',
+          }}
+        >
+          Prototype
+        </button>
+      </div>
 
       {/* Right: Undo/Redo, Command Palette, Theme Toggle, Agent Status Readout, Primary Handoff CTA */}
       <div className="flex items-center justify-end gap-1.5 shrink-0">

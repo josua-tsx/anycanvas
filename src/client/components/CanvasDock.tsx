@@ -1,4 +1,7 @@
 import {
+  Eye,
+  EyeOff,
+  GitBranch,
   Hand,
   Maximize2,
   MessageSquare,
@@ -19,6 +22,7 @@ const DOCK_TOOL_ITEMS = [
   { id: 'comment', label: 'Comment', title: 'Comment (C)', icon: MessageSquare },
   { id: 'edit', label: 'Edit Text', title: 'Edit Text / Place Label (T)', icon: Type },
   { id: 'interact', label: 'Interact', title: 'Live Interact (I)', icon: MousePointerClick },
+  { id: 'flow', label: 'Flow', title: 'Flow Connector (F)', icon: GitBranch },
 ] as const;
 
 export interface CanvasDockProps {
@@ -26,10 +30,12 @@ export interface CanvasDockProps {
   toolMode: ToolMode;
   artboardCount: number;
   globalPlayAnimations: boolean;
+  showFlowArrows: boolean;
   zoomPercentRef: RefObject<HTMLSpanElement | null>;
   zoomPercent: number;
   onSelectToolMode: (mode: ToolMode) => void;
   onToggleGlobalAnimations: () => void;
+  onToggleFlowArrows: () => void;
   onZoomOut: () => void;
   onZoomIn: () => void;
   onFitArtboards: () => void;
@@ -41,10 +47,12 @@ export function CanvasDock({
   toolMode,
   artboardCount,
   globalPlayAnimations,
+  showFlowArrows,
   zoomPercentRef,
   zoomPercent,
   onSelectToolMode,
   onToggleGlobalAnimations,
+  onToggleFlowArrows,
   onZoomOut,
   onZoomIn,
   onFitArtboards,
@@ -136,6 +144,17 @@ export function CanvasDock({
           ) : (
             <Play className="w-3.5 h-3.5" />
           )}
+        </button>
+        <button
+          type="button"
+          data-testid="toggle-flow-arrows-btn"
+          onClick={onToggleFlowArrows}
+          className="oc-dock-btn"
+          data-lit={showFlowArrows ? 'true' : 'false'}
+          aria-label={showFlowArrows ? 'Hide flow arrows' : 'Show flow arrows'}
+          title={showFlowArrows ? 'Hide flow arrows' : 'Show flow arrows'}
+        >
+          {showFlowArrows ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
         </button>
       </div>
     </div>

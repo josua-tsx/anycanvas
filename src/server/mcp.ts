@@ -7,6 +7,7 @@ import { registerMcpPrompts } from './mcp/prompts.js';
 import { registerArtboardTools } from './mcp/tools-artboards.js';
 import { registerBoardTools } from './mcp/tools-boards.js';
 import { registerFeedbackTools } from './mcp/tools-feedback.js';
+import { registerFlowTools } from './mcp/tools-flows.js';
 import type { CanvasStore } from './store/canvas-store.js';
 
 export type { CanvasMcpDeps } from './mcp/helpers.js';
@@ -68,6 +69,7 @@ export function createCanvasMcpServer(storeOrDeps: CanvasStore | CanvasMcpDeps):
   registerBoardTools(server, deps);
   registerArtboardTools(server, deps);
   registerFeedbackTools(server, deps);
+  registerFlowTools(server, deps);
   registerMcpPrompts(server, deps);
 
   return server;

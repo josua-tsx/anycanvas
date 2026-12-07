@@ -52,12 +52,19 @@ export async function buildHandoffPayload(
     }),
   );
 
-  const allResolvedComments = await store.listComments(input.boardId, { status: 'resolved' });
+  const [allResolvedComments, allFlows] = await Promise.all([
+    store.listComments(input.boardId, { status: 'resolved' }),
+    store.listFlows(input.boardId),
+  ]);
   const selectedIds = new Set(selectedArtboards.map((a) => a.id));
   const resolvedComments =
     input.artboardIds !== undefined
       ? allResolvedComments.filter((c) => selectedIds.has(c.artboardId))
       : allResolvedComments;
+  const flows =
+    input.artboardIds !== undefined
+      ? allFlows.filter((f) => selectedIds.has(f.fromArtboardId) && selectedIds.has(f.toArtboardId))
+      : allFlows;
 
   return {
     board,
@@ -65,5 +72,6 @@ export async function buildHandoffPayload(
     tokensCss: board.tokensCss,
     artboards: handoffArtboards,
     resolvedComments,
+    flows,
   };
 }

@@ -7,6 +7,7 @@ import {
   type BriefIntent,
   type BriefStatus,
   type CommentTag,
+  type FlowTransition,
   MAX_ARTBOARD_HTML_BYTES,
   MAX_BOARD_TEXT_BYTES,
   MAX_BRIEF_TEXT_BYTES,
@@ -39,6 +40,10 @@ const VALID_BRIEF_INTENTS = new Set<BriefIntent>([
 ]);
 const VALID_BRIEF_FIDELITIES = new Set<BriefFidelity>(['wireframe', 'high-fi']);
 const VALID_BRIEF_STATUSES = new Set<BriefStatus>(['pending', 'done']);
+const VALID_FLOW_TRANSITIONS = new Set<FlowTransition>(['instant', 'fade', 'slide-left']);
+const MAX_FLOW_LABEL_LENGTH = 120;
+const MAX_FLOW_SELECTOR_LENGTH = 512;
+const MAX_FLOW_SNIPPET_LENGTH = 120;
 
 export function validateNonEmpty(value: string, fieldName: string): string {
   if (typeof value !== 'string' || value.trim().length === 0) {
@@ -238,6 +243,73 @@ export function validateBriefPrompt(prompt: string): string {
     );
   }
   return trimmed;
+}
+
+export function validateFlowTransition(transition?: FlowTransition): FlowTransition {
+  if (transition === undefined) {
+    return 'fade';
+  }
+  if (!VALID_FLOW_TRANSITIONS.has(transition)) {
+    throw new StoreError(
+      'VALIDATION_ERROR',
+      `Invalid flow transition "${String(transition)}". Expected instant, fade, or slide-left.`,
+    );
+  }
+  return transition;
+}
+
+export function validateFlowLabel(label?: string): string {
+  if (label === undefined) {
+    return '';
+  }
+  if (typeof label !== 'string') {
+    throw new StoreError('VALIDATION_ERROR', 'label must be a string');
+  }
+  const trimmed = label.trim();
+  if (trimmed.length > MAX_FLOW_LABEL_LENGTH) {
+    throw new StoreError(
+      'VALIDATION_ERROR',
+      `label must be at most ${MAX_FLOW_LABEL_LENGTH} characters`,
+    );
+  }
+  return trimmed;
+}
+
+export function validateFlowTriggerSelector(selector?: string | null): string | null {
+  if (selector === undefined || selector === null) {
+    return null;
+  }
+  if (typeof selector !== 'string') {
+    throw new StoreError('VALIDATION_ERROR', 'triggerSelector must be a string or null');
+  }
+  const trimmed = selector.trim();
+  if (trimmed.length === 0) {
+    throw new StoreError(
+      'VALIDATION_ERROR',
+      'triggerSelector must be a non-empty string when provided',
+    );
+  }
+  if (trimmed.length > MAX_FLOW_SELECTOR_LENGTH) {
+    throw new StoreError(
+      'VALIDATION_ERROR',
+      `triggerSelector must be at most ${MAX_FLOW_SELECTOR_LENGTH} characters`,
+    );
+  }
+  return trimmed;
+}
+
+export function validateFlowTriggerSnippet(snippet?: string | null): string | null {
+  if (snippet === undefined || snippet === null) {
+    return null;
+  }
+  if (typeof snippet !== 'string') {
+    throw new StoreError('VALIDATION_ERROR', 'triggerSnippet must be a string or null');
+  }
+  const trimmed = snippet.trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+  return trimmed.slice(0, MAX_FLOW_SNIPPET_LENGTH);
 }
 
 export function normalizeSource(source?: ArtboardSource): ArtboardSource {

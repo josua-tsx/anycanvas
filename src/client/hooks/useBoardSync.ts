@@ -15,6 +15,7 @@ import type {
   BoardFont,
   BoardReference,
   Comment,
+  Flow,
 } from '../../shared/types.js';
 import * as api from '../lib/api.js';
 import type { RightDrawerKind } from '../lib/canvas-menus.js';
@@ -50,6 +51,8 @@ export interface UseBoardSyncOptions {
   setActiveBoardId: Dispatch<SetStateAction<string | null>>;
   setArtboards: Dispatch<SetStateAction<Artboard[]>>;
   setComments: Dispatch<SetStateAction<Comment[]>>;
+  setFlows: Dispatch<SetStateAction<Flow[]>>;
+  setLoadedBoardId: Dispatch<SetStateAction<string | null>>;
   setBriefs: Dispatch<SetStateAction<BoardBrief[]>>;
   setAgentActivity: Dispatch<SetStateAction<AgentActivitySnapshot>>;
   setBoardReferences: Dispatch<SetStateAction<BoardReference[]>>;
@@ -86,6 +89,8 @@ export function useBoardSync(options: UseBoardSyncOptions) {
     setActiveBoardId,
     setArtboards,
     setComments,
+    setFlows,
+    setLoadedBoardId,
     setBriefs,
     setAgentActivity,
     setBoardReferences,
@@ -192,6 +197,25 @@ export function useBoardSync(options: UseBoardSyncOptions) {
   }, []);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: React state setters are stable
+  const loadFlows = useCallback(async (boardId: string | null) => {
+    if (!boardId) {
+      setFlows([]);
+      return;
+    }
+    try {
+      const next = await api.listFlows(boardId);
+      if (activeBoardIdRef.current !== boardId) {
+        return;
+      }
+      setFlows(next);
+    } catch {
+      if (activeBoardIdRef.current === boardId) {
+        setFlows([]);
+      }
+    }
+  }, []);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: React state setters are stable
   const loadBoardReferences = useCallback(async (boardId: string | null) => {
     if (!boardId) {
       setBoardReferences([]);
@@ -278,6 +302,7 @@ export function useBoardSync(options: UseBoardSyncOptions) {
   onBoardChangedRef.current = onBoardChanged;
   const mcpHighlightTimerRef = useRef<number | null>(null);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refs and React state setters are stable
   useEffect(() => {
     if (mcpHighlightTimerRef.current !== null) {
       window.clearTimeout(mcpHighlightTimerRef.current);
@@ -288,7 +313,12 @@ export function useBoardSync(options: UseBoardSyncOptions) {
       window.history.replaceState(null, '', `#board=${encodeURIComponent(activeBoardId)}`);
     }
     onBoardChangedRef.current(activeBoardId);
-    void loadArtboards(activeBoardId);
+    setLoadedBoardId(null);
+    void Promise.all([loadArtboards(activeBoardId), loadFlows(activeBoardId)]).then(() => {
+      if (activeBoardIdRef.current === activeBoardId) {
+        setLoadedBoardId(activeBoardId);
+      }
+    });
     void loadComments(activeBoardId);
     void loadBriefs(activeBoardId);
     void loadBoardReferences(activeBoardId);
@@ -296,6 +326,7 @@ export function useBoardSync(options: UseBoardSyncOptions) {
   }, [
     activeBoardId,
     loadArtboards,
+    loadFlows,
     loadComments,
     loadBriefs,
     loadBoardReferences,
@@ -423,12 +454,19 @@ export function useBoardSync(options: UseBoardSyncOptions) {
         ) {
           void loadBoardFonts(event.boardId);
         }
+        if (
+          (event.type === 'flow:changed' || event.type === 'flow:deleted') &&
+          event.boardId === activeBoardIdRef.current
+        ) {
+          void loadFlows(event.boardId);
+        }
       },
       onReconnect: () => {
         void loadBoards();
         void loadAgentActivity();
         if (activeBoardIdRef.current) {
           void loadArtboards(activeBoardIdRef.current);
+          void loadFlows(activeBoardIdRef.current);
           void loadComments(activeBoardIdRef.current);
           void loadBriefs(activeBoardIdRef.current);
           void loadBoardReferences(activeBoardIdRef.current);
@@ -446,6 +484,7 @@ export function useBoardSync(options: UseBoardSyncOptions) {
   }, [
     loadBoards,
     loadArtboards,
+    loadFlows,
     loadComments,
     loadVersions,
     loadBoardReferences,
@@ -457,6 +496,7 @@ export function useBoardSync(options: UseBoardSyncOptions) {
   return {
     loadBoards,
     loadArtboards,
+    loadFlows,
     loadComments,
     loadBriefs,
     loadAgentActivity,

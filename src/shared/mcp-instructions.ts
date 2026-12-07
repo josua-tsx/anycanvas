@@ -21,4 +21,8 @@ export const OPEN_CANVAS_MCP_INSTRUCTIONS = `Open Canvas Source-First & Auto-Vis
 3. Closed-Loop Visual Self-Critique & Feedback Loop:
    - \`create_artboard\` and \`update_artboard\` automatically return a rendered viewport PNG alongside the computed DOM/WCAG \`audit\` and \`critique\` rubric by default (pass \`includeScreenshot: false\` only when intentionally skipping render).
    - Call \`get_board_feedback\` to read \`pendingBriefs\`, \`openComments\` (including intent \`tag\` and optional \`wPct\`/\`hPct\` region bounds), \`openAuditIssues\`, \`artboardTweakStates\`, and token overrides; honor chosen custom tweak values on subsequent passes.
-   - Inspect the returned PNG visually after every HTML/token write, run \`compare_with_reference\` whenever visual references are attached (or \`screenshot_artboard\` for full-page scrolling captures), fix any \`error\` or \`warn\` issues via \`update_artboard\`, resolve addressed comments via \`resolve_comment\`, mark completed briefs via \`complete_board_brief\`, and promote approved directions with \`set_decided_artboard\`.`;
+   - Inspect the returned PNG visually after every HTML/token write, run \`compare_with_reference\` whenever visual references are attached (or \`screenshot_artboard\` for full-page scrolling captures), fix any \`error\` or \`warn\` issues via \`update_artboard\`, resolve addressed comments via \`resolve_comment\`, mark completed briefs via \`complete_board_brief\`, and promote approved directions with \`set_decided_artboard\`.
+
+4. Interactive Flows & Clickable Prototypes:
+   - Use stable \`data-flow="..."\` or \`#id\` attributes on interactive navigation triggers (buttons, links, tabs) so flows survive HTML iterations without brittle structural selectors.
+   - Manage screen-to-screen navigation with \`list_flows\`, \`create_flow\`, \`update_flow\`, \`delete_flow\`, and pin the entry screen with \`set_prototype_start_artboard\`.`;

@@ -25,6 +25,8 @@ export interface UseContextMenusOptions {
   playingAnimationIdsRef: MutableRefObject<string[]>;
   cameraRef: MutableRefObject<CameraState>;
   isArtboardAnimating: (artboardId: string) => boolean;
+  prototypeStartArtboardId?: string | null;
+  onTogglePrototypeStart?: (artboardId: string, nextStart: boolean) => void;
   duplicateSnapshots: (snapshots: ArtboardSnapshot[]) => Promise<void>;
   executeDeleteArtboards: (targets: Artboard[]) => Promise<void>;
   exportArtboardPng: (artboard: Artboard, copyToClipboard?: boolean) => Promise<void>;
@@ -65,6 +67,8 @@ export function useContextMenus(options: UseContextMenusOptions) {
     playingAnimationIdsRef,
     cameraRef,
     isArtboardAnimating,
+    prototypeStartArtboardId,
+    onTogglePrototypeStart,
     duplicateSnapshots,
     executeDeleteArtboards,
     exportArtboardPng,
@@ -112,8 +116,10 @@ export function useContextMenus(options: UseContextMenusOptions) {
           targetIds,
           allLocked,
           isAnimating: isArtboardAnimating(artboard.id),
+          isPrototypeStart: prototypeStartArtboardId === artboard.id,
           canPaste: clipboardRef.current.length > 0,
           onOpenSingleView: setSingleViewArtboardId,
+          onTogglePrototypeStart,
           onToggleAnimations: (ids) => {
             if (globalPlayAnimationsRef.current) {
               setGlobalPlayAnimations(false);

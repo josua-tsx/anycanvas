@@ -14,11 +14,13 @@ import {
   type CreateArtboardInput,
   type CreateBoardInput,
   type CreateCommentInput,
+  type CreateFlowInput,
   type DesignSystemApplyMode,
   StoreError,
   type UpdateArtboardInput,
   type UpdateArtboardLayoutInput,
   type UpdateBoardInput,
+  type UpdateFlowInput,
 } from '../shared/types.js';
 import type { AgentActivityTracker } from './agent-activity.js';
 import {
@@ -639,6 +641,51 @@ export function mountApiRoutes(
   app.delete('/api/briefs/:briefId', async (c) => {
     try {
       await store.deleteBoardBrief(c.req.param('briefId'));
+      return c.body(null, 204);
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.get('/api/boards/:boardId/flows', async (c) => {
+    try {
+      const flows = await store.listFlows(c.req.param('boardId'));
+      return c.json({ flows });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.post('/api/boards/:boardId/flows', async (c) => {
+    try {
+      const boardId = c.req.param('boardId');
+      const body = await readJsonBody<Omit<CreateFlowInput, 'boardId'>>(c);
+      const flow = await store.createFlow({
+        ...(body as Omit<CreateFlowInput, 'boardId'>),
+        boardId,
+      });
+      return c.json({ flow }, 201);
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.patch('/api/flows/:flowId', async (c) => {
+    try {
+      const body = await readJsonBody<Record<string, unknown>>(c);
+      const flow = await store.updateFlow(
+        c.req.param('flowId'),
+        body as unknown as UpdateFlowInput,
+      );
+      return c.json({ flow });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.delete('/api/flows/:flowId', async (c) => {
+    try {
+      await store.deleteFlow(c.req.param('flowId'));
       return c.body(null, 204);
     } catch (err) {
       return handleError(c, err);
