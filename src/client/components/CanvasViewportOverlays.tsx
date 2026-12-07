@@ -133,7 +133,7 @@ export function CanvasViewportOverlays({
           data-testid="inline-edit-warning"
           role="alert"
           onPointerDown={(e) => e.stopPropagation()}
-          className="absolute top-3 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 rounded-md border border-amber-500/50 bg-amber-950/95 px-3 py-2 text-xs text-amber-100 shadow-lg"
+          className="absolute top-14 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 rounded-md border border-amber-500/50 bg-amber-950/95 px-3 py-2 text-xs text-amber-100 shadow-lg"
         >
           <AlertTriangle className="w-4 h-4 shrink-0 text-amber-400" />
           <span>{inlineEditWarning}</span>
@@ -152,7 +152,7 @@ export function CanvasViewportOverlays({
         <div
           data-testid="canvas-toast"
           onPointerDown={(e) => e.stopPropagation()}
-          className="absolute bottom-20 left-5 z-30 oc-dock px-3 py-2 flex items-center gap-2.5 text-xs"
+          className="absolute bottom-20 left-1/2 -translate-x-1/2 z-30 oc-dock px-3 py-2 flex items-center gap-2.5 text-xs"
           style={{ color: 'var(--oc-ink)' }}
         >
           <span>{toastMessage.text}</span>

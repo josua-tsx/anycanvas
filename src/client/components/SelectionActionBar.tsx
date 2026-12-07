@@ -61,7 +61,7 @@ export function SelectionActionBar({
   const single = selectedArtboards.length === 1 ? selectedArtboards[0]! : null;
   const allLocked = selectedArtboards.every((a) => lockedIds.has(a.id));
   const ids = selectedArtboards.map((a) => a.id);
-  const clampedTop = Math.max(12, screenTopY - 50);
+  const clampedTop = Math.max(52, screenTopY - 50);
 
   return (
     <div

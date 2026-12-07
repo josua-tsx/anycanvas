@@ -167,8 +167,12 @@ export function Sidebar({
   return (
     <aside
       data-testid="boards-sidebar"
-      className="w-[240px] shrink-0 h-full flex flex-col px-2.5 pt-2 pb-3 relative z-20 select-none"
-      style={{ color: 'var(--oc-text)' }}
+      className="w-[240px] shrink-0 flex flex-col px-2.5 pt-2 pb-3 absolute top-11 bottom-0 left-0 z-20 select-none"
+      style={{
+        background: 'var(--oc-bg)',
+        borderRight: '1px solid var(--oc-border)',
+        color: 'var(--oc-text)',
+      }}
     >
       {/* Screens & Sections Outline */}
       <div className="flex-1 min-h-0 flex flex-col">

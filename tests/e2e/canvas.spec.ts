@@ -194,12 +194,11 @@ test('Live WS sync, offline Tailwind/Lucide sandboxed rendering, badges, auto-st
   expect(updatedArt1?.viewportPreset).toBe('mobile');
   expect(updatedArt1?.width).toBe(390);
 
-  // Per-artboard HTML download works via context menu
+  // Per-artboard HTML download works via SelectionActionBar
   const artDownloadPromise = page.waitForEvent('download');
-  await page.getByTestId(`artboard-drag-handle-${art1.id}`).click({ button: 'right' });
   await page
-    .getByTestId('context-menu')
-    .getByRole('menuitem', { name: /Download HTML/i })
+    .getByTestId('selection-action-bar')
+    .getByRole('link', { name: 'Download HTML' })
     .click();
   const artDownload = await artDownloadPromise;
   expect(artDownload.suggestedFilename()).toBe('hero-card.html');
@@ -226,9 +225,9 @@ test('Live WS sync, offline Tailwind/Lucide sandboxed rendering, badges, auto-st
   // Marquee selection across canvas selects intersecting artboards
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Reset zoom' }).click();
-  await page.mouse.move(viewportBox!.x + 12, viewportBox!.y + 12);
+  await page.mouse.move(viewportBox!.x + 250, viewportBox!.y + 52);
   await page.mouse.down();
-  await page.mouse.move(viewportBox!.x + 500, viewportBox!.y + 400, { steps: 6 });
+  await page.mouse.move(viewportBox!.x + 700, viewportBox!.y + 420, { steps: 6 });
   await expect(page.getByTestId('marquee-selection-box')).toBeVisible();
   await page.mouse.up();
   await expect(frame1).toHaveAttribute('data-selected', 'true');
@@ -434,9 +433,9 @@ test('Pro canvas interactions: Undo/Redo move, delete confirmation cancel+confir
   await page.keyboard.press('a');
   const vpBox = await page.getByTestId('canvas-viewport').boundingBox();
   expect(vpBox).not.toBeNull();
-  await page.mouse.move(vpBox!.x + 40, vpBox!.y + 420);
+  await page.mouse.move(vpBox!.x + 280, vpBox!.y + 420);
   await page.mouse.down();
-  await page.mouse.move(vpBox!.x + 280, vpBox!.y + 620, { steps: 4 });
+  await page.mouse.move(vpBox!.x + 520, vpBox!.y + 620, { steps: 4 });
   await expect(page.getByTestId('draw-artboard-preview')).toBeVisible();
   await page.mouse.up();
   await expect.poll(async () => (await server.store.listArtboards(board.id)).length).toBe(2);
@@ -513,13 +512,13 @@ test('Animations pause by default, Jump toast navigates camera, and board text n
     .poll(async () => page.getByTestId('canvas-surface').evaluate((el) => el.style.transform))
     .not.toBe(beforeJumpTransform);
 
-  // Reset zoom to (32, 32, 1) so (600, 200) inside viewport is guaranteed empty canvas
+  // Reset zoom to (272, 76, 1) so (760, 200) inside viewport is guaranteed empty canvas
   await page.getByRole('button', { name: 'Reset zoom' }).click();
   const vpBox = await page.getByTestId('canvas-viewport').boundingBox();
   expect(vpBox).not.toBeNull();
 
   await page.keyboard.press('t');
-  await page.mouse.click(vpBox!.x + 600, vpBox!.y + 200);
+  await page.mouse.click(vpBox!.x + 760, vpBox!.y + 200);
 
   const note = page.locator('[data-text-note-id]').first();
   await expect(note).toBeVisible();

@@ -214,30 +214,16 @@ body.oc-space-pan iframe {
   box-shadow: var(--oc-specular), var(--oc-shadow-lg);
 }
 
-.oc-fog-top {
-  background: linear-gradient(
-    180deg,
-    var(--oc-fog-solid) 0%,
-    var(--oc-fog-mid) 44%,
-    transparent 100%
-  );
+.oc-fog-bottom,
+.oc-fog-right {
+  overflow: hidden;
 }
 
 .oc-fog-bottom {
   background: linear-gradient(
     0deg,
-    var(--oc-fog-solid) 0%,
-    var(--oc-fog-mid) 42%,
-    transparent 100%
-  );
-}
-
-.oc-fog-left {
-  background: linear-gradient(
-    90deg,
-    var(--oc-fog-solid) 0%,
-    var(--oc-fog-mid) 68%,
-    var(--oc-fog-soft) 84%,
+    color-mix(in srgb, var(--oc-bg) 75%, transparent) 0%,
+    color-mix(in srgb, var(--oc-bg) 34%, transparent) 48%,
     transparent 100%
   );
 }
@@ -245,20 +231,20 @@ body.oc-space-pan iframe {
 .oc-fog-right {
   background: linear-gradient(
     270deg,
-    var(--oc-fog-solid) 0%,
-    var(--oc-fog-mid) 68%,
-    var(--oc-fog-soft) 84%,
+    var(--oc-bg) 0%,
+    var(--oc-bg) 89%,
+    color-mix(in srgb, var(--oc-bg) 42%, transparent) 95%,
     transparent 100%
   );
 }
 
 .oc-dock {
-  background: var(--oc-glass);
+  background: var(--oc-glass-strong);
   backdrop-filter: blur(22px);
   -webkit-backdrop-filter: blur(22px);
   border: 1px solid var(--oc-border-strong);
   border-radius: 10px;
-  box-shadow: var(--oc-specular), var(--oc-shadow);
+  box-shadow: var(--oc-specular), var(--oc-shadow-lg);
 }
 
 .oc-dock-btn {

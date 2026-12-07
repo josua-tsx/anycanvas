@@ -166,8 +166,12 @@ export function CanvasTopBar({
   return (
     <header
       data-testid="canvas-top-bar"
-      className="h-11 px-3.5 grid grid-cols-[1fr_auto_1fr] items-center shrink-0 relative z-30 select-none"
-      style={{ color: 'var(--oc-text)' }}
+      className="h-11 px-3.5 grid grid-cols-[1fr_auto_1fr] items-center shrink-0 absolute top-0 left-0 right-0 z-30 select-none"
+      style={{
+        background: 'var(--oc-bg)',
+        borderBottom: '1px solid var(--oc-border)',
+        color: 'var(--oc-text)',
+      }}
     >
       {/* Left: Sidebar toggle + Board Switcher + count */}
       <div className="flex items-center gap-2 min-w-0">

@@ -223,7 +223,7 @@ export function BriefsPanel({
               data-testid="brief-copy-prompt-btn"
               disabled={!board || !prompt.trim()}
               onClick={() => void handleCopyPrompt()}
-              className="h-7 px-2.5 rounded-md text-[11px] border inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer"
+              className="h-7 px-2.5 rounded-md text-[11px] border inline-flex items-center gap-1 whitespace-nowrap shrink-0 disabled:opacity-40 cursor-pointer"
               style={{
                 borderColor: 'var(--oc-border)',
                 color: 'var(--oc-text-muted)',
@@ -236,7 +236,7 @@ export function BriefsPanel({
               type="submit"
               data-testid="brief-queue-btn"
               disabled={!board || !prompt.trim() || submitting}
-              className="h-7 px-2.5 rounded-md text-[11px] font-medium inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer"
+              className="h-7 px-2.5 rounded-md text-[11px] font-medium inline-flex items-center gap-1 whitespace-nowrap shrink-0 disabled:opacity-40 cursor-pointer"
               style={{
                 background: 'var(--oc-text)',
                 color: 'var(--oc-bg)',

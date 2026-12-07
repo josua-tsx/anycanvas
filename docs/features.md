@@ -1,4 +1,4 @@
-# Open Canvas Feature Map (`v1`–`v2.1b`)
+# Open Canvas Feature Map (`v1`–`v3.0`)
 
 One-page living reference of shipped capabilities across releases. For architecture and invariants, see [docs/design.md](design.md).
 
@@ -41,6 +41,10 @@ One-page living reference of shipped capabilities across releases. For architect
 - **Local codebase design scanner:** Read-only scan (`scan_codebase_design_system`) for exact uppercase `DESIGN.md` / `docs/DESIGN.md`, CSS `:root` / `@theme`, `*tokens.json`, and UI stack deps with dry-run preview and Merge vs. Replace apply.
 - **Extract & Promote workflows:** `extract_design_system` MCP prompt for synthesizing a unified system from references/codebases, and 1-click `set_decided_artboard` to lock and promote an approved exploration.
 - **Output-Type Blueprints:** 4 palette-free structural blueprints (`web-app`, `landing-page`, `mobile-app`, `slides`) replacing the legacy 6 aesthetic skins from `v2.0` `AC-1`.
+
+## Workspace UX/UI & Guided Workflow (`v3.0`)
+
+- **Workspace UX & Guided Workflow Overhaul:** Unified Dark/Light neutral studio shell (`open-canvas:ui-prefs`), collapsible 240px `Screens & Sections` sidebar, 44px top bar with live MCP `AgentActivityTracker` status & per-screen `working` indicator, 5-tool floating dock, 3-step Guided New-Board Wizard, 4-tab Design System inspector, inline click/drag-region tagged comments (`tag`, `wPct`/`hPct`), persisted `board_briefs` queue (`list_board_briefs` / `complete_board_brief`), and floating Single View chrome ([spec](specs/workspace-ux-workflow-overhaul/spec.md)).
 
 ## MCP Integration & Repo Guardrails
 

@@ -53,8 +53,8 @@ export function CanvasDock({
   return (
     <div
       data-testid="canvas-bottom-dock"
-      className={`absolute bottom-5 z-20 flex items-center gap-2 ${
-        dockShifted ? 'left-6' : 'left-1/2 -translate-x-1/2'
+      className={`absolute bottom-5 z-30 flex items-center gap-2 ${
+        dockShifted ? 'left-[264px]' : 'left-1/2 -translate-x-1/2'
       }`}
       onPointerDown={(e) => e.stopPropagation()}
     >

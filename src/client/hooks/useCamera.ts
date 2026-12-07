@@ -15,12 +15,22 @@ export function clampZoom(value: number, decimals = 3): number {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(value * mult) / mult));
 }
 
+export interface CameraSafeInsets {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
 /**
  * Manages the canvas camera with direct GPU DOM transforms (`applyCameraToDom`)
  * during active pan/wheel/pinch gestures and commits React state on idle.
  */
-export function useCamera(viewportSizeRef: { current: { width: number; height: number } }) {
-  const [camera, setCamera] = useState<CameraState>({ panX: 32, panY: 32, zoom: 0.75 });
+export function useCamera(
+  viewportSizeRef: { current: { width: number; height: number } },
+  safeInsetsRef?: { current: CameraSafeInsets },
+) {
+  const [camera, setCamera] = useState<CameraState>({ panX: 272, panY: 76, zoom: 0.75 });
   const canvasViewportRef = useRef<HTMLDivElement | null>(null);
   const canvasSurfaceRef = useRef<HTMLDivElement | null>(null);
   const zoomPercentRef = useRef<HTMLSpanElement | null>(null);
@@ -104,8 +114,9 @@ export function useCamera(viewportSizeRef: { current: { width: number; height: n
 
   const fitArtboards = useCallback(
     (targets: Artboard[], animate = true) => {
+      const insets = safeInsetsRef?.current ?? { left: 48, top: 48, right: 48, bottom: 48 };
       if (targets.length === 0) {
-        animateCameraTo({ panX: 32, panY: 32, zoom: 0.75 }, animate ? 220 : 0);
+        animateCameraTo({ panX: insets.left, panY: insets.top, zoom: 0.75 }, animate ? 220 : 0);
         return;
       }
       let minX = Infinity;
@@ -120,15 +131,16 @@ export function useCamera(viewportSizeRef: { current: { width: number; height: n
       }
       const vw = canvasViewportRef.current?.clientWidth || viewportSizeRef.current.width || 1280;
       const vh = canvasViewportRef.current?.clientHeight || viewportSizeRef.current.height || 800;
-      const pad = 64;
+      const availW = Math.max(240, vw - insets.left - insets.right);
+      const availH = Math.max(200, vh - insets.top - insets.bottom);
       const boxW = Math.max(1, maxX - minX);
       const boxH = Math.max(1, maxY - minY);
-      const nextZoom = clampZoom(Math.min(1, (vw - pad * 2) / boxW, (vh - pad * 2) / boxH));
-      const panX = (vw - boxW * nextZoom) / 2 - minX * nextZoom;
-      const panY = (vh - boxH * nextZoom) / 2 - minY * nextZoom;
+      const nextZoom = clampZoom(Math.min(1, availW / boxW, availH / boxH));
+      const panX = insets.left + (availW - boxW * nextZoom) / 2 - minX * nextZoom;
+      const panY = insets.top + (availH - boxH * nextZoom) / 2 - minY * nextZoom;
       animateCameraTo({ panX, panY, zoom: nextZoom }, animate ? 240 : 0);
     },
-    [animateCameraTo, viewportSizeRef],
+    [animateCameraTo, safeInsetsRef, viewportSizeRef],
   );
 
   const computeZoomCamera = useCallback(
