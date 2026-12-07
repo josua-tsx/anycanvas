@@ -35,7 +35,7 @@ describe('Handoff .zip archive builder & endpoint (FR-13)', () => {
       html: '<section>Hero Variant A</section>',
       source: { agent: 'antigravity', model: 'gemini' },
     });
-    const hero2 = await store.createArtboard({
+    await store.createArtboard({
       boardId: board.id,
       title: 'Hero Section',
       html: '<section>Hero Variant B</section>',

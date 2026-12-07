@@ -100,6 +100,7 @@ describe('page.evaluate callback guardrail', () => {
       'const msg = "avoid page.evaluate(() => {})";',
       'await page.evaluate(FONT_SETTLE_SCRIPT);',
       'await page.evaluate("(() => document.title)()");',
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: intentional test fixture string containing template syntax
       'await page.evaluate(`(() => ${JSON.stringify("ok")})()`);',
     ].join('\n');
 

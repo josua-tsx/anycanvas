@@ -1,6 +1,6 @@
 import { Sparkles, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { buildArtboardSrcdoc } from '../../shared/html-runtime.js';
+import { renderArtboardDocument } from '../../shared/html-runtime.js';
 import {
   type Artboard,
   type BoardFont,
@@ -234,12 +234,9 @@ export function CompareModal({
               .filter(Boolean)
               .join(' / ');
             const isDecided = decidedArtboardId === artboard.id;
-            const srcdoc = buildArtboardSrcdoc({
-              artboardId: artboard.id,
-              html: artboard.html,
+            const srcdoc = renderArtboardDocument({
+              artboard,
               boardTokensCss,
-              artboardTokensCss: artboard.tokensCss,
-              tweakControls: artboard.tweakControls,
               boardFonts,
               vendorBaseUrl,
             });

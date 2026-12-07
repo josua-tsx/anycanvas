@@ -2,7 +2,7 @@
 
 Architecture, FR/NFR specs, and invariants live in [docs/design.md](docs/design.md).
 Living feature map lives in [docs/features.md](docs/features.md), and feature specs live in [docs/specs/](docs/specs/).
-Run `pnpm check` (`typecheck && lint && build && test:all`) before completing work.
+Run `pnpm check` (`typecheck && lint && build && test:all`, or `pnpm check:local` for the sandbox-safe subset) before completing work.
 
 ## Non-Obvious Invariants
 

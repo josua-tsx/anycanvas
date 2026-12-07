@@ -4,7 +4,7 @@ import type { Context, Hono } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { auditArtboardStatic } from '../shared/artboard-audit.js';
 import { DESIGN_PRESETS } from '../shared/design-presets.js';
-import { buildArtboardSrcdoc } from '../shared/html-runtime.js';
+import { renderArtboardDocument } from '../shared/html-runtime.js';
 import { TokenImportError } from '../shared/token-importer.js';
 import {
   type BriefFidelity,
@@ -481,12 +481,9 @@ export function mountApiRoutes(
       const board = await store.getBoard(artboard.boardId);
       const boardFonts = await store.listBoardFonts(artboard.boardId);
       const vendorBaseUrl = new URL(c.req.url).origin;
-      const html = buildArtboardSrcdoc({
-        artboardId: artboard.id,
-        html: artboard.html,
+      const html = renderArtboardDocument({
+        artboard,
         boardTokensCss: board?.tokensCss ?? '',
-        artboardTokensCss: artboard.tokensCss,
-        tweakControls: artboard.tweakControls,
         boardFonts,
         vendorBaseUrl,
       });

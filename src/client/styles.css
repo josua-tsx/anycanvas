@@ -109,6 +109,7 @@ body,
 
 body.oc-dragging iframe,
 body.oc-space-pan iframe {
+  /* biome-ignore lint/complexity/noImportantStyles: must override inline iframe pointer-events during drag/space-pan */
   pointer-events: none !important;
 }
 

@@ -15,7 +15,7 @@ import { ArtboardFrame } from './components/ArtboardFrame.js';
 import { CanvasDock } from './components/CanvasDock.js';
 import { CanvasDragOverlays } from './components/CanvasDragOverlays.js';
 import { CanvasModals } from './components/CanvasModals.js';
-import { type ArtboardInspectTab, CanvasRightDrawers } from './components/CanvasRightDrawers.js';
+import { CanvasRightDrawers } from './components/CanvasRightDrawers.js';
 import { CanvasSectionsLayer } from './components/CanvasSectionsLayer.js';
 import { CanvasTextNotesLayer } from './components/CanvasTextNotesLayer.js';
 import { CanvasTopBar } from './components/CanvasTopBar.js';
@@ -23,7 +23,6 @@ import { CanvasViewportOverlays } from './components/CanvasViewportOverlays.js';
 import type { CommandPaletteAction } from './components/CommandPalette.js';
 import type { PendingCommentPick } from './components/CommentsPanel.js';
 import type { ContextMenuEntry } from './components/ContextMenu.js';
-import type { DesignSystemTab } from './components/DesignSystemPanel.js';
 import { Sidebar } from './components/Sidebar.js';
 import { useBoardActions } from './hooks/useBoardActions.js';
 import { useBoardSync } from './hooks/useBoardSync.js';
@@ -39,9 +38,10 @@ import {
 import { useCanvasShortcuts } from './hooks/useCanvasShortcuts.js';
 import { useContextMenus } from './hooks/useContextMenus.js';
 import { useIframeBridge } from './hooks/useIframeBridge.js';
+import { useInspectDrawerState } from './hooks/useInspectDrawerState.js';
 import * as api from './lib/api.js';
 import { type BoardMeta, loadBoardMeta, saveBoardMeta } from './lib/board-meta.js';
-import { buildCommandPaletteActions, type RightDrawerKind } from './lib/canvas-menus.js';
+import { buildCommandPaletteActions } from './lib/canvas-menus.js';
 import {
   type ArtboardSnapshot,
   EMPTY_HISTORY,
@@ -104,19 +104,6 @@ export function App() {
   } = useCamera(viewportSizeRef, safeInsetsRef);
 
   const [toolMode, setToolMode] = useState<ToolMode>('select');
-  const [rightDrawer, setRightDrawer] = useState<RightDrawerKind>(null);
-  const [designSystemTab, setDesignSystemTab] = useState<DesignSystemTab>('sources');
-  const [inspectTab, setInspectTab] = useState<ArtboardInspectTab>('tweaks');
-  const [tweakArtboardId, setTweakArtboardId] = useState<string | null>(null);
-  const [codeDirty, setCodeDirty] = useState(false);
-  const codeDirtyRef = useRef(codeDirty);
-  codeDirtyRef.current = codeDirty;
-  const rightDrawerRef = useRef(rightDrawer);
-  rightDrawerRef.current = rightDrawer;
-  const inspectTabRef = useRef(inspectTab);
-  inspectTabRef.current = inspectTab;
-  const tweakArtboardIdRef = useRef(tweakArtboardId);
-  tweakArtboardIdRef.current = tweakArtboardId;
   const [pendingCommentPick, setPendingCommentPick] = useState<PendingCommentPick | null>(null);
   const [pinPositionsByArtboard, setPinPositionsByArtboard] = useState<
     Record<string, ResolvedPinPosition[]>
@@ -148,10 +135,6 @@ export function App() {
   const [showCommandPalette, setShowCommandPalette] = useState(false);
   const [showShortcutsModal, setShowShortcutsModal] = useState(false);
   const [runtimeErrors, setRuntimeErrors] = useState<Record<string, string>>({});
-  const [previewHtmlByArtboardId, setPreviewHtmlByArtboardId] = useState<Record<string, string>>(
-    {},
-  );
-  const [codeDiscardNonce, setCodeDiscardNonce] = useState(0);
   const [boardReferences, setBoardReferences] = useState<BoardReference[]>([]);
   const [boardFonts, setBoardFonts] = useState<BoardFont[]>([]);
   const [decidedPromotePreview, setDecidedPromotePreview] = useState<{
@@ -184,6 +167,28 @@ export function App() {
 
   const iframeRefs = useRef<Map<string, HTMLIFrameElement>>(new Map());
   const activeBoardIdRef = useRef<string | null>(null);
+  const {
+    rightDrawer,
+    setRightDrawer: guardedSetRightDrawer,
+    designSystemTab,
+    setDesignSystemTab,
+    inspectTab,
+    setInspectTab: guardedSetInspectTab,
+    tweakArtboardId,
+    setTweakArtboardId: guardedSetTweakArtboardId,
+    setCodeDirty,
+    previewHtmlByArtboardId,
+    codeDiscardNonce,
+    guardedSelectBoard,
+    openHistoryDrawer,
+    handlePreviewHtmlChange,
+    handleDiscardPreview,
+    resetInspectDrawerOnBoardChange,
+  } = useInspectDrawerState({
+    activeBoardIdRef,
+    setActiveBoardId,
+    setRuntimeErrors,
+  });
   const historyArtboardIdRef = useRef<string | null>(null);
   const autoFittedBoardsRef = useRef<Set<string>>(new Set());
   const recentLocalMutationRef = useRef<Map<string, number>>(new Map());
@@ -322,11 +327,11 @@ export function App() {
     setHistoryLoading,
     setHistoryVersions,
     setHistoryArtboardId,
-    setRightDrawer,
+    setRightDrawer: guardedSetRightDrawer,
     setCompareIds,
     setSelectedArtboardIds,
     setSingleViewArtboardId,
-    setTweakArtboardId,
+    setTweakArtboardId: guardedSetTweakArtboardId,
     setRuntimeErrors,
     setMcpHighlightedArtboardId,
     onBoardChanged: (boardId) => {
@@ -334,7 +339,7 @@ export function App() {
         boardId ? loadBoardMeta(boardId) : { lockedIds: [], sections: [], textNotes: [] },
       );
       setHistoryArtboardId(null);
-      setRightDrawer(null);
+      resetInspectDrawerOnBoardChange();
       setPendingCommentPick(null);
       setActivePinCommentId(null);
       setHighlightedCommentId(null);
@@ -399,122 +404,6 @@ export function App() {
     observer.observe(el);
     return () => observer.disconnect();
   }, [activeBoardId]);
-
-  const confirmDiscardDirtyCode = useCallback((): boolean => {
-    if (
-      rightDrawerRef.current === 'artboard-inspect' &&
-      inspectTabRef.current === 'code' &&
-      codeDirtyRef.current
-    ) {
-      if (!window.confirm('Discard unsaved HTML edits in Code tab?')) {
-        return false;
-      }
-      codeDirtyRef.current = false;
-      setCodeDirty(false);
-      setPreviewHtmlByArtboardId({});
-    }
-    return true;
-  }, []);
-
-  const guardedSetRightDrawer = useCallback(
-    (action: RightDrawerKind | ((prev: RightDrawerKind) => RightDrawerKind)) => {
-      const next = typeof action === 'function' ? action(rightDrawerRef.current) : action;
-      if (
-        rightDrawerRef.current === 'artboard-inspect' &&
-        next !== 'artboard-inspect' &&
-        !confirmDiscardDirtyCode()
-      ) {
-        return;
-      }
-      setRightDrawer(next);
-    },
-    [confirmDiscardDirtyCode],
-  );
-
-  const guardedSetInspectTab = useCallback(
-    (action: ArtboardInspectTab | ((prev: ArtboardInspectTab) => ArtboardInspectTab)) => {
-      const next = typeof action === 'function' ? action(inspectTabRef.current) : action;
-      if (inspectTabRef.current === 'code' && next !== 'code' && !confirmDiscardDirtyCode()) {
-        return;
-      }
-      setInspectTab(next);
-    },
-    [confirmDiscardDirtyCode],
-  );
-
-  const guardedSetTweakArtboardId = useCallback(
-    (action: string | null | ((prev: string | null) => string | null)) => {
-      const next = typeof action === 'function' ? action(tweakArtboardIdRef.current) : action;
-      if (next !== tweakArtboardIdRef.current && !confirmDiscardDirtyCode()) {
-        return;
-      }
-      setTweakArtboardId(next);
-    },
-    [confirmDiscardDirtyCode],
-  );
-
-  const guardedSelectBoard = useCallback(
-    (boardId: string) => {
-      if (boardId !== activeBoardIdRef.current && !confirmDiscardDirtyCode()) {
-        return;
-      }
-      setActiveBoardId(boardId);
-    },
-    [confirmDiscardDirtyCode],
-  );
-
-  const openHistoryDrawer = useCallback(() => {
-    if (!confirmDiscardDirtyCode()) {
-      return;
-    }
-    setInspectTab('versions');
-    setRightDrawer('artboard-inspect');
-  }, [confirmDiscardDirtyCode]);
-
-  const handlePreviewHtmlChange = useCallback((artboardId: string, html: string | null) => {
-    setPreviewHtmlByArtboardId((prev) => {
-      if (html === null) {
-        if (!(artboardId in prev)) {
-          return prev;
-        }
-        const next = { ...prev };
-        delete next[artboardId];
-        return next;
-      }
-      if (prev[artboardId] === html) {
-        return prev;
-      }
-      return { ...prev, [artboardId]: html };
-    });
-    setRuntimeErrors((prev) => {
-      if (!(artboardId in prev)) {
-        return prev;
-      }
-      const next = { ...prev };
-      delete next[artboardId];
-      return next;
-    });
-  }, []);
-
-  const handleDiscardPreview = useCallback((artboardId: string) => {
-    setPreviewHtmlByArtboardId((prev) => {
-      if (!(artboardId in prev)) {
-        return prev;
-      }
-      const next = { ...prev };
-      delete next[artboardId];
-      return next;
-    });
-    setRuntimeErrors((prev) => {
-      if (!(artboardId in prev)) {
-        return prev;
-      }
-      const next = { ...prev };
-      delete next[artboardId];
-      return next;
-    });
-    setCodeDiscardNonce((prev) => prev + 1);
-  }, []);
 
   const {
     exportArtboardPng,
@@ -1102,9 +991,9 @@ export function App() {
         onDismissOnboarding={dismissOnboarding}
         onOpenDesignSystem={(tab = 'sources') => {
           setDesignSystemTab(tab);
-          setRightDrawer('design-system');
+          guardedSetRightDrawer('design-system');
         }}
-        onOpenConnectAgent={() => setRightDrawer('connect-agent')}
+        onOpenConnectAgent={() => guardedSetRightDrawer('connect-agent')}
         onApplyPreset={applyOnboardingPreset}
         onQueueBrief={handleCreateBrief}
       />

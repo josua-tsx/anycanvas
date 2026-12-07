@@ -108,8 +108,7 @@ function findByNodePath(
       return null;
     }
     const elementChildren = current.childNodes.filter(
-      (c): c is Element =>
-        isElement(c) && (!excludeTags || !excludeTags.has(c.tagName.toLowerCase())),
+      (c): c is Element => isElement(c) && !excludeTags?.has(c.tagName.toLowerCase()),
     );
     const next = elementChildren[index];
     if (!next) {

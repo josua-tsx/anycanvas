@@ -423,7 +423,7 @@ export class LocalChromiumRenderer implements ScreenshotRenderer {
   }
 
   private async getBrowser(): Promise<Browser | null> {
-    if (this.browser && this.browser.isConnected()) {
+    if (this.browser?.isConnected()) {
       return this.browser;
     }
     if (this.launchPromise) {

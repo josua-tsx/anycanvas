@@ -1,4 +1,10 @@
-import type { Artboard, ArtboardSource, TweakControl, ViewportPreset } from '../../shared/types.js';
+import type {
+  Artboard,
+  ArtboardSource,
+  CreateArtboardInput,
+  TweakControl,
+  ViewportPreset,
+} from '../../shared/types.js';
 import type { CanvasSection, CanvasTextNote } from './board-meta.js';
 
 export interface ArtboardSnapshot {
@@ -26,6 +32,25 @@ export function snapshotArtboard(artboard: Artboard): ArtboardSnapshot {
     height: artboard.height,
     viewportPreset: artboard.viewportPreset,
     source: { ...artboard.source },
+  };
+}
+
+export function artboardSnapshotToCreateInput(
+  snap: ArtboardSnapshot,
+  overrides?: Partial<Omit<CreateArtboardInput, 'boardId'>>,
+): Omit<CreateArtboardInput, 'boardId'> {
+  return {
+    title: snap.title,
+    html: snap.html,
+    tokensCss: snap.tokensCss,
+    tweakControls: structuredClone(snap.tweakControls),
+    x: snap.x,
+    y: snap.y,
+    width: snap.width,
+    height: snap.height,
+    viewportPreset: snap.viewportPreset,
+    source: { ...snap.source },
+    ...overrides,
   };
 }
 

@@ -1,6 +1,6 @@
 import { AlertTriangle, Lock, RotateCcw, ShieldAlert } from 'lucide-react';
 import { type MouseEvent, memo, type PointerEvent, useMemo, useState } from 'react';
-import { buildArtboardSrcdoc } from '../../shared/html-runtime.js';
+import { renderArtboardDocument } from '../../shared/html-runtime.js';
 import type { Artboard, ArtboardAuditReport, BoardFont, Comment } from '../../shared/types.js';
 import {
   buildIframeBridgeScript,
@@ -92,28 +92,16 @@ export const ArtboardFrame = memo(function ArtboardFrame({
     if (isVirtualized) {
       return '';
     }
-    return buildArtboardSrcdoc({
-      artboardId: artboard.id,
-      html: previewHtml ?? artboard.html,
+    return renderArtboardDocument({
+      artboard,
+      htmlOverride: previewHtml ?? undefined,
       boardTokensCss,
-      artboardTokensCss: artboard.tokensCss,
-      tweakControls: artboard.tweakControls,
       boardFonts,
       vendorBaseUrl,
       bridgeScript: buildIframeBridgeScript(artboard.id),
       pauseAnimations: true,
     });
-  }, [
-    isVirtualized,
-    artboard.id,
-    artboard.html,
-    previewHtml,
-    artboard.tokensCss,
-    artboard.tweakControls,
-    boardTokensCss,
-    boardFonts,
-    vendorBaseUrl,
-  ]);
+  }, [isVirtualized, artboard, previewHtml, boardTokensCss, boardFonts, vendorBaseUrl]);
 
   const badgeText = [artboard.source.agent, artboard.source.model].filter(Boolean).join(' / ');
   const invScale = 1 / Math.max(zoom, 0.1);

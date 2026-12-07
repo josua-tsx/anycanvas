@@ -1,6 +1,6 @@
 import { ChevronLeft, ChevronRight, Download, Image as ImageIcon, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { buildArtboardSrcdoc } from '../../shared/html-runtime.js';
+import { renderArtboardDocument } from '../../shared/html-runtime.js';
 import {
   type Artboard,
   type BoardFont,
@@ -84,12 +84,9 @@ export function SingleViewModal({
     if (!artboard) {
       return '';
     }
-    return buildArtboardSrcdoc({
-      artboardId: artboard.id,
-      html: artboard.html,
+    return renderArtboardDocument({
+      artboard,
       boardTokensCss,
-      artboardTokensCss: artboard.tokensCss,
-      tweakControls: artboard.tweakControls,
       boardFonts,
       vendorBaseUrl,
     });

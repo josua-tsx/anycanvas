@@ -8,7 +8,7 @@ import {
 } from 'parse5';
 import { BUNDLED_FONT_FACES } from './bundled-fonts.js';
 import { buildTweakControlCss } from './css-tokens.js';
-import type { BoardFont, TweakControl } from './types.js';
+import type { Artboard, BoardFont, TweakControl } from './types.js';
 
 type Element = DefaultTreeAdapterTypes.Element;
 type ChildNode = DefaultTreeAdapterTypes.ChildNode;
@@ -20,6 +20,16 @@ export interface BuildArtboardSrcdocOptions {
   boardTokensCss?: string;
   artboardTokensCss?: string | null;
   tweakControls?: readonly TweakControl[];
+  boardFonts?: BoardFont[];
+  vendorBaseUrl: string;
+  bridgeScript?: string;
+  pauseAnimations?: boolean;
+}
+
+export interface RenderArtboardDocumentOptions {
+  artboard: Pick<Artboard, 'id' | 'html' | 'tokensCss' | 'tweakControls'>;
+  htmlOverride?: string;
+  boardTokensCss?: string;
   boardFonts?: BoardFont[];
   vendorBaseUrl: string;
   bridgeScript?: string;
@@ -232,6 +242,34 @@ function stripCdnScriptsRecursive(
     kept.push(child);
   }
   parent.childNodes = kept;
+}
+
+/**
+ * Convenience wrapper around `buildArtboardSrcdoc` that extracts all persisted
+ * render inputs from an `Artboard` record so new artboard fields propagate
+ * uniformly across every renderer.
+ */
+export function renderArtboardDocument(options: RenderArtboardDocumentOptions): string {
+  const {
+    artboard,
+    htmlOverride,
+    boardTokensCss,
+    boardFonts,
+    vendorBaseUrl,
+    bridgeScript,
+    pauseAnimations,
+  } = options;
+  return buildArtboardSrcdoc({
+    artboardId: artboard.id,
+    html: htmlOverride ?? artboard.html,
+    boardTokensCss,
+    artboardTokensCss: artboard.tokensCss,
+    tweakControls: artboard.tweakControls,
+    boardFonts,
+    vendorBaseUrl,
+    bridgeScript,
+    pauseAnimations,
+  });
 }
 
 /**
