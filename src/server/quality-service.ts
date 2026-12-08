@@ -39,7 +39,11 @@ import { AssetError, decodeBase64DataUrl } from './assets.js';
 import { scanCodebaseDesignSystem } from './codebase-scanner.js';
 import { readValidatedUtf8TextFile } from './design-md-file.js';
 import { extractPdfText } from './pdf.js';
-import type { ScreenshotRenderer } from './screenshot-renderer.js';
+import {
+  DEFAULT_CHECKPOINT_MAX_WIDTH,
+  DEFAULT_JPEG_QUALITY,
+  type ScreenshotRenderer,
+} from './screenshot-renderer.js';
 import type { CanvasStore } from './store/canvas-store.js';
 
 const IMAGE_EXT_MAP: Record<string, { ext: SupportedBinaryExt; mime: string }> = {
@@ -491,12 +495,12 @@ export async function ingestBoardReference(
         status = 'degraded';
         statusNote = 'Headless Chromium unavailable; stored extracted PDF text only.';
       } else {
-        const pagePngs = await screenshotRenderer.renderPdfPages(
+        const pageJpegs = await screenshotRenderer.renderPdfPages(
           decoded.bytes,
           MAX_PDF_PREVIEW_PAGES,
         );
-        for (const pngBytes of pagePngs) {
-          const storedPage = await assetStore.put(pngBytes, 'image/png', 'png');
+        for (const jpegBytes of pageJpegs) {
+          const storedPage = await assetStore.put(jpegBytes, 'image/jpeg', 'jpg');
           previewAssetKeys.push(storedPage.assetKey);
         }
       }
@@ -582,14 +586,29 @@ export async function ingestBoardFont(
   });
 }
 
+export interface CaptureArtboardOptions {
+  includeScreenshot?: boolean;
+  domAudit?: boolean;
+  fullPage?: boolean;
+  fullRes?: boolean;
+  timeoutMs?: number;
+}
+
+export interface CaptureArtboardResult {
+  report: ArtboardAuditReport;
+  imageBytes?: Uint8Array;
+  mimeType?: 'image/jpeg' | 'image/png';
+  pngBytes?: Uint8Array;
+}
+
 export async function captureArtboardScreenshot(
   store: CanvasStore,
   screenshotRenderer: ScreenshotRenderer,
   getBaseUrl: () => string,
   artboardId: string,
-  fullPage = true,
+  optionsOrFullPage: boolean | CaptureArtboardOptions = true,
   timeoutMs?: number,
-): Promise<{ report: ArtboardAuditReport; pngBytes?: Uint8Array }> {
+): Promise<CaptureArtboardResult> {
   const artboard = await store.getArtboard(artboardId);
   if (!artboard) {
     throw new StoreError('NOT_FOUND', `Artboard not found: ${artboardId}`);
@@ -598,6 +617,27 @@ export async function captureArtboardScreenshot(
   const boardTokensCss = board?.tokensCss ?? '';
   const boardFonts = await store.listBoardFonts(artboard.boardId);
   const staticReport = auditArtboardStatic(artboard, boardTokensCss);
+
+  const opts: Required<Omit<CaptureArtboardOptions, 'timeoutMs'>> & { timeoutMs?: number } =
+    typeof optionsOrFullPage === 'boolean'
+      ? {
+          includeScreenshot: true,
+          domAudit: true,
+          fullPage: optionsOrFullPage,
+          fullRes: true,
+          timeoutMs,
+        }
+      : {
+          includeScreenshot: optionsOrFullPage.includeScreenshot ?? true,
+          domAudit: optionsOrFullPage.domAudit ?? true,
+          fullPage: optionsOrFullPage.fullPage ?? false,
+          fullRes: optionsOrFullPage.fullRes ?? false,
+          timeoutMs: optionsOrFullPage.timeoutMs ?? timeoutMs,
+        };
+
+  if (!opts.includeScreenshot && !opts.domAudit) {
+    return { report: staticReport };
+  }
 
   const serverOrigin = getBaseUrl();
   const srcdoc = renderArtboardDocument({
@@ -614,9 +654,20 @@ export async function captureArtboardScreenshot(
       html: srcdoc,
       width: artboard.width,
       height: artboard.height,
-      fullPage,
+      fullPage: opts.fullPage,
       serverOrigin,
-      timeoutMs,
+      timeoutMs: opts.timeoutMs,
+      includeScreenshot: opts.includeScreenshot,
+      domAudit: opts.domAudit,
+      ...(opts.includeScreenshot
+        ? opts.fullRes
+          ? { format: 'png' as const }
+          : {
+              format: 'jpeg' as const,
+              quality: DEFAULT_JPEG_QUALITY,
+              maxWidth: DEFAULT_CHECKPOINT_MAX_WIDTH,
+            }
+        : {}),
     });
   } catch (err) {
     return {
@@ -628,7 +679,14 @@ export async function captureArtboardScreenshot(
     };
   }
 
-  if (result.mode === 'static_fallback' || !result.pngBytes || !result.domMetrics) {
+  const resolvedBytes = result.imageBytes ?? result.pngBytes;
+  const resolvedMime = result.mimeType ?? (result.pngBytes ? 'image/png' : undefined);
+
+  if (
+    result.mode === 'static_fallback' ||
+    (opts.includeScreenshot && !resolvedBytes) ||
+    (opts.domAudit && !result.domMetrics)
+  ) {
     return {
       report: {
         ...staticReport,
@@ -638,10 +696,19 @@ export async function captureArtboardScreenshot(
     };
   }
 
-  const folded = foldDomAuditMetrics(staticReport, result.domMetrics);
+  const report =
+    opts.domAudit && result.domMetrics
+      ? foldDomAuditMetrics(staticReport, result.domMetrics)
+      : staticReport;
+
   return {
-    report: folded,
-    pngBytes: result.pngBytes,
+    report,
+    ...(opts.includeScreenshot && resolvedBytes
+      ? { imageBytes: resolvedBytes, mimeType: resolvedMime }
+      : {}),
+    ...(opts.includeScreenshot && resolvedBytes && resolvedMime === 'image/png'
+      ? { pngBytes: resolvedBytes }
+      : {}),
   };
 }
 

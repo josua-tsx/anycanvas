@@ -7,6 +7,13 @@ import {
   MAX_SCREENSHOT_HEIGHT_PX,
 } from '../shared/types.js';
 
+export type CaptureImageFormat = 'jpeg' | 'png';
+
+export const DEFAULT_CHECKPOINT_MAX_WIDTH = 800;
+export const DEFAULT_JPEG_QUALITY = 78;
+export const PDF_PREVIEW_MAX_WIDTH = 800;
+export const PDF_PREVIEW_JPEG_QUALITY = 0.78;
+
 export interface RenderCaptureInput {
   html: string;
   width: number;
@@ -15,10 +22,17 @@ export interface RenderCaptureInput {
   maxHeight?: number;
   serverOrigin: string;
   timeoutMs?: number;
+  includeScreenshot?: boolean;
+  domAudit?: boolean;
+  format?: CaptureImageFormat;
+  quality?: number;
+  maxWidth?: number;
 }
 
 export interface RenderCaptureResult {
   mode: 'chromium' | 'static_fallback';
+  imageBytes?: Uint8Array;
+  mimeType?: 'image/jpeg' | 'image/png';
   pngBytes?: Uint8Array;
   domMetrics?: DomAuditMetrics;
   fallbackReason?: string;
@@ -562,12 +576,23 @@ export class LocalChromiumRenderer implements ScreenshotRenderer {
       const maxHeight = input.maxHeight ?? MAX_SCREENSHOT_HEIGHT_PX;
       const width = Math.max(200, Math.round(input.width));
       const height = Math.max(200, Math.round(input.height));
+      const includeScreenshot = input.includeScreenshot ?? true;
+      const domAudit = input.domAudit ?? true;
+      const format: CaptureImageFormat = input.format ?? 'png';
+      const jpegQuality = Math.min(
+        100,
+        Math.max(1, Math.round(input.quality ?? DEFAULT_JPEG_QUALITY)),
+      );
+      const deviceScaleFactor =
+        input.maxWidth !== undefined && input.maxWidth > 0
+          ? Math.min(1, input.maxWidth / width)
+          : 1;
 
       const remainingBeforeCtx = Math.max(100, deadlineMs - Date.now());
       context = await raceTimeout(
         browser.newContext({
           viewport: { width, height },
-          deviceScaleFactor: 1,
+          deviceScaleFactor,
         }),
         remainingBeforeCtx,
         'browser.newContext',
@@ -615,41 +640,65 @@ export class LocalChromiumRenderer implements ScreenshotRenderer {
         await page.setContent(input.html, { waitUntil: 'load' });
         await page.evaluate(FONT_SETTLE_SCRIPT);
 
-        const evalMetrics = (await page.evaluate(DOM_AUDIT_SCRIPT)) as DomAuditMetrics & {
-          docHeight: number;
-        };
+        let evalMetrics: (DomAuditMetrics & { docHeight: number }) | undefined;
+        if (domAudit) {
+          evalMetrics = (await page.evaluate(DOM_AUDIT_SCRIPT)) as DomAuditMetrics & {
+            docHeight: number;
+          };
+        }
 
-        let pngBuffer: Buffer;
-        if (fullPage) {
-          const targetHeight = Math.min(maxHeight, Math.max(height, evalMetrics.docHeight));
-          pngBuffer = await page.screenshot({
-            type: 'png',
-            clip: { x: 0, y: 0, width, height: targetHeight },
-            fullPage: true,
-          });
-        } else {
-          pngBuffer = await page.screenshot({
-            type: 'png',
-            clip: { x: 0, y: 0, width, height },
-          });
+        let imageBytes: Uint8Array | undefined;
+        let mimeType: 'image/jpeg' | 'image/png' | undefined;
+        if (includeScreenshot) {
+          const screenshotOpts =
+            format === 'jpeg'
+              ? ({ type: 'jpeg', quality: jpegQuality } as const)
+              : ({ type: 'png' } as const);
+
+          let buf: Buffer;
+          if (fullPage) {
+            const docHeight =
+              evalMetrics?.docHeight ??
+              ((await page.evaluate(
+                'Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0)',
+              )) as number);
+            const targetHeight = Math.min(maxHeight, Math.max(height, docHeight));
+            buf = await page.screenshot({
+              ...screenshotOpts,
+              clip: { x: 0, y: 0, width, height: targetHeight },
+              fullPage: true,
+            });
+          } else {
+            buf = await page.screenshot({
+              ...screenshotOpts,
+              clip: { x: 0, y: 0, width, height },
+            });
+          }
+          imageBytes = new Uint8Array(buf);
+          mimeType = format === 'jpeg' ? 'image/jpeg' : 'image/png';
         }
 
         return {
           mode: 'chromium',
-          pngBytes: new Uint8Array(pngBuffer),
-          domMetrics: {
-            horizontalOverflowPx: evalMetrics.horizontalOverflowPx,
-            clippedSelectors: evalMetrics.clippedSelectors,
-            lowContrastSelectors: evalMetrics.lowContrastSelectors,
-            brokenImages: evalMetrics.brokenImages,
-            runtimeErrors,
-            ...(evalMetrics.contentFillRatio !== undefined
-              ? { contentFillRatio: evalMetrics.contentFillRatio }
-              : {}),
-            ...(evalMetrics.typographyScaleRatio !== undefined
-              ? { typographyScaleRatio: evalMetrics.typographyScaleRatio }
-              : {}),
-          },
+          ...(imageBytes ? { imageBytes, mimeType } : {}),
+          ...(imageBytes && mimeType === 'image/png' ? { pngBytes: imageBytes } : {}),
+          ...(evalMetrics
+            ? {
+                domMetrics: {
+                  horizontalOverflowPx: evalMetrics.horizontalOverflowPx,
+                  clippedSelectors: evalMetrics.clippedSelectors,
+                  lowContrastSelectors: evalMetrics.lowContrastSelectors,
+                  brokenImages: evalMetrics.brokenImages,
+                  runtimeErrors,
+                  ...(evalMetrics.contentFillRatio !== undefined
+                    ? { contentFillRatio: evalMetrics.contentFillRatio }
+                    : {}),
+                  ...(evalMetrics.typographyScaleRatio !== undefined
+                    ? { typographyScaleRatio: evalMetrics.typographyScaleRatio }
+                    : {}),
+                },
+              }
+            : {}),
         };
       };
 
@@ -719,14 +768,14 @@ export class LocalChromiumRenderer implements ScreenshotRenderer {
                 for (let pageNo = 1; pageNo <= total; pageNo += 1) {
                   const pdfPage = await doc.getPage(pageNo);
                   const baseVp = pdfPage.getViewport({ scale: 1 });
-                  const scale = Math.min(2.5, 1280 / Math.max(1, baseVp.width));
+                  const scale = Math.min(2.5, ${PDF_PREVIEW_MAX_WIDTH} / Math.max(1, baseVp.width));
                   const vp = pdfPage.getViewport({ scale });
-                  canvas.width = Math.round(vp.width);
+                  canvas.width = Math.min(${PDF_PREVIEW_MAX_WIDTH}, Math.round(vp.width));
                   canvas.height = Math.round(vp.height);
                   ctx.fillStyle = '#ffffff';
                   ctx.fillRect(0, 0, canvas.width, canvas.height);
                   await pdfPage.render({ canvasContext: ctx, viewport: vp }).promise;
-                  const dataUrl = canvas.toDataURL('image/png');
+                  const dataUrl = canvas.toDataURL('image/jpeg', ${PDF_PREVIEW_JPEG_QUALITY});
                   results.push(dataUrl.slice(dataUrl.indexOf(',') + 1));
                 }
                 if (typeof doc.destroy === 'function') {

@@ -3,7 +3,10 @@ import { createServer, type Server } from 'node:http';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
 import { extractPdfText, PdfError } from '../../src/server/pdf.js';
-import { captureArtboardScreenshot } from '../../src/server/quality-service.js';
+import {
+  captureArtboardScreenshot,
+  ingestBoardReference,
+} from '../../src/server/quality-service.js';
 import {
   LocalChromiumRenderer,
   type ScreenshotRenderer,
@@ -12,6 +15,36 @@ import { foldDomAuditMetrics } from '../../src/shared/artboard-audit.js';
 import { buildArtboardSrcdoc } from '../../src/shared/html-runtime.js';
 
 const execFileAsync = promisify(execFile);
+
+function readJpegDimensions(bytes: Uint8Array): { width: number; height: number } {
+  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) {
+    throw new Error('Not a valid JPEG buffer');
+  }
+  let offset = 2;
+  while (offset + 4 < bytes.length) {
+    if (bytes[offset] !== 0xff) {
+      offset += 1;
+      continue;
+    }
+    const marker = bytes[offset + 1]!;
+    if (marker === 0xff) {
+      offset += 1;
+      continue;
+    }
+    if (marker === 0xd8 || marker === 0xd9 || (marker >= 0xd0 && marker <= 0xd7)) {
+      offset += 2;
+      continue;
+    }
+    const segmentLength = (bytes[offset + 2]! << 8) | bytes[offset + 3]!;
+    if (marker >= 0xc0 && marker <= 0xc3) {
+      const height = (bytes[offset + 5]! << 8) | bytes[offset + 6]!;
+      const width = (bytes[offset + 7]! << 8) | bytes[offset + 8]!;
+      return { width, height };
+    }
+    offset += 2 + segmentLength;
+  }
+  throw new Error('JPEG SOF marker not found');
+}
 
 function buildMinimalPdf(pageTexts: string[]): Uint8Array {
   // Objects:
@@ -80,7 +113,7 @@ describe('Pure-JS PDF extraction & headless Chromium ScreenshotRenderer (AC-4, A
     servers.length = 0;
   });
 
-  it('extracts text and renders up to maxPages PNG previews from a multi-page PDF, and rejects corrupt/encrypted PDFs', async () => {
+  it('extracts text and renders up to maxPages <=800px JPEG previews from a multi-page PDF, and rejects corrupt/encrypted PDFs', async () => {
     const renderer = new LocalChromiumRenderer();
     renderers.push(renderer);
     expect(await renderer.isAvailable()).toBe(true);
@@ -96,14 +129,13 @@ describe('Pure-JS PDF extraction & headless Chromium ScreenshotRenderer (AC-4, A
     expect(extracted.text).toContain('Page One Open Canvas Brand Guide');
     expect(extracted.text).toContain('Page Two Typography Rules');
 
-    const pagePngs = await renderer.renderPdfPages(pdfBytes, 2);
-    expect(pagePngs).toHaveLength(2);
-    for (const png of pagePngs) {
-      expect(png[0]).toBe(0x89);
-      expect(png[1]).toBe(0x50);
-      expect(png[2]).toBe(0x4e);
-      expect(png[3]).toBe(0x47);
-      expect(png.byteLength).toBeGreaterThan(200);
+    const pageJpegs = await renderer.renderPdfPages(pdfBytes, 2);
+    expect(pageJpegs).toHaveLength(2);
+    for (const jpeg of pageJpegs) {
+      expect(Array.from(jpeg.slice(0, 3))).toEqual([0xff, 0xd8, 0xff]);
+      const dims = readJpegDimensions(jpeg);
+      expect(dims.width).toBeLessThanOrEqual(800);
+      expect(jpeg.byteLength).toBeGreaterThan(200);
     }
 
     await expect(extractPdfText(new TextEncoder().encode('not a pdf'))).rejects.toThrow(PdfError);
@@ -226,7 +258,7 @@ describe('Pure-JS PDF extraction & headless Chromium ScreenshotRenderer (AC-4, A
       '    pngMagic: cap.pngBytes ? Array.from(cap.pngBytes.slice(0, 4)) : null,',
       '    domMetrics: cap.domMetrics ?? null,',
       '    pdfPages: pages.length,',
-      '    pdfMagic: pages[0] ? Array.from(pages[0].slice(0, 4)) : null,',
+      '    pdfMagic: pages[0] ? Array.from(pages[0].slice(0, 3)) : null,',
       '  }));',
       '} finally {',
       '  await renderer.close();',
@@ -257,7 +289,7 @@ describe('Pure-JS PDF extraction & headless Chromium ScreenshotRenderer (AC-4, A
     expect(parsed.domMetrics?.horizontalOverflowPx).toBe(0);
     expect(parsed.domMetrics?.lowContrastSelectors).toEqual([]);
     expect(parsed.pdfPages).toBe(1);
-    expect(parsed.pdfMagic).toEqual([0x89, 0x50, 0x4e, 0x47]);
+    expect(parsed.pdfMagic).toEqual([0xff, 0xd8, 0xff]);
   }, 30_000);
 
   it('executes auto-vision create_artboard under node --import tsx without __name errors (AC-8)', async () => {
@@ -489,4 +521,202 @@ describe('Pure-JS PDF extraction & headless Chromium ScreenshotRenderer (AC-4, A
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('captures <=800px JPEG checkpoints with identical DOM metrics to full-res PNG (AC-6)', async () => {
+    const renderer = new LocalChromiumRenderer();
+    renderers.push(renderer);
+
+    const html = `<!DOCTYPE html><html><body style="margin:0;background:#ffffff;color:#111827;">
+      <main style="width:1400px;padding:32px;display:flex;flex-direction:column;gap:120px;">
+        <h1 style="margin:0;font-size:36px;">Checkpoint Audit</h1>
+        <p id="low-c" style="margin:0;color:#cccccc;background:#ffffff;font-size:14px;">Low contrast</p>
+        <p style="margin:0;font-size:14px;">Body copy line one</p>
+        <p style="margin:0;font-size:14px;">Body copy line two</p>
+      </main>
+    </body></html>`;
+
+    const jpegRes = await renderer.captureHtml({
+      html,
+      width: 1280,
+      height: 800,
+      fullPage: false,
+      format: 'jpeg',
+      quality: 78,
+      maxWidth: 800,
+      serverOrigin: 'http://127.0.0.1:1',
+    });
+
+    const pngRes = await renderer.captureHtml({
+      html,
+      width: 1280,
+      height: 800,
+      fullPage: false,
+      format: 'png',
+      serverOrigin: 'http://127.0.0.1:1',
+    });
+
+    expect(jpegRes.mode).toBe('chromium');
+    expect(jpegRes.mimeType).toBe('image/jpeg');
+    expect(jpegRes.pngBytes).toBeUndefined();
+    expect(jpegRes.imageBytes).toBeInstanceOf(Uint8Array);
+    expect(Array.from(jpegRes.imageBytes!.slice(0, 3))).toEqual([0xff, 0xd8, 0xff]);
+    expect(readJpegDimensions(jpegRes.imageBytes!)).toEqual({ width: 800, height: 500 });
+
+    expect(pngRes.mode).toBe('chromium');
+    expect(pngRes.mimeType).toBe('image/png');
+    expect(jpegRes.domMetrics).toEqual(pngRes.domMetrics);
+  }, 30_000);
+
+  it('handles all four (includeScreenshot, domAudit) combinations in captureArtboardScreenshot (AC-6)', async () => {
+    const { mkdtempSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { SqliteCanvasStore } = await import('../../src/server/store/sqlite-canvas-store.js');
+
+    const dir = mkdtempSync(join(tmpdir(), 'oc-qs-matrix-'));
+    const store = new SqliteCanvasStore(join(dir, 'canvas.db'));
+    const realRenderer = new LocalChromiumRenderer();
+    renderers.push(realRenderer);
+
+    let captureCalls = 0;
+    const spyRenderer: ScreenshotRenderer = {
+      isAvailable: () => realRenderer.isAvailable(),
+      captureHtml: async (input) => {
+        captureCalls += 1;
+        return realRenderer.captureHtml(input);
+      },
+      renderPdfPages: (pdfBytes, maxPages) => realRenderer.renderPdfPages(pdfBytes, maxPages),
+      close: () => realRenderer.close(),
+    };
+
+    try {
+      const board = await store.createBoard({ name: 'Matrix Board' });
+      const artboard = await store.createArtboard({
+        boardId: board.id,
+        title: 'Matrix Screen',
+        html: '<main style="background:#fff;color:#111;padding:32px"><h1 style="font-size:32px">Hello</h1><p style="font-size:14px">World</p></main>',
+        width: 1280,
+        height: 800,
+      });
+
+      // (true, true) default fullRes: false -> chromium + <=800px JPEG
+      const ttJpeg = await captureArtboardScreenshot(
+        store,
+        spyRenderer,
+        () => 'http://127.0.0.1:4321',
+        artboard.id,
+        { includeScreenshot: true, domAudit: true, fullPage: false, fullRes: false },
+      );
+      expect(ttJpeg.report.mode).toBe('chromium');
+      expect(ttJpeg.report.domMetrics).toBeDefined();
+      expect(ttJpeg.mimeType).toBe('image/jpeg');
+      expect(ttJpeg.imageBytes).toBeInstanceOf(Uint8Array);
+      expect(readJpegDimensions(ttJpeg.imageBytes!).width).toBeLessThanOrEqual(800);
+      expect(captureCalls).toBe(1);
+
+      // (true, true, fullRes: true) -> chromium + PNG
+      const ttPng = await captureArtboardScreenshot(
+        store,
+        spyRenderer,
+        () => 'http://127.0.0.1:4321',
+        artboard.id,
+        { includeScreenshot: true, domAudit: true, fullPage: false, fullRes: true },
+      );
+      expect(ttPng.report.mode).toBe('chromium');
+      expect(ttPng.mimeType).toBe('image/png');
+      expect(Array.from(ttPng.imageBytes!.slice(0, 4))).toEqual([0x89, 0x50, 0x4e, 0x47]);
+      expect(Array.from(ttPng.pngBytes!.slice(0, 4))).toEqual([0x89, 0x50, 0x4e, 0x47]);
+      expect(captureCalls).toBe(2);
+
+      // (false, true) -> chromium DOM audit without image bytes
+      const ft = await captureArtboardScreenshot(
+        store,
+        spyRenderer,
+        () => 'http://127.0.0.1:4321',
+        artboard.id,
+        { includeScreenshot: false, domAudit: true },
+      );
+      expect(ft.report.mode).toBe('chromium');
+      expect(ft.report.domMetrics).toBeDefined();
+      expect(ft.imageBytes).toBeUndefined();
+      expect(ft.pngBytes).toBeUndefined();
+      expect(captureCalls).toBe(3);
+
+      // (true, false) -> static audit + <=800px JPEG without DOM folding
+      const tf = await captureArtboardScreenshot(
+        store,
+        spyRenderer,
+        () => 'http://127.0.0.1:4321',
+        artboard.id,
+        { includeScreenshot: true, domAudit: false, fullPage: false },
+      );
+      expect(tf.report.mode).toBe('static');
+      expect(tf.report.domMetrics).toBeUndefined();
+      expect(tf.mimeType).toBe('image/jpeg');
+      expect(readJpegDimensions(tf.imageBytes!).width).toBeLessThanOrEqual(800);
+      expect(captureCalls).toBe(4);
+
+      // (false, false) -> static audit with 0 Chromium calls
+      const ff = await captureArtboardScreenshot(
+        store,
+        spyRenderer,
+        () => 'http://127.0.0.1:4321',
+        artboard.id,
+        { includeScreenshot: false, domAudit: false },
+      );
+      expect(ff.report.mode).toBe('static');
+      expect(ff.imageBytes).toBeUndefined();
+      expect(captureCalls).toBe(4);
+    } finally {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it('stores <=800px JPEG PDF page previews on ingest while remaining compatible with existing .png assets (AC-8)', async () => {
+    const { mkdtempSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { LocalDiskAssetStore } = await import('../../src/server/asset-store.js');
+    const { SqliteCanvasStore } = await import('../../src/server/store/sqlite-canvas-store.js');
+
+    const dir = mkdtempSync(join(tmpdir(), 'oc-pdf-jpeg-'));
+    const store = new SqliteCanvasStore(join(dir, 'canvas.db'));
+    const assetStore = new LocalDiskAssetStore(join(dir, 'assets'));
+    const renderer = new LocalChromiumRenderer();
+    renderers.push(renderer);
+
+    try {
+      const board = await store.createBoard({ name: 'PDF JPEG Board' });
+      const pdfBytes = buildMinimalPdf(['Page 1 Brand', 'Page 2 Tokens']);
+      const dataUrl = `data:application/pdf;base64,${Buffer.from(pdfBytes).toString('base64')}`;
+
+      const ref = await ingestBoardReference(store, assetStore, renderer, board.id, {
+        filename: 'brand-guide.pdf',
+        role: 'brand',
+        dataUrl,
+      });
+
+      expect(ref.status).toBe('ready');
+      expect(ref.previewAssetKeys).toHaveLength(2);
+      for (const key of ref.previewAssetKeys) {
+        expect(key.endsWith('.jpg')).toBe(true);
+        const stored = await assetStore.get(key);
+        expect(stored?.mimeType).toBe('image/jpeg');
+        expect(readJpegDimensions(stored!.bytes).width).toBeLessThanOrEqual(800);
+      }
+
+      // Compatibility check: pre-existing .png asset keys still read as image/png
+      const tinyPng = Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+        'base64',
+      );
+      const legacyPng = await assetStore.put(new Uint8Array(tinyPng), 'image/png', 'png');
+      const readLegacy = await assetStore.get(legacyPng.assetKey);
+      expect(readLegacy?.mimeType).toBe('image/png');
+    } finally {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
 });
