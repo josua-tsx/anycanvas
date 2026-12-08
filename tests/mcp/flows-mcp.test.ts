@@ -5,7 +5,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { type CanvasServerHandle, startCanvasServer } from '../../src/server/server.js';
-import type { Artboard, Board, Flow, HandoffPayload } from '../../src/shared/types.js';
+import type { Board, Flow, HandoffPayload } from '../../src/shared/types.js';
 
 function parseToolJson<T>(result: Awaited<ReturnType<Client['callTool']>>): T {
   const content = result.content as Array<{ type: string; text?: string }>;
@@ -39,46 +39,45 @@ afterEach(async () => {
   rmSync(tempDir, { recursive: true, force: true });
 });
 
-describe('MCP flow tools, set_prototype_start_artboard & feedback/handoff (AC-6, AC-8)', () => {
-  it('creates, lists, updates, deletes flows and surfaces them in get_board_feedback and export_handoff', async () => {
+describe('MCP manage_flows, update_board & feedback/handoff (AC-6, AC-8, AC-9)', () => {
+  it('creates, lists, updates, deletes flows via manage_flows and surfaces them in get_board_feedback and export_handoff', async () => {
     const { board } = parseToolJson<{ board: Board }>(
       await client.callTool({ name: 'create_board', arguments: { name: 'MCP Flows' } }),
     );
-    const { artboard: a1 } = parseToolJson<{ artboard: Artboard }>(
+    const { artboardSummary: a1 } = parseToolJson<{ artboardSummary: { id: string } }>(
       await client.callTool({
         name: 'create_artboard',
         arguments: {
           boardId: board.id,
           title: 'Home',
           html: '<button data-flow="next">Next</button>',
-          includeScreenshot: false,
         },
       }),
     );
-    const { artboard: a2 } = parseToolJson<{ artboard: Artboard }>(
+    const { artboardSummary: a2 } = parseToolJson<{ artboardSummary: { id: string } }>(
       await client.callTool({
         name: 'create_artboard',
         arguments: {
           boardId: board.id,
           title: 'Settings',
           html: '<div>Settings</div>',
-          includeScreenshot: false,
         },
       }),
     );
 
     const { board: pinned } = parseToolJson<{ board: Board }>(
       await client.callTool({
-        name: 'set_prototype_start_artboard',
-        arguments: { boardId: board.id, artboardId: a1.id },
+        name: 'update_board',
+        arguments: { boardId: board.id, prototypeStartArtboardId: a1.id },
       }),
     );
     expect(pinned.prototypeStartArtboardId).toBe(a1.id);
 
     const { flow: created } = parseToolJson<{ flow: Flow }>(
       await client.callTool({
-        name: 'create_flow',
+        name: 'manage_flows',
         arguments: {
+          action: 'create',
           boardId: board.id,
           fromArtboardId: a1.id,
           toArtboardId: a2.id,
@@ -92,8 +91,9 @@ describe('MCP flow tools, set_prototype_start_artboard & feedback/handoff (AC-6,
 
     // Self-loop returns MCP error
     const badRes = await client.callTool({
-      name: 'create_flow',
+      name: 'manage_flows',
       arguments: {
+        action: 'create',
         boardId: board.id,
         fromArtboardId: a1.id,
         toArtboardId: a1.id,
@@ -101,26 +101,54 @@ describe('MCP flow tools, set_prototype_start_artboard & feedback/handoff (AC-6,
     });
     expect(badRes.isError).toBe(true);
 
+    // Missing required flowId on update returns VALIDATION_ERROR
+    const missingFlowId = await client.callTool({
+      name: 'manage_flows',
+      arguments: { action: 'update', label: 'No ID' },
+    });
+    expect(missingFlowId.isError).toBe(true);
+    expect(parseToolJson<{ code: string }>(missingFlowId).code).toBe('VALIDATION_ERROR');
+
     const { flows: listed } = parseToolJson<{ flows: Flow[] }>(
-      await client.callTool({ name: 'list_flows', arguments: { boardId: board.id } }),
+      await client.callTool({
+        name: 'manage_flows',
+        arguments: { action: 'list', boardId: board.id },
+      }),
     );
     expect(listed.map((f) => f.id)).toEqual([created.id]);
 
     const { flow: updated } = parseToolJson<{ flow: Flow }>(
       await client.callTool({
-        name: 'update_flow',
-        arguments: { flowId: created.id, transition: 'instant', label: 'Settings' },
+        name: 'manage_flows',
+        arguments: {
+          action: 'update',
+          flowId: created.id,
+          transition: 'instant',
+          label: 'Settings',
+        },
       }),
     );
     expect(updated.transition).toBe('instant');
     expect(updated.label).toBe('Settings');
 
-    const feedback = parseToolJson<{
+    const feedbackDefault = parseToolJson<{
+      prototypeStartArtboardId: string | null;
+      flows?: Flow[];
+    }>(await client.callTool({ name: 'get_board_feedback', arguments: { boardId: board.id } }));
+    expect(feedbackDefault.prototypeStartArtboardId).toBe(a1.id);
+    expect(feedbackDefault.flows).toBeUndefined();
+
+    const feedbackWithFlows = parseToolJson<{
       prototypeStartArtboardId: string | null;
       flows: Flow[];
-    }>(await client.callTool({ name: 'get_board_feedback', arguments: { boardId: board.id } }));
-    expect(feedback.prototypeStartArtboardId).toBe(a1.id);
-    expect(feedback.flows.map((f) => f.id)).toEqual([created.id]);
+    }>(
+      await client.callTool({
+        name: 'get_board_feedback',
+        arguments: { boardId: board.id, includeFlows: true },
+      }),
+    );
+    expect(feedbackWithFlows.prototypeStartArtboardId).toBe(a1.id);
+    expect(feedbackWithFlows.flows.map((f) => f.id)).toEqual([created.id]);
 
     const handoff = parseToolJson<HandoffPayload>(
       await client.callTool({ name: 'export_handoff', arguments: { boardId: board.id } }),
@@ -129,7 +157,10 @@ describe('MCP flow tools, set_prototype_start_artboard & feedback/handoff (AC-6,
     expect(handoff.flows.map((f) => f.id)).toEqual([created.id]);
 
     const delRes = parseToolJson<{ deleted: boolean }>(
-      await client.callTool({ name: 'delete_flow', arguments: { flowId: created.id } }),
+      await client.callTool({
+        name: 'manage_flows',
+        arguments: { action: 'delete', flowId: created.id },
+      }),
     );
     expect(delRes.deleted).toBe(true);
   });

@@ -5,6 +5,8 @@ import { auditArtboardStatic } from '../../shared/artboard-audit.js';
 import { TokenImportError } from '../../shared/token-importer.js';
 import {
   type Artboard,
+  type ArtboardAuditReport,
+  type Board,
   type BoardReference,
   DEFAULT_HOST,
   DEFAULT_PORT,
@@ -16,7 +18,7 @@ import { AssetError } from '../assets.js';
 import { CodebaseScanError } from '../codebase-scanner.js';
 import { DesignMdFileError } from '../design-md-file.js';
 import { PdfError } from '../pdf.js';
-import { buildArtboardCritique, captureArtboardScreenshot } from '../quality-service.js';
+import { captureArtboardScreenshot } from '../quality-service.js';
 import { LocalChromiumRenderer, type ScreenshotRenderer } from '../screenshot-renderer.js';
 import type { CanvasStore } from '../store/canvas-store.js';
 
@@ -39,66 +41,17 @@ export interface ResolvedCanvasMcpDeps {
 }
 
 export const AUTO_SCREENSHOT_TIMEOUT_MS = 10_000;
+export const INSPECT_SCREENSHOT_TIMEOUT_MS = 15_000;
 
 export const viewportPresetSchema = z.enum(['desktop', 'tablet', 'mobile']);
 
-export const sourceSchema = z
+export const sourceSchema = z.record(z.string(), z.string()).optional();
+
+export const tweakControlInputSchema = z
   .object({
-    agent: z.string().optional(),
-    model: z.string().optional(),
+    kind: z.enum(['slider', 'color', 'select', 'toggle']),
   })
-  .optional();
-
-export const tweakControlTargetSchema = z.discriminatedUnion('type', [
-  z.object({
-    type: z.literal('css-var'),
-    name: z.string(),
-  }),
-  z.object({
-    type: z.literal('data-attr'),
-    name: z.string(),
-  }),
-]);
-
-const tweakControlBaseFields = {
-  id: z.string(),
-  label: z.string(),
-  group: z.string().optional(),
-  target: tweakControlTargetSchema,
-  value: z.string(),
-  defaultValue: z.string(),
-};
-
-export const tweakControlSchema = z.discriminatedUnion('kind', [
-  z.object({
-    ...tweakControlBaseFields,
-    kind: z.literal('slider'),
-    min: z.number(),
-    max: z.number(),
-    step: z.number(),
-    unit: z.string().optional(),
-  }),
-  z.object({
-    ...tweakControlBaseFields,
-    kind: z.literal('color'),
-  }),
-  z.object({
-    ...tweakControlBaseFields,
-    kind: z.literal('select'),
-    options: z.array(
-      z.object({
-        label: z.string(),
-        value: z.string(),
-      }),
-    ),
-  }),
-  z.object({
-    ...tweakControlBaseFields,
-    kind: z.literal('toggle'),
-    onValue: z.string(),
-    offValue: z.string(),
-  }),
-]);
+  .passthrough();
 
 function isCanvasMcpDeps(input: CanvasStore | CanvasMcpDeps): input is CanvasMcpDeps {
   return 'store' in input;
@@ -148,23 +101,99 @@ export function errorResult(err: unknown) {
   };
 }
 
+export function projectBoardSummary(board: Board) {
+  const designMdBytes = Buffer.byteLength(board.designMd, 'utf8');
+  const tokensCssBytes = Buffer.byteLength(board.tokensCss, 'utf8');
+  return {
+    id: board.id,
+    name: board.name,
+    decidedArtboardId: board.decidedArtboardId,
+    prototypeStartArtboardId: board.prototypeStartArtboardId,
+    hasDesignMd: board.designMd.trim().length > 0,
+    designMdBytes,
+    hasTokensCss: board.tokensCss.trim().length > 0,
+    tokensCssBytes,
+    createdAt: board.createdAt,
+    updatedAt: board.updatedAt,
+  };
+}
+
+export function projectArtboardSummary(artboard: Artboard) {
+  return {
+    id: artboard.id,
+    boardId: artboard.boardId,
+    title: artboard.title,
+    width: artboard.width,
+    height: artboard.height,
+    viewportPreset: artboard.viewportPreset,
+    x: artboard.x,
+    y: artboard.y,
+    hasTokensCss: typeof artboard.tokensCss === 'string' && artboard.tokensCss.trim().length > 0,
+    tweakControlCount: artboard.tweakControls.length,
+    htmlBytes: Buffer.byteLength(artboard.html, 'utf8'),
+    currentVersionId: artboard.currentVersionId,
+    updatedAt: artboard.updatedAt,
+  };
+}
+
+export function projectReferenceSummary(ref: BoardReference) {
+  return {
+    id: ref.id,
+    boardId: ref.boardId,
+    filename: ref.filename,
+    role: ref.role,
+    kind: ref.kind,
+    mimeType: ref.mimeType,
+    bytes: ref.bytes,
+    status: ref.status,
+    statusNote: ref.statusNote,
+    hasExtractedText: typeof ref.extractedText === 'string' && ref.extractedText.length > 0,
+    extractedTextChars: ref.extractedText?.length ?? 0,
+    previewPageCount: ref.previewAssetKeys.length,
+    createdAt: ref.createdAt,
+  };
+}
+
+function computeActionableNextAction(
+  board: Board | null,
+  audit: ArtboardAuditReport,
+  isScreenshotFrame: boolean,
+): string | undefined {
+  if (isScreenshotFrame) {
+    return undefined;
+  }
+  const errorCount = audit.issues.filter((i) => i.severity === 'error').length;
+  if (errorCount > 0) {
+    return `Fix ${errorCount} blocking audit error(s) via update_artboard.`;
+  }
+  const warnCount = audit.issues.filter((i) => i.severity === 'warn').length;
+  if (warnCount > 0) {
+    return `Resolve ${warnCount} audit warning(s) via update_artboard or inspect_artboard.`;
+  }
+  const missingDesignSystem =
+    !board || (board.designMd.trim().length === 0 && board.tokensCss.trim().length === 0);
+  if (missingDesignSystem) {
+    return 'Lock board design system via design_system (update, import_tokens, scan_codebase, or apply_preset).';
+  }
+  return undefined;
+}
+
 export async function buildArtboardWriteResponse(
   deps: ResolvedCanvasMcpDeps,
   params: {
     artboard: Artboard;
     shouldCapture: boolean;
+    fullRes?: boolean;
     isScreenshotFrame: boolean;
   },
 ) {
   const { store, screenshotRenderer, getBaseUrl } = deps;
-  const { artboard, shouldCapture, isScreenshotFrame } = params;
-  const [board, references] = await Promise.all([
-    store.getBoard(artboard.boardId),
-    store.listBoardReferences(artboard.boardId),
-  ]);
+  const { artboard, shouldCapture, fullRes = false, isScreenshotFrame } = params;
+  const board = await store.getBoard(artboard.boardId);
 
   let audit = auditArtboardStatic(artboard, board?.tokensCss ?? '');
-  let pngBytes: Uint8Array | undefined;
+  let imageBytes: Uint8Array | undefined;
+  let mimeType: 'image/jpeg' | 'image/png' | undefined;
 
   if (shouldCapture) {
     const captured = await captureArtboardScreenshot(
@@ -172,33 +201,39 @@ export async function buildArtboardWriteResponse(
       screenshotRenderer,
       getBaseUrl,
       artboard.id,
-      false,
-      AUTO_SCREENSHOT_TIMEOUT_MS,
+      {
+        includeScreenshot: true,
+        domAudit: true,
+        fullPage: false,
+        fullRes,
+        timeoutMs: AUTO_SCREENSHOT_TIMEOUT_MS,
+      },
     );
     audit = captured.report;
-    pngBytes = captured.pngBytes;
+    imageBytes = captured.imageBytes;
+    mimeType = captured.mimeType;
   }
 
-  const critique = buildArtboardCritique({
-    board,
-    references,
+  const nextAction = computeActionableNextAction(board, audit, isScreenshotFrame);
+  const payload = {
+    artboardSummary: projectArtboardSummary(artboard),
     audit,
-    isScreenshotFrame,
-  });
+    ...(nextAction ? { nextAction } : {}),
+  };
 
   const content: Array<
     { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }
   > = [
     {
       type: 'text',
-      text: JSON.stringify({ artboard, audit, critique }),
+      text: JSON.stringify(payload),
     },
   ];
-  if (pngBytes) {
+  if (imageBytes && mimeType) {
     content.push({
       type: 'image',
-      data: Buffer.from(pngBytes).toString('base64'),
-      mimeType: 'image/png',
+      data: Buffer.from(imageBytes).toString('base64'),
+      mimeType,
     });
   }
   return { content };

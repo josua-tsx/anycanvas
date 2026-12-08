@@ -307,12 +307,12 @@ describe('Pure-JS PDF extraction & headless Chromium ScreenshotRenderer (AC-4, A
       "  await client.connect(new StreamableHTTPClientTransport(new URL(srv.url + '/mcp')));",
       "  const bRes = await client.callTool({ name: 'create_board', arguments: { name: 'TSX Board' } });",
       '  const boardId = JSON.parse(bRes.content[0].text).board.id;',
-      "  const aRes = await client.callTool({ name: 'create_artboard', arguments: { boardId, title: 'TSX Screen', html: '<main style=\"background:#fff;color:#111;padding:24px\"><h1>Hello TSX</h1></main>' } });",
+      "  const aRes = await client.callTool({ name: 'create_artboard', arguments: { boardId, title: 'TSX Screen', html: '<main style=\"background:#fff;color:#111;padding:24px\"><h1>Hello TSX</h1></main>', includeScreenshot: true } });",
       '  const jsonBlock = aRes.content.find((b) => b.type === "text");',
       '  const imgBlock = aRes.content.find((b) => b.type === "image");',
       '  const payload = JSON.parse(jsonBlock.text);',
-      '  const pngBytes = imgBlock ? Array.from(Buffer.from(imgBlock.data, "base64").subarray(0, 4)) : null;',
-      '  console.log(JSON.stringify({ mode: payload.audit.mode, fallbackReason: payload.audit.fallbackReason ?? null, pngBytes }));',
+      '  const jpegBytes = imgBlock ? Array.from(Buffer.from(imgBlock.data, "base64").subarray(0, 3)) : null;',
+      '  console.log(JSON.stringify({ mode: payload.audit.mode, fallbackReason: payload.audit.fallbackReason ?? null, jpegBytes }));',
       '} finally {',
       '  await client.close();',
       '  await srv.close();',
@@ -329,11 +329,11 @@ describe('Pure-JS PDF extraction & headless Chromium ScreenshotRenderer (AC-4, A
     const parsed = JSON.parse(stdout.trim()) as {
       mode: string;
       fallbackReason: string | null;
-      pngBytes: number[] | null;
+      jpegBytes: number[] | null;
     };
     expect(parsed.mode).toBe('chromium');
     expect(parsed.fallbackReason).toBeNull();
-    expect(parsed.pngBytes).toEqual([0x89, 0x50, 0x4e, 0x47]);
+    expect(parsed.jpegBytes).toEqual([0xff, 0xd8, 0xff]);
   }, 30_000);
 
   it('audits CSS linear-gradient contrast accurately across stops without false 1.01:1 errors (AC-5)', async () => {

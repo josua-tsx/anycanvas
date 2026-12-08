@@ -1,15 +1,18 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { auditArtboardStatic } from '../../shared/artboard-audit.js';
-import { StoreError } from '../../shared/types.js';
+import { applyArtboardHtmlEdits, sliceArtboardHtml } from '../../shared/artboard-html-patch.js';
+import { StoreError, type TweakControl } from '../../shared/types.js';
 import { captureArtboardScreenshot } from '../quality-service.js';
 import {
   buildArtboardWriteResponse,
   errorResult,
+  INSPECT_SCREENSHOT_TIMEOUT_MS,
   okResult,
+  projectArtboardSummary,
   type ResolvedCanvasMcpDeps,
   sourceSchema,
-  tweakControlSchema,
+  tweakControlInputSchema,
   viewportPresetSchema,
 } from './helpers.js';
 
@@ -19,9 +22,9 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
   server.registerTool(
     'list_artboards',
     {
-      description: 'List artboard metadata (without full HTML) for a board.',
+      description: 'List artboards.',
       inputSchema: {
-        boardId: z.string().min(1),
+        boardId: z.string(),
       },
     },
     async ({ boardId }) => {
@@ -31,8 +34,7 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
           throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
         }
         const artboards = await store.listArtboards(boardId);
-        const metadata = artboards.map(({ html: _html, ...rest }) => rest);
-        return okResult({ artboards: metadata });
+        return okResult({ artboards: artboards.map(projectArtboardSummary) });
       } catch (err) {
         return errorResult(err);
       }
@@ -42,25 +44,42 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
   server.registerTool(
     'get_artboard',
     {
-      description:
-        'Fetch full HTML, parent Board.tokensCss, per-artboard Artboard.tokensCss, tweakControls, and version metadata for one artboard.',
+      description: 'Get artboard or HTML slice.',
       inputSchema: {
-        artboardId: z.string().min(1),
+        artboardId: z.string(),
+        includeHtml: z.boolean().optional(),
+        includeBoardTokens: z.boolean().optional(),
+        search: z.string().optional(),
+        startLine: z.number().optional(),
+        endLine: z.number().optional(),
       },
     },
-    async ({ artboardId }) => {
+    async ({ artboardId, includeHtml, includeBoardTokens, search, startLine, endLine }) => {
       try {
         const artboard = await store.getArtboard(artboardId);
         if (!artboard) {
           throw new StoreError('NOT_FOUND', `Artboard not found: ${artboardId}`);
         }
-        const board = await store.getBoard(artboard.boardId);
+
+        const hasSlice = search !== undefined || startLine !== undefined || endLine !== undefined;
+        const slice = hasSlice
+          ? sliceArtboardHtml(artboard.html, { search, startLine, endLine })
+          : undefined;
+        const shouldIncludeHtml = includeHtml ?? !hasSlice;
+
+        const board = includeBoardTokens ? await store.getBoard(artboard.boardId) : null;
         const versions = (await store.listArtboardVersions(artboardId)).map(
           ({ html: _html, ...meta }) => meta,
         );
+
+        const artboardPayload = shouldIncludeHtml
+          ? artboard
+          : (({ html: _html, ...meta }) => meta)(artboard);
+
         return okResult({
-          artboard,
-          boardTokensCss: board?.tokensCss ?? '',
+          artboard: artboardPayload,
+          ...(includeBoardTokens ? { boardTokensCss: board?.tokensCss ?? '' } : {}),
+          ...(slice ?? {}),
           versions,
         });
       } catch (err) {
@@ -72,15 +91,14 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
   server.registerTool(
     'create_artboard',
     {
-      description:
-        'Create a new artboard on a board and return its audit, critique, and viewport screenshot PNG by default (set includeScreenshot: false to skip render).',
+      description: 'Create artboard.',
       inputSchema: {
-        boardId: z.string().min(1),
-        title: z.string().min(1),
+        boardId: z.string(),
+        title: z.string(),
         html: z.string(),
         idempotencyKey: z.string().nullable().optional(),
         tokensCss: z.string().nullable().optional(),
-        tweakControls: z.array(tweakControlSchema).optional(),
+        tweakControls: z.array(tweakControlInputSchema).optional(),
         x: z.number().optional(),
         y: z.number().optional(),
         width: z.number().optional(),
@@ -89,17 +107,23 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
         source: sourceSchema,
         note: z.string().nullable().optional(),
         includeScreenshot: z.boolean().optional(),
+        fullRes: z.boolean().optional(),
       },
     },
-    async ({ includeScreenshot, ...args }) => {
+    async ({ includeScreenshot, fullRes, tweakControls, ...args }) => {
       try {
-        const artboard = await store.createArtboard(args);
+        const artboard = await store.createArtboard({
+          ...args,
+          ...(tweakControls !== undefined
+            ? { tweakControls: tweakControls as unknown as TweakControl[] }
+            : {}),
+        });
         const isScreenshotFrame = artboard.source?.agent === 'screenshot';
-        const shouldCapture =
-          includeScreenshot !== false && (includeScreenshot === true || !isScreenshotFrame);
+        const shouldCapture = includeScreenshot === true;
         return await buildArtboardWriteResponse(deps, {
           artboard,
           shouldCapture,
+          fullRes,
           isScreenshotFrame,
         });
       } catch (err) {
@@ -111,37 +135,62 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
   server.registerTool(
     'update_artboard',
     {
-      description:
-        'Update an artboard (creating a new immutable ArtboardVersion when HTML changes) and return audit, critique, and viewport screenshot PNG when HTML, tokensCss, or tweakControls changes.',
+      description: 'Update or patch artboard.',
       inputSchema: {
-        artboardId: z.string().min(1),
-        title: z.string().min(1).optional(),
+        artboardId: z.string(),
+        title: z.string().optional(),
         html: z.string().optional(),
+        edits: z
+          .array(
+            z.object({
+              oldText: z.string(),
+              newText: z.string(),
+              replaceAll: z.boolean().optional(),
+            }),
+          )
+          .optional(),
         tokensCss: z.string().nullable().optional(),
-        tweakControls: z.array(tweakControlSchema).nullable().optional(),
+        tweakControls: z.array(tweakControlInputSchema).nullable().optional(),
         viewportPreset: viewportPresetSchema.optional(),
         width: z.number().optional(),
         height: z.number().optional(),
         source: sourceSchema,
         note: z.string().nullable().optional(),
         includeScreenshot: z.boolean().optional(),
+        fullRes: z.boolean().optional(),
       },
     },
-    async ({ artboardId, includeScreenshot, ...input }) => {
+    async ({ artboardId, includeScreenshot, fullRes, edits, html, tweakControls, ...rest }) => {
       try {
+        if (html !== undefined && edits !== undefined) {
+          throw new StoreError('VALIDATION_ERROR', 'Provide either html or edits, not both.');
+        }
+
+        let nextHtml = html;
+        if (edits !== undefined) {
+          const existing = await store.getArtboard(artboardId);
+          if (!existing) {
+            throw new StoreError('NOT_FOUND', `Artboard not found: ${artboardId}`);
+          }
+          nextHtml = applyArtboardHtmlEdits(existing.html, edits).html;
+        }
+
         const visualInputChanged =
-          input.html !== undefined ||
-          input.tokensCss !== undefined ||
-          input.tweakControls !== undefined;
-        const artboard = await store.updateArtboard(artboardId, input);
+          nextHtml !== undefined || rest.tokensCss !== undefined || tweakControls !== undefined;
+
+        const artboard = await store.updateArtboard(artboardId, {
+          ...rest,
+          ...(nextHtml !== undefined ? { html: nextHtml } : {}),
+          ...(tweakControls !== undefined
+            ? { tweakControls: tweakControls as unknown as TweakControl[] | null }
+            : {}),
+        });
         const isScreenshotFrame = artboard.source?.agent === 'screenshot';
-        const shouldCapture =
-          visualInputChanged &&
-          includeScreenshot !== false &&
-          (includeScreenshot === true || !isScreenshotFrame);
+        const shouldCapture = visualInputChanged && includeScreenshot === true;
         return await buildArtboardWriteResponse(deps, {
           artboard,
           shouldCapture,
+          fullRes,
           isScreenshotFrame,
         });
       } catch (err) {
@@ -153,9 +202,9 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
   server.registerTool(
     'delete_artboard',
     {
-      description: 'Delete an artboard and its versions and comments.',
+      description: 'Delete artboard.',
       inputSchema: {
-        artboardId: z.string().min(1),
+        artboardId: z.string(),
       },
     },
     async ({ artboardId }) => {
@@ -169,60 +218,58 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
   );
 
   server.registerTool(
-    'audit_artboard',
+    'inspect_artboard',
     {
-      description: 'Run the deterministic static anti-slop HTML/CSS audit on an artboard.',
+      description: 'Audit and/or capture artboard.',
       inputSchema: {
-        artboardId: z.string().min(1),
-      },
-    },
-    async ({ artboardId }) => {
-      try {
-        const artboard = await store.getArtboard(artboardId);
-        if (!artboard) {
-          throw new StoreError('NOT_FOUND', `Artboard not found: ${artboardId}`);
-        }
-        const board = await store.getBoard(artboard.boardId);
-        const audit = auditArtboardStatic(artboard, board?.tokensCss ?? '');
-        return okResult({ artboardId: artboard.id, audit });
-      } catch (err) {
-        return errorResult(err);
-      }
-    },
-  );
-
-  server.registerTool(
-    'screenshot_artboard',
-    {
-      description:
-        'Render an artboard in headless Chromium and return a PNG screenshot plus computed DOM/WCAG audit metrics (degrading to static_fallback if Chromium is unavailable).',
-      inputSchema: {
-        artboardId: z.string().min(1),
+        artboardId: z.string(),
+        includeScreenshot: z.boolean().optional(),
+        domAudit: z.boolean().optional(),
         fullPage: z.boolean().optional(),
+        fullRes: z.boolean().optional(),
       },
     },
-    async ({ artboardId, fullPage }) => {
+    async ({ artboardId, includeScreenshot, domAudit, fullPage, fullRes }) => {
       try {
-        const { report, pngBytes } = await captureArtboardScreenshot(
+        const wantScreenshot = includeScreenshot ?? true;
+        const wantDomAudit = domAudit ?? true;
+
+        if (!wantScreenshot && !wantDomAudit) {
+          const artboard = await store.getArtboard(artboardId);
+          if (!artboard) {
+            throw new StoreError('NOT_FOUND', `Artboard not found: ${artboardId}`);
+          }
+          const board = await store.getBoard(artboard.boardId);
+          const audit = auditArtboardStatic(artboard, board?.tokensCss ?? '');
+          return okResult({ artboardId, audit });
+        }
+
+        const captured = await captureArtboardScreenshot(
           store,
           screenshotRenderer,
           getBaseUrl,
           artboardId,
-          fullPage ?? true,
+          {
+            includeScreenshot: wantScreenshot,
+            domAudit: wantDomAudit,
+            fullPage: fullPage ?? false,
+            fullRes: fullRes ?? false,
+            timeoutMs: INSPECT_SCREENSHOT_TIMEOUT_MS,
+          },
         );
         const content: Array<
           { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }
         > = [
           {
             type: 'text',
-            text: JSON.stringify({ artboardId, audit: report }),
+            text: JSON.stringify({ artboardId, audit: captured.report }),
           },
         ];
-        if (pngBytes) {
+        if (captured.imageBytes && captured.mimeType) {
           content.push({
             type: 'image',
-            data: Buffer.from(pngBytes).toString('base64'),
-            mimeType: 'image/png',
+            data: Buffer.from(captured.imageBytes).toString('base64'),
+            mimeType: captured.mimeType,
           });
         }
         return { content };

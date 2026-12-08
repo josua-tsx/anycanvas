@@ -8,7 +8,19 @@ import {
   scanCodebaseIntoBoard,
   setDecidedArtboard,
 } from '../quality-service.js';
-import { errorResult, okResult, type ResolvedCanvasMcpDeps } from './helpers.js';
+import {
+  errorResult,
+  okResult,
+  projectBoardSummary,
+  type ResolvedCanvasMcpDeps,
+} from './helpers.js';
+
+function requireNonEmptyParam(value: string | undefined, name: string): string {
+  if (typeof value !== 'string' || value.trim().length === 0) {
+    throw new StoreError('VALIDATION_ERROR', `${name} is required`);
+  }
+  return value.trim();
+}
 
 export function registerBoardTools(server: McpServer, deps: ResolvedCanvasMcpDeps): void {
   const { store } = deps;
@@ -16,13 +28,13 @@ export function registerBoardTools(server: McpServer, deps: ResolvedCanvasMcpDep
   server.registerTool(
     'list_boards',
     {
-      description: 'List all boards in the local Open Canvas workspace.',
+      description: 'List boards.',
       inputSchema: {},
     },
     async () => {
       try {
         const boards = await store.listBoards();
-        return okResult({ boards });
+        return okResult({ boards: boards.map(projectBoardSummary) });
       } catch (err) {
         return errorResult(err);
       }
@@ -32,10 +44,9 @@ export function registerBoardTools(server: McpServer, deps: ResolvedCanvasMcpDep
   server.registerTool(
     'create_board',
     {
-      description:
-        'Create a new board with optional DESIGN.md text, shared CSS tokens, and linked path.',
+      description: 'Create board.',
       inputSchema: {
-        name: z.string().min(1),
+        name: z.string(),
         designMd: z.string().optional(),
         tokensCss: z.string().optional(),
         linkedDesignMdPath: z.string().nullable().optional(),
@@ -44,7 +55,7 @@ export function registerBoardTools(server: McpServer, deps: ResolvedCanvasMcpDep
     async (args) => {
       try {
         const board = await store.createBoard(args);
-        return okResult({ board });
+        return okResult({ board: projectBoardSummary(board) });
       } catch (err) {
         return errorResult(err);
       }
@@ -52,159 +63,78 @@ export function registerBoardTools(server: McpServer, deps: ResolvedCanvasMcpDep
   );
 
   server.registerTool(
-    'get_design_system',
+    'update_board',
     {
-      description: 'Read a board’s DESIGN.md text and shared :root CSS tokens.',
+      description: 'Update board metadata/anchors.',
       inputSchema: {
-        boardId: z.string().min(1),
-      },
-    },
-    async ({ boardId }) => {
-      try {
-        const board = await store.getBoard(boardId);
-        if (!board) {
-          throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
-        }
-        const decidedArtboard = board.decidedArtboardId
-          ? await store.getArtboard(board.decidedArtboardId)
-          : null;
-        return okResult({
-          boardId: board.id,
-          designMd: board.designMd,
-          tokensCss: board.tokensCss,
-          linkedDesignMdPath: board.linkedDesignMdPath,
-          decidedArtboardId: board.decidedArtboardId,
-          decidedArtboardTitle: decidedArtboard?.title ?? null,
-        });
-      } catch (err) {
-        return errorResult(err);
-      }
-    },
-  );
-
-  server.registerTool(
-    'update_design_system',
-    {
-      description: 'Update a board’s DESIGN.md text and/or shared :root CSS tokens.',
-      inputSchema: {
-        boardId: z.string().min(1),
-        designMd: z.string().optional(),
-        tokensCss: z.string().optional(),
-      },
-    },
-    async ({ boardId, designMd, tokensCss }) => {
-      try {
-        const board = await store.updateBoard(boardId, { designMd, tokensCss });
-        return okResult({ board });
-      } catch (err) {
-        return errorResult(err);
-      }
-    },
-  );
-
-  server.registerTool(
-    'list_design_presets',
-    {
-      description:
-        'List all 4 palette-free Output-Type structural blueprints (web-app, mobile-app, landing-page, slide-deck).',
-      inputSchema: {},
-    },
-    async () => {
-      return okResult({ presets: DESIGN_PRESETS });
-    },
-  );
-
-  server.registerTool(
-    'apply_design_preset',
-    {
-      description:
-        'Apply a palette-free Output-Type blueprint DESIGN.md and structural :root tokens to a board (supporting merge vs replace).',
-      inputSchema: {
-        boardId: z.string().min(1),
-        presetId: z.string().min(1),
-        mode: z.enum(['merge', 'replace']).optional(),
-      },
-    },
-    async ({ boardId, presetId, mode }) => {
-      try {
-        const board = await applyPresetToBoard(store, boardId, presetId, mode ?? 'replace');
-        return okResult({ board });
-      } catch (err) {
-        return errorResult(err);
-      }
-    },
-  );
-
-  server.registerTool(
-    'scan_codebase_design_system',
-    {
-      description:
-        'Read-only static scan of a local codebase folder for DESIGN.md, CSS :root/@theme tokens, *tokens.json, and UI stack deps.',
-      inputSchema: {
-        boardId: z.string().min(1),
-        rootPath: z.string().min(1),
-        dryRun: z.boolean().optional(),
-        mode: z.enum(['merge', 'replace']).optional(),
-      },
-    },
-    async ({ boardId, rootPath, dryRun, mode }) => {
-      try {
-        const result = await scanCodebaseIntoBoard(store, boardId, {
-          rootPath,
-          dryRun: dryRun ?? false,
-          mode,
-        });
-        return okResult(result);
-      } catch (err) {
-        return errorResult(err);
-      }
-    },
-  );
-
-  server.registerTool(
-    'set_decided_artboard',
-    {
-      description:
-        'Promote a same-board artboard as the canonical decided direction (or pass null to clear), optionally promoting its :root tokens.',
-      inputSchema: {
-        boardId: z.string().min(1),
-        artboardId: z.string().min(1).nullable(),
+        boardId: z.string(),
+        name: z.string().optional(),
+        decidedArtboardId: z.string().nullable().optional(),
+        prototypeStartArtboardId: z.string().nullable().optional(),
         promoteSystem: z.boolean().optional(),
         mode: z.enum(['merge', 'replace']).optional(),
         dryRun: z.boolean().optional(),
       },
     },
-    async ({ boardId, artboardId, promoteSystem, mode, dryRun }) => {
+    async ({
+      boardId,
+      name,
+      decidedArtboardId,
+      prototypeStartArtboardId,
+      promoteSystem,
+      mode,
+      dryRun,
+    }) => {
       try {
-        const result = await setDecidedArtboard(store, boardId, {
-          artboardId,
-          promoteSystem: promoteSystem ?? false,
-          mode,
-          dryRun: dryRun ?? false,
-        });
-        return okResult(result);
-      } catch (err) {
-        return errorResult(err);
-      }
-    },
-  );
+        const hasDecidedUpdate = decidedArtboardId !== undefined;
+        const hasPromotionFlags =
+          promoteSystem !== undefined || mode !== undefined || dryRun !== undefined;
 
-  server.registerTool(
-    'set_prototype_start_artboard',
-    {
-      description:
-        'Pin a same-board artboard as the Prototype Mode Start Screen (or pass null to clear).',
-      inputSchema: {
-        boardId: z.string().min(1),
-        artboardId: z.string().min(1).nullable(),
-      },
-    },
-    async ({ boardId, artboardId }) => {
-      try {
+        if (!hasDecidedUpdate && name === undefined && prototypeStartArtboardId === undefined) {
+          throw new StoreError(
+            'VALIDATION_ERROR',
+            'Provide at least one field to update (name, decidedArtboardId, or prototypeStartArtboardId).',
+          );
+        }
+        if (hasPromotionFlags && !hasDecidedUpdate) {
+          throw new StoreError(
+            'VALIDATION_ERROR',
+            'promoteSystem, mode, and dryRun require decidedArtboardId.',
+          );
+        }
+        if (dryRun === true && (name !== undefined || prototypeStartArtboardId !== undefined)) {
+          throw new StoreError(
+            'VALIDATION_ERROR',
+            'dryRun: true cannot be combined with name or prototypeStartArtboardId.',
+          );
+        }
+
+        if (hasDecidedUpdate) {
+          const extraBoardUpdate =
+            name !== undefined || prototypeStartArtboardId !== undefined
+              ? {
+                  ...(name !== undefined ? { name } : {}),
+                  ...(prototypeStartArtboardId !== undefined ? { prototypeStartArtboardId } : {}),
+                }
+              : undefined;
+          const result = await setDecidedArtboard(store, boardId, {
+            artboardId: decidedArtboardId,
+            promoteSystem: promoteSystem ?? false,
+            mode,
+            dryRun: dryRun ?? false,
+            extraBoardUpdate,
+          });
+          return okResult({
+            board: projectBoardSummary(result.board),
+            ...(result.promotedPreview ? { promotedPreview: result.promotedPreview } : {}),
+          });
+        }
+
         const board = await store.updateBoard(boardId, {
-          prototypeStartArtboardId: artboardId,
+          ...(name !== undefined ? { name } : {}),
+          ...(prototypeStartArtboardId !== undefined ? { prototypeStartArtboardId } : {}),
         });
-        return okResult({ board });
+        return okResult({ board: projectBoardSummary(board) });
       } catch (err) {
         return errorResult(err);
       }
@@ -212,25 +142,132 @@ export function registerBoardTools(server: McpServer, deps: ResolvedCanvasMcpDep
   );
 
   server.registerTool(
-    'import_design_tokens',
+    'design_system',
     {
-      description:
-        'Import CSS :root, Tailwind v4 @theme CSS, or W3C/Figma JSON tokens into Board.tokensCss.',
+      description: 'Manage board design system.',
       inputSchema: {
-        boardId: z.string().min(1),
+        action: z.enum([
+          'get',
+          'update',
+          'list_presets',
+          'apply_preset',
+          'scan_codebase',
+          'import_tokens',
+        ]),
+        boardId: z.string().optional(),
+        designMd: z.string().optional(),
+        tokensCss: z.string().optional(),
+        presetId: z.string().optional(),
+        mode: z.enum(['merge', 'replace']).optional(),
+        rootPath: z.string().optional(),
+        dryRun: z.boolean().optional(),
         content: z.string().optional(),
         format: z.enum(['auto', 'css', 'tailwind', 'json']).optional(),
         localPath: z.string().optional(),
       },
     },
-    async ({ boardId, content, format, localPath }) => {
+    async (args) => {
       try {
+        if (args.action === 'list_presets') {
+          return okResult({
+            presets: DESIGN_PRESETS.map(
+              ({ id, name, summary, defaultViewport, defaultHeight }) => ({
+                id,
+                name,
+                summary,
+                defaultViewport,
+                defaultHeight,
+              }),
+            ),
+          });
+        }
+
+        const boardId = requireNonEmptyParam(args.boardId, 'boardId');
+
+        if (args.action === 'get') {
+          const board = await store.getBoard(boardId);
+          if (!board) {
+            throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
+          }
+          const decidedArtboard = board.decidedArtboardId
+            ? await store.getArtboard(board.decidedArtboardId)
+            : null;
+          return okResult({
+            boardId: board.id,
+            designMd: board.designMd,
+            tokensCss: board.tokensCss,
+            linkedDesignMdPath: board.linkedDesignMdPath,
+            decidedArtboardId: board.decidedArtboardId,
+            decidedArtboardTitle: decidedArtboard?.title ?? null,
+          });
+        }
+
+        if (args.action === 'update') {
+          if (args.designMd === undefined && args.tokensCss === undefined) {
+            throw new StoreError('VALIDATION_ERROR', 'update requires designMd and/or tokensCss.');
+          }
+          const board = await store.updateBoard(boardId, {
+            designMd: args.designMd,
+            tokensCss: args.tokensCss,
+          });
+          return okResult({
+            boardId: board.id,
+            updated: true,
+            designMdBytes: Buffer.byteLength(board.designMd, 'utf8'),
+            tokensCssBytes: Buffer.byteLength(board.tokensCss, 'utf8'),
+          });
+        }
+
+        if (args.action === 'apply_preset') {
+          const presetId = requireNonEmptyParam(args.presetId, 'presetId');
+          const board = await applyPresetToBoard(store, boardId, presetId, args.mode ?? 'replace');
+          return okResult({
+            boardId: board.id,
+            updated: true,
+            designMdBytes: Buffer.byteLength(board.designMd, 'utf8'),
+            tokensCssBytes: Buffer.byteLength(board.tokensCss, 'utf8'),
+          });
+        }
+
+        if (args.action === 'scan_codebase') {
+          const rootPath = requireNonEmptyParam(args.rootPath, 'rootPath');
+          const dryRun = args.dryRun ?? false;
+          const result = await scanCodebaseIntoBoard(store, boardId, {
+            rootPath,
+            dryRun,
+            mode: args.mode,
+          });
+          return okResult({
+            boardId: result.board.id,
+            updated: !dryRun,
+            scanSummary: {
+              rootPath: result.scan.rootPath,
+              detectedStack: result.scan.detectedStack,
+              scannedFiles: result.scan.scannedFiles,
+              tokenCount: result.scan.tokenCount,
+              hasDesignMd: result.scan.designMd.trim().length > 0,
+              applied: !dryRun,
+            },
+            ...(dryRun
+              ? { designMd: result.scan.designMd, tokensCss: result.scan.tokensCss }
+              : {
+                  designMdBytes: Buffer.byteLength(result.board.designMd, 'utf8'),
+                  tokensCssBytes: Buffer.byteLength(result.board.tokensCss, 'utf8'),
+                }),
+          });
+        }
+
         const result = await importTokensIntoBoard(store, boardId, {
-          content,
-          format,
-          localPath,
+          content: args.content,
+          format: args.format,
+          localPath: args.localPath,
         });
-        return okResult(result);
+        return okResult({
+          boardId: result.board.id,
+          updated: true,
+          tokenCount: result.importedCount,
+          tokensCssBytes: Buffer.byteLength(result.board.tokensCss, 'utf8'),
+        });
       } catch (err) {
         return errorResult(err);
       }

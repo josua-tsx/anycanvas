@@ -240,6 +240,10 @@ export async function setDecidedArtboard(
     promoteSystem?: boolean;
     mode?: DesignSystemApplyMode;
     dryRun?: boolean;
+    extraBoardUpdate?: {
+      name?: string;
+      prototypeStartArtboardId?: string | null;
+    };
   },
 ): Promise<{ board: Board; promotedPreview: PromotedSystemPreview | null }> {
   const board = await store.getBoard(boardId);
@@ -254,7 +258,10 @@ export async function setDecidedArtboard(
     if (dryRun) {
       return { board, promotedPreview: null };
     }
-    const updated = await store.updateBoard(boardId, { decidedArtboardId: null });
+    const updated = await store.updateBoard(boardId, {
+      ...input.extraBoardUpdate,
+      decidedArtboardId: null,
+    });
     return { board: updated, promotedPreview: null };
   }
 
@@ -309,10 +316,13 @@ export async function setDecidedArtboard(
   }
 
   const updatePayload: {
+    name?: string;
+    prototypeStartArtboardId?: string | null;
     decidedArtboardId: string;
     designMd?: string;
     tokensCss?: string;
   } = {
+    ...input.extraBoardUpdate,
     decidedArtboardId: artboard.id,
   };
 

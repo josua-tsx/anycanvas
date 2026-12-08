@@ -4,7 +4,23 @@ import { auditArtboardStatic } from '../../shared/artboard-audit.js';
 import { resolveEffectiveTokens, resolveEffectiveTweakValue } from '../../shared/css-tokens.js';
 import { StoreError } from '../../shared/types.js';
 import { buildHandoffPayload } from '../handoff.js';
-import { errorResult, okResult, type ResolvedCanvasMcpDeps } from './helpers.js';
+import {
+  errorResult,
+  okResult,
+  projectBoardSummary,
+  projectReferenceSummary,
+  type ResolvedCanvasMcpDeps,
+} from './helpers.js';
+
+const DEFAULT_MAX_TEXT_CHARS = 4000;
+const DEFAULT_MAX_PDF_PAGES = 2;
+
+function requireNonEmptyParam(value: string | undefined, name: string): string {
+  if (typeof value !== 'string' || value.trim().length === 0) {
+    throw new StoreError('VALIDATION_ERROR', `${name} is required`);
+  }
+  return value.trim();
+}
 
 export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcpDeps): void {
   const { store, assetStore } = deps;
@@ -12,32 +28,72 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
   server.registerTool(
     'get_board_feedback',
     {
-      description:
-        'Return all open pinned comments, pending briefs, open audit issues, artboardTweakStates, Board.tokensCss, and per-artboard Artboard.tokensCss overrides.',
+      description: 'Get feedback, briefs, and tweaks.',
       inputSchema: {
-        boardId: z.string().min(1),
+        boardId: z.string(),
+        artboardId: z.string().optional(),
+        includeTokens: z.boolean().optional(),
+        includeFlows: z.boolean().optional(),
+        briefStatus: z.enum(['pending', 'done', 'all']).optional(),
       },
     },
-    async ({ boardId }) => {
+    async ({ boardId, artboardId, includeTokens, includeFlows, briefStatus }) => {
       try {
         const board = await store.getBoard(boardId);
         if (!board) {
           throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
         }
-        const [artboards, openComments, pendingBriefs, flows] = await Promise.all([
+
+        if (artboardId !== undefined) {
+          const targetArtboard = await store.getArtboard(artboardId);
+          if (!targetArtboard) {
+            throw new StoreError('NOT_FOUND', `Artboard not found: ${artboardId}`);
+          }
+          if (targetArtboard.boardId !== boardId) {
+            throw new StoreError(
+              'VALIDATION_ERROR',
+              `Artboard ${artboardId} does not belong to board ${boardId}`,
+            );
+          }
+        }
+
+        const effectiveBriefStatus = briefStatus ?? 'pending';
+        const wantTokens = includeTokens === true;
+        const wantFlows = includeFlows === true;
+
+        const [artboards, openComments, rawBriefs, flows] = await Promise.all([
           store.listArtboards(boardId),
-          store.listComments(boardId, { status: 'open' }),
-          store.listBoardBriefs(boardId, 'pending'),
-          store.listFlows(boardId),
+          store.listComments(boardId, {
+            status: 'open',
+            ...(artboardId !== undefined ? { artboardId } : {}),
+          }),
+          effectiveBriefStatus === 'all'
+            ? store.listBoardBriefs(boardId)
+            : store.listBoardBriefs(boardId, effectiveBriefStatus),
+          wantFlows ? store.listFlows(boardId) : Promise.resolve([]),
         ]);
-        const artboardTokenOverrides = artboards
-          .filter((a): a is typeof a & { tokensCss: string } => a.tokensCss !== null)
-          .map((a) => ({
-            artboardId: a.id,
-            title: a.title,
-            tokensCss: a.tokensCss,
-          }));
-        const openAuditIssues = artboards
+
+        const scopedArtboards =
+          artboardId !== undefined ? artboards.filter((a) => a.id === artboardId) : artboards;
+
+        const briefs =
+          artboardId !== undefined
+            ? rawBriefs.filter(
+                (b) => b.targetArtboardIds.length === 0 || b.targetArtboardIds.includes(artboardId),
+              )
+            : rawBriefs;
+
+        const artboardTokenOverrides = wantTokens
+          ? scopedArtboards
+              .filter((a): a is typeof a & { tokensCss: string } => a.tokensCss !== null)
+              .map((a) => ({
+                artboardId: a.id,
+                title: a.title,
+                tokensCss: a.tokensCss,
+              }))
+          : undefined;
+
+        const openAuditIssues = scopedArtboards
           .map((a) => {
             const report = auditArtboardStatic(a, board.tokensCss);
             return {
@@ -48,7 +104,8 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
             };
           })
           .filter((entry) => entry.issues.length > 0);
-        const artboardTweakStates = artboards
+
+        const artboardTweakStates = scopedArtboards
           .filter((a) => a.tweakControls.length > 0)
           .map((a) => {
             const effectiveByName = new Map(
@@ -56,28 +113,32 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
                 (t) => [t.name, t],
               ),
             );
-            return {
-              artboardId: a.id,
-              title: a.title,
-              controls: a.tweakControls.map((control) => ({
+            const nonDefaultControls = a.tweakControls
+              .map((control) => ({
                 id: control.id,
                 label: control.label,
                 target: control.target,
                 value: resolveEffectiveTweakValue(control, effectiveByName),
                 defaultValue: control.defaultValue,
-              })),
+              }))
+              .filter((c) => c.value !== c.defaultValue);
+            return {
+              artboardId: a.id,
+              title: a.title,
+              controls: nonDefaultControls,
             };
-          });
+          })
+          .filter((entry) => entry.controls.length > 0);
+
         return okResult({
           boardId: board.id,
           prototypeStartArtboardId: board.prototypeStartArtboardId,
-          tokensCss: board.tokensCss,
-          artboardTokenOverrides,
+          ...(wantTokens ? { tokensCss: board.tokensCss, artboardTokenOverrides } : {}),
           artboardTweakStates,
           openComments,
-          pendingBriefs,
+          briefs,
           openAuditIssues,
-          flows,
+          ...(wantFlows ? { flows } : {}),
         });
       } catch (err) {
         return errorResult(err);
@@ -86,18 +147,18 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
   );
 
   server.registerTool(
-    'list_board_briefs',
+    'resolve_feedback',
     {
-      description: 'List queued design briefs for a board, optionally filtered by status.',
+      description: 'Resolve comments and briefs.',
       inputSchema: {
-        boardId: z.string().min(1),
-        status: z.enum(['pending', 'done']).optional(),
+        commentIds: z.array(z.string()).optional(),
+        briefIds: z.array(z.string()).optional(),
       },
     },
-    async ({ boardId, status }) => {
+    async ({ commentIds, briefIds }) => {
       try {
-        const briefs = await store.listBoardBriefs(boardId, status);
-        return okResult({ briefs });
+        const result = await store.resolveFeedbackBatch({ commentIds, briefIds });
+        return okResult(result);
       } catch (err) {
         return errorResult(err);
       }
@@ -105,97 +166,134 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
   );
 
   server.registerTool(
-    'complete_board_brief',
+    'board_references',
     {
-      description: 'Mark a queued board brief as done (idempotent).',
+      description: 'List or get board references.',
       inputSchema: {
-        briefId: z.string().min(1),
+        action: z.enum(['list', 'get']),
+        boardId: z.string().optional(),
+        referenceId: z.string().optional(),
+        maxTextChars: z.number().optional(),
+        textOffset: z.number().optional(),
+        maxPages: z.number().optional(),
+        pages: z.array(z.number()).optional(),
+        includeImages: z.boolean().optional(),
       },
     },
-    async ({ briefId }) => {
+    async (args) => {
       try {
-        const brief = await store.updateBoardBrief(briefId, { status: 'done' });
-        return okResult({ brief });
-      } catch (err) {
-        return errorResult(err);
-      }
-    },
-  );
-
-  server.registerTool(
-    'resolve_comment',
-    {
-      description: 'Mark an open pinned comment as resolved.',
-      inputSchema: {
-        commentId: z.string().min(1),
-      },
-    },
-    async ({ commentId }) => {
-      try {
-        const comment = await store.resolveComment(commentId);
-        return okResult({ comment });
-      } catch (err) {
-        return errorResult(err);
-      }
-    },
-  );
-
-  server.registerTool(
-    'export_handoff',
-    {
-      description: 'Assemble the structured FR-13 JSON handoff payload for a board.',
-      inputSchema: {
-        boardId: z.string().min(1),
-        artboardIds: z.array(z.string().min(1)).optional(),
-      },
-    },
-    async ({ boardId, artboardIds }) => {
-      try {
-        const payload = await buildHandoffPayload(store, { boardId, artboardIds });
-        return okResult(payload);
-      } catch (err) {
-        return errorResult(err);
-      }
-    },
-  );
-
-  server.registerTool(
-    'list_board_references',
-    {
-      description: 'List multimodal reference metadata attached to a board.',
-      inputSchema: {
-        boardId: z.string().min(1),
-      },
-    },
-    async ({ boardId }) => {
-      try {
-        const board = await store.getBoard(boardId);
-        if (!board) {
-          throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
+        if (args.action === 'list') {
+          const boardId = requireNonEmptyParam(args.boardId, 'boardId');
+          const board = await store.getBoard(boardId);
+          if (!board) {
+            throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
+          }
+          const references = await store.listBoardReferences(boardId);
+          return okResult({ references: references.map(projectReferenceSummary) });
         }
-        const references = await store.listBoardReferences(boardId);
-        return okResult({ references });
-      } catch (err) {
-        return errorResult(err);
-      }
-    },
-  );
 
-  server.registerTool(
-    'get_board_reference',
-    {
-      description:
-        'Fetch a board reference with native MCP image and/or text blocks (including rendered PDF page previews).',
-      inputSchema: {
-        referenceId: z.string().min(1),
-      },
-    },
-    async ({ referenceId }) => {
-      try {
+        const referenceId = requireNonEmptyParam(args.referenceId, 'referenceId');
         const ref = await store.getBoardReference(referenceId);
         if (!ref) {
           throw new StoreError('NOT_FOUND', `Reference not found: ${referenceId}`);
         }
+
+        const maxTextChars = args.maxTextChars ?? DEFAULT_MAX_TEXT_CHARS;
+        if (!Number.isInteger(maxTextChars) || maxTextChars < 1) {
+          throw new StoreError('VALIDATION_ERROR', 'maxTextChars must be a positive integer');
+        }
+        const textOffset = args.textOffset ?? 0;
+        if (!Number.isInteger(textOffset) || textOffset < 0) {
+          throw new StoreError('VALIDATION_ERROR', 'textOffset must be a non-negative integer');
+        }
+
+        const maxPages = args.maxPages ?? DEFAULT_MAX_PDF_PAGES;
+        if (!Number.isInteger(maxPages) || maxPages < 1) {
+          throw new StoreError('VALIDATION_ERROR', 'maxPages must be a positive integer');
+        }
+
+        const wantImages = args.includeImages ?? true;
+        const totalChars = ref.extractedText?.length ?? 0;
+        const slicedText =
+          ref.extractedText !== null
+            ? ref.extractedText.slice(textOffset, textOffset + maxTextChars)
+            : null;
+        const truncated = ref.extractedText !== null && textOffset + maxTextChars < totalChars;
+
+        let selectedPages: number[] = [];
+        const totalPages = ref.kind === 'pdf' ? ref.previewAssetKeys.length : 0;
+
+        if (args.pages !== undefined) {
+          if (ref.kind !== 'pdf') {
+            throw new StoreError(
+              'VALIDATION_ERROR',
+              'pages parameter is only supported for PDF references',
+            );
+          }
+          if (args.pages.length === 0) {
+            throw new StoreError('VALIDATION_ERROR', 'pages must not be empty');
+          }
+          if (totalPages === 0) {
+            throw new StoreError(
+              'VALIDATION_ERROR',
+              `PDF reference ${ref.id} has no rendered preview pages`,
+            );
+          }
+          const seen = new Set<number>();
+          for (const pageNo of args.pages) {
+            if (!Number.isInteger(pageNo) || pageNo < 1 || pageNo > totalPages) {
+              throw new StoreError(
+                'VALIDATION_ERROR',
+                `pages entry ${String(pageNo)} is out of range (1..${totalPages})`,
+              );
+            }
+            if (!seen.has(pageNo)) {
+              seen.add(pageNo);
+              selectedPages.push(pageNo);
+            }
+          }
+        } else if (ref.kind === 'pdf' && totalPages > 0) {
+          const count = Math.min(totalPages, maxPages);
+          selectedPages = Array.from({ length: count }, (_, idx) => idx + 1);
+        }
+
+        const imageBlocks: Array<{ type: 'image'; data: string; mimeType: string }> = [];
+        const returnedPages: number[] = [];
+
+        if (wantImages) {
+          if (ref.kind === 'image' && ref.assetKey) {
+            const binary = await assetStore.get(ref.assetKey);
+            if (!binary) {
+              throw new StoreError(
+                'NOT_FOUND',
+                `Image asset missing on disk for reference ${ref.id}`,
+              );
+            }
+            imageBlocks.push({
+              type: 'image',
+              data: Buffer.from(binary.bytes).toString('base64'),
+              mimeType: binary.mimeType,
+            });
+          } else if (ref.kind === 'pdf') {
+            for (const pageNo of selectedPages) {
+              const key = ref.previewAssetKeys[pageNo - 1];
+              const pageBin = key ? await assetStore.get(key) : null;
+              if (!pageBin) {
+                throw new StoreError(
+                  'NOT_FOUND',
+                  `PDF preview page ${pageNo} missing on disk for reference ${ref.id}`,
+                );
+              }
+              imageBlocks.push({
+                type: 'image',
+                data: Buffer.from(pageBin.bytes).toString('base64'),
+                mimeType: pageBin.mimeType,
+              });
+              returnedPages.push(pageNo);
+            }
+          }
+        }
+
         const content: Array<
           { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }
         > = [
@@ -209,34 +307,54 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
               kind: ref.kind,
               status: ref.status,
               statusNote: ref.statusNote,
-              extractedText: ref.extractedText,
+              extractedText: slicedText,
+              totalChars,
+              truncated,
+              ...(ref.kind === 'pdf'
+                ? {
+                    totalPages,
+                    returnedPages: wantImages ? returnedPages : [],
+                  }
+                : {}),
             }),
           },
+          ...imageBlocks,
         ];
 
-        if (ref.kind === 'image' && ref.assetKey) {
-          const binary = await assetStore.get(ref.assetKey);
-          if (binary) {
-            content.push({
-              type: 'image',
-              data: Buffer.from(binary.bytes).toString('base64'),
-              mimeType: binary.mimeType,
-            });
-          }
-        } else if (ref.kind === 'pdf') {
-          for (const key of ref.previewAssetKeys) {
-            const pageBin = await assetStore.get(key);
-            if (pageBin) {
-              content.push({
-                type: 'image',
-                data: Buffer.from(pageBin.bytes).toString('base64'),
-                mimeType: pageBin.mimeType,
-              });
-            }
-          }
-        }
-
         return { content };
+      } catch (err) {
+        return errorResult(err);
+      }
+    },
+  );
+
+  server.registerTool(
+    'export_handoff',
+    {
+      description: 'Export handoff JSON.',
+      inputSchema: {
+        boardId: z.string(),
+        artboardIds: z.array(z.string()).optional(),
+        includeHtml: z.boolean().optional(),
+      },
+    },
+    async ({ boardId, artboardIds, includeHtml }) => {
+      try {
+        const payload = await buildHandoffPayload(store, { boardId, artboardIds });
+        const wantHtml = includeHtml ?? true;
+        return okResult({
+          board: projectBoardSummary(payload.board),
+          designMd: payload.designMd,
+          tokensCss: payload.tokensCss,
+          artboards: wantHtml
+            ? payload.artboards
+            : payload.artboards.map(({ html, ...rest }) => ({
+                ...rest,
+                htmlBytes: Buffer.byteLength(html, 'utf8'),
+              })),
+          resolvedComments: payload.resolvedComments,
+          flows: payload.flows,
+        });
       } catch (err) {
         return errorResult(err);
       }

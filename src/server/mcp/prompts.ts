@@ -17,10 +17,9 @@ export function registerMcpPrompts(server: McpServer, deps: ResolvedCanvasMcpDep
   server.registerPrompt(
     'design_brief',
     {
-      description:
-        'Hydrate a 4-step anti-slop Open Canvas design brief with the board DESIGN.md, CSS tokens, references, and variant guidance.',
+      description: 'Hydrate board brief.',
       argsSchema: {
-        boardId: z.string().min(1),
+        boardId: z.string(),
         goal: z.string().optional(),
         variantCount: z.string().optional(),
       },
@@ -70,10 +69,10 @@ export function registerMcpPrompts(server: McpServer, deps: ResolvedCanvasMcpDep
         `Decided artboard title: ${decidedArtboard?.title ?? 'none'}`,
         '',
         '## Workflow Contract',
-        '1. Source-first grounding: scan any target repo via `scan_codebase_design_system`, inspect attached references via `list_board_references` + `get_board_reference` (or chat mockups), and synthesize with `extract_design_system` before considering palette-free Output-Type blueprints (`web-app`, `mobile-app`, `landing-page`, `slide-deck`).',
+        '1. Source-first grounding: scan any target repo via `design_system` (`scan_codebase`), inspect attached references via `board_references` (`list` + `get`, or chat mockups), and synthesize with `extract_design_system` before considering palette-free Output-Type blueprints (`web-app`, `mobile-app`, `landing-page`, `slide-deck`).',
         '2. Follow the board DESIGN.md and :root CSS tokens below (no hardcoded hex bypassing tokens, no purple gradients, no Inter/Roboto overrides, no lorem ipsum, include alt text).',
-        '3. Push artboards via `create_artboard`, inspect the auto-returned viewport PNG + `audit` + `critique` (and run `compare_with_reference` when visual references are attached or `screenshot_artboard` for full-page captures).',
-        '4. Self-fix every `error` and craft warning via `update_artboard` before finishing.',
+        '3. Push artboards via `create_artboard` (fast static audit), inspect at checkpoints via `inspect_artboard` (or `compare_with_reference` when visual references are attached).',
+        '4. Self-fix every `error` and craft warning via `update_artboard` (`edits` or `html`) before finishing.',
         ...(decidedArtboard
           ? [
               '',
@@ -84,7 +83,7 @@ export function registerMcpPrompts(server: McpServer, deps: ResolvedCanvasMcpDep
         '',
         '## DESIGN.md',
         board.designMd ||
-          '(empty — run `scan_codebase_design_system`, `extract_design_system`, or `apply_design_preset` first)',
+          '(empty — run `design_system` (`scan_codebase` or `apply_preset`) or `extract_design_system` first)',
         '',
         '## Active :root Tokens',
         board.tokensCss || '(empty)',
@@ -113,10 +112,9 @@ export function registerMcpPrompts(server: McpServer, deps: ResolvedCanvasMcpDep
   server.registerPrompt(
     'critique_artboard',
     {
-      description:
-        'Generate a structured critique and self-fix instruction hydrated with an artboard’s open audit issues and comments.',
+      description: 'Critique artboard.',
       argsSchema: {
-        artboardId: z.string().min(1),
+        artboardId: z.string(),
       },
     },
     async ({ artboardId }) => {
@@ -151,7 +149,7 @@ export function registerMcpPrompts(server: McpServer, deps: ResolvedCanvasMcpDep
           ? openComments.map((c) => `- (${c.selector}): ${c.body} [commentId: ${c.id}]`).join('\n')
           : '- None',
         '',
-        'Call `screenshot_artboard` on this artboardId to inspect rendered layout and WCAG contrast, fix issues with `update_artboard`, and mark completed pins via `resolve_comment`.',
+        'Call `inspect_artboard` on this artboardId to inspect rendered layout and WCAG contrast, fix issues with `update_artboard`, and mark completed pins via `resolve_feedback`.',
       ].join('\n');
 
       return {
@@ -171,10 +169,9 @@ export function registerMcpPrompts(server: McpServer, deps: ResolvedCanvasMcpDep
   server.registerPrompt(
     'compare_with_reference',
     {
-      description:
-        'Return a board visual reference image and the rendered artboard PNG side by side with a strict visual-diff critique checklist.',
+      description: 'Compare reference vs artboard.',
       argsSchema: {
-        artboardId: z.string().min(1),
+        artboardId: z.string(),
         referenceId: z.string().optional(),
       },
     },
@@ -239,8 +236,13 @@ export function registerMcpPrompts(server: McpServer, deps: ResolvedCanvasMcpDep
         screenshotRenderer,
         getBaseUrl,
         artboard.id,
-        false,
-        AUTO_SCREENSHOT_TIMEOUT_MS,
+        {
+          includeScreenshot: true,
+          domAudit: true,
+          fullPage: false,
+          fullRes: false,
+          timeoutMs: AUTO_SCREENSHOT_TIMEOUT_MS,
+        },
       );
 
       const messages: Array<{
@@ -268,7 +270,7 @@ export function registerMcpPrompts(server: McpServer, deps: ResolvedCanvasMcpDep
         },
       ];
 
-      if (capture.pngBytes) {
+      if (capture.imageBytes && capture.mimeType) {
         messages.push(
           {
             role: 'user',
@@ -281,8 +283,8 @@ export function registerMcpPrompts(server: McpServer, deps: ResolvedCanvasMcpDep
             role: 'user',
             content: {
               type: 'image',
-              data: Buffer.from(capture.pngBytes).toString('base64'),
-              mimeType: 'image/png',
+              data: Buffer.from(capture.imageBytes).toString('base64'),
+              mimeType: capture.mimeType,
             },
           },
         );
@@ -327,10 +329,9 @@ export function registerMcpPrompts(server: McpServer, deps: ResolvedCanvasMcpDep
   server.registerPrompt(
     'extract_design_system',
     {
-      description:
-        'Hydrate attached visual/doc references and optional codebase scan output so the agent can synthesize and lock DESIGN.md + :root tokens via update_design_system.',
+      description: 'Extract design system.',
       argsSchema: {
-        boardId: z.string().min(1),
+        boardId: z.string(),
         codebasePath: z.string().optional(),
       },
     },
@@ -391,7 +392,8 @@ export function registerMcpPrompts(server: McpServer, deps: ResolvedCanvasMcpDep
           );
         } else if (ref.kind === 'pdf') {
           let loadedPreview = false;
-          for (let i = 0; i < ref.previewAssetKeys.length; i += 1) {
+          const previewLimit = Math.min(2, ref.previewAssetKeys.length);
+          for (let i = 0; i < previewLimit; i += 1) {
             const key = ref.previewAssetKeys[i];
             if (!key) {
               continue;
@@ -463,7 +465,7 @@ export function registerMcpPrompts(server: McpServer, deps: ResolvedCanvasMcpDep
         '',
         '## Synthesis Instructions',
         '1. Extract exact colors, surface polarity, typography families/scale, spacing rhythm, border radii, and shadow/hairline treatments from the codebase and visual references above.',
-        '2. Call `update_design_system` with a concise, actionable `DESIGN.md` and semantic `:root { ... }` CSS variables before generating artboards.',
+        '2. Call `design_system` (`action: "update"`) with a concise, actionable `DESIGN.md` and semantic `:root { ... }` CSS variables before generating artboards.',
         '3. Preserve existing user tokens unless intentionally replacing them.',
       ].join('\n');
 

@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { resolveBridgeUrl } from '../../src/mcp/stdio-bridge.js';
 import { type CanvasServerHandle, startCanvasServer } from '../../src/server/server.js';
 import { OPEN_CANVAS_MCP_INSTRUCTIONS } from '../../src/shared/mcp-instructions.js';
-import type { Artboard, Board, HandoffPayload } from '../../src/shared/types.js';
+import type { Board, HandoffPayload } from '../../src/shared/types.js';
 
 function parseToolJson<T>(result: Awaited<ReturnType<Client['callTool']>>): T {
   const content = result.content as Array<{ type: string; text?: string }>;
@@ -55,7 +55,7 @@ afterEach(async () => {
   rmSync(tempDir, { recursive: true, force: true });
 });
 
-describe('Thin stdio MCP bridge (FR-14)', () => {
+describe('Thin stdio MCP bridge (FR-14, AC-1)', () => {
   it('resolves target URL from --url, OPEN_CANVAS_URL, PORT, and default 4321', () => {
     expect(resolveBridgeUrl([], {})).toBe('http://127.0.0.1:4321/mcp');
     expect(resolveBridgeUrl([], { PORT: '4322' })).toBe('http://127.0.0.1:4322/mcp');
@@ -95,6 +95,7 @@ describe('Thin stdio MCP bridge (FR-14)', () => {
       expect(instructions?.toLowerCase()).toContain('mini-dot');
 
       const tools = await client.listTools();
+      expect(tools.tools).toHaveLength(15);
       expect(tools.tools.map((t) => t.name)).toContain('export_handoff');
 
       const board = parseToolJson<{ board: Board }>(
@@ -104,7 +105,7 @@ describe('Thin stdio MCP bridge (FR-14)', () => {
         }),
       ).board;
 
-      const artboard = parseToolJson<{ artboard: Artboard }>(
+      const artboard = parseToolJson<{ artboardSummary: { id: string } }>(
         await client.callTool({
           name: 'create_artboard',
           arguments: {
@@ -113,7 +114,7 @@ describe('Thin stdio MCP bridge (FR-14)', () => {
             html: '<div>Initial</div>',
           },
         }),
-      ).artboard;
+      ).artboardSummary;
 
       const comment = await handle.store.createComment({
         artboardId: artboard.id,
@@ -136,13 +137,13 @@ describe('Thin stdio MCP bridge (FR-14)', () => {
         name: 'update_artboard',
         arguments: {
           artboardId: artboard.id,
-          html: '<div class="font-bold">Updated</div>',
+          edits: [{ oldText: 'Initial', newText: 'Updated' }],
         },
       });
 
       await client.callTool({
-        name: 'resolve_comment',
-        arguments: { commentId: comment.id },
+        name: 'resolve_feedback',
+        arguments: { commentIds: [comment.id] },
       });
 
       const handoff = parseToolJson<HandoffPayload>(
@@ -184,13 +185,16 @@ describe('Thin stdio MCP bridge (FR-14)', () => {
       expect(invalidPromptMsg).toContain('Board not found');
       expect(invalidPromptMsg).not.toContain('Failed to connect to Open Canvas MCP server');
 
-      // screenshot_artboard works over stdio with raised 30s timeout (AC-9)
+      // inspect_artboard works over stdio with raised 30s timeout and returns <=800px JPEG
       const shot = await client.callTool({
-        name: 'screenshot_artboard',
+        name: 'inspect_artboard',
         arguments: { artboardId: artboard.id },
       });
       expect(shot.isError).not.toBe(true);
-      expect((shot.content as Array<{ type: string }>).some((b) => b.type === 'image')).toBe(true);
+      const imgBlock = (shot.content as Array<{ type: string; mimeType?: string }>).find(
+        (b) => b.type === 'image',
+      );
+      expect(imgBlock?.mimeType).toBe('image/jpeg');
     } finally {
       await client.close();
     }

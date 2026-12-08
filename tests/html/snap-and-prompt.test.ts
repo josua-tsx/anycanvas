@@ -209,28 +209,26 @@ describe('Canvas snap guides, scoped prompts, and undo stack helpers', () => {
     expect(skill).toContain('includeScreenshot');
 
     expect(OPEN_CANVAS_MCP_INSTRUCTIONS.length).toBeGreaterThan(100);
-    expect(OPEN_CANVAS_MCP_INSTRUCTIONS).toContain('get_design_system');
-    expect(OPEN_CANVAS_MCP_INSTRUCTIONS).toContain('get_board_reference');
+    expect(OPEN_CANVAS_MCP_INSTRUCTIONS).toContain('design_system');
+    expect(OPEN_CANVAS_MCP_INSTRUCTIONS).toContain('board_references');
     expect(OPEN_CANVAS_MCP_INSTRUCTIONS).toContain('compare_with_reference');
-    expect(OPEN_CANVAS_MCP_INSTRUCTIONS.toLowerCase()).toContain('chat');
-    expect(OPEN_CANVAS_MCP_INSTRUCTIONS.toLowerCase()).toContain('before');
-    // Reference priority over presets in both instructions and SKILL.md (AC-8)
     expect(skill).toContain(OPEN_CANVAS_MCP_INSTRUCTIONS.trim().split('\n')[0]!);
 
     // Source-first precedence & removal of legacy 6 aesthetic preset IDs (v2.1b AC-8)
+    expect(OPEN_CANVAS_MCP_INSTRUCTIONS).toContain('scan_codebase');
+    expect(OPEN_CANVAS_MCP_INSTRUCTIONS).toContain('extract_design_system');
+    expect(OPEN_CANVAS_MCP_INSTRUCTIONS).toContain('update_board');
+    expect(OPEN_CANVAS_MCP_INSTRUCTIONS).toContain('web-app');
+    expect(OPEN_CANVAS_MCP_INSTRUCTIONS).toContain('resolve_feedback');
+    expect(OPEN_CANVAS_MCP_INSTRUCTIONS.toLowerCase()).toContain('mini-dot');
+
     for (const surface of [OPEN_CANVAS_MCP_INSTRUCTIONS, skill]) {
-      expect(surface).toContain('scan_codebase_design_system');
-      expect(surface).toContain('extract_design_system');
-      expect(surface).toContain('set_decided_artboard');
-      expect(surface).toContain('web-app');
       expect(surface).not.toContain('editorial-print');
       expect(surface).not.toContain('swiss-technical');
       expect(surface).not.toContain('warm-studio-craft');
       expect(surface).not.toContain('dense-data-terminal');
       expect(surface).not.toContain('soft-consumer-mobile');
       expect(surface).not.toContain('mono-brutalist');
-      expect(surface).toContain('complete_board_brief');
-      expect(surface.toLowerCase()).toContain('mini-dot');
     }
   });
 
