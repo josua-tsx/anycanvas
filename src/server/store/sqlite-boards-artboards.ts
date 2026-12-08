@@ -1,0 +1,565 @@
+import { randomUUID } from 'node:crypto';
+import { applyArtboardHtmlEdits } from '../../shared/artboard-html-patch.js';
+import {
+  type Artboard,
+  type ArtboardVersion,
+  AUTO_STAGGER_GAP_PX,
+  type Board,
+  type CreateArtboardInput,
+  type CreateBoardInput,
+  DEFAULT_ARTBOARD_HEIGHT,
+  StoreError,
+  type UpdateArtboardInput,
+  type UpdateArtboardLayoutInput,
+  type UpdateBoardInput,
+  VIEWPORT_WIDTHS,
+  type ViewportPreset,
+} from '../../shared/types.js';
+import {
+  type ArtboardRow,
+  type ArtboardVersionRow,
+  type BoardRow,
+  mapArtboard,
+  mapBoard,
+  mapVersion,
+} from './sqlite-schema.js';
+import type { SqliteStoreContext } from './sqlite-store-context.js';
+import {
+  normalizeSource,
+  validateBoardTextSize,
+  validateFinite,
+  validateHtmlSize,
+  validateNonEmpty,
+  validatePositive,
+  validateTweakControls,
+  validateViewportPreset,
+} from './store-validators.js';
+
+export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
+  const { db, withTransaction, emit, nowIso } = ctx;
+
+  return {
+    async listBoards(): Promise<Board[]> {
+      const rows = db
+        .prepare('SELECT * FROM boards ORDER BY created_at ASC, id ASC')
+        .all() as unknown as BoardRow[];
+      return rows.map(mapBoard);
+    },
+
+    async getBoard(boardId: string): Promise<Board | null> {
+      const row = db.prepare('SELECT * FROM boards WHERE id = ?').get(boardId) as
+        | BoardRow
+        | undefined;
+      return row ? mapBoard(row) : null;
+    },
+
+    async createBoard(input: CreateBoardInput): Promise<Board> {
+      const name = validateNonEmpty(input.name, 'name');
+      const designMd = validateBoardTextSize(input.designMd ?? '', 'designMd');
+      const tokensCss = validateBoardTextSize(input.tokensCss ?? '', 'tokensCss');
+      const linkedDesignMdPath = input.linkedDesignMdPath ?? null;
+      const id = randomUUID();
+      const ts = nowIso();
+
+      const board = withTransaction(() => {
+        db.prepare(
+          `INSERT INTO boards (id, name, design_md, linked_design_md_path, tokens_css, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        ).run(id, name, designMd, linkedDesignMdPath, tokensCss, ts, ts);
+        const row = db.prepare('SELECT * FROM boards WHERE id = ?').get(id) as unknown as BoardRow;
+        return mapBoard(row);
+      });
+
+      emit('board:changed', board.id, board.id, ts);
+      return board;
+    },
+
+    async updateBoard(boardId: string, input: UpdateBoardInput): Promise<Board> {
+      const ts = nowIso();
+      const updated = withTransaction(() => {
+        const existing = db.prepare('SELECT * FROM boards WHERE id = ?').get(boardId) as
+          | BoardRow
+          | undefined;
+        if (!existing) {
+          throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
+        }
+
+        const name =
+          input.name !== undefined ? validateNonEmpty(input.name, 'name') : existing.name;
+        const designMd =
+          input.designMd !== undefined
+            ? validateBoardTextSize(input.designMd, 'designMd')
+            : existing.design_md;
+        const tokensCss =
+          input.tokensCss !== undefined
+            ? validateBoardTextSize(input.tokensCss, 'tokensCss')
+            : existing.tokens_css;
+        const linkedDesignMdPath =
+          input.linkedDesignMdPath !== undefined
+            ? input.linkedDesignMdPath
+            : existing.linked_design_md_path;
+
+        let decidedArtboardId = existing.decided_artboard_id ?? null;
+        if (input.decidedArtboardId !== undefined) {
+          if (input.decidedArtboardId === null) {
+            decidedArtboardId = null;
+          } else {
+            const candidateId = validateNonEmpty(input.decidedArtboardId, 'decidedArtboardId');
+            const targetArt = db
+              .prepare('SELECT id, board_id FROM artboards WHERE id = ?')
+              .get(candidateId) as { id: string; board_id: string } | undefined;
+            if (!targetArt || targetArt.board_id !== boardId) {
+              throw new StoreError(
+                'VALIDATION_ERROR',
+                `Artboard ${candidateId} does not belong to board ${boardId}`,
+              );
+            }
+            decidedArtboardId = candidateId;
+          }
+        }
+
+        let prototypeStartArtboardId = existing.prototype_start_artboard_id ?? null;
+        if (input.prototypeStartArtboardId !== undefined) {
+          if (input.prototypeStartArtboardId === null) {
+            prototypeStartArtboardId = null;
+          } else {
+            const candidateId = validateNonEmpty(
+              input.prototypeStartArtboardId,
+              'prototypeStartArtboardId',
+            );
+            const targetArt = db
+              .prepare('SELECT id, board_id FROM artboards WHERE id = ?')
+              .get(candidateId) as { id: string; board_id: string } | undefined;
+            if (!targetArt || targetArt.board_id !== boardId) {
+              throw new StoreError(
+                'VALIDATION_ERROR',
+                `Artboard ${candidateId} does not belong to board ${boardId}`,
+              );
+            }
+            prototypeStartArtboardId = candidateId;
+          }
+        }
+
+        db.prepare(
+          `UPDATE boards
+           SET name = ?, design_md = ?, linked_design_md_path = ?, tokens_css = ?, decided_artboard_id = ?, prototype_start_artboard_id = ?, updated_at = ?
+           WHERE id = ?`,
+        ).run(
+          name,
+          designMd,
+          linkedDesignMdPath,
+          tokensCss,
+          decidedArtboardId,
+          prototypeStartArtboardId,
+          ts,
+          boardId,
+        );
+
+        const row = db
+          .prepare('SELECT * FROM boards WHERE id = ?')
+          .get(boardId) as unknown as BoardRow;
+        return mapBoard(row);
+      });
+
+      emit('board:changed', updated.id, updated.id, ts);
+      return updated;
+    },
+
+    async deleteBoard(boardId: string): Promise<void> {
+      const ts = nowIso();
+      withTransaction(() => {
+        const res = db.prepare('DELETE FROM boards WHERE id = ?').run(boardId);
+        if (res.changes === 0) {
+          throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
+        }
+      });
+      emit('board:deleted', boardId, boardId, ts);
+    },
+
+    async listArtboards(boardId: string): Promise<Artboard[]> {
+      const rows = db
+        .prepare('SELECT * FROM artboards WHERE board_id = ? ORDER BY created_at ASC, id ASC')
+        .all(boardId) as unknown as ArtboardRow[];
+      return rows.map(mapArtboard);
+    },
+
+    async getArtboard(artboardId: string): Promise<Artboard | null> {
+      const row = db.prepare('SELECT * FROM artboards WHERE id = ?').get(artboardId) as
+        | ArtboardRow
+        | undefined;
+      return row ? mapArtboard(row) : null;
+    },
+
+    async createArtboard(input: CreateArtboardInput): Promise<Artboard> {
+      const title = validateNonEmpty(input.title, 'title');
+      validateHtmlSize(input.html);
+      const viewportPreset = validateViewportPreset(input.viewportPreset ?? 'desktop');
+      const width =
+        input.width !== undefined
+          ? validatePositive(input.width, 'width')
+          : VIEWPORT_WIDTHS[viewportPreset];
+      const height =
+        input.height !== undefined
+          ? validatePositive(input.height, 'height')
+          : DEFAULT_ARTBOARD_HEIGHT;
+      const idempotencyKey =
+        typeof input.idempotencyKey === 'string' && input.idempotencyKey.trim().length > 0
+          ? input.idempotencyKey.trim()
+          : null;
+      const tokensCss = input.tokensCss ?? null;
+      const tweakControlsJson = JSON.stringify(
+        input.tweakControls !== undefined ? validateTweakControls(input.tweakControls) : [],
+      );
+      const source = normalizeSource(input.source);
+      const sourceJson = JSON.stringify(source);
+      const note = input.note ?? null;
+      const ts = nowIso();
+
+      const { artboard, created } = withTransaction(() => {
+        const boardExists = db.prepare('SELECT id FROM boards WHERE id = ?').get(input.boardId) as
+          | { id: string }
+          | undefined;
+        if (!boardExists) {
+          throw new StoreError('NOT_FOUND', `Board not found: ${input.boardId}`);
+        }
+
+        if (idempotencyKey !== null) {
+          const existing = db
+            .prepare('SELECT * FROM artboards WHERE board_id = ? AND idempotency_key = ?')
+            .get(input.boardId, idempotencyKey) as ArtboardRow | undefined;
+          if (existing) {
+            return { artboard: mapArtboard(existing), created: false };
+          }
+        }
+
+        let x: number;
+        if (input.x !== undefined) {
+          x = validateFinite(input.x, 'x');
+        } else {
+          const rightRow = db
+            .prepare('SELECT MAX(x + width) AS max_right FROM artboards WHERE board_id = ?')
+            .get(input.boardId) as { max_right: number | null } | undefined;
+          x =
+            rightRow && rightRow.max_right !== null ? rightRow.max_right + AUTO_STAGGER_GAP_PX : 0;
+        }
+
+        const y = input.y !== undefined ? validateFinite(input.y, 'y') : 0;
+
+        const artboardId = randomUUID();
+        const versionId = randomUUID();
+
+        db.prepare(
+          `INSERT INTO artboards (
+             id, board_id, idempotency_key, title, html, tokens_css, tweak_controls_json,
+             x, y, width, height, viewport_preset, source_json,
+             current_version_id, created_at, updated_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(
+          artboardId,
+          input.boardId,
+          idempotencyKey,
+          title,
+          input.html,
+          tokensCss,
+          tweakControlsJson,
+          x,
+          y,
+          width,
+          height,
+          viewportPreset,
+          sourceJson,
+          versionId,
+          ts,
+          ts,
+        );
+
+        db.prepare(
+          `INSERT INTO artboard_versions (id, artboard_id, version_number, html, note, source_json, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        ).run(versionId, artboardId, 1, input.html, note, sourceJson, ts);
+
+        const row = db
+          .prepare('SELECT * FROM artboards WHERE id = ?')
+          .get(artboardId) as unknown as ArtboardRow;
+        return { artboard: mapArtboard(row), created: true };
+      });
+
+      if (created) {
+        emit('artboard:changed', artboard.boardId, artboard.id, ts);
+      }
+      return artboard;
+    },
+
+    async updateArtboard(artboardId: string, input: UpdateArtboardInput): Promise<Artboard> {
+      if (input.html !== undefined && input.edits !== undefined) {
+        throw new StoreError('VALIDATION_ERROR', 'Provide either html or edits, not both.');
+      }
+      if (input.html !== undefined) {
+        validateHtmlSize(input.html);
+      }
+      const nextTweakControlsJson =
+        input.tweakControls === undefined
+          ? undefined
+          : input.tweakControls === null
+            ? '[]'
+            : JSON.stringify(validateTweakControls(input.tweakControls));
+      const ts = nowIso();
+
+      const updated = withTransaction(() => {
+        const existing = db.prepare('SELECT * FROM artboards WHERE id = ?').get(artboardId) as
+          | ArtboardRow
+          | undefined;
+        if (!existing) {
+          throw new StoreError('NOT_FOUND', `Artboard not found: ${artboardId}`);
+        }
+
+        const title =
+          input.title !== undefined ? validateNonEmpty(input.title, 'title') : existing.title;
+        const viewportPreset =
+          input.viewportPreset !== undefined
+            ? validateViewportPreset(input.viewportPreset)
+            : (existing.viewport_preset as ViewportPreset);
+        const width =
+          input.width !== undefined
+            ? validatePositive(input.width, 'width')
+            : input.viewportPreset !== undefined
+              ? VIEWPORT_WIDTHS[viewportPreset]
+              : existing.width;
+        const height =
+          input.height !== undefined ? validatePositive(input.height, 'height') : existing.height;
+        const tokensCss = input.tokensCss !== undefined ? input.tokensCss : existing.tokens_css;
+        const tweakControlsJson =
+          nextTweakControlsJson !== undefined
+            ? nextTweakControlsJson
+            : (existing.tweak_controls_json ?? '[]');
+        const sourceJson =
+          input.source !== undefined
+            ? JSON.stringify(normalizeSource(input.source))
+            : existing.source_json;
+
+        let html = existing.html;
+        let currentVersionId = existing.current_version_id;
+
+        const nextHtml =
+          input.edits !== undefined
+            ? (() => {
+                const patched = applyArtboardHtmlEdits(existing.html, input.edits).html;
+                validateHtmlSize(patched);
+                return patched;
+              })()
+            : input.html;
+
+        if (nextHtml !== undefined) {
+          html = nextHtml;
+          const maxRow = db
+            .prepare(
+              'SELECT MAX(version_number) AS max_ver FROM artboard_versions WHERE artboard_id = ?',
+            )
+            .get(artboardId) as { max_ver: number | null };
+          const nextVersionNumber = (maxRow.max_ver ?? 0) + 1;
+          currentVersionId = randomUUID();
+
+          db.prepare(
+            `INSERT INTO artboard_versions (id, artboard_id, version_number, html, note, source_json, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          ).run(
+            currentVersionId,
+            artboardId,
+            nextVersionNumber,
+            html,
+            input.note ?? null,
+            sourceJson,
+            ts,
+          );
+        }
+
+        db.prepare(
+          `UPDATE artboards
+           SET title = ?, html = ?, tokens_css = ?, tweak_controls_json = ?, width = ?, height = ?,
+               viewport_preset = ?, source_json = ?, current_version_id = ?, updated_at = ?
+           WHERE id = ?`,
+        ).run(
+          title,
+          html,
+          tokensCss,
+          tweakControlsJson,
+          width,
+          height,
+          viewportPreset,
+          sourceJson,
+          currentVersionId,
+          ts,
+          artboardId,
+        );
+
+        const row = db
+          .prepare('SELECT * FROM artboards WHERE id = ?')
+          .get(artboardId) as unknown as ArtboardRow;
+        return mapArtboard(row);
+      });
+
+      emit('artboard:changed', updated.boardId, updated.id, ts);
+      return updated;
+    },
+
+    async updateArtboardLayout(
+      artboardId: string,
+      input: UpdateArtboardLayoutInput,
+    ): Promise<Artboard> {
+      const ts = nowIso();
+      const updated = withTransaction(() => {
+        const existing = db.prepare('SELECT * FROM artboards WHERE id = ?').get(artboardId) as
+          | ArtboardRow
+          | undefined;
+        if (!existing) {
+          throw new StoreError('NOT_FOUND', `Artboard not found: ${artboardId}`);
+        }
+
+        const x = input.x !== undefined ? validateFinite(input.x, 'x') : existing.x;
+        const y = input.y !== undefined ? validateFinite(input.y, 'y') : existing.y;
+        const viewportPreset =
+          input.viewportPreset !== undefined
+            ? validateViewportPreset(input.viewportPreset)
+            : (existing.viewport_preset as ViewportPreset);
+        const width =
+          input.width !== undefined
+            ? validatePositive(input.width, 'width')
+            : input.viewportPreset !== undefined
+              ? VIEWPORT_WIDTHS[viewportPreset]
+              : existing.width;
+        const height =
+          input.height !== undefined ? validatePositive(input.height, 'height') : existing.height;
+
+        db.prepare(
+          `UPDATE artboards
+           SET x = ?, y = ?, width = ?, height = ?, viewport_preset = ?, updated_at = ?
+           WHERE id = ?`,
+        ).run(x, y, width, height, viewportPreset, ts, artboardId);
+
+        const row = db
+          .prepare('SELECT * FROM artboards WHERE id = ?')
+          .get(artboardId) as unknown as ArtboardRow;
+        return mapArtboard(row);
+      });
+
+      emit('artboard:changed', updated.boardId, updated.id, ts);
+      return updated;
+    },
+
+    async deleteArtboard(artboardId: string): Promise<void> {
+      const ts = nowIso();
+      const { boardId, clearedBoardRef, deletedFlowIds } = withTransaction(() => {
+        const existing = db
+          .prepare('SELECT board_id FROM artboards WHERE id = ?')
+          .get(artboardId) as { board_id: string } | undefined;
+        if (!existing) {
+          throw new StoreError('NOT_FOUND', `Artboard not found: ${artboardId}`);
+        }
+        const flowRows = db
+          .prepare('SELECT id FROM flows WHERE from_artboard_id = ? OR to_artboard_id = ?')
+          .all(artboardId, artboardId) as Array<{ id: string }>;
+        const clearDecidedRes = db
+          .prepare(
+            `UPDATE boards
+             SET decided_artboard_id = NULL, updated_at = ?
+             WHERE id = ? AND decided_artboard_id = ?`,
+          )
+          .run(ts, existing.board_id, artboardId);
+        const clearStartRes = db
+          .prepare(
+            `UPDATE boards
+             SET prototype_start_artboard_id = NULL, updated_at = ?
+             WHERE id = ? AND prototype_start_artboard_id = ?`,
+          )
+          .run(ts, existing.board_id, artboardId);
+        db.prepare('DELETE FROM artboards WHERE id = ?').run(artboardId);
+        return {
+          boardId: existing.board_id,
+          clearedBoardRef: Number(clearDecidedRes.changes) > 0 || Number(clearStartRes.changes) > 0,
+          deletedFlowIds: flowRows.map((r) => r.id),
+        };
+      });
+      emit('artboard:deleted', boardId, artboardId, ts);
+      if (clearedBoardRef) {
+        emit('board:changed', boardId, boardId, ts);
+      }
+      for (const flowId of deletedFlowIds) {
+        emit('flow:deleted', boardId, flowId, ts);
+      }
+    },
+
+    async listArtboardVersions(artboardId: string): Promise<ArtboardVersion[]> {
+      const rows = db
+        .prepare(
+          'SELECT * FROM artboard_versions WHERE artboard_id = ? ORDER BY version_number ASC',
+        )
+        .all(artboardId) as unknown as ArtboardVersionRow[];
+      return rows.map(mapVersion);
+    },
+
+    async getArtboardVersion(versionId: string): Promise<ArtboardVersion | null> {
+      const row = db.prepare('SELECT * FROM artboard_versions WHERE id = ?').get(versionId) as
+        | ArtboardVersionRow
+        | undefined;
+      return row ? mapVersion(row) : null;
+    },
+
+    async revertArtboardVersion(artboardId: string, versionId: string): Promise<Artboard> {
+      const ts = nowIso();
+      const reverted = withTransaction(() => {
+        const artboard = db.prepare('SELECT * FROM artboards WHERE id = ?').get(artboardId) as
+          | ArtboardRow
+          | undefined;
+        if (!artboard) {
+          throw new StoreError('NOT_FOUND', `Artboard not found: ${artboardId}`);
+        }
+
+        const targetVersion = db
+          .prepare('SELECT * FROM artboard_versions WHERE id = ? AND artboard_id = ?')
+          .get(versionId, artboardId) as ArtboardVersionRow | undefined;
+        if (!targetVersion) {
+          throw new StoreError(
+            'NOT_FOUND',
+            `Version ${versionId} not found for artboard ${artboardId}`,
+          );
+        }
+
+        const maxRow = db
+          .prepare(
+            'SELECT MAX(version_number) AS max_ver FROM artboard_versions WHERE artboard_id = ?',
+          )
+          .get(artboardId) as { max_ver: number | null };
+        const nextVersionNumber = (maxRow.max_ver ?? 0) + 1;
+        const newVersionId = randomUUID();
+        const note = `Reverted to v${targetVersion.version_number}`;
+
+        db.prepare(
+          `INSERT INTO artboard_versions (id, artboard_id, version_number, html, note, source_json, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        ).run(
+          newVersionId,
+          artboardId,
+          nextVersionNumber,
+          targetVersion.html,
+          note,
+          targetVersion.source_json,
+          ts,
+        );
+
+        db.prepare(
+          `UPDATE artboards
+           SET html = ?, source_json = ?, current_version_id = ?, updated_at = ?
+           WHERE id = ?`,
+        ).run(targetVersion.html, targetVersion.source_json, newVersionId, ts, artboardId);
+
+        const row = db
+          .prepare('SELECT * FROM artboards WHERE id = ?')
+          .get(artboardId) as unknown as ArtboardRow;
+        return mapArtboard(row);
+      });
+
+      emit('artboard:changed', reverted.boardId, reverted.id, ts);
+      return reverted;
+    },
+  };
+}

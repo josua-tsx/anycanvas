@@ -16,3 +16,4 @@ Run `pnpm check` (`typecheck && lint && build && test:all`, or `pnpm check:local
 - **SQLite insertion ordering:** Tie-break `ORDER BY created_at` queries with `rowid` (not UUID `id`) so same-millisecond inserts preserve creation order.
 - **Client module boundaries:** Keep `src/client/App.tsx` as a composition shell; put new feature state machines and CRUD handlers in `src/client/hooks/use<Feature>.ts` and new iframe-bridge modes in sibling `src/client/lib/iframe-bridge-*.ts` modules.
 - **Sandboxed shell searches:** Prefer `grep -rn` over `rg` if `rg` is blocked by the sandbox.
+- **MCP schema budget & validation:** Keep `src/server/mcp/tools-*.ts` Zod `inputSchema`s flat without `z.discriminatedUnion` or redundant `.min(1)` constraints (validate non-empty/kind-specific fields via `requireNonEmptyParam` and `store-validators.ts` for structured `StoreError` JSON) so `mcp-token-budget-guardrail.test.ts` stays under ceiling.
