@@ -74,7 +74,7 @@ ${OPEN_CANVAS_MCP_INSTRUCTIONS}
 ## 15-Tool Quick Reference
 
 - **Boards & System:** \`list_boards\`, \`create_board\`, \`update_board\` (\`decidedArtboardId\`/\`prototypeStartArtboardId\`), \`design_system\` (\`get\`, \`update\`, \`list_presets\`, \`apply_preset\`, \`scan_codebase\`, \`import_tokens\`).
-- **Artboards & QA:** \`list_artboards\`, \`get_artboard\` (\`search\`/\`startLine\`-\`endLine\`), \`create_artboard\`, \`update_artboard\` (\`edits\` or \`html\`), \`delete_artboard\`, \`inspect_artboard\` (\`<=800px\` JPEG + DOM/WCAG).
-- **Feedback, References, Flows & Handoff:** \`get_board_feedback\`, \`resolve_feedback\` (\`commentIds\`/\`briefIds\`), \`board_references\` (\`list\`/\`get\`), \`manage_flows\`, \`export_handoff\`.
+- **Artboards & QA:** \`list_artboards\`, \`get_artboard\` (\`search\`/\`startLine\`-\`endLine\`), \`create_artboard\` (\`html\` or \`cloneFromArtboardId\`+\`edits\`), \`update_artboard\` (\`edits\` or \`html\`), \`delete_artboard\`, \`inspect_artboard\` (\`<=800px\` JPEG + DOM/WCAG).
+- **Feedback, References, Flows & Handoff:** \`get_board_feedback\`, \`resolve_feedback\` (\`commentIds\`/\`briefIds\`), \`board_references\` (\`list\`/\`get\`/\`upload_asset\`), \`manage_flows\`, \`export_handoff\`.
 - **Prompts:** \`design_brief\`, \`critique_artboard\`, \`compare_with_reference\`, \`extract_design_system\`.`;
 }

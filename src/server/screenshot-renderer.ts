@@ -46,9 +46,10 @@ export interface ScreenshotRenderer {
 }
 
 const DEFAULT_CAPTURE_TIMEOUT_MS = 15_000;
-const IDLE_CLOSE_MS = 60_000;
-const MAX_CONCURRENCY = 2;
+const IDLE_CLOSE_MS = 300_000;
+const MAX_CONCURRENCY = 4;
 const FONT_GRACE_WINDOW_MS = 2_000;
+const GOOGLE_FONTS_RE = /fonts\.(?:googleapis|gstatic)\.com/i;
 
 // Executed in Playwright's browser context as raw JS strings so bundlers/runners with esbuild keepNames (e.g. tsx)
 // never inject `__name(...)` helpers into serialized page.evaluate callbacks.
@@ -64,6 +65,20 @@ const FONT_SETTLE_SCRIPT = `(async () => {
     // Ignore font readiness failures
   }
   await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 120)));
+})()`;
+
+const FONT_SETTLE_LOCAL_SCRIPT = `(async () => {
+  try {
+    if (document.fonts && document.fonts.ready) {
+      await Promise.race([
+        document.fonts.ready,
+        new Promise((resolve) => setTimeout(resolve, 150)),
+      ]);
+    }
+  } catch {
+    // Ignore font readiness failures
+  }
+  await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 50)));
 })()`;
 
 const DOM_AUDIT_SCRIPT = `(() => {
@@ -291,7 +306,12 @@ const DOM_AUDIT_SCRIPT = `(() => {
       }
     }
 
+    const isIntentionalEllipsis =
+      style.textOverflow === 'ellipsis' &&
+      (style.whiteSpace === 'nowrap' ||
+        (style.webkitLineClamp && style.webkitLineClamp !== 'none'));
     if (
+      !isIntentionalEllipsis &&
       (style.overflowX === 'hidden' || style.overflowX === 'clip') &&
       el.clientWidth > 0 &&
       el.scrollWidth > el.clientWidth + 2 &&
@@ -323,10 +343,17 @@ const DOM_AUDIT_SCRIPT = `(() => {
       const required = isLarge ? 3.0 : 4.5;
       if (ratio < required && !seenContrast.has(sel) && lowContrastSelectors.length < 25) {
         seenContrast.add(sel);
+        const textSnippet = directTextNodes
+          .map((n) => (n.textContent || '').trim())
+          .filter(Boolean)
+          .join(' ')
+          .replace(/\\s+/g, ' ')
+          .slice(0, 24);
         lowContrastSelectors.push({
           selector: sel,
-          ratio: Math.round(ratio * 100) / 100,
+          ratio: Math.floor(ratio * 100) / 100,
           required,
+          ...(textSnippet ? { textSnippet } : {}),
         });
       }
     }
@@ -636,9 +663,10 @@ export class LocalChromiumRenderer implements ScreenshotRenderer {
         runtimeErrors.push(err.message);
       });
 
+      const usesGoogleFonts = GOOGLE_FONTS_RE.test(input.html);
       const runCapture = async (): Promise<RenderCaptureResult> => {
         await page.setContent(input.html, { waitUntil: 'load' });
-        await page.evaluate(FONT_SETTLE_SCRIPT);
+        await page.evaluate(usesGoogleFonts ? FONT_SETTLE_SCRIPT : FONT_SETTLE_LOCAL_SCRIPT);
 
         let evalMetrics: (DomAuditMetrics & { docHeight: number }) | undefined;
         if (domAudit) {

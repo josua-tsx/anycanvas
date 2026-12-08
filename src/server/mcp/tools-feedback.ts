@@ -4,6 +4,7 @@ import { auditArtboardStatic } from '../../shared/artboard-audit.js';
 import { resolveEffectiveTokens, resolveEffectiveTweakValue } from '../../shared/css-tokens.js';
 import { StoreError } from '../../shared/types.js';
 import { buildHandoffPayload } from '../handoff.js';
+import { uploadBinaryAsset } from '../quality-service.js';
 import {
   errorResult,
   okResult,
@@ -162,11 +163,13 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
   server.registerTool(
     'board_references',
     {
-      description: 'List or get board references.',
+      description: 'List/get refs or upload asset.',
       inputSchema: {
-        action: z.enum(['list', 'get']),
+        action: z.enum(['list', 'get', 'upload_asset']),
         boardId: z.string().optional(),
         referenceId: z.string().optional(),
+        localPath: z.string().optional(),
+        dataUrl: z.string().optional(),
         maxTextChars: z.number().optional(),
         textOffset: z.number().optional(),
         maxPages: z.number().optional(),
@@ -176,6 +179,14 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
     },
     async (args) => {
       try {
+        if (args.action === 'upload_asset') {
+          const stored = await uploadBinaryAsset(assetStore, {
+            localPath: args.localPath,
+            dataUrl: args.dataUrl,
+          });
+          return okResult(stored);
+        }
+
         if (args.action === 'list') {
           const boardId = requireNonEmptyParam(args.boardId, 'boardId');
           const board = await store.getBoard(boardId);

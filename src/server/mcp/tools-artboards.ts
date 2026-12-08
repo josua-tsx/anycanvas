@@ -1,7 +1,11 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { auditArtboardStatic } from '../../shared/artboard-audit.js';
-import { sliceArtboardHtml } from '../../shared/artboard-html-patch.js';
+import {
+  type ArtboardHtmlEdit,
+  applyArtboardHtmlEdits,
+  sliceArtboardHtml,
+} from '../../shared/artboard-html-patch.js';
 import { StoreError, type TweakControl } from '../../shared/types.js';
 import { captureArtboardScreenshot } from '../quality-service.js';
 import {
@@ -11,10 +15,12 @@ import {
   okResult,
   projectArtboardSummary,
   type ResolvedCanvasMcpDeps,
+  requireNonEmptyParam,
   sourceSchema,
-  tweakControlInputSchema,
   viewportPresetSchema,
 } from './helpers.js';
+
+const cloneEditsInputSchema = z.array(z.unknown()).optional();
 
 export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcpDeps): void {
   const { store, screenshotRenderer, getBaseUrl } = deps;
@@ -91,14 +97,16 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
   server.registerTool(
     'create_artboard',
     {
-      description: 'Create artboard.',
+      description: 'Create or clone artboard.',
       inputSchema: {
         boardId: z.string(),
         title: z.string(),
-        html: z.string(),
+        html: z.string().optional(),
+        cloneFromArtboardId: z.string().optional(),
+        edits: cloneEditsInputSchema,
         idempotencyKey: z.string().nullable().optional(),
         tokensCss: z.string().nullable().optional(),
-        tweakControls: z.array(tweakControlInputSchema).optional(),
+        tweakControls: z.array(z.unknown()).optional(),
         x: z.number().optional(),
         y: z.number().optional(),
         width: z.number().optional(),
@@ -110,12 +118,85 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
         fullRes: z.boolean().optional(),
       },
     },
-    async ({ includeScreenshot, fullRes, tweakControls, ...args }) => {
+    async ({
+      includeScreenshot,
+      fullRes,
+      tweakControls,
+      html,
+      cloneFromArtboardId,
+      edits,
+      tokensCss,
+      width,
+      height,
+      viewportPreset,
+      ...args
+    }) => {
       try {
+        const hasHtml = html !== undefined;
+        const hasClone = cloneFromArtboardId !== undefined;
+        if (hasHtml && hasClone) {
+          throw new StoreError(
+            'VALIDATION_ERROR',
+            'Provide either html or cloneFromArtboardId, not both.',
+          );
+        }
+        if (!hasHtml && !hasClone) {
+          throw new StoreError('VALIDATION_ERROR', 'Provide html or cloneFromArtboardId.');
+        }
+        if (edits !== undefined && !hasClone) {
+          throw new StoreError(
+            'VALIDATION_ERROR',
+            'edits on create_artboard requires cloneFromArtboardId.',
+          );
+        }
+
+        let resolvedHtml: string;
+        let resolvedTokensCss = tokensCss;
+        let resolvedTweakControls =
+          tweakControls !== undefined ? (tweakControls as unknown as TweakControl[]) : undefined;
+        let resolvedWidth = width;
+        let resolvedHeight = height;
+        let resolvedViewportPreset = viewportPreset;
+
+        if (hasClone) {
+          const sourceId = requireNonEmptyParam(cloneFromArtboardId, 'cloneFromArtboardId');
+          const sourceArtboard = await store.getArtboard(sourceId);
+          if (!sourceArtboard) {
+            throw new StoreError('NOT_FOUND', `Source artboard not found: ${sourceId}`);
+          }
+          resolvedHtml =
+            edits !== undefined
+              ? applyArtboardHtmlEdits(sourceArtboard.html, edits as unknown as ArtboardHtmlEdit[])
+                  .html
+              : sourceArtboard.html;
+          if (resolvedTokensCss === undefined) {
+            resolvedTokensCss = sourceArtboard.tokensCss;
+          }
+          if (resolvedTweakControls === undefined && sourceArtboard.tweakControls.length > 0) {
+            resolvedTweakControls = sourceArtboard.tweakControls;
+          }
+          if (resolvedWidth === undefined) {
+            resolvedWidth = sourceArtboard.width;
+          }
+          if (resolvedHeight === undefined) {
+            resolvedHeight = sourceArtboard.height;
+          }
+          if (resolvedViewportPreset === undefined) {
+            resolvedViewportPreset = sourceArtboard.viewportPreset;
+          }
+        } else {
+          resolvedHtml = html!;
+        }
+
         const artboard = await store.createArtboard({
           ...args,
-          ...(tweakControls !== undefined
-            ? { tweakControls: tweakControls as unknown as TweakControl[] }
+          html: resolvedHtml,
+          ...(resolvedTokensCss !== undefined ? { tokensCss: resolvedTokensCss } : {}),
+          ...(resolvedTweakControls !== undefined ? { tweakControls: resolvedTweakControls } : {}),
+          ...(resolvedWidth !== undefined ? { width: resolvedWidth } : {}),
+          ...(resolvedHeight !== undefined ? { height: resolvedHeight } : {}),
+          ...(resolvedViewportPreset !== undefined
+            ? { viewportPreset: resolvedViewportPreset }
             : {}),
         });
         const isScreenshotFrame = artboard.source?.agent === 'screenshot';
@@ -150,7 +231,7 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
           )
           .optional(),
         tokensCss: z.string().nullable().optional(),
-        tweakControls: z.array(tweakControlInputSchema).nullable().optional(),
+        tweakControls: z.array(z.unknown()).nullable().optional(),
         viewportPreset: viewportPresetSchema.optional(),
         width: z.number().optional(),
         height: z.number().optional(),

@@ -174,10 +174,13 @@ export function auditArtboardStatic(
   if (hasAnyTokens) {
     const hardcodedMatches = nonRootStyleCss.match(HEX_COLOR_RE) ?? [];
     if (hardcodedMatches.length > 0) {
+      const uniqueHexes = Array.from(new Set(hardcodedMatches.map((h) => h.toLowerCase())));
+      const preview = uniqueHexes.slice(0, 8).join(', ');
+      const extra = uniqueHexes.length > 8 ? ` (+${uniqueHexes.length - 8} more)` : '';
       pushUnique(
         'HARDCODED_COLOR',
         'warn',
-        `Found hardcoded hex color literal (${hardcodedMatches[0]}) in <style> bypassing :root tokens.`,
+        `Found ${uniqueHexes.length} hardcoded hex color literal(s) (${preview}${extra}) in <style> bypassing :root tokens.`,
         'Replace hardcoded hex literals with semantic var(--*) tokens.',
       );
     }
@@ -292,11 +295,13 @@ export function foldDomAuditMetrics(
   }
 
   for (const item of domMetrics.lowContrastSelectors) {
+    const displayRatio = Math.floor(item.ratio * 100) / 100;
+    const label = item.textSnippet ? `${item.selector} ("${item.textSnippet}")` : item.selector;
     issues.push({
       ruleId: 'LOW_CONTRAST_COMPUTED',
       severity: 'error',
       selector: item.selector,
-      message: `Computed WCAG contrast for ${item.selector} is ${item.ratio.toFixed(2)}:1 (requires >= ${item.required.toFixed(1)}:1).`,
+      message: `Computed WCAG contrast for ${label} is ${displayRatio.toFixed(2)}:1 (requires >= ${item.required.toFixed(1)}:1).`,
       fixHint: 'Update foreground or surface tokens so computed text contrast meets WCAG AA.',
     });
   }

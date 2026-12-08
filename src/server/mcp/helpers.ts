@@ -47,12 +47,6 @@ export const viewportPresetSchema = z.enum(['desktop', 'tablet', 'mobile']);
 
 export const sourceSchema = z.record(z.string(), z.string()).optional();
 
-export const tweakControlInputSchema = z
-  .object({
-    kind: z.enum(['slider', 'color', 'select', 'toggle']),
-  })
-  .passthrough();
-
 function isCanvasMcpDeps(input: CanvasStore | CanvasMcpDeps): input is CanvasMcpDeps {
   return 'store' in input;
 }

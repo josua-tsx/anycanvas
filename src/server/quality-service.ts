@@ -1,3 +1,4 @@
+import { constants, promises as fsPromises } from 'node:fs';
 import { extname } from 'node:path';
 import { auditArtboardStatic, foldDomAuditMetrics } from '../shared/artboard-audit.js';
 import {
@@ -24,6 +25,7 @@ import {
   type BoardReferenceRole,
   type CodebaseScanResult,
   type DesignSystemApplyMode,
+  MAX_BINARY_ASSET_BYTES,
   MAX_BOARD_TEXT_BYTES,
   MAX_PDF_PREVIEW_PAGES,
   type PromotedSystemPreview,
@@ -31,6 +33,7 @@ import {
 } from '../shared/types.js';
 import {
   type AssetStore,
+  type StoredAsset,
   type SupportedBinaryExt,
   validateBinaryMagicBytes,
 } from './asset-store.js';
@@ -52,6 +55,124 @@ const IMAGE_EXT_MAP: Record<string, { ext: SupportedBinaryExt; mime: string }> =
   '.webp': { ext: 'webp', mime: 'image/webp' },
   '.gif': { ext: 'gif', mime: 'image/gif' },
 };
+
+const IMAGE_MIME_MAP: Record<string, { ext: SupportedBinaryExt; mime: string }> = {
+  'image/png': { ext: 'png', mime: 'image/png' },
+  'image/jpeg': { ext: 'jpg', mime: 'image/jpeg' },
+  'image/jpg': { ext: 'jpg', mime: 'image/jpeg' },
+  'image/webp': { ext: 'webp', mime: 'image/webp' },
+  'image/gif': { ext: 'gif', mime: 'image/gif' },
+};
+
+async function readValidatedBinaryFile(filePath: string): Promise<Uint8Array> {
+  const trimmedPath = filePath.trim();
+  if (trimmedPath.length === 0) {
+    throw new AssetError('INVALID_ASSET', 'localPath must be a non-empty string');
+  }
+
+  let fh: fsPromises.FileHandle;
+  try {
+    fh = await fsPromises.open(trimmedPath, constants.O_RDONLY | constants.O_NONBLOCK);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException | undefined)?.code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') {
+      throw new AssetError('INVALID_ASSET', `Asset file not found: ${trimmedPath}`);
+    }
+    if (code === 'EISDIR') {
+      throw new AssetError('INVALID_ASSET', `Asset path is a directory: ${trimmedPath}`);
+    }
+    throw new AssetError(
+      'INVALID_ASSET',
+      `Failed to open asset file (${trimmedPath}): ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+
+  try {
+    const stats = await fh.stat();
+    if (!stats.isFile()) {
+      throw new AssetError('INVALID_ASSET', `Asset path must be a regular file: ${trimmedPath}`);
+    }
+    if (stats.size === 0) {
+      throw new AssetError('INVALID_ASSET', `Asset file is empty: ${trimmedPath}`);
+    }
+    if (stats.size > MAX_BINARY_ASSET_BYTES) {
+      throw new AssetError(
+        'PAYLOAD_TOO_LARGE',
+        `Asset exceeds ${MAX_BINARY_ASSET_BYTES} bytes (got ${stats.size} bytes)`,
+      );
+    }
+
+    const chunks: Buffer[] = [];
+    let totalBytes = 0;
+    const chunkSize = 64 * 1024;
+    while (true) {
+      const buf = Buffer.allocUnsafe(chunkSize);
+      const { bytesRead } = await fh.read(buf, 0, chunkSize, null);
+      if (bytesRead === 0) {
+        break;
+      }
+      totalBytes += bytesRead;
+      if (totalBytes > MAX_BINARY_ASSET_BYTES) {
+        throw new AssetError('PAYLOAD_TOO_LARGE', `Asset exceeds ${MAX_BINARY_ASSET_BYTES} bytes`);
+      }
+      chunks.push(buf.subarray(0, bytesRead));
+    }
+    return new Uint8Array(Buffer.concat(chunks, totalBytes));
+  } finally {
+    await fh.close();
+  }
+}
+
+/**
+ * Stores a local image file or base64 data URL into AssetStore so artboards
+ * can reference it directly via `/oc-assets/<assetKey>`.
+ */
+export async function uploadBinaryAsset(
+  assetStore: AssetStore,
+  input: { localPath?: unknown; dataUrl?: unknown; filename?: unknown },
+): Promise<StoredAsset> {
+  const hasLocalPath = typeof input.localPath === 'string' && input.localPath.trim().length > 0;
+  const hasDataUrl = typeof input.dataUrl === 'string' && input.dataUrl.trim().length > 0;
+
+  if (hasLocalPath && hasDataUrl) {
+    throw new AssetError('INVALID_ASSET', 'Provide either localPath or dataUrl, not both.');
+  }
+  if (!hasLocalPath && !hasDataUrl) {
+    throw new AssetError('INVALID_ASSET', 'Provide localPath or dataUrl to upload an asset.');
+  }
+
+  const hintName =
+    typeof input.filename === 'string' && input.filename.trim().length > 0
+      ? input.filename.trim()
+      : hasLocalPath
+        ? (input.localPath as string).trim()
+        : '';
+  const extFromName = extname(hintName).toLowerCase();
+
+  if (hasLocalPath) {
+    const info = IMAGE_EXT_MAP[extFromName];
+    if (!info) {
+      throw new AssetError(
+        'INVALID_ASSET',
+        `Unsupported image extension "${extFromName || hintName}". Allowed: png, jpg, jpeg, webp, gif.`,
+      );
+    }
+    const bytes = await readValidatedBinaryFile(input.localPath as string);
+    validateBinaryMagicBytes(bytes, info.ext);
+    return assetStore.put(bytes, info.mime, info.ext);
+  }
+
+  const decoded = decodeBase64DataUrl(input.dataUrl);
+  const info = IMAGE_EXT_MAP[extFromName] ?? IMAGE_MIME_MAP[decoded.mime];
+  if (!info) {
+    throw new AssetError(
+      'INVALID_ASSET',
+      `Unsupported image type "${extFromName || decoded.mime}". Allowed: png, jpg, jpeg, webp, gif.`,
+    );
+  }
+  validateBinaryMagicBytes(decoded.bytes, info.ext);
+  return assetStore.put(decoded.bytes, info.mime, info.ext);
+}
 
 const DOC_MIME_MAP: Record<string, string> = {
   '.md': 'text/markdown',

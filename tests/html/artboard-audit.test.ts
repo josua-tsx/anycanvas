@@ -192,4 +192,37 @@ describe('Artboard static anti-slop audit & DOM metric folding (AC-7, AC-9)', ()
     const badReport = auditArtboardStatic(badRuleArt, boardTokens);
     expect(badReport.issues.some((i) => i.ruleId === 'HARDCODED_COLOR')).toBe(true);
   });
+
+  it('lists all unique hardcoded hex literals in one pass and formats low-contrast snippets with floor rounding', () => {
+    const boardTokens = ':root { --bg: #ffffff; --ink: #111827; }';
+    const art = makeArtboard({
+      html: `<style>
+        .a { color: #123456; background: #abcdef; }
+        .b { border-color: #123456; fill: #fedcba; }
+      </style><main><p>Demo</p></main>`,
+    });
+    const staticReport = auditArtboardStatic(art, boardTokens);
+    const hexIssue = staticReport.issues.find((i) => i.ruleId === 'HARDCODED_COLOR');
+    expect(hexIssue?.message).toContain('3 hardcoded hex color literal(s)');
+    expect(hexIssue?.message).toContain('#123456');
+    expect(hexIssue?.message).toContain('#abcdef');
+    expect(hexIssue?.message).toContain('#fedcba');
+
+    const folded = foldDomAuditMetrics(
+      { score: 100, mode: 'static', issues: [] },
+      {
+        horizontalOverflowPx: 0,
+        clippedSelectors: [],
+        lowContrastSelectors: [
+          { selector: 'span.badge', ratio: 4.496, required: 4.5, textSnippet: 'Connected' },
+        ],
+        brokenImages: [],
+        runtimeErrors: [],
+      },
+    );
+    const contrastIssue = folded.issues.find((i) => i.ruleId === 'LOW_CONTRAST_COMPUTED');
+    expect(contrastIssue?.message).toContain('span.badge ("Connected")');
+    expect(contrastIssue?.message).toContain('4.49:1');
+    expect(contrastIssue?.message).not.toContain('4.50:1');
+  });
 });

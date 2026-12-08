@@ -488,6 +488,7 @@ export interface DomAuditMetrics {
     selector: string;
     ratio: number;
     required: number;
+    textSnippet?: string;
   }>;
   brokenImages: string[];
   runtimeErrors: string[];

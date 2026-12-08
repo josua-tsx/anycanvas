@@ -719,4 +719,35 @@ describe('Pure-JS PDF extraction & headless Chromium ScreenshotRenderer (AC-4, A
       rmSync(dir, { recursive: true, force: true });
     }
   }, 30_000);
+
+  it('ignores intentional ellipsis truncation in CLIPPED_TEXT and reports textSnippet on low-contrast elements', async () => {
+    const renderer = new LocalChromiumRenderer();
+    renderers.push(renderer);
+
+    const html = `<!DOCTYPE html><html><body style="margin:0;padding:24px;background:#ffffff;color:#111827;font-family:sans-serif">
+      <div id="intentional-ellipsis" style="width:90px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Very long sidebar title that truncates cleanly</div>
+      <div id="broken-clip" style="width:90px;overflow:hidden;white-space:nowrap">Unintended clipped text overflowing without ellipsis</div>
+      <span id="faint-pill" style="color:#9ca3af;background:#ffffff;font-size:13px">Connected</span>
+    </body></html>`;
+
+    const capture = await renderer.captureHtml({
+      html,
+      width: 640,
+      height: 480,
+      serverOrigin: 'http://127.0.0.1:1',
+      includeScreenshot: false,
+      domAudit: true,
+    });
+
+    expect(capture.mode).toBe('chromium');
+    expect(capture.domMetrics?.clippedSelectors).not.toContain('#intentional-ellipsis');
+    expect(capture.domMetrics?.clippedSelectors).toContain('#broken-clip');
+
+    const faint = capture.domMetrics?.lowContrastSelectors.find(
+      (item) => item.selector === '#faint-pill',
+    );
+    expect(faint).toBeDefined();
+    expect(faint?.textSnippet).toBe('Connected');
+    expect(faint!.ratio).toBeLessThan(4.5);
+  }, 30_000);
 });

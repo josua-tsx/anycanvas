@@ -332,6 +332,8 @@ const RESERVED_DATA_ATTR_PREFIX = 'data-open-canvas-';
 const CSS_VAR_FORBIDDEN_RE = /[;{}\r\n]/;
 const SLIDER_UNIT_RE = /^[a-zA-Z%]{1,8}$/;
 const SLIDER_NUMBER_RE = /^-?(?:\d+(?:\.\d+)?|\.\d+)$/;
+const TWEAK_CONTROL_SHAPE_HINT =
+  'Expected { id, label, kind: "slider"|"color"|"select"|"toggle", target: { type: "css-var"|"data-attr", name }, value, defaultValue, ... }';
 
 function validateCssVarValue(value: unknown, fieldName: string): string {
   if (typeof value !== 'string') {
@@ -348,7 +350,10 @@ function validateCssVarValue(value: unknown, fieldName: string): string {
 
 function validateControlTarget(raw: unknown, index: number): TweakControlTarget {
   if (!raw || typeof raw !== 'object') {
-    throw new StoreError('VALIDATION_ERROR', `tweakControls[${index}].target must be an object`);
+    throw new StoreError(
+      'VALIDATION_ERROR',
+      `tweakControls[${index}].target must be an object (${TWEAK_CONTROL_SHAPE_HINT})`,
+    );
   }
   const obj = raw as Record<string, unknown>;
   if (obj.type === 'css-var') {
@@ -375,7 +380,7 @@ function validateControlTarget(raw: unknown, index: number): TweakControlTarget 
   }
   throw new StoreError(
     'VALIDATION_ERROR',
-    `tweakControls[${index}].target.type must be 'css-var' or 'data-attr'`,
+    `tweakControls[${index}].target.type must be 'css-var' or 'data-attr' (${TWEAK_CONTROL_SHAPE_HINT})`,
   );
 }
 
@@ -428,16 +433,31 @@ export function validateTweakControls(controls: unknown): TweakControl[] {
   for (let i = 0; i < controls.length; i += 1) {
     const raw = controls[i];
     if (!raw || typeof raw !== 'object') {
-      throw new StoreError('VALIDATION_ERROR', `tweakControls[${i}] must be an object`);
+      throw new StoreError(
+        'VALIDATION_ERROR',
+        `tweakControls[${i}] must be an object (${TWEAK_CONTROL_SHAPE_HINT})`,
+      );
     }
     const obj = raw as Record<string, unknown>;
-    const id = validateNonEmpty(obj.id as string, `tweakControls[${i}].id`);
+    if (typeof obj.id !== 'string' || obj.id.trim().length === 0) {
+      throw new StoreError(
+        'VALIDATION_ERROR',
+        `tweakControls[${i}].id must be a non-empty string (${TWEAK_CONTROL_SHAPE_HINT})`,
+      );
+    }
+    const id = obj.id.trim();
     if (seenIds.has(id)) {
       throw new StoreError('VALIDATION_ERROR', `Duplicate tweakControl id "${id}"`);
     }
     seenIds.add(id);
 
-    const label = validateNonEmpty(obj.label as string, `tweakControls[${i}].label`);
+    if (typeof obj.label !== 'string' || obj.label.trim().length === 0) {
+      throw new StoreError(
+        'VALIDATION_ERROR',
+        `tweakControls[${i}].label must be a non-empty string (${TWEAK_CONTROL_SHAPE_HINT})`,
+      );
+    }
+    const label = obj.label.trim();
     let group: string | undefined;
     if (obj.group !== undefined) {
       if (typeof obj.group !== 'string') {
@@ -661,7 +681,7 @@ export function validateTweakControls(controls: unknown): TweakControl[] {
       default:
         throw new StoreError(
           'VALIDATION_ERROR',
-          `tweakControls[${i}].kind must be slider, color, select, or toggle`,
+          `tweakControls[${i}].kind must be slider, color, select, or toggle (${TWEAK_CONTROL_SHAPE_HINT})`,
         );
     }
   }
