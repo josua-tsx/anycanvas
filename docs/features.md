@@ -1,4 +1,4 @@
-# Open Canvas Feature Map (`v1`–`v3.3`)
+# Open Canvas Feature Map (`v1`–`v3.4`)
 
 One-page living reference of shipped capabilities across releases. For architecture and invariants, see [docs/design.md](design.md).
 
@@ -60,6 +60,12 @@ One-page living reference of shipped capabilities across releases. For architect
 
 - **Workspace UI Polish, Accessibility & UI/UX Principles (`v3.3a`):** Codified [docs/ui-ux-principles.md](ui-ux-principles.md) with an anti-mini-dot ban across chrome and MCP instructions, enforced WCAG AA `>= 4.5:1` theme tokens, docked Single View top bar with overflow-safe centering, opaque `var(--oc-bg)` right drawers with wrapped CodeMirror + fit-safe Briefs actions, `Section N` naming + Sidebar delete, and `z-[60]` global toasts with stale-server warnings ([spec](specs/workspace-ui-polish/spec.md)).
 - **Interactive Flows & Prototype Player UX Redesign (`v3.3b`):** Added inverse-zoom `+` edge port drag-wiring and inner-button rubber-band wires in `Flow (F)`, a dedicated `Flows` right drawer (`FlowsPanel`) with Start Screen management and `+ New Flow` validation, and a docked 3-column Prototype sub-bar + collapsible `Screens & Flows` left drawer with custom Screen picker, 0-flow `Wire Flows` strip, and `Show Clickable Areas (N)` ([spec](specs/flows-prototype-ux-redesign/spec.md)).
+
+## MCP Token Efficiency & Tool Consolidation (`v3.4`)
+
+- **15-Tool Consolidated MCP Surface:** Consolidated 28 MCP tools into 15 lean tools (`list_boards`, `create_board`, `update_board`, `design_system`, `list_artboards`, `get_artboard`, `create_artboard`, `update_artboard`, `delete_artboard`, `inspect_artboard`, `get_board_feedback`, `resolve_feedback`, `board_references`, `manage_flows`, `export_handoff`) with flattened `tweakControls` schema, compressed `OPEN_CANVAS_MCP_INSTRUCTIONS` (`<= 8,800` chars combined `listTools` + `instructions` + `listPrompts`), and concise `SKILL.md` (`<= 2,800` chars).
+- **Static-First Writes, Patching & Line Slicing:** `create_artboard` and `update_artboard` default to `includeScreenshot: false` (fast static audit without HTML echo), `update_artboard` supports atomic sequential `edits`, and `get_artboard` supports `search` / `startLine`–`endLine` slicing.
+- **Checkpoint JPEG Vision & Bounded References:** `inspect_artboard` captures `<= 800px` JPEG checkpoints (`fullRes: true` for PNG), `board_references` paginates text (`maxTextChars: 4000`) and PDFs (`maxPages: 2`, `pages`), `resolve_feedback` batches comments and briefs transactionally, and **Copy Feedback Prompt** emits concise tool pointers ([spec](specs/mcp-token-efficiency/spec.md)).
 
 ## MCP Integration & Repo Guardrails
 

@@ -110,7 +110,7 @@ test('AC-3 & AC-6: 3-step Guided New-Board Wizard latches through Step 3 and Bri
   await expect(briefsPanel).toContainText('Create onboarding and paywall screens');
   await expect(briefsPanel).toContainText('Pending');
 
-  // Complete brief via MCP complete_board_brief -> UI updates to Done over WebSocket
+  // Complete brief via MCP resolve_feedback -> UI updates to Done over WebSocket
   const mcpClient = new Client({ name: 'e2e-brief-agent', version: '1.0.0' });
   await mcpClient.connect(
     new StreamableHTTPClientTransport(new URL(`${server.url}/mcp`), {
@@ -121,8 +121,8 @@ test('AC-3 & AC-6: 3-step Guided New-Board Wizard latches through Step 3 and Bri
     const briefs = await server.store.listBoardBriefs(board.id, 'pending');
     expect(briefs).toHaveLength(1);
     await mcpClient.callTool({
-      name: 'complete_board_brief',
-      arguments: { briefId: briefs[0]!.id },
+      name: 'resolve_feedback',
+      arguments: { briefIds: [briefs[0]!.id] },
     });
     await expect(briefsPanel).toContainText('Done');
   } finally {

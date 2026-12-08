@@ -212,15 +212,17 @@ describe('flow-geometry, start screen, history, prompt & handoff (AC-2, AC-3, AC
       flows: [flow],
     });
     expect(prompt).toContain('Prototype Start Screen: Home (a1)');
-    expect(prompt).toContain('Home → Cart ("Open Cart" via `[data-flow="open-cart"]`, slide-left)');
+    expect(prompt).toContain('Screen flows: 1');
+    expect(prompt).toContain('includeFlows: true');
+    expect(prompt).not.toContain('Home → Cart');
 
     expect(OPEN_CANVAS_MCP_INSTRUCTIONS).toContain('manage_flows');
     expect(OPEN_CANVAS_MCP_INSTRUCTIONS).toContain('update_board');
     expect(OPEN_CANVAS_MCP_INSTRUCTIONS).toContain('data-flow');
 
     const skill = buildOpenCanvasSkillMd('http://127.0.0.1:4321/mcp');
-    expect(skill).toContain('create_flow');
-    expect(skill).toContain('set_prototype_start_artboard');
+    expect(skill).toContain('manage_flows');
+    expect(skill).toContain('update_board');
   });
 
   it('includes flows in handoff payload and handoff.zip manifest.json, filtering subset exports', async () => {

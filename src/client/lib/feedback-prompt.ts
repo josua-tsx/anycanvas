@@ -1,4 +1,3 @@
-import { resolveEffectiveTokens, resolveEffectiveTweakValue } from '../../shared/css-tokens.js';
 import type {
   Artboard,
   ArtboardAuditReport,
@@ -37,8 +36,8 @@ function formatCommentLocation(comment: Comment): string {
 }
 
 /**
- * Formats a concise agent-ready feedback prompt summarizing the active board ID,
- * open comment count, Board.tokensCss, and any per-artboard token overrides (FR-11).
+ * Formats a concise pointer feedback prompt with board ID, scope, counts,
+ * and pending brief summaries without pasting full tokens, overrides, audits, or flows.
  */
 export function buildFeedbackPrompt({
   board,
@@ -57,7 +56,7 @@ export function buildFeedbackPrompt({
     : openComments;
 
   const lines: string[] = [
-    `Please apply the Open Canvas design feedback for board "${board.name}".`,
+    `Apply Open Canvas feedback on board "${board.name}".`,
     `Board ID: ${board.id}`,
     `Open comments: ${scopedComments.length}`,
   ];
@@ -68,58 +67,28 @@ export function buildFeedbackPrompt({
     );
   }
 
-  const boardTokens = board.tokensCss.trim();
-  if (boardTokens.length > 0) {
-    lines.push('', 'Active Board.tokensCss:', '```css', boardTokens, '```');
-  }
-
-  const overrides = targetedArtboards.filter(
-    (a) => typeof a.tokensCss === 'string' && a.tokensCss.trim().length > 0,
-  );
-  if (overrides.length > 0) {
-    lines.push('', 'Per-artboard Artboard.tokensCss overrides:');
-    for (const artboard of overrides) {
-      lines.push(
-        `- ${artboard.title} (${artboard.id}):`,
-        '```css',
-        artboard.tokensCss!.trim(),
-        '```',
-      );
+  if (auditByArtboardId) {
+    let auditIssueCount = 0;
+    for (const artboard of targetedArtboards) {
+      auditIssueCount += auditByArtboardId[artboard.id]?.issues.length ?? 0;
+    }
+    if (auditIssueCount > 0) {
+      lines.push(`Open audit issues: ${auditIssueCount}`);
     }
   }
 
-  const artboardsWithTweaks = targetedArtboards.filter((a) => a.tweakControls.length > 0);
-  if (artboardsWithTweaks.length > 0) {
-    lines.push('', 'Active custom tweak values:');
-    for (const artboard of artboardsWithTweaks) {
-      const effectiveByName = new Map(
-        resolveEffectiveTokens(
-          artboard.html,
-          board.tokensCss,
-          artboard.tokensCss,
-          artboard.tweakControls,
-        ).map((t) => [t.name, t]),
-      );
-      lines.push(`- ${artboard.title} (${artboard.id}):`);
-      for (const control of artboard.tweakControls) {
-        const effectiveValue = resolveEffectiveTweakValue(control, effectiveByName);
-        const defaultNote =
-          effectiveValue !== control.defaultValue ? ` (default: ${control.defaultValue})` : '';
-        lines.push(
-          `  - ${control.label} (${control.target.name}): ${effectiveValue}${defaultNote}`,
-        );
-      }
-    }
+  if (board.prototypeStartArtboardId) {
+    const startTitle =
+      artboards.find((a) => a.id === board.prototypeStartArtboardId)?.title ??
+      board.prototypeStartArtboardId;
+    lines.push(`Prototype Start Screen: ${startTitle} (${board.prototypeStartArtboardId})`);
   }
 
-  if (scopeSet && scopedComments.length > 0) {
-    const titles = new Map(artboards.map((a) => [a.id, a.title]));
-    lines.push('', 'Open comments for selected screen(s):');
-    for (const c of scopedComments) {
-      lines.push(
-        `- [${titles.get(c.artboardId) ?? c.artboardId}] (${formatCommentLocation(c)}): ${c.body} [commentId: ${c.id}]`,
-      );
-    }
+  const relevantFlows = scopeSet
+    ? flows.filter((f) => scopeSet.has(f.fromArtboardId) || scopeSet.has(f.toArtboardId))
+    : flows;
+  if (relevantFlows.length > 0) {
+    lines.push(`Screen flows: ${relevantFlows.length}`);
   }
 
   if (pendingBriefs.length > 0) {
@@ -129,48 +98,14 @@ export function buildFeedbackPrompt({
     }
   }
 
-  if (auditByArtboardId) {
-    const auditLines: string[] = [];
-    for (const artboard of targetedArtboards) {
-      const report = auditByArtboardId[artboard.id];
-      if (!report || report.issues.length === 0) {
-        continue;
-      }
-      for (const issue of report.issues) {
-        auditLines.push(
-          `- [${artboard.title} (${artboard.id})] [${issue.severity.toUpperCase()} ${issue.ruleId}]${issue.selector ? ` (${issue.selector})` : ''}: ${issue.message} Hint: ${issue.fixHint}`,
-        );
-      }
-    }
-    if (auditLines.length > 0) {
-      lines.push('', `Open audit issues (${auditLines.length}):`, ...auditLines);
-    }
-  }
-
-  const artboardTitleById = new Map(artboards.map((a) => [a.id, a.title]));
-  if (board.prototypeStartArtboardId) {
-    const startTitle =
-      artboardTitleById.get(board.prototypeStartArtboardId) ?? board.prototypeStartArtboardId;
-    lines.push('', `Prototype Start Screen: ${startTitle} (${board.prototypeStartArtboardId})`);
-  }
-
-  const relevantFlows = scopeSet
-    ? flows.filter((f) => scopeSet.has(f.fromArtboardId) || scopeSet.has(f.toArtboardId))
-    : flows;
-  if (relevantFlows.length > 0) {
-    lines.push('', `Screen Flows (${relevantFlows.length}):`);
-    for (const f of relevantFlows) {
-      const fromTitle = artboardTitleById.get(f.fromArtboardId) ?? f.fromArtboardId;
-      const toTitle = artboardTitleById.get(f.toArtboardId) ?? f.toArtboardId;
-      const trigger = f.triggerSelector ? `via \`${f.triggerSelector}\`` : 'screen-level';
-      const labelPart = f.label ? `"${f.label}" ` : '';
-      lines.push(`- ${fromTitle} → ${toTitle} (${labelPart}${trigger}, ${f.transition})`);
-    }
-  }
+  const scopeHint =
+    targetedArtboards.length === 1 && scopeSet
+      ? ` (pass \`artboardId: "${targetedArtboards[0]!.id}"\` to scope)`
+      : '';
 
   lines.push(
     '',
-    'Call `get_board_feedback` with this boardId to inspect all open pinned comments (including tags and region bounds), pending briefs, and `artboardTweakStates`, update the affected artboards via `update_artboard`, mark completed comments via `resolve_comment`, and close completed briefs via `complete_board_brief`.',
+    `Call \`get_board_feedback\` for this boardId${scopeHint} (set \`includeTokens: true\` or \`includeFlows: true\` if needed), patch via \`update_artboard\` (\`edits\`), verify with \`inspect_artboard\`, and batch-close via \`resolve_feedback\`.`,
   );
 
   return lines.join('\n');
@@ -199,7 +134,7 @@ export function buildBriefPrompt(input: {
     'Brief:',
     input.prompt.trim(),
     '',
-    'Call `get_design_system` and `get_board_feedback` first, apply changes via `create_artboard` / `update_artboard`, and mark any matching queued brief done with `complete_board_brief`.',
+    'Call `design_system` (`get`) and `get_board_feedback` first, apply changes via `create_artboard` / `update_artboard`, and mark completed briefs done with `resolve_feedback`.',
   );
   return lines.join('\n');
 }
@@ -210,7 +145,7 @@ export function buildSingleCommentPrompt(
   comment: Comment,
 ): string {
   const lines: string[] = [
-    `Please address this Open Canvas comment on board "${board.name}".`,
+    `Address this Open Canvas comment on board "${board.name}".`,
     `Board ID: ${board.id}`,
     `Artboard: ${artboard ? `${artboard.title} (${artboard.id})` : comment.artboardId}`,
     `Comment ID: ${comment.id}`,
@@ -222,7 +157,7 @@ export function buildSingleCommentPrompt(
   lines.push(
     `Feedback: ${comment.body}`,
     '',
-    'Update the artboard via `update_artboard` and resolve via `resolve_comment`.',
+    'Update the artboard via `update_artboard` (prefer `edits`) and resolve via `resolve_feedback`.',
   );
   return lines.join('\n');
 }

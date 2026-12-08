@@ -116,13 +116,20 @@ describe('Canvas snap guides, scoped prompts, and undo stack helpers', () => {
       scopedArtboardIds: ['a1'],
     });
     expect(scoped).toContain('Open comments: 1');
-    expect(scoped).toContain('Refine Home contrast');
+    expect(scoped).toContain('Scoped artboards: Home (a1)');
+    expect(scoped).toContain('artboardId: "a1"');
+    expect(scoped).toContain('get_board_feedback');
+    expect(scoped).toContain('resolve_feedback');
     expect(scoped).not.toContain('Fix Settings padding');
     expect(scoped).not.toContain('Settings (a2)');
+    expect(scoped).not.toContain('--brand: #e85d04');
+    expect(scoped).not.toContain('--radius: 12px');
 
     const single = buildSingleCommentPrompt(board, art2, comments[1]!);
     expect(single).toContain('Comment ID: c2');
     expect(single).toContain('Fix Settings padding');
+    expect(single).toContain('update_artboard');
+    expect(single).toContain('resolve_feedback');
   });
 
   it('caps history stack cleanly and clears redo future on new push', () => {
@@ -195,17 +202,18 @@ describe('Canvas snap guides, scoped prompts, and undo stack helpers', () => {
       artboards: [art1],
       auditByArtboardId,
     });
-    expect(prompt).toContain('Open audit issues');
-    expect(prompt).toContain('LOREM_IPSUM');
-    expect(prompt).toContain('HARDCODED_COLOR');
+    expect(prompt).toContain('Open audit issues: 2');
+    expect(prompt).toContain('get_board_feedback');
+    expect(prompt).not.toContain('LOREM_IPSUM');
+    expect(prompt).not.toContain('HARDCODED_COLOR');
 
     const skill = buildOpenCanvasSkillMd('http://127.0.0.1:4321/mcp');
-    expect(skill).toContain('4-Step Anti-Slop Loop');
-    expect(skill).toContain('list_board_references');
-    expect(skill).toContain('apply_design_preset');
-    expect(skill).toContain('screenshot_artboard');
-    expect(skill).toContain('audit_artboard');
+    expect(skill.length).toBeLessThanOrEqual(2_800);
+    expect(skill).toContain('board_references');
+    expect(skill).toContain('design_system');
+    expect(skill).toContain('inspect_artboard');
     expect(skill).toContain('compare_with_reference');
+    expect(skill).toContain('resolve_feedback');
     expect(skill).toContain('includeScreenshot');
 
     expect(OPEN_CANVAS_MCP_INSTRUCTIONS.length).toBeGreaterThan(100);
@@ -300,7 +308,8 @@ describe('Canvas snap guides, scoped prompts, and undo stack helpers', () => {
     expect(briefPrompt).toContain('polish');
     expect(briefPrompt).toContain('high-fi');
     expect(briefPrompt).toContain('Editorial Landing');
-    expect(briefPrompt).toContain('complete_board_brief');
+    expect(briefPrompt).toContain('design_system');
+    expect(briefPrompt).toContain('resolve_feedback');
 
     const singlePrompt = buildSingleCommentPrompt(board, art1, regionComment);
     expect(singlePrompt).toContain('#layout');
@@ -393,11 +402,10 @@ describe('Canvas snap guides, scoped prompts, and undo stack helpers', () => {
       artboards: [art1, art2],
       scopedArtboardIds: ['a1'],
     });
-    expect(scopedPrompt).toContain('Active custom tweak values:');
-    expect(scopedPrompt).toContain('Accent (--accent): #10b981 (default: #3b82f6)');
-    expect(scopedPrompt).toContain('Density (data-density): compact (default: comfortable)');
+    expect(scopedPrompt).toContain('Scoped artboards: Pricing (a1)');
+    expect(scopedPrompt).toContain('get_board_feedback');
+    expect(scopedPrompt).not.toContain('Accent (--accent)');
     expect(scopedPrompt).not.toContain('data-mode');
-    expect(scopedPrompt).toContain('artboardTweakStates');
 
     expect(OPEN_CANVAS_MCP_INSTRUCTIONS).toContain('tweakControls');
     expect(OPEN_CANVAS_MCP_INSTRUCTIONS).toContain(':root[data-');

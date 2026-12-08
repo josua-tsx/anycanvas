@@ -271,7 +271,7 @@ test('Single-click inline text edit works on generated screens without IDs, with
     .toContain('<i data-lucide="arrow-right"></i> Launch Today');
 });
 
-test('Copy Feedback Prompt copies boardId, open comment count, Board.tokensCss, and per-artboard overrides (FR-11)', async ({
+test('Copy Feedback Prompt copies boardId, open comment count, and concise tool pointers without pasting CSS (FR-11)', async ({
   page,
 }) => {
   const board = await server.store.createBoard({
@@ -300,9 +300,10 @@ test('Copy Feedback Prompt copies boardId, open comment count, Board.tokensCss, 
   const clipboardText = await page.evaluate(() => navigator.clipboard.readText());
   expect(clipboardText).toContain(board.id);
   expect(clipboardText).toContain('Open comments: 1');
-  expect(clipboardText).toContain('--brand: #4f46e5;');
-  expect(clipboardText).toContain('--radius: 20px;');
-  expect(clipboardText).toContain('Checkout Override');
+  expect(clipboardText).toContain('get_board_feedback');
+  expect(clipboardText).toContain('resolve_feedback');
+  expect(clipboardText).not.toContain('--brand: #4f46e5;');
+  expect(clipboardText).not.toContain('--radius: 20px;');
 });
 
 test('Board-wide All Comments panel navigates to pin popover and supports Resolve all', async ({

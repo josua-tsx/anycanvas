@@ -60,8 +60,8 @@ test('supports offline presets, token import, references, bundled & custom fonts
 
   await page.getByRole('button', { name: 'Copy Feedback Prompt' }).click();
   const promptText = await page.evaluate(() => navigator.clipboard.readText());
-  expect(promptText).toContain('Open audit issues');
-  expect(promptText).toContain('LOREM_IPSUM');
+  expect(promptText).toContain('Open audit issues: ');
+  expect(promptText).toContain('get_board_feedback');
 
   // 2. Open Design System panel -> verify Sources tab order -> apply Output-Type blueprint
   await page.getByTestId('sidebar-design-system-btn').click();
@@ -191,11 +191,12 @@ test('supports offline presets, token import, references, bundled & custom fonts
   await promoteModal.getByTestId('decided-promote-merge').click();
   await expect(page.getByTestId(`artboard-decided-badge-${artboard.id}`)).toBeVisible();
 
-  // 7. Connect Agent drawer includes upgraded 4-step SKILL.md
+  // 7. Connect Agent drawer includes concise v3.4 SKILL.md
   await page.getByTestId('agent-status-pill').click();
   await page.getByRole('button', { name: 'Copy SKILL.md' }).click();
   const skillText = await page.evaluate(() => navigator.clipboard.readText());
-  expect(skillText).toContain('4-Step Anti-Slop Loop');
-  expect(skillText).toContain('screenshot_artboard');
-  expect(skillText).toContain('scan_codebase_design_system');
+  expect(skillText.length).toBeLessThanOrEqual(2_800);
+  expect(skillText).toContain('design_system');
+  expect(skillText).toContain('inspect_artboard');
+  expect(skillText).toContain('resolve_feedback');
 });

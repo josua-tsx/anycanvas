@@ -205,4 +205,4 @@ For the concise cross-release overview, see [docs/features.md](features.md).
 - [Repo Hardening, Guardrails & Backend Hygiene](specs/repo-hardening-and-hygiene/spec.md) — `status: shipped`
 - [Workspace UI Polish, Accessibility & UI/UX Principles (v3.3a)](specs/workspace-ui-polish/spec.md) — `status: shipped`
 - [Interactive Flows & Prototype Player UX Redesign (v3.3b)](specs/flows-prototype-ux-redesign/spec.md) — `status: shipped`
-- [MCP Token Efficiency & Tool Consolidation (v3.4)](specs/mcp-token-efficiency/spec.md) — `status: ready`
+- [MCP Token Efficiency & Tool Consolidation (v3.4)](specs/mcp-token-efficiency/spec.md) — `status: shipped`
