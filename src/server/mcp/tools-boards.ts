@@ -13,14 +13,8 @@ import {
   okResult,
   projectBoardSummary,
   type ResolvedCanvasMcpDeps,
+  requireNonEmptyParam,
 } from './helpers.js';
-
-function requireNonEmptyParam(value: string | undefined, name: string): string {
-  if (typeof value !== 'string' || value.trim().length === 0) {
-    throw new StoreError('VALIDATION_ERROR', `${name} is required`);
-  }
-  return value.trim();
-}
 
 export function registerBoardTools(server: McpServer, deps: ResolvedCanvasMcpDeps): void {
   const { store } = deps;

@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { buildArtboardCritique } from '../../src/server/quality-service.js';
 import {
   auditArtboardStatic,
   foldDomAuditMetrics,
@@ -169,103 +168,6 @@ describe('Artboard static anti-slop audit & DOM metric folding (AC-7, AC-9)', ()
     });
     expect(omitted.issues).toEqual([]);
     expect(omitted.score).toBe(100);
-  });
-
-  it('builds structured artboard critique payload prioritizing errors, warnings, design system, and visual references', () => {
-    const refs = [
-      {
-        id: 'ref-img',
-        kind: 'image' as const,
-        status: 'ready' as const,
-        assetKey: 'k1.png',
-        previewAssetKeys: [],
-      },
-      {
-        id: 'ref-pdf-ready',
-        kind: 'pdf' as const,
-        status: 'ready' as const,
-        assetKey: 'k2.pdf',
-        previewAssetKeys: ['p1.png'],
-      },
-      {
-        id: 'ref-pdf-degraded',
-        kind: 'pdf' as const,
-        status: 'degraded' as const,
-        assetKey: 'k3.pdf',
-        previewAssetKeys: [],
-      },
-      {
-        id: 'ref-doc',
-        kind: 'doc' as const,
-        status: 'ready' as const,
-        assetKey: null,
-        previewAssetKeys: [],
-      },
-    ];
-
-    const withErrors = buildArtboardCritique({
-      board: { designMd: '', tokensCss: '   ' },
-      references: refs,
-      audit: {
-        score: 72,
-        mode: 'chromium',
-        issues: [
-          {
-            ruleId: 'LOW_CONTRAST_COMPUTED',
-            severity: 'error',
-            message: 'Low contrast',
-            fixHint: 'Fix color',
-          },
-          {
-            ruleId: 'VIEWPORT_UNDERFILL',
-            severity: 'warn',
-            message: 'Underfill',
-            fixHint: 'Expand layout',
-          },
-        ],
-      },
-    });
-    expect(withErrors.missingDesignSystem).toBe(true);
-    expect(withErrors.referenceIds).toEqual(['ref-img', 'ref-pdf-ready']);
-    expect(withErrors.rubric.length).toBeGreaterThanOrEqual(3);
-    expect(withErrors.rubric.join('\n')).toContain('compare_with_reference');
-    expect(withErrors.nextAction).toContain('error');
-
-    const withWarnOnly = buildArtboardCritique({
-      board: { designMd: '# System', tokensCss: ':root { --ink: #111; }' },
-      references: [],
-      audit: {
-        score: 92,
-        mode: 'chromium',
-        issues: [
-          {
-            ruleId: 'FLAT_TYPOGRAPHY',
-            severity: 'warn',
-            message: 'Flat type',
-            fixHint: 'Increase scale',
-          },
-        ],
-      },
-    });
-    expect(withWarnOnly.missingDesignSystem).toBe(false);
-    expect(withWarnOnly.referenceIds).toEqual([]);
-    expect(withWarnOnly.nextAction.toLowerCase()).toContain('warn');
-
-    const withMissingDs = buildArtboardCritique({
-      board: { designMd: '', tokensCss: '' },
-      references: [],
-      audit: { score: 100, mode: 'chromium', issues: [] },
-    });
-    expect(withMissingDs.missingDesignSystem).toBe(true);
-    expect(withMissingDs.nextAction.toLowerCase()).toContain('design system');
-
-    const screenshotFrame = buildArtboardCritique({
-      board: { designMd: '', tokensCss: '' },
-      references: refs,
-      audit: { score: 100, mode: 'static', issues: [] },
-      isScreenshotFrame: true,
-    });
-    expect(screenshotFrame.nextAction.toLowerCase()).toContain('screenshot');
   });
 
   it('ignores :root[data-*] variant token blocks in stripRootBlocks without false HARDCODED_COLOR warnings', () => {

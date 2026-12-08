@@ -1,7 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { auditArtboardStatic } from '../../shared/artboard-audit.js';
-import { applyArtboardHtmlEdits, sliceArtboardHtml } from '../../shared/artboard-html-patch.js';
+import { sliceArtboardHtml } from '../../shared/artboard-html-patch.js';
 import { StoreError, type TweakControl } from '../../shared/types.js';
 import { captureArtboardScreenshot } from '../quality-service.js';
 import {
@@ -166,21 +166,16 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
           throw new StoreError('VALIDATION_ERROR', 'Provide either html or edits, not both.');
         }
 
-        let nextHtml = html;
-        if (edits !== undefined) {
-          const existing = await store.getArtboard(artboardId);
-          if (!existing) {
-            throw new StoreError('NOT_FOUND', `Artboard not found: ${artboardId}`);
-          }
-          nextHtml = applyArtboardHtmlEdits(existing.html, edits).html;
-        }
-
         const visualInputChanged =
-          nextHtml !== undefined || rest.tokensCss !== undefined || tweakControls !== undefined;
+          html !== undefined ||
+          edits !== undefined ||
+          rest.tokensCss !== undefined ||
+          tweakControls !== undefined;
 
         const artboard = await store.updateArtboard(artboardId, {
           ...rest,
-          ...(nextHtml !== undefined ? { html: nextHtml } : {}),
+          ...(html !== undefined ? { html } : {}),
+          ...(edits !== undefined ? { edits } : {}),
           ...(tweakControls !== undefined
             ? { tweakControls: tweakControls as unknown as TweakControl[] | null }
             : {}),

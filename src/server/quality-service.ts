@@ -16,7 +16,6 @@ import {
 } from '../shared/token-importer.js';
 import {
   type ArtboardAuditReport,
-  type ArtboardCritiquePayload,
   type Board,
   type BoardFont,
   type BoardFontFormat,
@@ -719,75 +718,5 @@ export async function captureArtboardScreenshot(
     ...(opts.includeScreenshot && resolvedBytes && resolvedMime === 'image/png'
       ? { pngBytes: resolvedBytes }
       : {}),
-  };
-}
-
-export interface BuildArtboardCritiqueInput {
-  board: Pick<Board, 'designMd' | 'tokensCss'> | null;
-  references: readonly Pick<
-    BoardReference,
-    'id' | 'kind' | 'status' | 'assetKey' | 'previewAssetKeys'
-  >[];
-  audit: ArtboardAuditReport;
-  isScreenshotFrame?: boolean;
-}
-
-/**
- * Builds a structured visual-critique rubric and recommended next action from board state and audit results.
- */
-export function buildArtboardCritique({
-  board,
-  references,
-  audit,
-  isScreenshotFrame = false,
-}: BuildArtboardCritiqueInput): ArtboardCritiquePayload {
-  const missingDesignSystem =
-    !board || (board.designMd.trim().length === 0 && board.tokensCss.trim().length === 0);
-
-  const referenceIds = references
-    .filter(
-      (r) =>
-        (r.kind === 'image' && Boolean(r.assetKey)) ||
-        (r.kind === 'pdf' && r.previewAssetKeys.length > 0),
-    )
-    .map((r) => r.id);
-
-  const rubric: string[] = [
-    'Verify visual hierarchy, spacing rhythm, and balanced viewport fill in the rendered PNG.',
-    'Confirm WCAG AA contrast across solid surfaces, cards, badges, and CSS linear-gradient bands.',
-    'Ensure all colors and fonts consume semantic :root CSS tokens with realistic domain copy.',
-  ];
-  if (referenceIds.length > 0) {
-    rubric.push(
-      'Run `compare_with_reference` to visually diff palette, typography, and layout fidelity against attached board references.',
-    );
-  }
-
-  const errorCount = audit.issues.filter((i) => i.severity === 'error').length;
-  const warnCount = audit.issues.filter((i) => i.severity === 'warn').length;
-
-  let nextAction: string;
-  if (isScreenshotFrame) {
-    nextAction = 'Pasted screenshot reference frame saved; no HTML critique fixes required.';
-  } else if (errorCount > 0) {
-    nextAction = `Fix ${errorCount} blocking audit error(s) via update_artboard before presenting this artboard.`;
-  } else if (warnCount > 0) {
-    nextAction = `Review the rendered screenshot and resolve ${warnCount} audit warning(s) via update_artboard to sharpen craft.`;
-  } else if (missingDesignSystem) {
-    nextAction =
-      'Establish the board design system (update_design_system, import_design_tokens, or apply_design_preset) so tokens and DESIGN.md are locked.';
-  } else if (referenceIds.length > 0) {
-    nextAction =
-      'Inspect the returned screenshot and run compare_with_reference to confirm fidelity against attached board references.';
-  } else {
-    nextAction =
-      'Inspect the returned screenshot to verify visual craft, then push contrasting variants or run export_handoff if approved.';
-  }
-
-  return {
-    rubric,
-    nextAction,
-    referenceIds,
-    missingDesignSystem,
   };
 }

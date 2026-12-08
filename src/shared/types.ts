@@ -241,6 +241,7 @@ export interface CreateArtboardInput {
 export interface UpdateArtboardInput {
   title?: string;
   html?: string;
+  edits?: Array<{ oldText: string; newText: string; replaceAll?: boolean }>;
   tokensCss?: string | null;
   tweakControls?: TweakControl[] | null;
   viewportPreset?: ViewportPreset;
@@ -500,11 +501,4 @@ export interface ArtboardAuditReport {
   issues: AuditIssue[];
   domMetrics?: DomAuditMetrics;
   fallbackReason?: string;
-}
-
-export interface ArtboardCritiquePayload {
-  rubric: string[];
-  nextAction: string;
-  referenceIds: string[];
-  missingDesignSystem: boolean;
 }

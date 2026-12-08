@@ -10,17 +10,11 @@ import {
   projectBoardSummary,
   projectReferenceSummary,
   type ResolvedCanvasMcpDeps,
+  requireNonEmptyParam,
 } from './helpers.js';
 
 const DEFAULT_MAX_TEXT_CHARS = 4000;
 const DEFAULT_MAX_PDF_PAGES = 2;
-
-function requireNonEmptyParam(value: string | undefined, name: string): string {
-  if (typeof value !== 'string' || value.trim().length === 0) {
-    throw new StoreError('VALIDATION_ERROR', `${name} is required`);
-  }
-  return value.trim();
-}
 
 export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcpDeps): void {
   const { store, assetStore } = deps;

@@ -7,6 +7,7 @@ import type { DatabaseSync as DatabaseSyncType } from 'node:sqlite';
 const require = createRequire(import.meta.url);
 const { DatabaseSync } = require('node:sqlite') as typeof import('node:sqlite');
 
+import { applyArtboardHtmlEdits } from '../../shared/artboard-html-patch.js';
 import {
   type Artboard,
   type ArtboardVersion,
@@ -417,6 +418,9 @@ export class SqliteCanvasStore implements CanvasStore {
   }
 
   async updateArtboard(artboardId: string, input: UpdateArtboardInput): Promise<Artboard> {
+    if (input.html !== undefined && input.edits !== undefined) {
+      throw new StoreError('VALIDATION_ERROR', 'Provide either html or edits, not both.');
+    }
     if (input.html !== undefined) {
       validateHtmlSize(input.html);
     }
@@ -463,8 +467,17 @@ export class SqliteCanvasStore implements CanvasStore {
       let html = existing.html;
       let currentVersionId = existing.current_version_id;
 
-      if (input.html !== undefined) {
-        html = input.html;
+      const nextHtml =
+        input.edits !== undefined
+          ? (() => {
+              const patched = applyArtboardHtmlEdits(existing.html, input.edits).html;
+              validateHtmlSize(patched);
+              return patched;
+            })()
+          : input.html;
+
+      if (nextHtml !== undefined) {
+        html = nextHtml;
         const maxRow = this.db
           .prepare(
             'SELECT MAX(version_number) AS max_ver FROM artboard_versions WHERE artboard_id = ?',

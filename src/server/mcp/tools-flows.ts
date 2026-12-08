@@ -1,14 +1,11 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { StoreError } from '../../shared/types.js';
-import { errorResult, okResult, type ResolvedCanvasMcpDeps } from './helpers.js';
-
-function requireNonEmptyParam(value: string | undefined, name: string): string {
-  if (typeof value !== 'string' || value.trim().length === 0) {
-    throw new StoreError('VALIDATION_ERROR', `${name} is required`);
-  }
-  return value.trim();
-}
+import {
+  errorResult,
+  okResult,
+  type ResolvedCanvasMcpDeps,
+  requireNonEmptyParam,
+} from './helpers.js';
 
 export function registerFlowTools(server: McpServer, deps: ResolvedCanvasMcpDeps): void {
   const { store } = deps;

@@ -70,6 +70,13 @@ export function resolveMcpDeps(storeOrDeps: CanvasStore | CanvasMcpDeps): Resolv
   };
 }
 
+export function requireNonEmptyParam(value: string | undefined, name: string): string {
+  if (typeof value !== 'string' || value.trim().length === 0) {
+    throw new StoreError('VALIDATION_ERROR', `${name} is required`);
+  }
+  return value.trim();
+}
+
 export function okResult(data: unknown) {
   return {
     content: [{ type: 'text' as const, text: JSON.stringify(data) }],
