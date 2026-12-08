@@ -282,6 +282,16 @@ export interface UpdateBoardBriefInput {
   status: BriefStatus;
 }
 
+export interface ResolveFeedbackBatchInput {
+  commentIds?: string[];
+  briefIds?: string[];
+}
+
+export interface ResolveFeedbackBatchResult {
+  resolvedCommentIds: string[];
+  completedBriefIds: string[];
+}
+
 export interface HandoffArtboard {
   id: string;
   title: string;

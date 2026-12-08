@@ -29,6 +29,8 @@ import {
   DEFAULT_ARTBOARD_HEIGHT,
   type Flow,
   MAX_FLOWS_PER_BOARD,
+  type ResolveFeedbackBatchInput,
+  type ResolveFeedbackBatchResult,
   type StoreChangeEvent,
   StoreError,
   type UpdateArtboardInput,
@@ -753,12 +755,15 @@ export class SqliteCanvasStore implements CanvasStore {
 
   async resolveComment(commentId: string): Promise<Comment> {
     const ts = nowIso();
-    const resolved = this.withTransaction(() => {
+    const result = this.withTransaction(() => {
       const existing = this.db.prepare('SELECT * FROM comments WHERE id = ?').get(commentId) as
         | CommentRow
         | undefined;
       if (!existing) {
         throw new StoreError('NOT_FOUND', `Comment not found: ${commentId}`);
+      }
+      if (existing.status === 'resolved') {
+        return { comment: mapComment(existing), changed: false };
       }
 
       this.db
@@ -768,11 +773,104 @@ export class SqliteCanvasStore implements CanvasStore {
       const row = this.db
         .prepare('SELECT * FROM comments WHERE id = ?')
         .get(commentId) as unknown as CommentRow;
-      return mapComment(row);
+      return { comment: mapComment(row), changed: true };
     });
 
-    this.emit('comment:changed', resolved.boardId, resolved.id, ts);
-    return resolved;
+    if (result.changed) {
+      this.emit('comment:changed', result.comment.boardId, result.comment.id, ts);
+    }
+    return result.comment;
+  }
+
+  async resolveFeedbackBatch(
+    input: ResolveFeedbackBatchInput,
+  ): Promise<ResolveFeedbackBatchResult> {
+    const dedupIds = (ids: string[] | undefined, fieldName: string): string[] => {
+      if (ids === undefined) {
+        return [];
+      }
+      const seen = new Set<string>();
+      const out: string[] = [];
+      for (const rawId of ids) {
+        const id = validateNonEmpty(rawId, fieldName);
+        if (!seen.has(id)) {
+          seen.add(id);
+          out.push(id);
+        }
+      }
+      return out;
+    };
+
+    const commentIds = dedupIds(input.commentIds, 'commentIds[]');
+    const briefIds = dedupIds(input.briefIds, 'briefIds[]');
+    if (commentIds.length === 0 && briefIds.length === 0) {
+      throw new StoreError(
+        'VALIDATION_ERROR',
+        'resolveFeedbackBatch requires at least one commentId or briefId',
+      );
+    }
+
+    const ts = nowIso();
+    const transitions = this.withTransaction(() => {
+      const commentRows: CommentRow[] = [];
+      for (const commentId of commentIds) {
+        const existing = this.db.prepare('SELECT * FROM comments WHERE id = ?').get(commentId) as
+          | CommentRow
+          | undefined;
+        if (!existing) {
+          throw new StoreError('NOT_FOUND', `Comment not found: ${commentId}`);
+        }
+        commentRows.push(existing);
+      }
+
+      const briefRows: BoardBriefRow[] = [];
+      for (const briefId of briefIds) {
+        const existing = this.db.prepare('SELECT * FROM board_briefs WHERE id = ?').get(briefId) as
+          | BoardBriefRow
+          | undefined;
+        if (!existing) {
+          throw new StoreError('NOT_FOUND', `Brief not found: ${briefId}`);
+        }
+        briefRows.push(existing);
+      }
+
+      const emitted: Array<{
+        type: 'comment:changed' | 'brief:changed';
+        boardId: string;
+        entityId: string;
+      }> = [];
+
+      const updateCommentStmt = this.db.prepare(
+        `UPDATE comments SET status = 'resolved', resolved_at = ? WHERE id = ?`,
+      );
+      for (const row of commentRows) {
+        if (row.status !== 'resolved') {
+          updateCommentStmt.run(ts, row.id);
+          emitted.push({ type: 'comment:changed', boardId: row.board_id, entityId: row.id });
+        }
+      }
+
+      const updateBriefStmt = this.db.prepare(
+        `UPDATE board_briefs SET status = 'done', completed_at = ? WHERE id = ?`,
+      );
+      for (const row of briefRows) {
+        if (row.status !== 'done') {
+          updateBriefStmt.run(ts, row.id);
+          emitted.push({ type: 'brief:changed', boardId: row.board_id, entityId: row.id });
+        }
+      }
+
+      return emitted;
+    });
+
+    for (const ev of transitions) {
+      this.emit(ev.type, ev.boardId, ev.entityId, ts);
+    }
+
+    return {
+      resolvedCommentIds: commentIds,
+      completedBriefIds: briefIds,
+    };
   }
 
   async deleteComment(commentId: string): Promise<void> {

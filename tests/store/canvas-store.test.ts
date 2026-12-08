@@ -1556,4 +1556,127 @@ describe('SqliteCanvasStore contract', () => {
       reopened.close();
     }
   });
+
+  it('keeps resolveComment idempotent when already resolved and batches feedback atomically (AC-7)', async () => {
+    const board = await store.createBoard({ name: 'Feedback Batch Board' });
+    const artboard = await store.createArtboard({
+      boardId: board.id,
+      title: 'Home',
+      html: '<main>Home</main>',
+    });
+
+    const c1 = await store.createComment({
+      artboardId: artboard.id,
+      selector: 'main',
+      elementSnippet: 'Home',
+      xPct: 10,
+      yPct: 10,
+      body: 'First comment',
+    });
+    const c2 = await store.createComment({
+      artboardId: artboard.id,
+      selector: 'main',
+      elementSnippet: 'Home',
+      xPct: 20,
+      yPct: 20,
+      body: 'Second comment',
+    });
+    const c3 = await store.createComment({
+      artboardId: artboard.id,
+      selector: 'main',
+      elementSnippet: 'Home',
+      xPct: 30,
+      yPct: 30,
+      body: 'Already resolved',
+    });
+
+    const b1 = await store.createBoardBrief({
+      boardId: board.id,
+      intent: 'polish',
+      prompt: 'First brief',
+    });
+    const b2 = await store.createBoardBrief({
+      boardId: board.id,
+      intent: 'fix-comments',
+      prompt: 'Already done brief',
+    });
+
+    // Resolve c3 and complete b2 first
+    const firstResolvedC3 = await store.resolveComment(c3.id);
+    const doneB2 = await store.updateBoardBrief(b2.id, { status: 'done' });
+
+    const events: StoreChangeEvent[] = [];
+    const unsubscribe = store.subscribe((ev) => events.push(ev));
+
+    try {
+      // Idempotent resolveComment: preserves resolvedAt and emits 0 events
+      const secondResolvedC3 = await store.resolveComment(c3.id);
+      expect(secondResolvedC3.status).toBe('resolved');
+      expect(secondResolvedC3.resolvedAt).toBe(firstResolvedC3.resolvedAt);
+      expect(events).toHaveLength(0);
+
+      // Validation errors: empty inputs or blank IDs
+      await expectStoreError(store.resolveFeedbackBatch({}), 'VALIDATION_ERROR');
+      await expectStoreError(
+        store.resolveFeedbackBatch({ commentIds: [], briefIds: [] }),
+        'VALIDATION_ERROR',
+      );
+      await expectStoreError(
+        store.resolveFeedbackBatch({ commentIds: ['   '] }),
+        'VALIDATION_ERROR',
+      );
+
+      // Atomicity: unknown ID rejects with NOT_FOUND before mutating valid c1/b1
+      await expectStoreError(
+        store.resolveFeedbackBatch({
+          commentIds: [c1.id, 'missing-comment'],
+          briefIds: [b1.id],
+        }),
+        'NOT_FOUND',
+      );
+      await expectStoreError(
+        store.resolveFeedbackBatch({
+          commentIds: [c1.id],
+          briefIds: [b1.id, 'missing-brief'],
+        }),
+        'NOT_FOUND',
+      );
+
+      const commentsAfterFailure = await store.listComments(board.id);
+      expect(commentsAfterFailure.find((c) => c.id === c1.id)?.status).toBe('open');
+      const briefsAfterFailure = await store.listBoardBriefs(board.id);
+      expect(briefsAfterFailure.find((b) => b.id === b1.id)?.status).toBe('pending');
+      expect(events).toHaveLength(0);
+
+      // Successful batch with deduped IDs + already-resolved c3 + already-done b2
+      const result = await store.resolveFeedbackBatch({
+        commentIds: [c1.id, c2.id, c1.id, c3.id],
+        briefIds: [b1.id, b2.id, b1.id],
+      });
+      expect(result).toEqual({
+        resolvedCommentIds: [c1.id, c2.id, c3.id],
+        completedBriefIds: [b1.id, b2.id],
+      });
+
+      // Only c1, c2, and b1 transitioned -> exactly 3 post-commit events
+      expect(events.map((e) => `${e.type}:${e.entityId}`)).toEqual([
+        `comment:changed:${c1.id}`,
+        `comment:changed:${c2.id}`,
+        `brief:changed:${b1.id}`,
+      ]);
+
+      const commentsAfterSuccess = await store.listComments(board.id);
+      expect(commentsAfterSuccess.find((c) => c.id === c1.id)?.status).toBe('resolved');
+      expect(commentsAfterSuccess.find((c) => c.id === c2.id)?.status).toBe('resolved');
+      expect(commentsAfterSuccess.find((c) => c.id === c3.id)?.resolvedAt).toBe(
+        firstResolvedC3.resolvedAt,
+      );
+
+      const briefsAfterSuccess = await store.listBoardBriefs(board.id);
+      expect(briefsAfterSuccess.find((b) => b.id === b1.id)?.status).toBe('done');
+      expect(briefsAfterSuccess.find((b) => b.id === b2.id)?.completedAt).toBe(doneB2.completedAt);
+    } finally {
+      unsubscribe();
+    }
+  });
 });

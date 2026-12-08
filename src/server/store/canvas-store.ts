@@ -16,6 +16,8 @@ import type {
   CreateCommentInput,
   CreateFlowInput,
   Flow,
+  ResolveFeedbackBatchInput,
+  ResolveFeedbackBatchResult,
   StoreChangeEvent,
   UpdateArtboardInput,
   UpdateArtboardLayoutInput,
@@ -55,6 +57,7 @@ export interface CanvasStore {
   createComment(input: CreateCommentInput): Promise<Comment>;
   resolveComment(commentId: string): Promise<Comment>;
   deleteComment(commentId: string): Promise<void>;
+  resolveFeedbackBatch(input: ResolveFeedbackBatchInput): Promise<ResolveFeedbackBatchResult>;
 
   listBoardBriefs(boardId: string, status?: BriefStatus): Promise<BoardBrief[]>;
   getBoardBrief(briefId: string): Promise<BoardBrief | null>;
