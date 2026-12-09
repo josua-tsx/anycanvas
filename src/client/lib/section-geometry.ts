@@ -1,18 +1,10 @@
+import { isArtboardInSection } from '../../shared/section-geometry.js';
 import type { Artboard } from '../../shared/types.js';
 import type { CanvasSection } from './board-meta.js';
 
-export type SectionResizeHandle = 'nw' | 'ne' | 'sw' | 'se';
+export { isArtboardInSection };
 
-export function isArtboardInSection(artboard: Artboard, section: CanvasSection): boolean {
-  const cx = artboard.x + artboard.width / 2;
-  const cy = artboard.y + artboard.height / 2;
-  return (
-    cx >= section.x &&
-    cx <= section.x + section.width &&
-    cy >= section.y &&
-    cy <= section.y + section.height
-  );
-}
+export type SectionResizeHandle = 'nw' | 'ne' | 'sw' | 'se';
 
 export function findSharedSectionForSelection(
   selectedIds: string[],

@@ -1,5 +1,5 @@
 import { strToU8, zipSync } from 'fflate';
-import type { HandoffArtboard, HandoffPayload } from '../shared/types.js';
+import type { HandoffArtboard, HandoffAsset, HandoffPayload } from '../shared/types.js';
 
 export function slugifyTitle(title: string): string {
   const slug = title
@@ -37,25 +37,102 @@ export function assignArtboardFilenames(artboards: HandoffArtboard[]): AssignedA
   });
 }
 
+function rewriteAssetUrlsForZip(text: string, assets: HandoffAsset[]): string {
+  let out = text;
+  for (const asset of assets) {
+    out = out.split(asset.url).join(`./assets/${asset.filename}`);
+  }
+  return out;
+}
+
+function formatNotesMd(payload: HandoffPayload): string {
+  if (payload.notes.length === 0) {
+    return '# Board Notes\n\n_No board notes._\n';
+  }
+  const lines = ['# Board Notes', ''];
+  for (const note of payload.notes) {
+    lines.push(`## ${note.title.trim() || 'Untitled Note'}`);
+    if (note.body.trim()) {
+      lines.push('', note.body.trim());
+    }
+    lines.push('');
+  }
+  return lines.join('\n');
+}
+
+function formatHandoffMd(payload: HandoffPayload, assigned: AssignedArtboardFile[]): string {
+  const lines = [
+    `# Handoff — ${payload.board.name}`,
+    '',
+    `- **Scope:** \`${payload.scope.mode}\`${payload.scope.sectionTitle ? ` (${payload.scope.sectionTitle})` : ''} · status \`${payload.scope.status}\`${payload.scope.fallbackToDrafts ? ' (fallback to drafts)' : ''}`,
+    `- **Screens:** ${assigned.length}`,
+    '',
+    '## Screens',
+    ...assigned.map(
+      ({ artboard, filename }) =>
+        `- **${artboard.title}** (\`${filename}\`, status: \`${artboard.status}\`, v${artboard.versionNumber})`,
+    ),
+    '',
+    '## Checklist',
+    ...payload.handoffChecklist.map((item) => `- [ ] ${item}`),
+  ];
+  if (payload.warnings.length > 0) {
+    lines.push('', '## Warnings', ...payload.warnings.map((w) => `- ${w}`));
+  }
+  lines.push('');
+  return lines.join('\n');
+}
+
+export interface BuildHandoffZipExtras {
+  assetBytes?: Map<string, Uint8Array>;
+  previewImages?: Map<string, { bytes: Uint8Array; mimeType: string } | Uint8Array>;
+}
+
 /**
  * Builds the FR-13 `.zip` handoff archive from a `HandoffPayload`.
  */
-export function buildHandoffZip(payload: HandoffPayload): Uint8Array {
+export function buildHandoffZip(
+  payload: HandoffPayload,
+  extras: BuildHandoffZipExtras = {},
+): Uint8Array {
   const assigned = assignArtboardFilenames(payload.artboards);
+  const assets = payload.assets ?? [];
   const files: Record<string, Uint8Array> = {
     'DESIGN.md': strToU8(payload.designMd),
-    'tokens.css': strToU8(payload.tokensCss),
+    'tokens.css': strToU8(rewriteAssetUrlsForZip(payload.tokensCss, assets)),
+    'NOTES.md': strToU8(formatNotesMd(payload)),
+    'HANDOFF.md': strToU8(formatHandoffMd(payload, assigned)),
   };
 
   for (const { artboard, filename } of assigned) {
-    files[filename] = strToU8(artboard.html);
+    files[filename] = strToU8(rewriteAssetUrlsForZip(artboard.html, assets));
+  }
+
+  if (extras.assetBytes) {
+    for (const [filename, bytes] of extras.assetBytes) {
+      files[`assets/${filename}`] = bytes;
+    }
+  }
+
+  if (extras.previewImages) {
+    for (const [filename, entry] of extras.previewImages) {
+      files[filename] = entry instanceof Uint8Array ? entry : entry.bytes;
+    }
   }
 
   const manifest = {
     board: payload.board,
+    scope: payload.scope,
+    sections: payload.sections,
+    notes: payload.notes,
+    assets: payload.assets,
+    handoffChecklist: payload.handoffChecklist,
+    warnings: payload.warnings,
+    ...(payload.previews ? { previews: payload.previews } : {}),
     artboards: assigned.map(({ artboard, filename }) => ({
       id: artboard.id,
       title: artboard.title,
+      status: artboard.status,
       filename,
       tokensCss: artboard.tokensCss,
       tweakControls: artboard.tweakControls,

@@ -27,7 +27,6 @@ export interface SelectionActionBarProps {
   boardId: string;
   selectedArtboards: Artboard[];
   lockedIds: Set<string>;
-  decidedArtboardId?: string | null;
   screenCenterX: number;
   screenTopY: number;
   moreMenuOpen?: boolean;
@@ -53,7 +52,6 @@ export function SelectionActionBar({
   boardId,
   selectedArtboards,
   lockedIds,
-  decidedArtboardId,
   screenCenterX,
   screenTopY,
   moreMenuOpen = false,
@@ -223,14 +221,14 @@ export function SelectionActionBar({
           type="button"
           data-testid="set-decided-artboard-btn"
           title={
-            decidedArtboardId === single.id
+            single.status === 'decided'
               ? 'Clear Decided status'
               : 'Set as canonical Decided artboard'
           }
           onClick={() => void handleDecidedClick()}
           className="h-7 px-2 rounded-full inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
           style={{
-            color: decidedArtboardId === single.id ? 'var(--oc-success)' : 'var(--oc-text-muted)',
+            color: single.status === 'decided' ? 'var(--oc-success)' : 'var(--oc-text-muted)',
           }}
         >
           <span className="w-4 h-4 inline-flex items-center justify-center shrink-0">
@@ -247,7 +245,7 @@ export function SelectionActionBar({
             )}
           </span>
           <span className="text-[11px]">
-            {decidedArtboardId === single.id ? 'Decided' : 'Set as Decided'}
+            {single.status === 'decided' ? 'Decided' : 'Set as Decided'}
           </span>
         </button>
       )}

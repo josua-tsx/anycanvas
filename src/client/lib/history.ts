@@ -2,8 +2,10 @@ import type {
   Artboard,
   ArtboardSource,
   BoardNote,
+  BoardSection,
   CreateArtboardInput,
   CreateBoardNoteInput,
+  CreateBoardSectionInput,
   CreateFlowInput,
   Flow,
   FlowTransition,
@@ -50,6 +52,39 @@ export function noteSnapshotToCreateInput(
     height: snap.height,
     color: snap.color,
     fontSize: snap.fontSize,
+  };
+}
+
+export interface SectionSnapshot {
+  title: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  color: string;
+}
+
+export function snapshotBoardSection(section: BoardSection): SectionSnapshot {
+  return {
+    title: section.title,
+    x: section.x,
+    y: section.y,
+    width: section.width,
+    height: section.height,
+    color: section.color,
+  };
+}
+
+export function sectionSnapshotToCreateInput(
+  snap: SectionSnapshot,
+): Omit<CreateBoardSectionInput, 'boardId'> {
+  return {
+    title: snap.title,
+    x: snap.x,
+    y: snap.y,
+    width: snap.width,
+    height: snap.height,
+    color: snap.color,
   };
 }
 
@@ -139,6 +174,11 @@ export type HistoryCommand = (
       after: Record<string, { x: number; y: number }>;
       sectionsBefore?: CanvasSection[];
       sectionsAfter?: CanvasSection[];
+      sectionMove?: {
+        sectionId: string;
+        before: { x: number; y: number };
+        after: { x: number; y: number };
+      };
     }
   | {
       type: 'resize';
@@ -239,6 +279,25 @@ export type HistoryCommand = (
       label: string;
       noteId: string;
       snapshot: NoteSnapshot;
+    }
+  | {
+      type: 'section-create';
+      label: string;
+      sectionId: string;
+      snapshot: SectionSnapshot;
+    }
+  | {
+      type: 'section-update';
+      label: string;
+      sectionId: string;
+      before: SectionSnapshot;
+      after: SectionSnapshot;
+    }
+  | {
+      type: 'section-delete';
+      label: string;
+      sectionId: string;
+      snapshot: SectionSnapshot;
     }
 ) & { entryId?: number };
 
@@ -358,6 +417,9 @@ export function remapHistoryArtboardId(
       case 'note-create':
       case 'note-update':
       case 'note-delete':
+      case 'section-create':
+      case 'section-update':
+      case 'section-delete':
         return cmd;
     }
   };
@@ -414,6 +476,34 @@ export function remapHistoryNoteId(
       case 'note-update':
       case 'note-delete':
         return cmd.noteId === oldNoteId ? { ...cmd, noteId: newNoteId } : cmd;
+      default:
+        return cmd;
+    }
+  };
+  return {
+    past: stack.past.map(remapCmd),
+    future: stack.future.map(remapCmd),
+  };
+}
+
+/**
+ * Replaces references to an old section ID with a newly recreated section ID.
+ */
+export function remapHistorySectionId(
+  stack: HistoryStack,
+  oldSectionId: string,
+  newSectionId: string,
+): HistoryStack {
+  const remapCmd = (cmd: HistoryCommand): HistoryCommand => {
+    switch (cmd.type) {
+      case 'section-create':
+      case 'section-update':
+      case 'section-delete':
+        return cmd.sectionId === oldSectionId ? { ...cmd, sectionId: newSectionId } : cmd;
+      case 'move':
+        return cmd.sectionMove?.sectionId === oldSectionId
+          ? { ...cmd, sectionMove: { ...cmd.sectionMove, sectionId: newSectionId } }
+          : cmd;
       default:
         return cmd;
     }

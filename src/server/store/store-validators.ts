@@ -1,5 +1,6 @@
 import {
   type ArtboardSource,
+  type ArtboardStatus,
   type BoardFontFormat,
   type BoardFontStyle,
   type BoardReferenceRole,
@@ -12,9 +13,12 @@ import {
   MAX_BOARD_TEXT_BYTES,
   MAX_BRIEF_TEXT_BYTES,
   MAX_NOTE_TEXT_BYTES,
+  MAX_SECTION_TITLE_LENGTH,
   MAX_TWEAK_CONTROLS_PER_ARTBOARD,
   MIN_NOTE_HEIGHT,
   MIN_NOTE_WIDTH,
+  MIN_SECTION_HEIGHT,
+  MIN_SECTION_WIDTH,
   type NoteColor,
   type NoteFontSize,
   StoreError,
@@ -725,4 +729,125 @@ export function validateNoteText(value: unknown, field: 'title' | 'body'): strin
     throw new StoreError('VALIDATION_ERROR', `${field} exceeds max byte limit`);
   }
   return value;
+}
+
+export function validateArtboardStatus(value: unknown): ArtboardStatus {
+  if (value === 'draft' || value === 'decided') {
+    return value;
+  }
+  throw new StoreError(
+    'VALIDATION_ERROR',
+    `Invalid artboard status: ${String(value)}. Expected 'draft' or 'decided'.`,
+  );
+}
+
+export function validateSectionId(value: unknown): string {
+  const trimmed = validateNonEmpty(value as string, 'id');
+  if (trimmed.length > 128 || /[\r\n\0]/.test(trimmed)) {
+    throw new StoreError('VALIDATION_ERROR', 'id contains invalid characters or exceeds 128 chars');
+  }
+  return trimmed;
+}
+
+export function validateSectionTitle(value: unknown): string {
+  const trimmed = validateNonEmpty(value as string, 'title');
+  if (trimmed.length > MAX_SECTION_TITLE_LENGTH) {
+    throw new StoreError(
+      'VALIDATION_ERROR',
+      `title exceeds ${MAX_SECTION_TITLE_LENGTH} characters`,
+    );
+  }
+  return trimmed;
+}
+
+export function validateSectionDimension(value: unknown, field: 'width' | 'height'): number {
+  const num = validateFinite(value as number, field);
+  const min = field === 'width' ? MIN_SECTION_WIDTH : MIN_SECTION_HEIGHT;
+  if (num < min) {
+    throw new StoreError('VALIDATION_ERROR', `${field} must be >= ${min}`);
+  }
+  return num;
+}
+
+export function validateSectionColor(value: unknown): string {
+  const trimmed = validateNonEmpty(value as string, 'color');
+  if (trimmed.length > 64 || /[;{}\r\n\0]/.test(trimmed)) {
+    throw new StoreError('VALIDATION_ERROR', `Invalid section color: ${String(value)}`);
+  }
+  return trimmed;
+}
+
+export type ParsedBoardSectionAction =
+  | {
+      action: 'create';
+      id?: string;
+      title: string;
+      x?: number;
+      y?: number;
+      width?: number;
+      height?: number;
+      color?: string;
+    }
+  | {
+      action: 'update';
+      id: string;
+      title?: string;
+      x?: number;
+      y?: number;
+      width?: number;
+      height?: number;
+      color?: string;
+    }
+  | {
+      action: 'delete';
+      id: string;
+    };
+
+export function validateBoardSectionPatch(raw: Record<string, unknown>): ParsedBoardSectionAction {
+  const action = raw.action;
+  if (action === 'create') {
+    const id = raw.id !== undefined ? validateSectionId(raw.id) : undefined;
+    const title = validateSectionTitle(raw.title);
+    const x = raw.x !== undefined ? validateFinite(raw.x as number, 'x') : undefined;
+    const y = raw.y !== undefined ? validateFinite(raw.y as number, 'y') : undefined;
+    const width =
+      raw.width !== undefined ? validateSectionDimension(raw.width, 'width') : undefined;
+    const height =
+      raw.height !== undefined ? validateSectionDimension(raw.height, 'height') : undefined;
+    const color = raw.color !== undefined ? validateSectionColor(raw.color) : undefined;
+    return { action: 'create', id, title, x, y, width, height, color };
+  }
+  if (action === 'update') {
+    const id = validateSectionId(raw.id);
+    const title = raw.title !== undefined ? validateSectionTitle(raw.title) : undefined;
+    const x = raw.x !== undefined ? validateFinite(raw.x as number, 'x') : undefined;
+    const y = raw.y !== undefined ? validateFinite(raw.y as number, 'y') : undefined;
+    const width =
+      raw.width !== undefined ? validateSectionDimension(raw.width, 'width') : undefined;
+    const height =
+      raw.height !== undefined ? validateSectionDimension(raw.height, 'height') : undefined;
+    const color = raw.color !== undefined ? validateSectionColor(raw.color) : undefined;
+    if (
+      title === undefined &&
+      x === undefined &&
+      y === undefined &&
+      width === undefined &&
+      height === undefined &&
+      color === undefined
+    ) {
+      throw new StoreError(
+        'VALIDATION_ERROR',
+        'section update requires at least one of title, x, y, width, height, or color',
+      );
+    }
+    return { action: 'update', id, title, x, y, width, height, color };
+  }
+  if (action === 'delete') {
+    const id = validateSectionId(raw.id);
+    return { action: 'delete', id };
+  }
+  throw new StoreError(
+    'VALIDATION_ERROR',
+    `Invalid section.action: ${String(action)}. Expected 'create', 'update', or 'delete'.`,
+  );
 }

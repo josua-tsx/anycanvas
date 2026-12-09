@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { auditArtboardStatic } from '../../shared/artboard-audit.js';
 import { resolveEffectiveTokens, resolveEffectiveTweakValue } from '../../shared/css-tokens.js';
 import { StoreError } from '../../shared/types.js';
-import { buildHandoffPayload } from '../handoff.js';
+import { buildHandoffBundle } from '../handoff.js';
 import { uploadBinaryAsset } from '../quality-service.js';
 import {
   errorResult,
@@ -18,7 +18,7 @@ const DEFAULT_MAX_TEXT_CHARS = 4000;
 const DEFAULT_MAX_PDF_PAGES = 2;
 
 export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcpDeps): void {
-  const { store, assetStore } = deps;
+  const { store, assetStore, screenshotRenderer, getBaseUrl } = deps;
 
   server.registerTool(
     'get_board_feedback',
@@ -349,18 +349,44 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
       description: 'Export handoff JSON.',
       inputSchema: {
         boardId: z.string(),
+        sectionId: z.string().optional(),
         artboardIds: z.array(z.string()).optional(),
+        status: z.string().optional(),
         includeHtml: z.boolean().optional(),
+        includePreviews: z.boolean().optional(),
       },
     },
-    async ({ boardId, artboardIds, includeHtml }) => {
+    async ({ boardId, sectionId, artboardIds, status, includeHtml, includePreviews }) => {
       try {
-        const payload = await buildHandoffPayload(store, { boardId, artboardIds });
+        const bundle = await buildHandoffBundle(
+          store,
+          {
+            boardId,
+            sectionId,
+            artboardIds,
+            status,
+            includePreviews: includePreviews ?? false,
+          },
+          {
+            assetStore,
+            screenshotRenderer,
+            getBaseUrl,
+            previewFormat: 'jpeg',
+          },
+        );
+        const { payload, previewImages } = bundle;
         const wantHtml = includeHtml ?? true;
-        return okResult({
+        const jsonPayload = {
           board: projectBoardSummary(payload.board),
           designMd: payload.designMd,
           tokensCss: payload.tokensCss,
+          notes: payload.notes,
+          sections: payload.sections,
+          assets: payload.assets,
+          handoffChecklist: payload.handoffChecklist,
+          scope: payload.scope,
+          warnings: payload.warnings,
+          ...(payload.previews !== undefined ? { previews: payload.previews } : {}),
           artboards: wantHtml
             ? payload.artboards
             : payload.artboards.map(({ html, ...rest }) => ({
@@ -369,7 +395,23 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
               })),
           resolvedComments: payload.resolvedComments,
           flows: payload.flows,
-        });
+        };
+        const content: Array<
+          { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }
+        > = [{ type: 'text', text: JSON.stringify(jsonPayload) }];
+        if (payload.previews) {
+          for (const meta of payload.previews) {
+            const img = previewImages.get(meta.filename);
+            if (img) {
+              content.push({
+                type: 'image',
+                data: Buffer.from(img.bytes).toString('base64'),
+                mimeType: img.mimeType,
+              });
+            }
+          }
+        }
+        return { content };
       } catch (err) {
         return errorResult(err);
       }

@@ -104,7 +104,7 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
       JSON.stringify(toolsList.tools).length +
       instructions.length +
       JSON.stringify(promptsList.prompts).length;
-    expect(combinedChars).toBeLessThanOrEqual(8_800);
+    expect(combinedChars).toBeLessThanOrEqual(9_400);
   });
 
   it('returns lean metadata for boards, design_system, artboards, and export_handoff (AC-2, AC-9)', async () => {

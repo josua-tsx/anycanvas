@@ -17,10 +17,16 @@ export interface CanvasTextNote {
   color: string;
 }
 
+export interface BoardLiveCompareMeta {
+  baseUrl: string;
+  routesByArtboardId: Record<string, string>;
+}
+
 export interface BoardMeta {
   lockedIds: string[];
   sections: CanvasSection[];
   textNotes: CanvasTextNote[];
+  liveCompare?: BoardLiveCompareMeta;
 }
 
 const STORAGE_PREFIX = 'open-canvas:board-meta:';
@@ -84,7 +90,34 @@ export function loadBoardMeta(boardId: string): BoardMeta {
             typeof t.color === 'string',
         )
       : [];
-    return { lockedIds, sections, textNotes };
+    const rawLive = parsed.liveCompare;
+    let liveCompare: BoardLiveCompareMeta | undefined;
+    if (
+      rawLive &&
+      typeof rawLive === 'object' &&
+      !Array.isArray(rawLive) &&
+      typeof rawLive.baseUrl === 'string'
+    ) {
+      const routesByArtboardId: Record<string, string> = {};
+      if (
+        rawLive.routesByArtboardId &&
+        typeof rawLive.routesByArtboardId === 'object' &&
+        !Array.isArray(rawLive.routesByArtboardId)
+      ) {
+        for (const [key, value] of Object.entries(rawLive.routesByArtboardId)) {
+          if (typeof value === 'string') {
+            routesByArtboardId[key] = value;
+          }
+        }
+      }
+      liveCompare = {
+        baseUrl: rawLive.baseUrl,
+        routesByArtboardId,
+      };
+    }
+    return liveCompare
+      ? { lockedIds, sections, textNotes, liveCompare }
+      : { lockedIds, sections, textNotes };
   } catch {
     return { ...DEFAULT_META, lockedIds: [], sections: [], textNotes: [] };
   }

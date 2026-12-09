@@ -82,7 +82,17 @@ describe('Handoff .zip archive builder & endpoint (FR-13)', () => {
     expect(manifest.resolvedComments.map((c) => c.id)).toEqual([comment.id]);
 
     // Also verify GET /api/boards/:boardId/handoff.zip
-    const app = createCanvasApp({ store });
+    const app = createCanvasApp({
+      store,
+      screenshotRenderer: {
+        isAvailable: async () => false,
+        captureHtml: async () => {
+          throw new Error('unused');
+        },
+        renderPdfPages: async () => [],
+        close: async () => {},
+      },
+    });
     const res = await app.request(`/api/boards/${board.id}/handoff.zip?artboardIds=${pricing.id}`, {
       method: 'GET',
       headers: {
@@ -97,6 +107,8 @@ describe('Handoff .zip archive builder & endpoint (FR-13)', () => {
     const downloaded = unzipSync(new Uint8Array(await res.arrayBuffer()));
     expect(Object.keys(downloaded).sort()).toEqual([
       'DESIGN.md',
+      'HANDOFF.md',
+      'NOTES.md',
       'manifest.json',
       'pricing-plans.html',
       'tokens.css',

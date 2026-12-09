@@ -5,6 +5,7 @@ import type {
   PromotedSystemPreview,
   ViewportPreset,
 } from '../../shared/types.js';
+import type { BoardLiveCompareMeta } from '../lib/board-meta.js';
 import { CommandPalette, type CommandPaletteAction } from './CommandPalette.js';
 import { CompareModal } from './CompareModal.js';
 import { ConfirmDialog } from './ConfirmDialog.js';
@@ -31,6 +32,9 @@ export interface CanvasModalsProps {
   showCompareModal: boolean;
   compareArtboardIds: string[];
   singleViewArtboardId: string | null;
+  singleViewInitialMode?: 'single' | 'three-up' | 'live';
+  liveCompare?: BoardLiveCompareMeta;
+  onChangeLiveCompare?: (next: BoardLiveCompareMeta) => void;
   contextMenu: { x: number; y: number; entries: ContextMenuEntry[] } | null;
   confirmDelete: ConfirmDeleteTarget | null;
   showCommandPalette: boolean;
@@ -49,7 +53,10 @@ export interface CanvasModalsProps {
   onCloseCommandPalette: () => void;
   onCloseShortcuts: () => void;
   onCancelDecidedPromote: () => void;
-  onConfirmDecidedPromote: (target: DecidedPromotePreviewState, mode: 'merge' | 'replace') => void;
+  onConfirmDecidedPromote: (
+    target: DecidedPromotePreviewState,
+    mode: 'decided-only' | 'merge' | 'replace',
+  ) => void;
 }
 
 export function CanvasModals({
@@ -60,6 +67,9 @@ export function CanvasModals({
   showCompareModal,
   compareArtboardIds,
   singleViewArtboardId,
+  singleViewInitialMode,
+  liveCompare,
+  onChangeLiveCompare,
   contextMenu,
   confirmDelete,
   showCommandPalette,
@@ -88,7 +98,6 @@ export function CanvasModals({
           initialArtboardIds={compareArtboardIds}
           boardTokensCss={activeBoard.tokensCss}
           boardFonts={boardFonts}
-          decidedArtboardId={activeBoard.decidedArtboardId}
           vendorBaseUrl={vendorBaseUrl}
           onToggleDecided={onToggleCompareDecided}
           onClose={onCloseCompare}
@@ -102,6 +111,9 @@ export function CanvasModals({
           boardTokensCss={activeBoard.tokensCss}
           boardFonts={boardFonts}
           vendorBaseUrl={vendorBaseUrl}
+          initialViewMode={singleViewInitialMode}
+          liveCompare={liveCompare}
+          onChangeLiveCompare={onChangeLiveCompare}
           onSelectArtboard={onSelectSingleView}
           onChangeViewport={onChangeViewport}
           onExportPng={onExportPng}

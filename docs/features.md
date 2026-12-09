@@ -1,4 +1,4 @@
-# Open Canvas Feature Map (`v1`–`v4.2`)
+# Open Canvas Feature Map (`v1`–`v4.3`)
 
 One-page living reference of shipped capabilities across releases. For architecture and invariants, see [docs/design.md](design.md).
 
@@ -67,11 +67,13 @@ One-page living reference of shipped capabilities across releases. For architect
 - **Static-First Writes, Patching & Line Slicing:** `create_artboard` and `update_artboard` default to `includeScreenshot: false` (fast static audit without HTML echo), `update_artboard` supports atomic sequential `edits`, and `get_artboard` supports `search` / `startLine`–`endLine` slicing.
 - **Checkpoint JPEG Vision & Bounded References:** `inspect_artboard` captures `<= 800px` JPEG checkpoints (`fullRes: true` for PNG), `board_references` paginates text (`maxTextChars: 4000`) and PDFs (`maxPages: 2`, `pages`), `resolve_feedback` batches comments and briefs transactionally, and **Copy Feedback Prompt** emits concise tool pointers ([spec](specs/mcp-token-efficiency/spec.md)).
 
-## Studio Chrome, Sections, Prototype & Agent Hub (`v4.0`–`v4.2`)
+## Studio Chrome, Sections, Prototype & Agent Hub (`v4.0`–`v4.3`)
 
 - **Studio Chrome, Motion & Polish (`v4.0` — Spec A):** 3-Island Liquid Glass workspace (floating Cloud Crest sidebar with Tree 1 & Cloud-Orbit Light-Rim agent pill, top-right `[Design | Prototype | Handoff ▾]` capsule, unified bottom-center Studio Dock with tooltips, radial `+`, Undo/Redo, Zoom/`?` popovers), Sunlit Sky Blue Daylight/Twilight tokens + 2-cloud canvas atmosphere, top-center Radial Ring Pill Undo toast, `.oc-surface-dark` Code Viewer modal (`⇧C`), sculpted Cloud Comment Pins with click-to-zoom focus, and airy single-row `1×N` Mobile Compare ([spec](specs/studio-chrome-motion-polish/spec.md)).
 - **Sections, Flows & Prototype Overhaul (`v4.1` — Spec B):** Interactive frosted sky Section frames with 4 corner resize handles, pill-header rename/ungroup, and smart `SelectionActionBar` `Group ↔ Ungroup` toggling; expanded clickable card/tile Flow detection + `Shift+Click` whole-screen wiring + Liquid Glass `FlowArrowPopover`; and calm **P2** 3-Island Prototype Mode with `Connected | Explore | All` underline filtering, monochrome bottom stepper dock, and actionable `Hotspots (0)` → `Wire elements in Flow (F)` popover ([spec](specs/sections-flows-prototype-overhaul/spec.md)).
 - **Persistent Notes, Live Agent Hub & Interactive Quick Tour (`v4.2` — Spec C):** SQLite-persisted resizable `Note (N)` cards (`board_notes` + REST + WS + `get_board_feedback` `notes` visibility) with 4 paper tints, `S/M/L` typography, and live `W × H px` readout; session-aware `3_500 ms` burst-smoothed `AgentActivityTracker` + 2-tab (`Activity` / `Setup`) `340 px` Agent Hub Drawer; and 4-step animated **Quick Tour Modal** (`? → Quick Tour`) paired with persistent First-Visit Mode Tips ([spec](specs/notes-agent-hub-quick-tour/spec.md)).
+- **Multi-Spec Boards & Authoritative Code Handoff (`v4.3`):** SQLite `board_sections` (`update_board({ section })`, `list_artboards({ sectionId?, status? })`, atomic `create_artboard({ sectionId })`, REST/WS sync + idempotent `localStorage` migration), per-artboard `draft` / `decided` status with non-destructive **"Set Decided only"** promotion, scoped & asset-materialized `export_handoff` / `.zip` (`NOTES.md`, `HANDOFF.md`, SVG CSP sandbox, opt-in previews), and primary **Copy Implement Prompt** `Handoff` split button + 1-click section handoff triggers ([spec](specs/multi-spec-handoff/spec.md)).
+- **Live App Compare Viewer:** Purely visual Single View `Live` mode (`Single | 3-Up | Live`) and `Handoff ▾ → Compare with Live App` shortcut comparing Canvas artboards against a loopback `localhost` dev server at locked ephemeral `Desktop` / `Tablet` / `Mobile` viewports (`Side-by-Side`, `Overlay`, `Swipe`), defaulting to an unsandboxed live `<iframe>` for HMR with a 1-click CDP-hardened `POST /api/live-snapshot` Chromium fallback and `localStorage` URL/route persistence ([spec](specs/live-compare-viewer/spec.md)).
 
 ## MCP Integration & Repo Guardrails
 

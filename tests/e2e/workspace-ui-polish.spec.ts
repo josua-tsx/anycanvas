@@ -174,6 +174,7 @@ test('AC-6: Grouping artboards auto-names Section 1 and Sidebar delete removes s
   await expect(deleteBtn).toBeVisible();
   await deleteBtn.click();
   await expect(sidebar).not.toContainText('Section 1');
+  await expect(page.getByTestId('canvas-toast')).toContainText('Ungrouped Section 1');
 
   const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
   await page.keyboard.press(`${mod}+z`);

@@ -9,6 +9,7 @@ import type {
   BoardFont,
   BoardNote,
   BoardReference,
+  BoardSection,
   Comment,
   Flow,
   PromotedSystemPreview,
@@ -36,6 +37,7 @@ import { QuickTourModal } from './components/QuickTourModal.js';
 import { Sidebar } from './components/Sidebar.js';
 import { useBoardActions } from './hooks/useBoardActions.js';
 import { useBoardNotes } from './hooks/useBoardNotes.js';
+import { useBoardSections } from './hooks/useBoardSections.js';
 import { useBoardSync } from './hooks/useBoardSync.js';
 import { useBoardWorkflow } from './hooks/useBoardWorkflow.js';
 import { type CameraSafeInsets, clampZoom, useCamera } from './hooks/useCamera.js';
@@ -92,6 +94,7 @@ export function App() {
   const [comments, setComments] = useState<Comment[]>([]);
   const [flows, setFlows] = useState<Flow[]>([]);
   const [notes, setNotes] = useState<BoardNote[]>([]);
+  const [sections, setSections] = useState<BoardSection[]>([]);
   const [loadedBoardId, setLoadedBoardId] = useState<string | null>(null);
   const [briefs, setBriefs] = useState<BoardBrief[]>([]);
   const [agentActivity, setAgentActivity] = useState<AgentActivitySnapshot>(INITIAL_AGENT_ACTIVITY);
@@ -153,8 +156,16 @@ export function App() {
 
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [selectedArtboardIds, setSelectedArtboardIds] = useState<string[]>([]);
-  const [selectedSectionId, setSelectedSectionId] = useState<string | null>(null);
   const [singleViewArtboardId, setSingleViewArtboardId] = useState<string | null>(null);
+  const [singleViewInitialMode, setSingleViewInitialMode] = useState<
+    'single' | 'three-up' | 'live'
+  >('single');
+
+  useEffect(() => {
+    if (!singleViewArtboardId) {
+      setSingleViewInitialMode('single');
+    }
+  }, [singleViewArtboardId]);
   const [isSpacePressed, setIsSpacePressed] = useState(false);
   const [showCompareModal, setShowCompareModal] = useState(false);
   const [showCommandPalette, setShowCommandPalette] = useState(false);
@@ -241,6 +252,7 @@ export function App() {
   const artboardsRef = useRef<Artboard[]>(artboards);
   const commentsRef = useRef<Comment[]>(comments);
   const flowsRef = useRef<Flow[]>(flows);
+  const notesRef = useRef<BoardNote[]>(notes);
   const selectedArtboardIdsRef = useRef<string[]>(selectedArtboardIds);
   const boardMetaRef = useRef<BoardMeta>(boardMeta);
   const historyRef = useRef<HistoryStack>(historyStack);
@@ -257,6 +269,7 @@ export function App() {
   artboardsRef.current = artboards;
   commentsRef.current = comments;
   flowsRef.current = flows;
+  notesRef.current = notes;
   selectedArtboardIdsRef.current = selectedArtboardIds;
   boardMetaRef.current = boardMeta;
   historyRef.current = historyStack;
@@ -366,67 +379,98 @@ export function App() {
   const setSelectedTextNoteId = setSelectedNoteId;
   const setEditingTextNoteId = setEditingNoteId;
 
-  const { loadBoards, loadArtboards, loadFlows, loadNotes, loadComments, loadVersions } =
-    useBoardSync({
-      activeBoardId,
-      artboards,
-      activeBoardIdRef,
-      artboardsRef,
-      historyArtboardIdRef,
-      recentLocalMutationRef,
-      pendingLocalCreateCountRef,
-      canvasViewportRef,
-      viewportSizeRef,
-      autoFittedBoardsRef,
-      fitArtboards,
-      markLocalMutation,
-      showToast,
-      setBoards,
-      setActiveBoardId,
-      setArtboards,
-      setComments,
-      setFlows,
-      setNotes,
-      setLoadedBoardId,
-      setBriefs,
-      setAgentActivity,
-      setBoardReferences,
-      setBoardFonts,
-      setHistoryLoading,
-      setHistoryVersions,
-      setHistoryArtboardId,
-      setRightDrawer: guardedSetRightDrawer,
-      setCompareIds,
-      setSelectedArtboardIds,
-      setSingleViewArtboardId,
-      setTweakArtboardId: guardedSetTweakArtboardId,
-      setRuntimeErrors,
-      setMcpHighlightedArtboardId,
-      onBoardChanged: (boardId) => {
-        setBoardMeta(
-          boardId ? loadBoardMeta(boardId) : { lockedIds: [], sections: [], textNotes: [] },
-        );
-        setHistoryArtboardId(null);
-        resetInspectDrawerOnBoardChange();
-        setPendingCommentPick(null);
-        setActivePinCommentId(null);
-        setHighlightedCommentId(null);
-        setPinPositionsByArtboard({});
-        setSelectedTextNoteId(null);
-        setEditingTextNoteId(null);
-        setPlayingAnimationIds([]);
-        setInlineEditWarning(null);
-        setShowCompareModal(false);
-        setCompareIds([]);
-        setSelectedArtboardIds([]);
-        setSingleViewArtboardId(null);
-        setHistoryStack(EMPTY_HISTORY);
-        cancelDragRef.current();
-        setContextMenu(null);
-        setRuntimeErrors({});
-        resetFlowUiState();
-      },
-    });
+  const sectionsRef = useRef<BoardSection[]>(sections);
+  sectionsRef.current = sections;
+
+  const {
+    selectedSectionId,
+    setSelectedSectionId,
+    createSection,
+    updateSection,
+    deleteSection,
+    moveSectionWithChildren,
+  } = useBoardSections({
+    activeBoardId,
+    loadedBoardId,
+    sections,
+    setSections,
+    setArtboards,
+    boardMeta,
+    updateBoardMeta,
+    recordHistory,
+    markLocalMutation,
+    showToast,
+  });
+
+  const {
+    loadBoards,
+    loadArtboards,
+    loadFlows,
+    loadNotes,
+    loadSections,
+    loadComments,
+    loadVersions,
+  } = useBoardSync({
+    activeBoardId,
+    artboards,
+    activeBoardIdRef,
+    artboardsRef,
+    historyArtboardIdRef,
+    recentLocalMutationRef,
+    pendingLocalCreateCountRef,
+    canvasViewportRef,
+    viewportSizeRef,
+    autoFittedBoardsRef,
+    fitArtboards,
+    markLocalMutation,
+    showToast,
+    setBoards,
+    setActiveBoardId,
+    setArtboards,
+    setComments,
+    setFlows,
+    setNotes,
+    setSections,
+    setLoadedBoardId,
+    setBriefs,
+    setAgentActivity,
+    setBoardReferences,
+    setBoardFonts,
+    setHistoryLoading,
+    setHistoryVersions,
+    setHistoryArtboardId,
+    setRightDrawer: guardedSetRightDrawer,
+    setCompareIds,
+    setSelectedArtboardIds,
+    setSingleViewArtboardId,
+    setTweakArtboardId: guardedSetTweakArtboardId,
+    setRuntimeErrors,
+    setMcpHighlightedArtboardId,
+    onBoardChanged: (boardId) => {
+      setBoardMeta(
+        boardId ? loadBoardMeta(boardId) : { lockedIds: [], sections: [], textNotes: [] },
+      );
+      setHistoryArtboardId(null);
+      resetInspectDrawerOnBoardChange();
+      setPendingCommentPick(null);
+      setActivePinCommentId(null);
+      setHighlightedCommentId(null);
+      setPinPositionsByArtboard({});
+      setSelectedTextNoteId(null);
+      setEditingTextNoteId(null);
+      setPlayingAnimationIds([]);
+      setInlineEditWarning(null);
+      setShowCompareModal(false);
+      setCompareIds([]);
+      setSelectedArtboardIds([]);
+      setSingleViewArtboardId(null);
+      setHistoryStack(EMPTY_HISTORY);
+      cancelDragRef.current();
+      setContextMenu(null);
+      setRuntimeErrors({});
+      resetFlowUiState();
+    },
+  });
 
   const { isArtboardAnimating, registerIframe } = useIframeBridge({
     iframeRefs,
@@ -500,6 +544,7 @@ export function App() {
     performUndoIfTop,
     performRedo,
     handleCopyBoardLink,
+    handleCopyImplementPrompt,
     handleCopyFeedbackPrompt,
     handleCopySingleCommentPrompt,
     handleTidyRow,
@@ -520,7 +565,10 @@ export function App() {
     artboardsRef,
     commentsRef,
     flowsRef,
+    notesRef,
     boardMetaRef,
+    sectionsRef,
+    createSection,
     historyRef,
     pendingLocalCreateCountRef,
     markLocalMutation,
@@ -530,6 +578,7 @@ export function App() {
     loadArtboards,
     loadFlows,
     loadNotes,
+    loadSections,
     loadVersions,
     historyArtboardId,
     fitArtboards,
@@ -538,6 +587,7 @@ export function App() {
     setArtboards,
     setFlows,
     setNotes,
+    setSections,
     setSelectedArtboardIds,
     setSelectedTextNoteId,
     setEditingTextNoteId,
@@ -644,6 +694,7 @@ export function App() {
     artboardsRef,
     selectedArtboardIdsRef,
     boardMetaRef,
+    sectionsRef,
     activeBoardIdRef,
     isSpacePressedRef,
     toolModeRef,
@@ -652,6 +703,9 @@ export function App() {
     markLocalMutation,
     recordHistory,
     updateBoardMeta,
+    createSection,
+    updateSection,
+    moveSectionWithChildren,
     createPresetArtboard,
     addTextNoteAt,
     setArtboards,
@@ -712,8 +766,8 @@ export function App() {
     [artboards, dragState],
   );
   const displayedSections = useMemo(
-    () => projectDisplayedSections(boardMeta.sections, dragState),
-    [boardMeta.sections, dragState],
+    () => projectDisplayedSections(sections, dragState),
+    [sections, dragState],
   );
   const selectedDisplayedArtboards = useMemo(
     () => displayedArtboards.filter((a) => selectedArtboardIds.includes(a.id)),
@@ -771,7 +825,6 @@ export function App() {
     artboardsRef,
     comments,
     briefs,
-    boardMetaRef,
     camera,
     cameraRef,
     canvasViewportRef,
@@ -784,7 +837,8 @@ export function App() {
     loadVersions,
     recordHistory,
     showToast,
-    updateBoardMeta,
+    updateSection,
+    deleteSection,
     setBoards,
     setComments,
     setBriefs,
@@ -1010,6 +1064,9 @@ export function App() {
               onCommitEdit={(section) => handleCommitSectionEdit(section, sectionDraftTitle)}
               onCancelEdit={() => setEditingSectionId(null)}
               onDeleteSection={handleDeleteSection}
+              onCopySectionHandoff={(section) =>
+                void handleCopyImplementPrompt({ sectionId: section.id })
+              }
             />
 
             {displayedArtboards.map((artboard) => {
@@ -1040,7 +1097,7 @@ export function App() {
                     selectedArtboardIds.length === 1 && selectedArtboardIds[0] === artboard.id
                   }
                   isLocked={lockedSet.has(artboard.id)}
-                  isDecided={activeBoard.decidedArtboardId === artboard.id}
+                  isDecided={artboard.status === 'decided'}
                   isPrototypeStart={activeBoard.prototypeStartArtboardId === artboard.id}
                   isSelectedForCompare={compareIds.includes(artboard.id)}
                   isMcpHighlighted={mcpHighlightedArtboardId === artboard.id}
@@ -1237,6 +1294,7 @@ export function App() {
           onInspectArtboard={(target) => handleInspectArtboard(target, 'tweaks')}
           onOpenSingleView={setSingleViewArtboardId}
           onSetBoards={setBoards}
+          onSetArtboards={setArtboards}
           onSetDecidedPromotePreview={setDecidedPromotePreview}
           onDuplicateSnapshots={(snaps) => void duplicateSnapshots(snaps)}
           onToggleLock={toggleLockArtboards}
@@ -1248,11 +1306,7 @@ export function App() {
           }}
           onTidyRow={(items) => void handleTidyRow(items)}
           onGroupSection={handleGroupIntoSection}
-          sharedSection={findSharedSectionForSelection(
-            selectedArtboardIds,
-            artboards,
-            boardMeta.sections,
-          )}
+          sharedSection={findSharedSectionForSelection(selectedArtboardIds, artboards, sections)}
           onUngroupSection={handleDeleteSection}
           onRequestDelete={requestDeleteArtboards}
           onSetComments={setComments}
@@ -1344,16 +1398,41 @@ export function App() {
         onCreateBoard={handleCreateBoard}
         onRenameBoard={handleRenameBoard}
         onDeleteBoard={handleRequestDeleteBoard}
+        onCopyImplementPrompt={() =>
+          void handleCopyImplementPrompt({
+            artboardIds: selectedArtboardIds,
+            sectionId: selectedSectionId,
+          })
+        }
         onCopyFeedbackPrompt={() => void handleCopyFeedbackPrompt()}
         onExportHandoffZip={() => {
           if (!activeBoard) {
             return;
           }
+          const params = new URLSearchParams();
+          if (selectedArtboardIds.length > 0) {
+            params.set('artboardIds', selectedArtboardIds.join(','));
+          } else if (selectedSectionId && sections.some((s) => s.id === selectedSectionId)) {
+            params.set('sectionId', selectedSectionId);
+          }
+          const query = params.toString();
           window.open(
-            `/api/boards/${encodeURIComponent(activeBoard.id)}/handoff.zip`,
+            `/api/boards/${encodeURIComponent(activeBoard.id)}/handoff.zip${query ? `?${query}` : ''}`,
             '_blank',
             'noopener',
           );
+        }}
+        onOpenLiveCompare={() => {
+          const selectedId = selectedArtboardIds[0];
+          const target =
+            (selectedId ? artboards.find((a) => a.id === selectedId) : undefined) ??
+            artboards.find((a) => a.status === 'decided') ??
+            artboards[0];
+          if (!target) {
+            return;
+          }
+          setSingleViewInitialMode('live');
+          setSingleViewArtboardId(target.id);
         }}
       />
 
@@ -1364,7 +1443,7 @@ export function App() {
           boards={boards}
           activeBoard={activeBoard}
           artboards={artboards}
-          sections={boardMeta.sections}
+          sections={sections}
           notes={notes}
           selectedNoteId={selectedNoteId}
           selectedArtboardIds={selectedArtboardIds}
@@ -1411,6 +1490,9 @@ export function App() {
             guardedSetRightDrawer((curr) => (curr === 'connect-agent' ? null : 'connect-agent'))
           }
           onDeleteSection={handleDeleteSection}
+          onCopySectionHandoff={(section) =>
+            void handleCopyImplementPrompt({ sectionId: section.id })
+          }
         />
       )}
 
@@ -1565,6 +1647,11 @@ export function App() {
         showCompareModal={showCompareModal}
         compareArtboardIds={compareArtboardIds}
         singleViewArtboardId={singleViewArtboardId}
+        singleViewInitialMode={singleViewInitialMode}
+        liveCompare={boardMeta.liveCompare}
+        onChangeLiveCompare={(nextLiveCompare) =>
+          updateBoardMeta((prev) => ({ ...prev, liveCompare: nextLiveCompare }))
+        }
         contextMenu={contextMenu}
         confirmDelete={confirmDelete}
         showCommandPalette={showCommandPalette}
@@ -1575,12 +1662,14 @@ export function App() {
           if (!activeBoard) {
             return;
           }
-          const nextId = activeBoard.decidedArtboardId === target.id ? null : target.id;
-          const res = await api.setDecidedArtboard(activeBoard.id, {
-            artboardId: nextId,
-            promoteSystem: false,
-          });
-          setBoards((prev) => prev.map((b) => (b.id === res.board.id ? res.board : b)));
+          const nextStatus = target.status === 'decided' ? 'draft' : 'decided';
+          const updated = await api.updateArtboard(target.id, { status: nextStatus });
+          setArtboards((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+          if (nextStatus === 'draft' && activeBoard.decidedArtboardId === target.id) {
+            setBoards((prev) =>
+              prev.map((b) => (b.id === activeBoard.id ? { ...b, decidedArtboardId: null } : b)),
+            );
+          }
         }}
         onCloseCompare={() => setShowCompareModal(false)}
         onSelectSingleView={setSingleViewArtboardId}
@@ -1603,6 +1692,12 @@ export function App() {
         onCancelDecidedPromote={() => setDecidedPromotePreview(null)}
         onConfirmDecidedPromote={(target, mode) => {
           setDecidedPromotePreview(null);
+          if (mode === 'decided-only') {
+            void api.updateArtboard(target.artboard.id, { status: 'decided' }).then((updated) => {
+              setArtboards((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+            });
+            return;
+          }
           void api
             .setDecidedArtboard(target.boardId, {
               artboardId: target.artboard.id,
@@ -1612,6 +1707,9 @@ export function App() {
             })
             .then((res) => {
               setBoards((prev) => prev.map((b) => (b.id === res.board.id ? res.board : b)));
+              setArtboards((prev) =>
+                prev.map((a) => (a.id === target.artboard.id ? { ...a, status: 'decided' } : a)),
+              );
             });
         }}
       />

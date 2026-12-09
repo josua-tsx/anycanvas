@@ -6,6 +6,7 @@ import {
   AUTO_STAGGER_GAP_PX,
   type Board,
   type BoardNote,
+  type BoardSection,
   type Comment,
   type Flow,
   VIEWPORT_WIDTHS,
@@ -14,13 +15,16 @@ import {
 import * as api from '../lib/api.js';
 import {
   type BoardMeta,
-  type CanvasSection,
   type CanvasTextNote,
   SECTION_COLORS,
   TEXT_NOTE_COLORS,
 } from '../lib/board-meta.js';
 import { slugFileBase } from '../lib/canvas-menus.js';
-import { buildFeedbackPrompt, buildSingleCommentPrompt } from '../lib/feedback-prompt.js';
+import {
+  buildFeedbackPrompt,
+  buildImplementPrompt,
+  buildSingleCommentPrompt,
+} from '../lib/feedback-prompt.js';
 import {
   type ArtboardSnapshot,
   artboardSnapshotToCreateInput,
@@ -45,7 +49,21 @@ export interface UseBoardActionsOptions {
   artboardsRef: MutableRefObject<Artboard[]>;
   commentsRef: MutableRefObject<Comment[]>;
   flowsRef: MutableRefObject<Flow[]>;
+  notesRef?: MutableRefObject<BoardNote[]>;
   boardMetaRef: MutableRefObject<BoardMeta>;
+  sectionsRef: MutableRefObject<BoardSection[]>;
+  createSection: (
+    input: {
+      title: string;
+      x: number;
+      y: number;
+      width?: number;
+      height?: number;
+      color?: string;
+    },
+    historyLabel?: string,
+    toastText?: string,
+  ) => Promise<BoardSection | null>;
   historyRef: MutableRefObject<HistoryStack>;
   pendingLocalCreateCountRef: MutableRefObject<number>;
   markLocalMutation: (artboardId: string) => void;
@@ -55,6 +73,7 @@ export interface UseBoardActionsOptions {
   loadArtboards: (boardId: string | null) => Promise<void>;
   loadFlows: (boardId: string | null) => Promise<void>;
   loadNotes: (boardId: string | null) => Promise<void>;
+  loadSections: (boardId: string | null) => Promise<void>;
   loadVersions: (artboardId: string) => Promise<void>;
   historyArtboardId: string | null;
   fitArtboards: (list: Artboard[], animate?: boolean) => void;
@@ -63,6 +82,7 @@ export interface UseBoardActionsOptions {
   setArtboards: Dispatch<SetStateAction<Artboard[]>>;
   setFlows: Dispatch<SetStateAction<Flow[]>>;
   setNotes: Dispatch<SetStateAction<BoardNote[]>>;
+  setSections: Dispatch<SetStateAction<BoardSection[]>>;
   setSelectedArtboardIds: Dispatch<SetStateAction<string[]>>;
   setSelectedTextNoteId: Dispatch<SetStateAction<string | null>>;
   setEditingTextNoteId: Dispatch<SetStateAction<string | null>>;
@@ -88,7 +108,10 @@ export function useBoardActions(options: UseBoardActionsOptions) {
     artboardsRef,
     commentsRef,
     flowsRef,
+    notesRef,
     boardMetaRef,
+    sectionsRef,
+    createSection,
     historyRef,
     pendingLocalCreateCountRef,
     markLocalMutation,
@@ -98,6 +121,7 @@ export function useBoardActions(options: UseBoardActionsOptions) {
     loadArtboards,
     loadFlows,
     loadNotes,
+    loadSections,
     loadVersions,
     historyArtboardId,
     fitArtboards,
@@ -109,6 +133,7 @@ export function useBoardActions(options: UseBoardActionsOptions) {
     setSelectedTextNoteId,
     setEditingTextNoteId,
     setNotes,
+    setSections,
     setHistoryStack,
     setCopiedPrompt,
     setCompareIds,
@@ -478,10 +503,12 @@ export function useBoardActions(options: UseBoardActionsOptions) {
     loadArtboards,
     loadFlows,
     loadNotes,
+    loadSections,
     showToast,
     setBoards,
     setArtboards,
     setFlows,
+    setSections,
     setNotes,
     setSelectedArtboardIds,
     setHistoryStack,
@@ -500,6 +527,29 @@ export function useBoardActions(options: UseBoardActionsOptions) {
       showToast(url);
     }
   }, [showToast]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refs and React state setters are stable
+  const handleCopyImplementPrompt = useCallback(
+    async (scope?: { artboardIds?: string[]; sectionId?: string | null }) => {
+      const board = boards.find((b) => b.id === activeBoardIdRef.current);
+      if (!board) {
+        return;
+      }
+      const result = buildImplementPrompt({
+        board,
+        artboards: artboardsRef.current,
+        sections: sectionsRef.current,
+        notesCount: notesRef?.current.length ?? 0,
+        selectedArtboardIds: scope?.artboardIds,
+        selectedSectionId: scope?.sectionId ?? null,
+      });
+      await navigator.clipboard.writeText(result.prompt);
+      setCopiedPrompt(true);
+      window.setTimeout(() => setCopiedPrompt(false), 2000);
+      showToast(result.toastText);
+    },
+    [boards, showToast],
+  );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: refs and React state setters are stable
   const handleCopyFeedbackPrompt = useCallback(
@@ -604,27 +654,23 @@ export function useBoardActions(options: UseBoardActionsOptions) {
         maxX = Math.max(maxX, a.x + a.width);
         maxY = Math.max(maxY, a.y + a.height);
       }
-      const prevSections = boardMetaRef.current.sections;
-      const nextSection: CanvasSection = {
-        id: `sec-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        title: `Section ${prevSections.length + 1}`,
-        x: Math.round(minX - 40),
-        y: Math.round(minY - 64),
-        width: Math.round(maxX - minX + 80),
-        height: Math.round(maxY - minY + 104),
-        color: SECTION_COLORS[prevSections.length % SECTION_COLORS.length]!,
-      };
-      const nextSections = [...prevSections, nextSection];
-      recordHistory({
-        type: 'sections',
-        label: `Group "${nextSection.title}"`,
-        before: prevSections,
-        after: nextSections,
-      });
-      updateBoardMeta((prev) => ({ ...prev, sections: nextSections }));
-      showToast(`Created section "${nextSection.title}"`);
+      const prevSections = sectionsRef.current;
+      const title = `Section ${prevSections.length + 1}`;
+      const color = SECTION_COLORS[prevSections.length % SECTION_COLORS.length]!;
+      void createSection(
+        {
+          title,
+          x: Math.round(minX - 40),
+          y: Math.round(minY - 64),
+          width: Math.round(maxX - minX + 80),
+          height: Math.round(maxY - minY + 104),
+          color,
+        },
+        `Group "${title}"`,
+        `Created section "${title}"`,
+      );
     },
-    [recordHistory, showToast, updateBoardMeta],
+    [createSection],
   );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: artboardsRef and setArtboards are stable
@@ -815,6 +861,7 @@ export function useBoardActions(options: UseBoardActionsOptions) {
     performUndoIfTop,
     performRedo,
     handleCopyBoardLink,
+    handleCopyImplementPrompt,
     handleCopyFeedbackPrompt,
     handleCopySingleCommentPrompt,
     handleTidyRow,

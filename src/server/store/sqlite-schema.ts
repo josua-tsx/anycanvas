@@ -2,6 +2,7 @@ import type { DatabaseSync as DatabaseSyncType } from 'node:sqlite';
 import type {
   Artboard,
   ArtboardSource,
+  ArtboardStatus,
   ArtboardVersion,
   Board,
   BoardBrief,
@@ -13,6 +14,7 @@ import type {
   BoardReferenceKind,
   BoardReferenceRole,
   BoardReferenceStatus,
+  BoardSection,
   BriefFidelity,
   BriefIntent,
   BriefStatus,
@@ -52,6 +54,7 @@ export interface ArtboardRow {
   width: number;
   height: number;
   viewport_preset: string;
+  status?: string;
   source_json: string;
   current_version_id: string;
   created_at: string;
@@ -187,6 +190,7 @@ export function mapArtboard(row: ArtboardRow): Artboard {
     width: row.width,
     height: row.height,
     viewportPreset: row.viewport_preset as ViewportPreset,
+    status: (row.status === 'decided' ? 'decided' : 'draft') as ArtboardStatus,
     source: parseSource(row.source_json),
     currentVersionId: row.current_version_id,
     createdAt: row.created_at,
@@ -327,6 +331,34 @@ export function mapBoardNote(row: BoardNoteRow): BoardNote {
   };
 }
 
+export interface BoardSectionRow {
+  id: string;
+  board_id: string;
+  title: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  color: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export function mapBoardSection(row: BoardSectionRow): BoardSection {
+  return {
+    id: row.id,
+    boardId: row.board_id,
+    title: row.title,
+    x: row.x,
+    y: row.y,
+    width: row.width,
+    height: row.height,
+    color: row.color,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
 export function initializeSqliteSchema(db: DatabaseSyncType): void {
   db.exec(`
     PRAGMA busy_timeout = 5000;
@@ -358,6 +390,7 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
       width REAL NOT NULL,
       height REAL NOT NULL,
       viewport_preset TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'draft',
       source_json TEXT NOT NULL,
       current_version_id TEXT,
       created_at TEXT NOT NULL,
@@ -458,11 +491,25 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
       updated_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS board_sections (
+      id TEXT PRIMARY KEY,
+      board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      x REAL NOT NULL,
+      y REAL NOT NULL,
+      width REAL NOT NULL DEFAULT 640,
+      height REAL NOT NULL DEFAULT 520,
+      color TEXT NOT NULL DEFAULT '#0ea5e9',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
     CREATE INDEX IF NOT EXISTS idx_board_references_board ON board_references(board_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_board_fonts_board ON board_fonts(board_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_board_briefs_board_created ON board_briefs(board_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_flows_board ON flows(board_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_board_notes_board_id ON board_notes(board_id);
+    CREATE INDEX IF NOT EXISTS idx_board_sections_board_id ON board_sections(board_id);
   `);
 
   const boardCols = db.prepare('PRAGMA table_info(boards)').all() as Array<{ name: string }>;
@@ -476,6 +523,16 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
   const artboardCols = db.prepare('PRAGMA table_info(artboards)').all() as Array<{ name: string }>;
   if (!artboardCols.some((c) => c.name === 'tweak_controls_json')) {
     db.exec("ALTER TABLE artboards ADD COLUMN tweak_controls_json TEXT NOT NULL DEFAULT '[]';");
+  }
+  if (!artboardCols.some((c) => c.name === 'status')) {
+    db.exec("ALTER TABLE artboards ADD COLUMN status TEXT NOT NULL DEFAULT 'draft';");
+    db.exec(`
+      UPDATE artboards
+      SET status = 'decided'
+      WHERE id IN (
+        SELECT decided_artboard_id FROM boards WHERE decided_artboard_id IS NOT NULL
+      );
+    `);
   }
 
   const commentCols = db.prepare('PRAGMA table_info(comments)').all() as Array<{ name: string }>;

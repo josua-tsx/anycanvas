@@ -21,6 +21,7 @@ function makeArtboard(id: string, x: number, y: number, width = 390, height = 80
     width,
     height,
     viewportPreset: 'mobile',
+    status: 'draft',
     source: {},
     currentVersionId: 'v1',
     createdAt: '2026-01-01T00:00:00.000Z',

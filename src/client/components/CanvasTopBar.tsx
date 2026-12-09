@@ -1,4 +1,4 @@
-import { Check, ChevronDown, ClipboardCopy, Download, PanelLeftOpen } from 'lucide-react';
+import { Check, ChevronDown, ClipboardCopy, Columns2, Download, PanelLeftOpen } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { Board } from '../../shared/types.js';
 import { BoardSwitcherMenu } from './BoardSwitcherMenu.js';
@@ -18,8 +18,10 @@ export interface CanvasTopBarProps {
   onCreateBoard: (name: string) => Promise<void>;
   onRenameBoard: (boardId: string, name: string) => Promise<void>;
   onDeleteBoard: (boardId: string) => Promise<void>;
+  onCopyImplementPrompt: () => void;
   onCopyFeedbackPrompt: () => void;
   onExportHandoffZip: () => void;
+  onOpenLiveCompare: () => void;
 }
 
 export function CanvasTopBar({
@@ -36,8 +38,10 @@ export function CanvasTopBar({
   onCreateBoard,
   onRenameBoard,
   onDeleteBoard,
+  onCopyImplementPrompt,
   onCopyFeedbackPrompt,
   onExportHandoffZip,
+  onOpenLiveCompare,
 }: CanvasTopBarProps) {
   const [handoffMenuOpen, setHandoffMenuOpen] = useState(false);
   const handoffMenuRef = useRef<HTMLDivElement | null>(null);
@@ -156,8 +160,9 @@ export function CanvasTopBar({
                 <button
                   type="button"
                   data-testid="handoff-primary-cta"
-                  aria-label={copiedPrompt ? 'Copied!' : 'Copy Feedback Prompt'}
-                  onClick={onCopyFeedbackPrompt}
+                  aria-label={copiedPrompt ? 'Copied!' : 'Copy Implement Prompt'}
+                  title="Copy Implement Prompt"
+                  onClick={onCopyImplementPrompt}
                   className="h-8 pl-3.5 pr-2 text-[12.5px] font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   {copiedPrompt ? (
@@ -187,6 +192,7 @@ export function CanvasTopBar({
                 >
                   <button
                     type="button"
+                    data-testid="handoff-copy-feedback-btn"
                     onClick={() => {
                       onCopyFeedbackPrompt();
                       setHandoffMenuOpen(false);
@@ -199,6 +205,7 @@ export function CanvasTopBar({
                   </button>
                   <button
                     type="button"
+                    data-testid="handoff-export-zip-btn"
                     onClick={() => {
                       onExportHandoffZip();
                       setHandoffMenuOpen(false);
@@ -208,6 +215,28 @@ export function CanvasTopBar({
                   >
                     <Download className="w-3.5 h-3.5" />
                     <span>Export Handoff (.zip)</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="handoff-live-compare-btn"
+                    disabled={artboardCount === 0}
+                    title={
+                      artboardCount === 0
+                        ? 'Add at least one screen to compare with a live app'
+                        : 'Compare a screen with a live localhost app'
+                    }
+                    onClick={() => {
+                      if (artboardCount === 0) {
+                        return;
+                      }
+                      onOpenLiveCompare();
+                      setHandoffMenuOpen(false);
+                    }}
+                    className="h-8 px-2.5 rounded-xl text-left text-[12px] inline-flex items-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                    style={{ color: 'var(--oc-text)' }}
+                  >
+                    <Columns2 className="w-3.5 h-3.5" />
+                    <span>Compare with Live App</span>
                   </button>
                 </div>
               )}

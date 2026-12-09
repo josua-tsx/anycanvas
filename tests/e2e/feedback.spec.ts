@@ -311,6 +311,7 @@ test('Copy Feedback Prompt copies boardId, open comment count, and concise tool 
   });
 
   await page.goto(server.url);
+  await page.getByRole('button', { name: 'Handoff options' }).click();
   await page.getByRole('button', { name: 'Copy Feedback Prompt' }).click();
   await expect(page.getByRole('button', { name: 'Copied!' })).toBeVisible();
 

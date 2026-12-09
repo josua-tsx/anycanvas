@@ -93,6 +93,9 @@ describe('Thin stdio MCP bridge (FR-14, AC-1)', () => {
       expect(instructions).toContain(':root[data-');
       expect(instructions).toContain('artboardTweakStates');
       expect(instructions?.toLowerCase()).toContain('mini-dot');
+      expect(instructions).toContain('export_handoff');
+      expect(instructions).toContain('tokensCss');
+      expect(instructions).toContain('assets');
 
       const tools = await client.listTools();
       expect(tools.tools).toHaveLength(15);

@@ -4,7 +4,7 @@ export interface DecidedPromoteModalProps {
   artboard: Artboard;
   preview: PromotedSystemPreview | null;
   onCancel: () => void;
-  onConfirm: (mode: 'merge' | 'replace') => void;
+  onConfirm: (mode: 'decided-only' | 'merge' | 'replace') => void;
 }
 
 export function DecidedPromoteModal({
@@ -28,7 +28,7 @@ export function DecidedPromoteModal({
           This board already has a design system. Merge extracted tokens ({preview?.tokenCount ?? 0}{' '}
           found) and anchor summary into the board, or replace the existing system?
         </p>
-        <div className="flex items-center justify-end gap-2 pt-2">
+        <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
           <button
             type="button"
             data-testid="decided-promote-cancel"
@@ -37,6 +37,19 @@ export function DecidedPromoteModal({
             style={{ borderColor: 'var(--oc-border)', color: 'var(--oc-text-muted)' }}
           >
             Cancel
+          </button>
+          <button
+            type="button"
+            data-testid="decided-promote-only"
+            onClick={() => onConfirm('decided-only')}
+            className="rounded-md border px-3 py-1.5 font-medium cursor-pointer"
+            style={{
+              borderColor: 'var(--oc-border)',
+              background: 'var(--oc-orb)',
+              color: 'var(--oc-text)',
+            }}
+          >
+            Set Decided only (keep Design System)
           </button>
           <button
             type="button"

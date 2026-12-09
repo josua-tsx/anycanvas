@@ -1,0 +1,157 @@
+import { describe, expect, it } from 'vitest';
+import { buildImplementPrompt } from '../../src/client/lib/feedback-prompt.js';
+import type { Artboard, Board, BoardSection } from '../../src/shared/types.js';
+
+function makeBoard(overrides: Partial<Board> = {}): Board {
+  return {
+    id: 'board-1',
+    name: 'Product Suite',
+    designMd: '# Design',
+    linkedDesignMdPath: null,
+    tokensCss: ':root { --brand: #0284c7; }',
+    decidedArtboardId: null,
+    prototypeStartArtboardId: null,
+    createdAt: '2026-12-09T00:00:00.000Z',
+    updatedAt: '2026-12-09T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
+function makeArtboard(overrides: Partial<Artboard>): Artboard {
+  return {
+    id: 'art-1',
+    boardId: 'board-1',
+    idempotencyKey: null,
+    title: 'Screen',
+    x: 100,
+    y: 100,
+    width: 400,
+    height: 700,
+    viewportPreset: 'mobile',
+    html: '<div class="secret-html">Hello</div>',
+    tokensCss: ':root { --local: red; }',
+    tweakControls: [],
+    source: { agent: 'test' },
+    currentVersionId: 'ver-1',
+    status: 'draft',
+    createdAt: '2026-12-09T00:00:00.000Z',
+    updatedAt: '2026-12-09T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
+function makeSection(overrides: Partial<BoardSection>): BoardSection {
+  return {
+    id: 'sec-1',
+    boardId: 'board-1',
+    title: 'Spec A',
+    x: 0,
+    y: 0,
+    width: 1000,
+    height: 900,
+    color: '#0284c7',
+    createdAt: '2026-12-09T00:00:00.000Z',
+    updatedAt: '2026-12-09T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
+describe('buildImplementPrompt precedence & formatting (AC-7)', () => {
+  const board = makeBoard();
+  const secA = makeSection({ id: 'sec-a', title: 'Spec A', x: 0, y: 0, width: 900, height: 900 });
+  const secB = makeSection({
+    id: 'sec-b',
+    title: 'Spec B',
+    x: 1200,
+    y: 0,
+    width: 1200,
+    height: 900,
+  });
+
+  const a1 = makeArtboard({ id: 'a1', title: 'Login', x: 50, y: 50, status: 'decided' });
+  const b1 = makeArtboard({ id: 'b1', title: 'Feed', x: 1250, y: 50, status: 'decided' });
+  const b2 = makeArtboard({ id: 'b2', title: 'Settings', x: 1700, y: 50, status: 'decided' });
+  const b3 = makeArtboard({ id: 'b3', title: 'Feed Alt', x: 2050, y: 50, status: 'draft' });
+  const artboards = [a1, b1, b2, b3];
+
+  it('prefers selected artboards over selected section and board decided screens', () => {
+    const res = buildImplementPrompt({
+      board,
+      artboards,
+      sections: [secA, secB],
+      notesCount: 2,
+      selectedArtboardIds: ['a1', 'b3'],
+      selectedSectionId: 'sec-b',
+    });
+
+    expect(res.scopeKind).toBe('selection');
+    expect(res.targetArtboards.map((a) => a.id)).toEqual(['a1', 'b3']);
+    expect(res.toastText).toBe('Copied Implement Prompt · 2 selected screens');
+    expect(res.prompt).toContain(
+      'export_handoff({ boardId: "board-1", artboardIds: ["a1", "b3"], includePreviews: true })',
+    );
+    expect(res.prompt).toContain('Board notes: 2');
+    expect(res.prompt).not.toContain('--brand: #0284c7');
+    expect(res.prompt).not.toContain('secret-html');
+  });
+
+  it('scopes to selected section Decided screens when no artboards are selected', () => {
+    const res = buildImplementPrompt({
+      board,
+      artboards,
+      sections: [secA, secB],
+      selectedSectionId: 'sec-b',
+    });
+
+    expect(res.scopeKind).toBe('section');
+    expect(res.targetArtboards.map((a) => a.id)).toEqual(['b1', 'b2']);
+    expect(res.toastText).toBe('Copied Implement Prompt · Spec B (2 Decided)');
+    expect(res.prompt).toContain('Section: Spec B (sec-b)');
+    expect(res.prompt).toContain(
+      'export_handoff({ boardId: "board-1", sectionId: "sec-b", includePreviews: true })',
+    );
+    expect(res.prompt).not.toContain('Feed Alt');
+  });
+
+  it('falls back to section drafts with notice when selected section has 0 Decided screens', () => {
+    const res = buildImplementPrompt({
+      board,
+      artboards: [makeArtboard({ id: 'b3', title: 'Feed Alt', x: 1250, y: 50, status: 'draft' })],
+      sections: [secB],
+      selectedSectionId: 'sec-b',
+    });
+
+    expect(res.scopeKind).toBe('section');
+    expect(res.targetArtboards.map((a) => a.id)).toEqual(['b3']);
+    expect(res.toastText).toBe('Copied Implement Prompt · Spec B (1 draft · none Decided)');
+    expect(res.prompt).toContain('none Decided');
+    expect(res.prompt).toContain('falling back to all 1 draft in this section');
+  });
+
+  it('defaults to board Decided screens when nothing is selected', () => {
+    const res = buildImplementPrompt({
+      board,
+      artboards,
+      sections: [secA, secB],
+    });
+
+    expect(res.scopeKind).toBe('board-decided');
+    expect(res.targetArtboards.map((a) => a.id)).toEqual(['a1', 'b1', 'b2']);
+    expect(res.toastText).toBe('Copied Implement Prompt · Product Suite (3 Decided)');
+    expect(res.prompt).toContain('export_handoff({ boardId: "board-1", includePreviews: true })');
+  });
+
+  it('falls back to all board drafts with explicit notice when 0 screens are Decided', () => {
+    const drafts = artboards.map((a) => ({ ...a, status: 'draft' as const }));
+    const res = buildImplementPrompt({
+      board,
+      artboards: drafts,
+      sections: [secA, secB],
+    });
+
+    expect(res.scopeKind).toBe('board-drafts-fallback');
+    expect(res.targetArtboards).toHaveLength(4);
+    expect(res.toastText).toBe('Copied Implement Prompt · Product Suite (4 drafts · none Decided)');
+    expect(res.prompt).toContain('No screens are marked Decided yet');
+  });
+});

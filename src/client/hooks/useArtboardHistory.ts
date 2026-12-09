@@ -5,7 +5,7 @@ import {
   useCallback,
   useRef,
 } from 'react';
-import type { Artboard, Board, BoardNote, Flow } from '../../shared/types.js';
+import type { Artboard, Board, BoardNote, BoardSection, Flow } from '../../shared/types.js';
 import * as api from '../lib/api.js';
 import type { BoardMeta } from '../lib/board-meta.js';
 import {
@@ -17,6 +17,8 @@ import {
   remapHistoryArtboardId,
   remapHistoryFlowId,
   remapHistoryNoteId,
+  remapHistorySectionId,
+  sectionSnapshotToCreateInput,
 } from '../lib/history.js';
 
 export interface UseArtboardHistoryOptions {
@@ -28,11 +30,13 @@ export interface UseArtboardHistoryOptions {
   loadArtboards: (boardId: string | null) => Promise<void>;
   loadFlows: (boardId: string | null) => Promise<void>;
   loadNotes: (boardId: string | null) => Promise<void>;
+  loadSections: (boardId: string | null) => Promise<void>;
   showToast: (text: string) => void;
   setBoards: Dispatch<SetStateAction<Board[]>>;
   setArtboards: Dispatch<SetStateAction<Artboard[]>>;
   setFlows: Dispatch<SetStateAction<Flow[]>>;
   setNotes: Dispatch<SetStateAction<BoardNote[]>>;
+  setSections: Dispatch<SetStateAction<BoardSection[]>>;
   setSelectedArtboardIds: Dispatch<SetStateAction<string[]>>;
   setHistoryStack: Dispatch<SetStateAction<HistoryStack>>;
 }
@@ -46,11 +50,13 @@ export function useArtboardHistory({
   loadArtboards,
   loadFlows,
   loadNotes,
+  loadSections,
   showToast,
   setBoards,
   setArtboards,
   setFlows,
   setNotes,
+  setSections,
   setSelectedArtboardIds,
   setHistoryStack,
 }: UseArtboardHistoryOptions) {
@@ -87,6 +93,11 @@ export function useArtboardHistory({
           );
           if (cmd.sectionsBefore) {
             updateBoardMeta((prev) => ({ ...prev, sections: cmd.sectionsBefore! }));
+          }
+          if (cmd.sectionMove) {
+            const { sectionId, before } = cmd.sectionMove;
+            const updatedSec = await api.updateBoardSection(sectionId, before);
+            setSections((prev) => prev.map((s) => (s.id === updatedSec.id ? updatedSec : s)));
           }
           break;
         }
@@ -244,6 +255,28 @@ export function useArtboardHistory({
           await loadNotes(boardId);
           break;
         }
+        case 'section-create': {
+          await api.deleteBoardSection(cmd.sectionId);
+          setSections((prev) => prev.filter((s) => s.id !== cmd.sectionId));
+          break;
+        }
+        case 'section-update': {
+          const updated = await api.updateBoardSection(cmd.sectionId, cmd.before);
+          setSections((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+          break;
+        }
+        case 'section-delete': {
+          if (!boardId) {
+            break;
+          }
+          const recreated = await api.createBoardSection(boardId, {
+            id: cmd.sectionId,
+            ...sectionSnapshotToCreateInput(cmd.snapshot),
+          });
+          nextStack = remapHistorySectionId(nextStack, cmd.sectionId, recreated.id);
+          await loadSections(boardId);
+          break;
+        }
       }
       setHistoryStack(nextStack);
       showToast(`Undid ${cmd.label}`);
@@ -298,6 +331,11 @@ export function useArtboardHistory({
           );
           if (cmd.sectionsAfter) {
             updateBoardMeta((prev) => ({ ...prev, sections: cmd.sectionsAfter! }));
+          }
+          if (cmd.sectionMove) {
+            const { sectionId, after } = cmd.sectionMove;
+            const updatedSec = await api.updateBoardSection(sectionId, after);
+            setSections((prev) => prev.map((s) => (s.id === updatedSec.id ? updatedSec : s)));
           }
           break;
         }
@@ -416,6 +454,28 @@ export function useArtboardHistory({
         case 'note-delete': {
           await api.deleteBoardNote(cmd.noteId);
           setNotes((prev) => prev.filter((n) => n.id !== cmd.noteId));
+          break;
+        }
+        case 'section-create': {
+          if (!boardId) {
+            break;
+          }
+          const recreated = await api.createBoardSection(boardId, {
+            id: cmd.sectionId,
+            ...sectionSnapshotToCreateInput(cmd.snapshot),
+          });
+          nextStack = remapHistorySectionId(nextStack, cmd.sectionId, recreated.id);
+          await loadSections(boardId);
+          break;
+        }
+        case 'section-update': {
+          const updated = await api.updateBoardSection(cmd.sectionId, cmd.after);
+          setSections((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+          break;
+        }
+        case 'section-delete': {
+          await api.deleteBoardSection(cmd.sectionId);
+          setSections((prev) => prev.filter((s) => s.id !== cmd.sectionId));
           break;
         }
       }

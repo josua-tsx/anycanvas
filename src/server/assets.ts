@@ -1,6 +1,11 @@
 import type { Hono } from 'hono';
 import { MAX_BINARY_ASSET_BYTES } from '../shared/types.js';
-import { type AssetStore, LocalDiskAssetStore } from './asset-store.js';
+import {
+  type AssetStore,
+  LocalDiskAssetStore,
+  type SupportedBinaryExt,
+  validateBinaryMagicBytes,
+} from './asset-store.js';
 
 export const MAX_IMAGE_ASSET_BYTES = MAX_BINARY_ASSET_BYTES;
 
@@ -72,6 +77,59 @@ export function decodeBase64DataUrl(
   return { mime, bytes: new Uint8Array(buffer) };
 }
 
+const IMAGE_EXT_FOR_MIME: Record<string, SupportedBinaryExt> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/jpg': 'jpg',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+  'image/svg+xml': 'svg',
+};
+
+const SVG_TEXT_DATA_URL_RE = /^data:image\/svg\+xml(?:;(?:charset=[^;,]+|utf8))?,(.*)$/is;
+
+/**
+ * Decodes an embedded `data:image/*` URI (base64 raster/SVG or URL-encoded/UTF-8 SVG)
+ * and validates its binary magic bytes / SVG signature.
+ */
+export function decodeImageDataUrl(
+  dataUrl: string,
+  options: { maxBytes?: number } = {},
+): { mime: string; ext: SupportedBinaryExt; bytes: Uint8Array } {
+  const maxBytes = options.maxBytes ?? MAX_BINARY_ASSET_BYTES;
+  const trimmed = dataUrl.trim();
+  if (GENERIC_DATA_URL_RE.test(trimmed)) {
+    const { mime, bytes } = decodeBase64DataUrl(trimmed, { maxBytes });
+    const ext = IMAGE_EXT_FOR_MIME[mime];
+    if (!ext) {
+      throw new AssetError('INVALID_ASSET', `Unsupported image MIME type: ${mime}`);
+    }
+    validateBinaryMagicBytes(bytes, ext);
+    return { mime: ext === 'jpg' ? 'image/jpeg' : mime, ext, bytes };
+  }
+
+  const svgMatch = SVG_TEXT_DATA_URL_RE.exec(trimmed);
+  if (!svgMatch) {
+    throw new AssetError('INVALID_ASSET', 'Unsupported or malformed data:image URI');
+  }
+  const rawPayload = svgMatch[1] ?? '';
+  if (Buffer.byteLength(rawPayload, 'utf8') > maxBytes * 3) {
+    throw new AssetError('PAYLOAD_TOO_LARGE', `SVG data URI exceeds ${maxBytes} bytes`);
+  }
+  let decoded = rawPayload;
+  try {
+    decoded = decodeURIComponent(rawPayload);
+  } catch {
+    decoded = rawPayload;
+  }
+  const bytes = new TextEncoder().encode(decoded);
+  if (bytes.byteLength > maxBytes) {
+    throw new AssetError('PAYLOAD_TOO_LARGE', `SVG data URI exceeds ${maxBytes} bytes`);
+  }
+  validateBinaryMagicBytes(bytes, 'svg');
+  return { mime: 'image/svg+xml', ext: 'svg', bytes };
+}
+
 /**
  * Mounts `/oc-assets/:filename` static binary serving with CORS headers
  * for opaque-origin sandboxed artboard iframes.
@@ -96,6 +154,9 @@ export function mountAssetRoutes(app: Hono, assetsDirOrStore: string | AssetStor
         'Cross-Origin-Resource-Policy': 'cross-origin',
         'Cache-Control': 'public, max-age=31536000, immutable',
         'X-Content-Type-Options': 'nosniff',
+        ...(asset.mimeType === 'image/svg+xml'
+          ? { 'Content-Security-Policy': "default-src 'none'; sandbox" }
+          : {}),
       },
     });
   };

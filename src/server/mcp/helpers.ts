@@ -127,6 +127,7 @@ export function projectArtboardSummary(artboard: Artboard) {
     width: artboard.width,
     height: artboard.height,
     viewportPreset: artboard.viewportPreset,
+    status: artboard.status,
     x: artboard.x,
     y: artboard.y,
     hasTokensCss: typeof artboard.tokensCss === 'string' && artboard.tokensCss.trim().length > 0,

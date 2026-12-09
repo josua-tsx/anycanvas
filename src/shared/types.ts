@@ -8,6 +8,12 @@ export const MIN_NOTE_WIDTH = 220;
 export const MIN_NOTE_HEIGHT = 140;
 export const DEFAULT_NOTE_WIDTH = 320;
 export const DEFAULT_NOTE_HEIGHT = 210;
+export const MIN_SECTION_WIDTH = 240;
+export const MIN_SECTION_HEIGHT = 200;
+export const DEFAULT_SECTION_WIDTH = 640;
+export const DEFAULT_SECTION_HEIGHT = 520;
+export const MAX_SECTION_TITLE_LENGTH = 200;
+export const SECTION_COLORS = ['#0ea5e9', '#0369a1', '#10b981', '#a855f7', '#f59e0b'] as const;
 export const MAX_FLOWS_PER_BOARD = 100;
 export const MAX_BINARY_ASSET_BYTES = 10 * 1024 * 1024;
 export const MAX_PDF_PREVIEW_PAGES = 5;
@@ -24,6 +30,7 @@ export const VIEWPORT_WIDTHS = {
 } as const;
 
 export type ViewportPreset = keyof typeof VIEWPORT_WIDTHS;
+export type ArtboardStatus = 'draft' | 'decided';
 export type CommentStatus = 'open' | 'resolved';
 export type CommentTag = 'spacing' | 'contrast' | 'copy' | 'layout' | 'bug';
 export type BriefIntent =
@@ -108,6 +115,7 @@ export interface Artboard {
   width: number;
   height: number;
   viewportPreset: ViewportPreset;
+  status: ArtboardStatus;
   source: ArtboardSource;
   currentVersionId: string;
   createdAt: string;
@@ -198,7 +206,10 @@ export type StoreChangeEventType =
   | 'flow:deleted'
   | 'note:created'
   | 'note:updated'
-  | 'note:deleted';
+  | 'note:deleted'
+  | 'section:created'
+  | 'section:updated'
+  | 'section:deleted';
 
 export interface StoreChangeEvent {
   type: StoreChangeEventType;
@@ -259,6 +270,8 @@ export interface CreateArtboardInput {
   width?: number;
   height?: number;
   viewportPreset?: ViewportPreset;
+  sectionId?: string;
+  status?: ArtboardStatus;
   source?: ArtboardSource;
   note?: string | null;
 }
@@ -272,6 +285,7 @@ export interface UpdateArtboardInput {
   viewportPreset?: ViewportPreset;
   width?: number;
   height?: number;
+  status?: ArtboardStatus;
   source?: ArtboardSource;
   note?: string | null;
 }
@@ -321,6 +335,7 @@ export interface ResolveFeedbackBatchResult {
 export interface HandoffArtboard {
   id: string;
   title: string;
+  status: ArtboardStatus;
   html: string;
   tokensCss: string | null;
   tweakControls: TweakControl[];
@@ -361,13 +376,51 @@ export interface UpdateFlowInput {
   transition?: FlowTransition;
 }
 
+export type HandoffAssetSourceKind = 'upload' | 'data-uri';
+
+export interface HandoffAsset {
+  filename: string;
+  mimeType: string;
+  sourceKind: HandoffAssetSourceKind;
+  url: string;
+  filePath?: string;
+  bytes: number;
+  sha256: string;
+  referencedBy: string[];
+}
+
+export interface HandoffPreviewMeta {
+  artboardId: string;
+  title: string;
+  filename: string;
+  mimeType: string;
+  bytes: number;
+}
+
+export type HandoffStatusFilter = 'decided' | 'all';
+
+export interface HandoffScope {
+  mode: 'selection' | 'section' | 'board';
+  sectionId?: string;
+  sectionTitle?: string;
+  status: HandoffStatusFilter;
+  fallbackToDrafts: boolean;
+}
+
 export interface HandoffPayload {
   board: Board;
   designMd: string;
   tokensCss: string;
+  notes: BoardNote[];
+  sections: BoardSection[];
+  assets: HandoffAsset[];
+  handoffChecklist: string[];
+  scope: HandoffScope;
+  warnings: string[];
   artboards: HandoffArtboard[];
   resolvedComments: Comment[];
   flows: Flow[];
+  previews?: HandoffPreviewMeta[];
 }
 
 export type CssTokenKind = 'color' | 'length' | 'number' | 'string';
@@ -568,4 +621,37 @@ export interface UpdateBoardNoteInput {
   height?: number;
   color?: NoteColor;
   fontSize?: NoteFontSize;
+}
+
+export interface BoardSection {
+  id: string;
+  boardId: string;
+  title: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  color: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateBoardSectionInput {
+  id?: string;
+  boardId: string;
+  title: string;
+  x: number;
+  y: number;
+  width?: number;
+  height?: number;
+  color?: string;
+}
+
+export interface UpdateBoardSectionInput {
+  title?: string;
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  color?: string;
 }

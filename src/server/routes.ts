@@ -5,6 +5,7 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { auditArtboardStatic } from '../shared/artboard-audit.js';
 import { DESIGN_PRESETS } from '../shared/design-presets.js';
 import { renderArtboardDocument } from '../shared/html-runtime.js';
+import { validateLoopbackUrl } from '../shared/live-url.js';
 import { TokenImportError } from '../shared/token-importer.js';
 import {
   type BriefFidelity,
@@ -14,14 +15,17 @@ import {
   type CreateArtboardInput,
   type CreateBoardInput,
   type CreateBoardNoteInput,
+  type CreateBoardSectionInput,
   type CreateCommentInput,
   type CreateFlowInput,
   type DesignSystemApplyMode,
+  MAX_SCREENSHOT_HEIGHT_PX,
   StoreError,
   type UpdateArtboardInput,
   type UpdateArtboardLayoutInput,
   type UpdateBoardInput,
   type UpdateBoardNoteInput,
+  type UpdateBoardSectionInput,
   type UpdateFlowInput,
 } from '../shared/types.js';
 import type { AgentActivityTracker } from './agent-activity.js';
@@ -34,7 +38,7 @@ import {
 import { AssetError, decodeBase64DataUrl } from './assets.js';
 import { CodebaseScanError } from './codebase-scanner.js';
 import { DesignMdFileError, readValidatedDesignMdFile } from './design-md-file.js';
-import { buildHandoffPayload } from './handoff.js';
+import { buildHandoffBundle } from './handoff.js';
 import { buildHandoffZip, slugifyTitle } from './handoff-zip.js';
 import { applyInlineTextPatch, InlineTextPatchError } from './inline-text-patch.js';
 import { PdfError } from './pdf.js';
@@ -511,17 +515,37 @@ export function mountApiRoutes(
   app.get('/api/boards/:boardId/handoff.zip', async (c) => {
     try {
       const boardId = c.req.param('boardId');
+      const sectionId = c.req.query('sectionId');
+      const status = c.req.query('status');
       const rawIds = c.req.query('artboardIds');
       const artboardIds =
-        rawIds !== undefined && rawIds.trim().length > 0
+        rawIds !== undefined
           ? rawIds
               .split(',')
               .map((s) => s.trim())
               .filter(Boolean)
           : undefined;
-      const payload = await buildHandoffPayload(store, { boardId, artboardIds });
-      const zipBytes = buildHandoffZip(payload);
-      const filename = `${slugifyTitle(payload.board.name)}-handoff.zip`;
+      const bundle = await buildHandoffBundle(
+        store,
+        {
+          boardId,
+          ...(sectionId !== undefined ? { sectionId } : {}),
+          ...(artboardIds !== undefined ? { artboardIds } : {}),
+          ...(status !== undefined ? { status } : {}),
+          includePreviews: true,
+        },
+        {
+          assetStore,
+          screenshotRenderer,
+          getBaseUrl: () => `http://127.0.0.1:${getPort()}`,
+          previewFormat: 'png',
+        },
+      );
+      const zipBytes = buildHandoffZip(bundle.payload, {
+        assetBytes: bundle.assetBytes,
+        previewImages: bundle.previewImages,
+      });
+      const filename = `${slugifyTitle(bundle.payload.board.name)}-handoff.zip`;
       return new Response(new Uint8Array(zipBytes), {
         status: 200,
         headers: {
@@ -742,6 +766,56 @@ export function mountApiRoutes(
     }
   });
 
+  app.get('/api/boards/:boardId/sections', async (c) => {
+    try {
+      const boardId = c.req.param('boardId');
+      const board = await store.getBoard(boardId);
+      if (!board) {
+        throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
+      }
+      const sections = await store.listBoardSections(boardId);
+      return c.json({ sections });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.post('/api/boards/:boardId/sections', async (c) => {
+    try {
+      const boardId = c.req.param('boardId');
+      const body = await readJsonBody<Omit<CreateBoardSectionInput, 'boardId'>>(c);
+      const section = await store.createBoardSection({
+        ...(body as Omit<CreateBoardSectionInput, 'boardId'>),
+        boardId,
+      });
+      return c.json({ section }, 201);
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.patch('/api/sections/:sectionId', async (c) => {
+    try {
+      const body = await readJsonBody<Record<string, unknown>>(c);
+      const section = await store.updateBoardSection(
+        c.req.param('sectionId'),
+        body as unknown as UpdateBoardSectionInput,
+      );
+      return c.json({ section });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.delete('/api/sections/:sectionId', async (c) => {
+    try {
+      await store.deleteBoardSection(c.req.param('sectionId'));
+      return c.json({ deleted: true });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
   app.get('/api/design-presets', (c) => {
     return c.json({ presets: DESIGN_PRESETS });
   });
@@ -935,6 +1009,98 @@ export function mountApiRoutes(
       const board = await store.getBoard(artboard.boardId);
       const audit = auditArtboardStatic(artboard, board?.tokensCss ?? '');
       return c.json({ audit });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.post('/api/live-snapshot', async (c) => {
+    try {
+      const body = await readJsonBody<{
+        url?: unknown;
+        width?: unknown;
+        height?: unknown;
+      }>(c);
+
+      if (typeof body.url !== 'string') {
+        return c.json({ error: 'url must be a non-empty string.', code: 'VALIDATION_ERROR' }, 400);
+      }
+
+      const urlCheck = validateLoopbackUrl(body.url);
+      if (!urlCheck.ok) {
+        return c.json(
+          {
+            error: urlCheck.message,
+            code: urlCheck.code === 'FORBIDDEN_TARGET' ? 'FORBIDDEN_TARGET' : 'VALIDATION_ERROR',
+          },
+          urlCheck.code === 'FORBIDDEN_TARGET' ? 403 : 400,
+        );
+      }
+
+      if (
+        typeof body.width !== 'number' ||
+        !Number.isFinite(body.width) ||
+        body.width < 240 ||
+        body.width > 2560
+      ) {
+        return c.json(
+          { error: 'width must be a number between 240 and 2560.', code: 'VALIDATION_ERROR' },
+          400,
+        );
+      }
+
+      if (
+        typeof body.height !== 'number' ||
+        !Number.isFinite(body.height) ||
+        body.height < 240 ||
+        body.height > MAX_SCREENSHOT_HEIGHT_PX
+      ) {
+        return c.json(
+          {
+            error: `height must be a number between 240 and ${MAX_SCREENSHOT_HEIGHT_PX}.`,
+            code: 'VALIDATION_ERROR',
+          },
+          400,
+        );
+      }
+
+      if (!screenshotRenderer.captureUrl) {
+        return c.json(
+          {
+            error: 'Headless Chromium live snapshot capture is unavailable.',
+            code: 'CHROMIUM_UNAVAILABLE',
+          },
+          503,
+        );
+      }
+
+      const result = await screenshotRenderer.captureUrl({
+        url: urlCheck.url,
+        width: Math.round(body.width),
+        height: Math.round(body.height),
+        signal: c.req.raw.signal,
+      });
+
+      if (result.ok) {
+        return new Response(new Uint8Array(result.pngBytes), {
+          status: 200,
+          headers: {
+            'Content-Type': 'image/png',
+            'Content-Length': String(result.pngBytes.byteLength),
+            'Cache-Control': 'no-store',
+            'X-Content-Type-Options': 'nosniff',
+          },
+        });
+      }
+
+      const statusMap: Record<typeof result.code, ContentfulStatusCode> = {
+        FORBIDDEN_TARGET: 403,
+        CAPTURE_ABORTED: 408,
+        LIVE_TARGET_UNREACHABLE: 502,
+        CHROMIUM_UNAVAILABLE: 503,
+        CAPTURE_TIMEOUT: 504,
+      };
+      return c.json({ error: result.message, code: result.code }, statusMap[result.code]);
     } catch (err) {
       return handleError(c, err);
     }

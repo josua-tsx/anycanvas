@@ -54,6 +54,7 @@ function makeArtboard(id: string, title: string, x = 0, y = 0): Artboard {
     width: 390,
     height: 800,
     viewportPreset: 'mobile',
+    status: 'draft',
     source: {},
     currentVersionId: `${id}-v1`,
     createdAt: '2026-01-01T00:00:00Z',

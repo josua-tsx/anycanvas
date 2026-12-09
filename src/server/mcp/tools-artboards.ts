@@ -6,8 +6,10 @@ import {
   applyArtboardHtmlEdits,
   sliceArtboardHtml,
 } from '../../shared/artboard-html-patch.js';
+import { isArtboardInSection } from '../../shared/section-geometry.js';
 import { StoreError, type TweakControl } from '../../shared/types.js';
 import { captureArtboardScreenshot } from '../quality-service.js';
+import { validateArtboardStatus } from '../store/store-validators.js';
 import {
   buildArtboardWriteResponse,
   errorResult,
@@ -28,19 +30,48 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
   server.registerTool(
     'list_artboards',
     {
-      description: 'List artboards.',
+      description: 'List artboards and sections.',
       inputSchema: {
         boardId: z.string(),
+        sectionId: z.string().optional(),
+        status: z.string().optional(),
       },
     },
-    async ({ boardId }) => {
+    async ({ boardId, sectionId, status }) => {
       try {
         const board = await store.getBoard(boardId);
         if (!board) {
           throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
         }
-        const artboards = await store.listArtboards(boardId);
-        return okResult({ artboards: artboards.map(projectArtboardSummary) });
+        const statusFilter = status !== undefined ? validateArtboardStatus(status) : undefined;
+        const [sections, artboards] = await Promise.all([
+          store.listBoardSections(boardId),
+          store.listArtboards(boardId),
+        ]);
+        let targetSection = null;
+        if (sectionId !== undefined) {
+          const trimmedSecId = requireNonEmptyParam(sectionId, 'sectionId');
+          targetSection = await store.getBoardSection(trimmedSecId);
+          if (!targetSection) {
+            throw new StoreError('NOT_FOUND', `Section not found: ${trimmedSecId}`);
+          }
+          if (targetSection.boardId !== boardId) {
+            throw new StoreError(
+              'VALIDATION_ERROR',
+              `Section ${trimmedSecId} does not belong to board ${boardId}`,
+            );
+          }
+        }
+        const filtered = artboards.filter((a) => {
+          if (targetSection && !isArtboardInSection(a, targetSection)) {
+            return false;
+          }
+          if (statusFilter !== undefined && a.status !== statusFilter) {
+            return false;
+          }
+          return true;
+        });
+        return okResult({ sections, artboards: filtered.map(projectArtboardSummary) });
       } catch (err) {
         return errorResult(err);
       }
@@ -112,6 +143,8 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
         width: z.number().optional(),
         height: z.number().optional(),
         viewportPreset: viewportPresetSchema.optional(),
+        sectionId: z.string().optional(),
+        status: z.string().optional(),
         source: sourceSchema,
         note: z.string().nullable().optional(),
         includeScreenshot: z.boolean().optional(),
@@ -129,9 +162,11 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
       width,
       height,
       viewportPreset,
+      status,
       ...args
     }) => {
       try {
+        const validatedStatus = status !== undefined ? validateArtboardStatus(status) : undefined;
         const hasHtml = html !== undefined;
         const hasClone = cloneFromArtboardId !== undefined;
         if (hasHtml && hasClone) {
@@ -198,6 +233,7 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
           ...(resolvedViewportPreset !== undefined
             ? { viewportPreset: resolvedViewportPreset }
             : {}),
+          ...(validatedStatus !== undefined ? { status: validatedStatus } : {}),
         });
         const isScreenshotFrame = artboard.source?.agent === 'screenshot';
         const shouldCapture = includeScreenshot === true;
@@ -235,17 +271,28 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
         viewportPreset: viewportPresetSchema.optional(),
         width: z.number().optional(),
         height: z.number().optional(),
+        status: z.string().optional(),
         source: sourceSchema,
         note: z.string().nullable().optional(),
         includeScreenshot: z.boolean().optional(),
         fullRes: z.boolean().optional(),
       },
     },
-    async ({ artboardId, includeScreenshot, fullRes, edits, html, tweakControls, ...rest }) => {
+    async ({
+      artboardId,
+      includeScreenshot,
+      fullRes,
+      edits,
+      html,
+      tweakControls,
+      status,
+      ...rest
+    }) => {
       try {
         if (html !== undefined && edits !== undefined) {
           throw new StoreError('VALIDATION_ERROR', 'Provide either html or edits, not both.');
         }
+        const validatedStatus = status !== undefined ? validateArtboardStatus(status) : undefined;
 
         const visualInputChanged =
           html !== undefined ||
@@ -255,6 +302,7 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
 
         const artboard = await store.updateArtboard(artboardId, {
           ...rest,
+          ...(validatedStatus !== undefined ? { status: validatedStatus } : {}),
           ...(html !== undefined ? { html } : {}),
           ...(edits !== undefined ? { edits } : {}),
           ...(tweakControls !== undefined

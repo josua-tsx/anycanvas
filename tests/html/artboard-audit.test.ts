@@ -20,6 +20,7 @@ function makeArtboard(overrides: Partial<Artboard> = {}): Artboard {
     width: 1280,
     height: 800,
     viewportPreset: 'desktop',
+    status: 'draft',
     source: { agent: 'codex', model: 'gpt-5' },
     currentVersionId: 'ver-1',
     createdAt: '2026-01-01T00:00:00Z',

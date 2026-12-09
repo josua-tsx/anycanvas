@@ -4,7 +4,16 @@ import { join } from 'node:path';
 import { MAX_BINARY_ASSET_BYTES } from '../shared/types.js';
 import { AssetError } from './assets.js';
 
-export type SupportedBinaryExt = 'png' | 'jpg' | 'webp' | 'gif' | 'woff2' | 'ttf' | 'otf' | 'pdf';
+export type SupportedBinaryExt =
+  | 'png'
+  | 'jpg'
+  | 'webp'
+  | 'gif'
+  | 'svg'
+  | 'woff2'
+  | 'ttf'
+  | 'otf'
+  | 'pdf';
 
 export interface StoredAsset {
   assetKey: string;
@@ -17,10 +26,11 @@ export interface AssetStore {
   put(bytes: Uint8Array, mimeType: string, ext: SupportedBinaryExt): Promise<StoredAsset>;
   get(assetKey: string): Promise<{ bytes: Uint8Array; mimeType: string } | null>;
   getUrl(assetKey: string): string;
+  getFilePath?(assetKey: string): string | undefined;
 }
 
 export const SAFE_ANY_ASSET_FILENAME_RE =
-  /^[a-f0-9]{16,64}\.(png|jpe?g|webp|gif|woff2|ttf|otf|pdf)$/i;
+  /^[a-f0-9]{16,64}\.(png|jpe?g|webp|gif|svg|woff2|ttf|otf|pdf)$/i;
 
 export const MIME_FOR_ASSET_EXT: Record<string, string> = {
   png: 'image/png',
@@ -28,6 +38,7 @@ export const MIME_FOR_ASSET_EXT: Record<string, string> = {
   jpeg: 'image/jpeg',
   webp: 'image/webp',
   gif: 'image/gif',
+  svg: 'image/svg+xml',
   woff2: 'font/woff2',
   ttf: 'font/ttf',
   otf: 'font/otf',
@@ -94,6 +105,13 @@ export function validateBinaryMagicBytes(bytes: Uint8Array, ext: SupportedBinary
         throw new AssetError('INVALID_ASSET', 'Invalid GIF file signature');
       }
       return;
+    case 'svg': {
+      const head = Buffer.from(bytes.subarray(0, Math.min(bytes.byteLength, 512))).toString('utf8');
+      if (!/<svg[\s>]/i.test(head)) {
+        throw new AssetError('INVALID_ASSET', 'Invalid SVG file signature');
+      }
+      return;
+    }
     case 'woff2':
       if (!asciiAt(bytes, 0, 'wOF2')) {
         throw new AssetError('INVALID_ASSET', 'Invalid WOFF2 font signature');
@@ -164,5 +182,9 @@ export class LocalDiskAssetStore implements AssetStore {
 
   getUrl(assetKey: string): string {
     return `/oc-assets/${assetKey}`;
+  }
+
+  getFilePath(assetKey: string): string | undefined {
+    return SAFE_ANY_ASSET_FILENAME_RE.test(assetKey) ? join(this.assetsDir, assetKey) : undefined;
   }
 }

@@ -209,3 +209,5 @@ For the concise cross-release overview, see [docs/features.md](features.md).
 - [Studio Chrome, Motion & Polish (v4.0 — Spec A)](specs/studio-chrome-motion-polish/spec.md) — `status: shipped`
 - [Sections, Flows & Prototype Overhaul (v4.1 — Spec B)](specs/sections-flows-prototype-overhaul/spec.md) — `status: shipped`
 - [Persistent Notes, Live Agent Hub & Interactive Quick Tour (v4.2 — Spec C)](specs/notes-agent-hub-quick-tour/spec.md) — `status: shipped`
+- [Multi-Spec Boards & Authoritative Code Handoff (v4.3)](specs/multi-spec-handoff/spec.md) — `status: shipped`
+- [Live App Compare Viewer](specs/live-compare-viewer/spec.md) — `status: shipped`

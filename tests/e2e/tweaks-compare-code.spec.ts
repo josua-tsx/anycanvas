@@ -395,18 +395,18 @@ test('AC-6: 2-4 Compare grid supports add/remove, viewport + Fit/100%, and 1-cli
   );
   await modal.getByTestId('compare-zoom-fit').click();
 
-  // 1-click Set as Decided sets decidedArtboardId without opening DecidedPromoteModal or closing Compare
+  // 1-click Set as Decided sets artboard.status = 'decided' without opening DecidedPromoteModal or closing Compare
   const decideBtn = modal.getByTestId(`compare-decide-${a3.id}`);
   await decideBtn.click();
   await expect(decideBtn).toHaveText('Decided');
   await expect(modal).toBeVisible();
   await expect(page.getByTestId('decided-promote-modal')).toHaveCount(0);
-  expect((await server.store.getBoard(board.id))?.decidedArtboardId).toBe(a3.id);
+  expect((await server.store.getArtboard(a3.id))?.status).toBe('decided');
 
   // Clicking again clears Decided
   await decideBtn.click();
   await expect(decideBtn).toHaveText('Set as Decided');
-  expect((await server.store.getBoard(board.id))?.decidedArtboardId).toBeNull();
+  expect((await server.store.getArtboard(a3.id))?.status).toBe('draft');
 });
 
 test('AC-7: CodeMirror 6 Code tab live previews, recovers from preview errors via Discard Preview, saves versions, and undoes cleanly', async ({

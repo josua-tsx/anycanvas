@@ -64,11 +64,16 @@ describe('MCP token-budget guardrail (AC-1, AC-10)', () => {
         JSON.stringify(toolsRes.tools).length +
         instructions.length +
         JSON.stringify(promptsRes.prompts).length;
-      expect(schemaOverheadChars).toBeLessThanOrEqual(8_800);
+      expect(schemaOverheadChars).toBeLessThanOrEqual(9_400);
 
       const skillMd = buildOpenCanvasSkillMd('http://127.0.0.1:4321/mcp');
       expect(skillMd.length).toBeLessThanOrEqual(2_800);
       expect(instructions).toBe(OPEN_CANVAS_MCP_INSTRUCTIONS);
+      expect(instructions).toContain('export_handoff');
+      expect(instructions).toContain('tokensCss');
+      expect(instructions).toContain('assets');
+      expect(skillMd).toContain('export_handoff');
+      expect(skillMd).toContain('tokensCss');
 
       let workflowResponseChars = 0;
 

@@ -14,15 +14,17 @@ import type {
   Artboard,
   Board,
   BoardBrief,
+  BoardSection,
   BriefFidelity,
   BriefIntent,
   Comment,
   CommentTag,
+  UpdateBoardSectionInput,
 } from '../../shared/types.js';
 import type { ArtboardInspectTab } from '../components/CanvasRightDrawers.js';
 import type { PendingCommentPick } from '../components/CommentsPanel.js';
 import * as api from '../lib/api.js';
-import type { BoardMeta, CanvasSection } from '../lib/board-meta.js';
+import type { CanvasSection } from '../lib/board-meta.js';
 import type { RightDrawerKind } from '../lib/canvas-menus.js';
 import type { HistoryCommand } from '../lib/history.js';
 import type { ResolvedPinPosition } from '../lib/iframe-bridge.js';
@@ -36,7 +38,6 @@ export interface UseBoardWorkflowOptions {
   artboardsRef: MutableRefObject<Artboard[]>;
   comments: Comment[];
   briefs: BoardBrief[];
-  boardMetaRef: MutableRefObject<BoardMeta>;
   camera: CameraState;
   cameraRef: MutableRefObject<CameraState>;
   canvasViewportRef: RefObject<HTMLElement | null>;
@@ -49,7 +50,12 @@ export interface UseBoardWorkflowOptions {
   loadVersions: (artboardId: string) => Promise<void>;
   recordHistory: (cmd: HistoryCommand) => number | undefined;
   showToast?: (text: string, opts?: { actionLabel?: string; undoHistoryEntryId?: number }) => void;
-  updateBoardMeta: (updater: (prev: BoardMeta) => BoardMeta) => void;
+  updateSection: (
+    sectionId: string,
+    patch: UpdateBoardSectionInput,
+    historyLabel?: string,
+  ) => Promise<void>;
+  deleteSection: (section: BoardSection) => Promise<void>;
   setBoards: Dispatch<SetStateAction<Board[]>>;
   setComments: Dispatch<SetStateAction<Comment[]>>;
   setBriefs: Dispatch<SetStateAction<BoardBrief[]>>;
@@ -72,7 +78,6 @@ export function useBoardWorkflow({
   artboardsRef,
   comments,
   briefs,
-  boardMetaRef,
   camera,
   cameraRef,
   canvasViewportRef,
@@ -83,9 +88,8 @@ export function useBoardWorkflow({
   activePinCommentId,
   animateCameraTo,
   loadVersions,
-  recordHistory,
-  showToast,
-  updateBoardMeta,
+  updateSection,
+  deleteSection,
   setBoards,
   setComments,
   setBriefs,
@@ -368,44 +372,24 @@ export function useBoardWorkflow({
     ],
   );
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: boardMetaRef is a stable React ref
   const handleCommitSectionEdit = useCallback(
     (section: CanvasSection, draftTitle: string) => {
       const nextTitle = draftTitle.trim();
       setEditingSectionId(null);
       if (nextTitle && nextTitle !== section.title) {
-        const before = boardMetaRef.current.sections;
-        const after = before.map((s) => (s.id === section.id ? { ...s, title: nextTitle } : s));
-        recordHistory({
-          type: 'sections',
-          label: 'Rename section',
-          before,
-          after,
-        });
-        updateBoardMeta((prev) => ({ ...prev, sections: after }));
+        void updateSection(section.id, { title: nextTitle }, 'Rename section');
       }
     },
-    [recordHistory, setEditingSectionId, updateBoardMeta],
+    [setEditingSectionId, updateSection],
   );
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: boardMetaRef is a stable React ref
   const handleDeleteSection = useCallback(
     (section: CanvasSection) => {
-      const before = boardMetaRef.current.sections;
-      const after = before.filter((s) => s.id !== section.id);
-      const entryId = recordHistory({
-        type: 'sections',
-        label: `Ungroup "${section.title}"`,
-        before,
-        after,
-      });
-      updateBoardMeta((prev) => ({ ...prev, sections: after }));
-      showToast?.(`Ungrouped ${section.title}`, {
-        actionLabel: 'Undo',
-        undoHistoryEntryId: entryId,
-      });
+      if ('boardId' in section) {
+        void deleteSection(section as BoardSection);
+      }
     },
-    [recordHistory, showToast, updateBoardMeta],
+    [deleteSection],
   );
 
   return {

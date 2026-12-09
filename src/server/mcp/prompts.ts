@@ -41,9 +41,14 @@ export function registerMcpPrompts(server: McpServer, deps: ResolvedCanvasMcpDep
       }
       const refs = await store.listBoardReferences(boardId);
       const fonts = await store.listBoardFonts(boardId);
-      const decidedArtboard = board.decidedArtboardId
-        ? await store.getArtboard(board.decidedArtboardId)
-        : null;
+      const boardArtboards = await store.listArtboards(boardId);
+      const decidedArtboards = boardArtboards.filter((a) => a.status === 'decided');
+      const decidedArtboard =
+        (board.decidedArtboardId
+          ? boardArtboards.find((a) => a.id === board.decidedArtboardId)
+          : null) ??
+        decidedArtboards[0] ??
+        null;
 
       const refLines =
         refs.length > 0
@@ -65,8 +70,11 @@ export function registerMcpPrompts(server: McpServer, deps: ResolvedCanvasMcpDep
           ? `Goal: ${goal}`
           : 'Goal: Design a high-craft UI mockup aligned to the board design system.',
         `Variant count: ${parsedVariants} contrasting direction(s) via create_artboard.`,
-        `Decided artboard ID: ${board.decidedArtboardId ?? 'none'}`,
+        `Decided artboard ID: ${board.decidedArtboardId ?? decidedArtboard?.id ?? 'none'}`,
         `Decided artboard title: ${decidedArtboard?.title ?? 'none'}`,
+        ...(decidedArtboards.length > 1
+          ? [`Decided artboards: ${decidedArtboards.map((a) => `${a.title} (${a.id})`).join(', ')}`]
+          : []),
         '',
         '## Workflow Contract',
         '1. Source-first grounding: scan any target repo via `design_system` (`scan_codebase`), inspect attached references via `board_references` (`list` + `get`, or chat mockups), and synthesize with `extract_design_system` before considering palette-free Output-Type blueprints (`web-app`, `mobile-app`, `landing-page`, `slide-deck`).',
@@ -438,9 +446,15 @@ export function registerMcpPrompts(server: McpServer, deps: ResolvedCanvasMcpDep
         }
       }
 
+      const decidedArtboards = (await store.listArtboards(boardId)).filter(
+        (a) => a.status === 'decided',
+      );
       const synthesisPrompt = [
         `# Extract & Lock Design System — ${board.name} (${board.id})`,
-        `Current decidedArtboardId: ${board.decidedArtboardId ?? 'none'}`,
+        `Current decidedArtboardId: ${board.decidedArtboardId ?? decidedArtboards[0]?.id ?? 'none'}`,
+        ...(decidedArtboards.length > 0
+          ? [`Decided artboards: ${decidedArtboards.map((a) => `${a.title} (${a.id})`).join(', ')}`]
+          : []),
         '',
         '## Current Board State',
         '### DESIGN.md',
