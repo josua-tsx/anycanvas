@@ -20,7 +20,11 @@ import {
   TEXT_NOTE_COLORS,
 } from '../lib/board-meta.js';
 import { slugFileBase } from '../lib/canvas-menus.js';
-import { buildFeedbackPrompt, buildSingleCommentPrompt } from '../lib/feedback-prompt.js';
+import {
+  buildFeedbackPrompt,
+  buildImplementPrompt,
+  buildSingleCommentPrompt,
+} from '../lib/feedback-prompt.js';
 import {
   type ArtboardSnapshot,
   artboardSnapshotToCreateInput,
@@ -45,6 +49,7 @@ export interface UseBoardActionsOptions {
   artboardsRef: MutableRefObject<Artboard[]>;
   commentsRef: MutableRefObject<Comment[]>;
   flowsRef: MutableRefObject<Flow[]>;
+  notesRef?: MutableRefObject<BoardNote[]>;
   boardMetaRef: MutableRefObject<BoardMeta>;
   sectionsRef: MutableRefObject<BoardSection[]>;
   createSection: (
@@ -103,6 +108,7 @@ export function useBoardActions(options: UseBoardActionsOptions) {
     artboardsRef,
     commentsRef,
     flowsRef,
+    notesRef,
     boardMetaRef,
     sectionsRef,
     createSection,
@@ -523,6 +529,29 @@ export function useBoardActions(options: UseBoardActionsOptions) {
   }, [showToast]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: refs and React state setters are stable
+  const handleCopyImplementPrompt = useCallback(
+    async (scope?: { artboardIds?: string[]; sectionId?: string | null }) => {
+      const board = boards.find((b) => b.id === activeBoardIdRef.current);
+      if (!board) {
+        return;
+      }
+      const result = buildImplementPrompt({
+        board,
+        artboards: artboardsRef.current,
+        sections: sectionsRef.current,
+        notesCount: notesRef?.current.length ?? 0,
+        selectedArtboardIds: scope?.artboardIds,
+        selectedSectionId: scope?.sectionId ?? null,
+      });
+      await navigator.clipboard.writeText(result.prompt);
+      setCopiedPrompt(true);
+      window.setTimeout(() => setCopiedPrompt(false), 2000);
+      showToast(result.toastText);
+    },
+    [boards, showToast],
+  );
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refs and React state setters are stable
   const handleCopyFeedbackPrompt = useCallback(
     async (scopedArtboardIds?: string[]) => {
       const board = boards.find((b) => b.id === activeBoardIdRef.current);
@@ -832,6 +861,7 @@ export function useBoardActions(options: UseBoardActionsOptions) {
     performUndoIfTop,
     performRedo,
     handleCopyBoardLink,
+    handleCopyImplementPrompt,
     handleCopyFeedbackPrompt,
     handleCopySingleCommentPrompt,
     handleTidyRow,

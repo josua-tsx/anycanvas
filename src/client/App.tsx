@@ -244,6 +244,7 @@ export function App() {
   const artboardsRef = useRef<Artboard[]>(artboards);
   const commentsRef = useRef<Comment[]>(comments);
   const flowsRef = useRef<Flow[]>(flows);
+  const notesRef = useRef<BoardNote[]>(notes);
   const selectedArtboardIdsRef = useRef<string[]>(selectedArtboardIds);
   const boardMetaRef = useRef<BoardMeta>(boardMeta);
   const historyRef = useRef<HistoryStack>(historyStack);
@@ -260,6 +261,7 @@ export function App() {
   artboardsRef.current = artboards;
   commentsRef.current = comments;
   flowsRef.current = flows;
+  notesRef.current = notes;
   selectedArtboardIdsRef.current = selectedArtboardIds;
   boardMetaRef.current = boardMeta;
   historyRef.current = historyStack;
@@ -529,6 +531,7 @@ export function App() {
     performUndoIfTop,
     performRedo,
     handleCopyBoardLink,
+    handleCopyImplementPrompt,
     handleCopyFeedbackPrompt,
     handleCopySingleCommentPrompt,
     handleTidyRow,
@@ -549,6 +552,7 @@ export function App() {
     artboardsRef,
     commentsRef,
     flowsRef,
+    notesRef,
     boardMetaRef,
     sectionsRef,
     createSection,
@@ -1047,6 +1051,9 @@ export function App() {
               onCommitEdit={(section) => handleCommitSectionEdit(section, sectionDraftTitle)}
               onCancelEdit={() => setEditingSectionId(null)}
               onDeleteSection={handleDeleteSection}
+              onCopySectionHandoff={(section) =>
+                void handleCopyImplementPrompt({ sectionId: section.id })
+              }
             />
 
             {displayedArtboards.map((artboard) => {
@@ -1378,13 +1385,26 @@ export function App() {
         onCreateBoard={handleCreateBoard}
         onRenameBoard={handleRenameBoard}
         onDeleteBoard={handleRequestDeleteBoard}
+        onCopyImplementPrompt={() =>
+          void handleCopyImplementPrompt({
+            artboardIds: selectedArtboardIds,
+            sectionId: selectedSectionId,
+          })
+        }
         onCopyFeedbackPrompt={() => void handleCopyFeedbackPrompt()}
         onExportHandoffZip={() => {
           if (!activeBoard) {
             return;
           }
+          const params = new URLSearchParams();
+          if (selectedArtboardIds.length > 0) {
+            params.set('artboardIds', selectedArtboardIds.join(','));
+          } else if (selectedSectionId) {
+            params.set('sectionId', selectedSectionId);
+          }
+          const query = params.toString();
           window.open(
-            `/api/boards/${encodeURIComponent(activeBoard.id)}/handoff.zip`,
+            `/api/boards/${encodeURIComponent(activeBoard.id)}/handoff.zip${query ? `?${query}` : ''}`,
             '_blank',
             'noopener',
           );
@@ -1445,6 +1465,9 @@ export function App() {
             guardedSetRightDrawer((curr) => (curr === 'connect-agent' ? null : 'connect-agent'))
           }
           onDeleteSection={handleDeleteSection}
+          onCopySectionHandoff={(section) =>
+            void handleCopyImplementPrompt({ sectionId: section.id })
+          }
         />
       )}
 

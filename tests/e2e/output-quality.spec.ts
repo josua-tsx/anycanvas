@@ -75,6 +75,7 @@ test('supports offline presets, token import, references, bundled & custom fonts
   const auditDrawer = page.getByTestId(`artboard-audit-drawer-${artboard.id}`);
   await expect(auditDrawer).toContainText('LOREM_IPSUM');
 
+  await page.getByRole('button', { name: 'Handoff options' }).click();
   await page.getByRole('button', { name: 'Copy Feedback Prompt' }).click();
   const promptText = await page.evaluate(() => navigator.clipboard.readText());
   expect(promptText).toContain('Open audit issues: ');

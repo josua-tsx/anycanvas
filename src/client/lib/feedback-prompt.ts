@@ -1,13 +1,136 @@
+import { isArtboardInSection } from '../../shared/section-geometry.js';
 import type {
   Artboard,
   ArtboardAuditReport,
   Board,
   BoardBrief,
+  BoardSection,
   BriefFidelity,
   BriefIntent,
   Comment,
   Flow,
 } from '../../shared/types.js';
+
+export interface BuildImplementPromptInput {
+  board: Board;
+  artboards: Artboard[];
+  sections?: BoardSection[];
+  notesCount?: number;
+  selectedArtboardIds?: string[];
+  selectedSectionId?: string | null;
+}
+
+export interface ImplementPromptResult {
+  scopeKind: 'selection' | 'section' | 'board-decided' | 'board-drafts-fallback';
+  targetArtboards: Artboard[];
+  section?: BoardSection;
+  toastText: string;
+  prompt: string;
+}
+
+/**
+ * Formats an authoritative coding-agent implementation brief with strict scope
+ * precedence (selected artboards -> selected section -> board Decided -> all drafts fallback),
+ * pointing the agent to `export_handoff` without pasting raw CSS or HTML.
+ */
+export function buildImplementPrompt({
+  board,
+  artboards,
+  sections = [],
+  notesCount = 0,
+  selectedArtboardIds = [],
+  selectedSectionId = null,
+}: BuildImplementPromptInput): ImplementPromptResult {
+  const selectedIdsSet = new Set(selectedArtboardIds);
+  const selectedArtboards =
+    selectedIdsSet.size > 0 ? artboards.filter((a) => selectedIdsSet.has(a.id)) : [];
+
+  let scopeKind: ImplementPromptResult['scopeKind'];
+  let targetArtboards: Artboard[];
+  let section: BoardSection | undefined;
+  let toastText: string;
+  let scopeSummary: string;
+  let fallbackNotice: string | null = null;
+  let exportHint: string;
+
+  if (selectedArtboards.length > 0) {
+    scopeKind = 'selection';
+    targetArtboards = selectedArtboards;
+    const count = selectedArtboards.length;
+    toastText = `Copied Implement Prompt · ${count} selected ${count === 1 ? 'screen' : 'screens'}`;
+    scopeSummary = `${count} selected ${count === 1 ? 'screen' : 'screens'}`;
+    const idsList = selectedArtboards.map((a) => `"${a.id}"`).join(', ');
+    exportHint = `\`export_handoff({ boardId: "${board.id}", artboardIds: [${idsList}], includePreviews: true })\``;
+  } else if (selectedSectionId && sections.some((s) => s.id === selectedSectionId)) {
+    section = sections.find((s) => s.id === selectedSectionId)!;
+    scopeKind = 'section';
+    const inSection = artboards.filter((a) => isArtboardInSection(a, section!));
+    const decidedInSection = inSection.filter((a) => a.status === 'decided');
+    if (decidedInSection.length > 0) {
+      targetArtboards = decidedInSection;
+      toastText = `Copied Implement Prompt · ${section.title} (${decidedInSection.length} Decided)`;
+      scopeSummary = `Section "${section.title}" (${decidedInSection.length} Decided)`;
+    } else if (inSection.length > 0) {
+      targetArtboards = inSection;
+      toastText = `Copied Implement Prompt · ${section.title} (${inSection.length} ${inSection.length === 1 ? 'draft' : 'drafts'} · none Decided)`;
+      scopeSummary = `Section "${section.title}" (${inSection.length} ${inSection.length === 1 ? 'draft' : 'drafts'} · none Decided)`;
+      fallbackNotice = `Note: No screens in section "${section.title}" are marked Decided yet; falling back to all ${inSection.length} ${inSection.length === 1 ? 'draft' : 'drafts'} in this section.`;
+    } else {
+      targetArtboards = [];
+      toastText = `Copied Implement Prompt · ${section.title} (0 screens)`;
+      scopeSummary = `Section "${section.title}" (0 screens)`;
+      fallbackNotice = `Note: Section "${section.title}" currently contains 0 screens.`;
+    }
+    exportHint = `\`export_handoff({ boardId: "${board.id}", sectionId: "${section.id}", includePreviews: true })\``;
+  } else {
+    const boardDecided = artboards.filter((a) => a.status === 'decided');
+    if (boardDecided.length > 0) {
+      scopeKind = 'board-decided';
+      targetArtboards = boardDecided;
+      toastText = `Copied Implement Prompt · ${board.name} (${boardDecided.length} Decided)`;
+      scopeSummary = `Board Decided screens (${boardDecided.length} Decided)`;
+    } else {
+      scopeKind = 'board-drafts-fallback';
+      targetArtboards = artboards;
+      toastText = `Copied Implement Prompt · ${board.name} (${artboards.length} ${artboards.length === 1 ? 'draft' : 'drafts'} · none Decided)`;
+      scopeSummary = `All board drafts (${artboards.length} ${artboards.length === 1 ? 'draft' : 'drafts'} · none Decided)`;
+      fallbackNotice = `Note: No screens are marked Decided yet; falling back to all ${artboards.length} ${artboards.length === 1 ? 'draft' : 'drafts'} on this board.`;
+    }
+    exportHint = `\`export_handoff({ boardId: "${board.id}", includePreviews: true })\``;
+  }
+
+  const lines: string[] = [
+    `Implement the Open Canvas design from board "${board.name}".`,
+    `Board ID: ${board.id}`,
+  ];
+  if (section) {
+    lines.push(`Section: ${section.title} (${section.id})`);
+  }
+  lines.push(`Scope: ${scopeSummary}`);
+  if (fallbackNotice) {
+    lines.push(fallbackNotice);
+  }
+  if (targetArtboards.length > 0) {
+    lines.push(`Target screens: ${targetArtboards.map((a) => `${a.title} (${a.id})`).join(', ')}`);
+  }
+  if (notesCount > 0) {
+    lines.push(`Board notes: ${notesCount}`);
+  }
+  lines.push(
+    '',
+    `1. Call ${exportHint} to fetch the authoritative HTML, \`designMd\`, \`tokensCss\`, \`notes\`, \`assets\`, and visual previews.`,
+    '2. Visually inspect every returned screen preview image before writing code.',
+    '3. Copy extracted assets into the app and apply the canonical `DESIGN.md` and `tokensCss` tokens without diverging.',
+  );
+
+  return {
+    scopeKind,
+    targetArtboards,
+    ...(section ? { section } : {}),
+    toastText,
+    prompt: lines.join('\n'),
+  };
+}
 
 export interface BuildFeedbackPromptInput {
   board: Board;

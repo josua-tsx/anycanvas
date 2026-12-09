@@ -18,6 +18,7 @@ export interface CanvasTopBarProps {
   onCreateBoard: (name: string) => Promise<void>;
   onRenameBoard: (boardId: string, name: string) => Promise<void>;
   onDeleteBoard: (boardId: string) => Promise<void>;
+  onCopyImplementPrompt: () => void;
   onCopyFeedbackPrompt: () => void;
   onExportHandoffZip: () => void;
 }
@@ -36,6 +37,7 @@ export function CanvasTopBar({
   onCreateBoard,
   onRenameBoard,
   onDeleteBoard,
+  onCopyImplementPrompt,
   onCopyFeedbackPrompt,
   onExportHandoffZip,
 }: CanvasTopBarProps) {
@@ -156,8 +158,9 @@ export function CanvasTopBar({
                 <button
                   type="button"
                   data-testid="handoff-primary-cta"
-                  aria-label={copiedPrompt ? 'Copied!' : 'Copy Feedback Prompt'}
-                  onClick={onCopyFeedbackPrompt}
+                  aria-label={copiedPrompt ? 'Copied!' : 'Copy Implement Prompt'}
+                  title="Copy Implement Prompt"
+                  onClick={onCopyImplementPrompt}
                   className="h-8 pl-3.5 pr-2 text-[12.5px] font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   {copiedPrompt ? (
@@ -187,6 +190,7 @@ export function CanvasTopBar({
                 >
                   <button
                     type="button"
+                    data-testid="handoff-copy-feedback-btn"
                     onClick={() => {
                       onCopyFeedbackPrompt();
                       setHandoffMenuOpen(false);
@@ -199,6 +203,7 @@ export function CanvasTopBar({
                   </button>
                   <button
                     type="button"
+                    data-testid="handoff-export-zip-btn"
                     onClick={() => {
                       onExportHandoffZip();
                       setHandoffMenuOpen(false);

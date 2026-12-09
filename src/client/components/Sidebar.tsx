@@ -2,6 +2,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  ClipboardCopy,
   FolderOpen,
   GitBranch,
   Layers,
@@ -55,6 +56,7 @@ export interface SidebarProps {
   onOpenCommandPalette: () => void;
   onToggleConnectAgent: () => void;
   onDeleteSection?: (section: CanvasSection) => void;
+  onCopySectionHandoff?: (section: CanvasSection) => void;
 }
 
 export function Sidebar({
@@ -88,6 +90,7 @@ export function Sidebar({
   onOpenCommandPalette,
   onToggleConnectAgent,
   onDeleteSection,
+  onCopySectionHandoff,
 }: SidebarProps) {
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
   const [renameDraft, setRenameDraft] = useState('');
@@ -386,6 +389,22 @@ export function Sidebar({
                         {items.length}
                       </span>
                     </button>
+                    {onCopySectionHandoff && (
+                      <button
+                        type="button"
+                        data-testid={`sidebar-handoff-section-${section.id}`}
+                        aria-label={`Copy Implement Prompt for ${section.title}`}
+                        title={`Copy Implement Prompt for ${section.title}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onCopySectionHandoff(section);
+                        }}
+                        className="w-5 h-5 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer shrink-0 transition-opacity"
+                        style={{ color: 'var(--oc-accent)' }}
+                      >
+                        <ClipboardCopy className="w-3 h-3" />
+                      </button>
+                    )}
                     {onDeleteSection && (
                       <button
                         type="button"
