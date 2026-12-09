@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { applyArtboardHtmlEdits } from '../../shared/artboard-html-patch.js';
 import {
   type Artboard,
+  type ArtboardStatus,
   type ArtboardVersion,
   AUTO_STAGGER_GAP_PX,
   type Board,
@@ -26,6 +27,7 @@ import {
 import type { SqliteStoreContext } from './sqlite-store-context.js';
 import {
   normalizeSource,
+  validateArtboardStatus,
   validateBoardTextSize,
   validateFinite,
   validateHtmlSize,
@@ -76,6 +78,7 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
 
     async updateBoard(boardId: string, input: UpdateBoardInput): Promise<Board> {
       const ts = nowIso();
+      let markedDecidedArtboardId: string | null = null;
       const updated = withTransaction(() => {
         const existing = db.prepare('SELECT * FROM boards WHERE id = ?').get(boardId) as
           | BoardRow
@@ -115,6 +118,14 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
               );
             }
             decidedArtboardId = candidateId;
+            const res = db
+              .prepare(
+                "UPDATE artboards SET status = 'decided', updated_at = ? WHERE id = ? AND status != 'decided'",
+              )
+              .run(ts, candidateId);
+            if (Number(res.changes) > 0) {
+              markedDecidedArtboardId = candidateId;
+            }
           }
         }
 
@@ -162,6 +173,9 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
       });
 
       emit('board:changed', updated.id, updated.id, ts);
+      if (markedDecidedArtboardId !== null) {
+        emit('artboard:changed', updated.id, markedDecidedArtboardId, ts);
+      }
       return updated;
     },
 
@@ -212,6 +226,7 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
       );
       const source = normalizeSource(input.source);
       const sourceJson = JSON.stringify(source);
+      const status = input.status !== undefined ? validateArtboardStatus(input.status) : 'draft';
       const note = input.note ?? null;
       const ts = nowIso();
 
@@ -251,9 +266,9 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
         db.prepare(
           `INSERT INTO artboards (
              id, board_id, idempotency_key, title, html, tokens_css, tweak_controls_json,
-             x, y, width, height, viewport_preset, source_json,
+             x, y, width, height, viewport_preset, status, source_json,
              current_version_id, created_at, updated_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).run(
           artboardId,
           input.boardId,
@@ -267,6 +282,7 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
           width,
           height,
           viewportPreset,
+          status,
           sourceJson,
           versionId,
           ts,
@@ -304,6 +320,7 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
             ? '[]'
             : JSON.stringify(validateTweakControls(input.tweakControls));
       const ts = nowIso();
+      let clearedBoardDecided = false;
 
       const updated = withTransaction(() => {
         const existing = db.prepare('SELECT * FROM artboards WHERE id = ?').get(artboardId) as
@@ -336,6 +353,12 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
           input.source !== undefined
             ? JSON.stringify(normalizeSource(input.source))
             : existing.source_json;
+        const status: ArtboardStatus =
+          input.status !== undefined
+            ? validateArtboardStatus(input.status)
+            : existing.status === 'decided'
+              ? 'decided'
+              : 'draft';
 
         let html = existing.html;
         let currentVersionId = existing.current_version_id;
@@ -376,7 +399,7 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
         db.prepare(
           `UPDATE artboards
            SET title = ?, html = ?, tokens_css = ?, tweak_controls_json = ?, width = ?, height = ?,
-               viewport_preset = ?, source_json = ?, current_version_id = ?, updated_at = ?
+               viewport_preset = ?, status = ?, source_json = ?, current_version_id = ?, updated_at = ?
            WHERE id = ?`,
         ).run(
           title,
@@ -386,11 +409,23 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
           width,
           height,
           viewportPreset,
+          status,
           sourceJson,
           currentVersionId,
           ts,
           artboardId,
         );
+
+        if (status === 'draft') {
+          const boardRes = db
+            .prepare(
+              `UPDATE boards
+               SET decided_artboard_id = NULL, updated_at = ?
+               WHERE id = ? AND decided_artboard_id = ?`,
+            )
+            .run(ts, existing.board_id, artboardId);
+          clearedBoardDecided = Number(boardRes.changes) > 0;
+        }
 
         const row = db
           .prepare('SELECT * FROM artboards WHERE id = ?')
@@ -399,6 +434,9 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
       });
 
       emit('artboard:changed', updated.boardId, updated.id, ts);
+      if (clearedBoardDecided) {
+        emit('board:changed', updated.boardId, updated.boardId, ts);
+      }
       return updated;
     },
 

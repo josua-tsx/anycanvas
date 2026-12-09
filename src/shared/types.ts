@@ -30,6 +30,7 @@ export const VIEWPORT_WIDTHS = {
 } as const;
 
 export type ViewportPreset = keyof typeof VIEWPORT_WIDTHS;
+export type ArtboardStatus = 'draft' | 'decided';
 export type CommentStatus = 'open' | 'resolved';
 export type CommentTag = 'spacing' | 'contrast' | 'copy' | 'layout' | 'bug';
 export type BriefIntent =
@@ -114,6 +115,7 @@ export interface Artboard {
   width: number;
   height: number;
   viewportPreset: ViewportPreset;
+  status: ArtboardStatus;
   source: ArtboardSource;
   currentVersionId: string;
   createdAt: string;
@@ -268,6 +270,7 @@ export interface CreateArtboardInput {
   width?: number;
   height?: number;
   viewportPreset?: ViewportPreset;
+  status?: ArtboardStatus;
   source?: ArtboardSource;
   note?: string | null;
 }
@@ -281,6 +284,7 @@ export interface UpdateArtboardInput {
   viewportPreset?: ViewportPreset;
   width?: number;
   height?: number;
+  status?: ArtboardStatus;
   source?: ArtboardSource;
   note?: string | null;
 }

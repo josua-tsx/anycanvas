@@ -2,6 +2,7 @@ import type { DatabaseSync as DatabaseSyncType } from 'node:sqlite';
 import type {
   Artboard,
   ArtboardSource,
+  ArtboardStatus,
   ArtboardVersion,
   Board,
   BoardBrief,
@@ -53,6 +54,7 @@ export interface ArtboardRow {
   width: number;
   height: number;
   viewport_preset: string;
+  status?: string;
   source_json: string;
   current_version_id: string;
   created_at: string;
@@ -188,6 +190,7 @@ export function mapArtboard(row: ArtboardRow): Artboard {
     width: row.width,
     height: row.height,
     viewportPreset: row.viewport_preset as ViewportPreset,
+    status: (row.status === 'decided' ? 'decided' : 'draft') as ArtboardStatus,
     source: parseSource(row.source_json),
     currentVersionId: row.current_version_id,
     createdAt: row.created_at,
@@ -387,6 +390,7 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
       width REAL NOT NULL,
       height REAL NOT NULL,
       viewport_preset TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'draft',
       source_json TEXT NOT NULL,
       current_version_id TEXT,
       created_at TEXT NOT NULL,
@@ -519,6 +523,16 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
   const artboardCols = db.prepare('PRAGMA table_info(artboards)').all() as Array<{ name: string }>;
   if (!artboardCols.some((c) => c.name === 'tweak_controls_json')) {
     db.exec("ALTER TABLE artboards ADD COLUMN tweak_controls_json TEXT NOT NULL DEFAULT '[]';");
+  }
+  if (!artboardCols.some((c) => c.name === 'status')) {
+    db.exec("ALTER TABLE artboards ADD COLUMN status TEXT NOT NULL DEFAULT 'draft';");
+    db.exec(`
+      UPDATE artboards
+      SET status = 'decided'
+      WHERE id IN (
+        SELECT decided_artboard_id FROM boards WHERE decided_artboard_id IS NOT NULL
+      );
+    `);
   }
 
   const commentCols = db.prepare('PRAGMA table_info(comments)').all() as Array<{ name: string }>;

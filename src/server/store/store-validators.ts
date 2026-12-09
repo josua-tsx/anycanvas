@@ -1,5 +1,6 @@
 import {
   type ArtboardSource,
+  type ArtboardStatus,
   type BoardFontFormat,
   type BoardFontStyle,
   type BoardReferenceRole,
@@ -728,6 +729,16 @@ export function validateNoteText(value: unknown, field: 'title' | 'body'): strin
     throw new StoreError('VALIDATION_ERROR', `${field} exceeds max byte limit`);
   }
   return value;
+}
+
+export function validateArtboardStatus(value: unknown): ArtboardStatus {
+  if (value === 'draft' || value === 'decided') {
+    return value;
+  }
+  throw new StoreError(
+    'VALIDATION_ERROR',
+    `Invalid artboard status: ${String(value)}. Expected 'draft' or 'decided'.`,
+  );
 }
 
 export function validateSectionId(value: unknown): string {
