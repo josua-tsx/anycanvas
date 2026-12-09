@@ -87,6 +87,7 @@ beforeEach(async () => {
   handle = await startCanvasServer({
     port: 0,
     dbPath: join(tempDir, 'canvas.db'),
+    assetsDir: join(tempDir, 'assets'),
     mountMcp: (app) => {
       app.post('/mcp', (c) => c.json({ ok: true }));
     },
@@ -467,5 +468,33 @@ describe('Server Host & route-aware Origin security middleware (NFR-Sec-Server)'
       headers: { Host: host, Origin: `http://127.0.0.1:${handle.port}` },
     });
     expect(postFont.status).toBe(405);
+  });
+
+  it('serves materialized /oc-assets/*.svg under CSP default-src none; sandbox and rejects invalid SVG payloads (AC-5)', async () => {
+    const host = `127.0.0.1:${handle.port}`;
+    const { LocalDiskAssetStore } = await import('../../src/server/asset-store.js');
+    const assetStore = new LocalDiskAssetStore(join(tempDir, 'assets'));
+    const svgBytes = new TextEncoder().encode(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><circle cx="8" cy="8" r="6"/></svg>',
+    );
+    const stored = await assetStore.put(svgBytes, 'image/svg+xml', 'svg');
+    expect(stored.url).toMatch(/^\/oc-assets\/[a-f0-9]+\.svg$/);
+
+    await expect(
+      assetStore.put(
+        new TextEncoder().encode('<html><script>alert(1)</script></html>'),
+        'image/svg+xml',
+        'svg',
+      ),
+    ).rejects.toThrow();
+
+    const getSvg = await rawRequest(handle.port, {
+      method: 'GET',
+      path: stored.url,
+      headers: { Host: host, Origin: 'null' },
+    });
+    expect(getSvg.status).toBe(200);
+    expect(getSvg.headers['content-type']).toBe('image/svg+xml');
+    expect(getSvg.headers['content-security-policy']).toBe("default-src 'none'; sandbox");
   });
 });

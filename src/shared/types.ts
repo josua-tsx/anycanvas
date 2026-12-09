@@ -335,6 +335,7 @@ export interface ResolveFeedbackBatchResult {
 export interface HandoffArtboard {
   id: string;
   title: string;
+  status: ArtboardStatus;
   html: string;
   tokensCss: string | null;
   tweakControls: TweakControl[];
@@ -375,13 +376,51 @@ export interface UpdateFlowInput {
   transition?: FlowTransition;
 }
 
+export type HandoffAssetSourceKind = 'upload' | 'data-uri';
+
+export interface HandoffAsset {
+  filename: string;
+  mimeType: string;
+  sourceKind: HandoffAssetSourceKind;
+  url: string;
+  filePath?: string;
+  bytes: number;
+  sha256: string;
+  referencedBy: string[];
+}
+
+export interface HandoffPreviewMeta {
+  artboardId: string;
+  title: string;
+  filename: string;
+  mimeType: string;
+  bytes: number;
+}
+
+export type HandoffStatusFilter = 'decided' | 'all';
+
+export interface HandoffScope {
+  mode: 'selection' | 'section' | 'board';
+  sectionId?: string;
+  sectionTitle?: string;
+  status: HandoffStatusFilter;
+  fallbackToDrafts: boolean;
+}
+
 export interface HandoffPayload {
   board: Board;
   designMd: string;
   tokensCss: string;
+  notes: BoardNote[];
+  sections: BoardSection[];
+  assets: HandoffAsset[];
+  handoffChecklist: string[];
+  scope: HandoffScope;
+  warnings: string[];
   artboards: HandoffArtboard[];
   resolvedComments: Comment[];
   flows: Flow[];
+  previews?: HandoffPreviewMeta[];
 }
 
 export type CssTokenKind = 'color' | 'length' | 'number' | 'string';

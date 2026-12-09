@@ -36,7 +36,7 @@ import {
 import { AssetError, decodeBase64DataUrl } from './assets.js';
 import { CodebaseScanError } from './codebase-scanner.js';
 import { DesignMdFileError, readValidatedDesignMdFile } from './design-md-file.js';
-import { buildHandoffPayload } from './handoff.js';
+import { buildHandoffBundle } from './handoff.js';
 import { buildHandoffZip, slugifyTitle } from './handoff-zip.js';
 import { applyInlineTextPatch, InlineTextPatchError } from './inline-text-patch.js';
 import { PdfError } from './pdf.js';
@@ -513,17 +513,37 @@ export function mountApiRoutes(
   app.get('/api/boards/:boardId/handoff.zip', async (c) => {
     try {
       const boardId = c.req.param('boardId');
+      const sectionId = c.req.query('sectionId');
+      const status = c.req.query('status');
       const rawIds = c.req.query('artboardIds');
       const artboardIds =
-        rawIds !== undefined && rawIds.trim().length > 0
+        rawIds !== undefined
           ? rawIds
               .split(',')
               .map((s) => s.trim())
               .filter(Boolean)
           : undefined;
-      const payload = await buildHandoffPayload(store, { boardId, artboardIds });
-      const zipBytes = buildHandoffZip(payload);
-      const filename = `${slugifyTitle(payload.board.name)}-handoff.zip`;
+      const bundle = await buildHandoffBundle(
+        store,
+        {
+          boardId,
+          ...(sectionId !== undefined ? { sectionId } : {}),
+          ...(artboardIds !== undefined ? { artboardIds } : {}),
+          ...(status !== undefined ? { status } : {}),
+          includePreviews: true,
+        },
+        {
+          assetStore,
+          screenshotRenderer,
+          getBaseUrl: () => `http://127.0.0.1:${getPort()}`,
+          previewFormat: 'png',
+        },
+      );
+      const zipBytes = buildHandoffZip(bundle.payload, {
+        assetBytes: bundle.assetBytes,
+        previewImages: bundle.previewImages,
+      });
+      const filename = `${slugifyTitle(bundle.payload.board.name)}-handoff.zip`;
       return new Response(new Uint8Array(zipBytes), {
         status: 200,
         headers: {
