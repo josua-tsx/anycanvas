@@ -163,7 +163,6 @@ export function CanvasViewportOverlays({
           boardId={activeBoard.id}
           selectedArtboards={selectedDisplayedArtboards}
           lockedIds={lockedSet}
-          decidedArtboardId={activeBoard.decidedArtboardId}
           screenCenterX={selectionActionScreenPos.centerX}
           screenTopY={selectionActionScreenPos.topY}
           moreMenuOpen={moreMenuOpen}

@@ -91,7 +91,6 @@ export function CanvasModals({
           initialArtboardIds={compareArtboardIds}
           boardTokensCss={activeBoard.tokensCss}
           boardFonts={boardFonts}
-          decidedArtboardId={activeBoard.decidedArtboardId}
           vendorBaseUrl={vendorBaseUrl}
           onToggleDecided={onToggleCompareDecided}
           onClose={onCloseCompare}

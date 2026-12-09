@@ -27,7 +27,6 @@ export interface SelectionActionBarProps {
   boardId: string;
   selectedArtboards: Artboard[];
   lockedIds: Set<string>;
-  decidedArtboardId?: string | null;
   screenCenterX: number;
   screenTopY: number;
   moreMenuOpen?: boolean;

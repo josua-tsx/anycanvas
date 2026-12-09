@@ -277,16 +277,22 @@ export function registerBoardTools(server: McpServer, deps: ResolvedCanvasMcpDep
           if (!board) {
             throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
           }
-          const decidedArtboard = board.decidedArtboardId
-            ? await store.getArtboard(board.decidedArtboardId)
-            : null;
+          const boardArtboards = await store.listArtboards(boardId);
+          const decidedArtboards = boardArtboards.filter((a) => a.status === 'decided');
+          const primaryDecided =
+            (board.decidedArtboardId
+              ? boardArtboards.find((a) => a.id === board.decidedArtboardId)
+              : null) ??
+            decidedArtboards[0] ??
+            null;
           return okResult({
             boardId: board.id,
             designMd: board.designMd,
             tokensCss: board.tokensCss,
             linkedDesignMdPath: board.linkedDesignMdPath,
-            decidedArtboardId: board.decidedArtboardId,
-            decidedArtboardTitle: decidedArtboard?.title ?? null,
+            decidedArtboardId: board.decidedArtboardId ?? primaryDecided?.id ?? null,
+            decidedArtboardTitle: primaryDecided?.title ?? null,
+            decidedArtboards: decidedArtboards.map((a) => ({ id: a.id, title: a.title })),
           });
         }
 

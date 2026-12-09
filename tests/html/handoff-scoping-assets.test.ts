@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { strFromU8, unzipSync } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { LocalDiskAssetStore } from '../../src/server/asset-store.js';
+import { decodeImageDataUrl } from '../../src/server/assets.js';
 import { buildHandoffBundle, buildHandoffPayload } from '../../src/server/handoff.js';
 import { buildHandoffZip } from '../../src/server/handoff-zip.js';
 import { SqliteCanvasStore } from '../../src/server/store/sqlite-canvas-store.js';
@@ -273,5 +274,11 @@ describe('Handoff scoping, validation, asset materialization & zip bundling (AC-
     expect(files[`assets/${pngAsset.filename}`]).toBeDefined();
     expect(files[`assets/${svgAsset.filename}`]).toBeDefined();
     expect(files['previews/checkout-page.png']).toEqual(fakePreviewBytes);
+
+    // Unencoded UTF-8 SVG exceeding decoded maxBytes (even below maxBytes * 3) must reject
+    const oversizedSvg = `<svg xmlns="http://www.w3.org/2000/svg">${'a'.repeat(80)}</svg>`;
+    expect(() =>
+      decodeImageDataUrl(`data:image/svg+xml,${oversizedSvg}`, { maxBytes: 64 }),
+    ).toThrow(/exceeds 64 bytes/i);
   });
 });

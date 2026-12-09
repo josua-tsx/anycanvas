@@ -15,7 +15,6 @@ export interface CompareModalProps {
   initialArtboardIds: string[];
   boardTokensCss: string;
   boardFonts?: BoardFont[];
-  decidedArtboardId: string | null;
   vendorBaseUrl: string;
   onToggleDecided: (artboard: Artboard) => Promise<void>;
   onClose: () => void;

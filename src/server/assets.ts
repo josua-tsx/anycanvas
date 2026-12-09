@@ -123,6 +123,9 @@ export function decodeImageDataUrl(
     decoded = rawPayload;
   }
   const bytes = new TextEncoder().encode(decoded);
+  if (bytes.byteLength > maxBytes) {
+    throw new AssetError('PAYLOAD_TOO_LARGE', `SVG data URI exceeds ${maxBytes} bytes`);
+  }
   validateBinaryMagicBytes(bytes, 'svg');
   return { mime: 'image/svg+xml', ext: 'svg', bytes };
 }

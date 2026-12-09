@@ -290,6 +290,21 @@ describe('MCP sections, atomic create_artboard(sectionId), and status filtering 
       expect(updatedStatus.artboardSummary.status).toBe('decided');
       expect((await store.getArtboard(p2Id))?.status).toBe('decided');
 
+      const dsGet = parseJson<{
+        decidedArtboardId: string | null;
+        decidedArtboardTitle: string | null;
+        decidedArtboards: Array<{ id: string; title: string }>;
+      }>(
+        await client.callTool({
+          name: 'design_system',
+          arguments: { action: 'get', boardId: board.id },
+        }),
+      );
+      expect(dsGet.decidedArtboards.map((a) => a.id)).toContain(p1Id);
+      expect(dsGet.decidedArtboards.map((a) => a.id)).toContain(p2Id);
+      expect(dsGet.decidedArtboardId).toBeTruthy();
+      expect(dsGet.decidedArtboardTitle).toBeTruthy();
+
       const badStatusUpdate = await client.callTool({
         name: 'update_artboard',
         arguments: { artboardId: p1Id, status: 'nope' },
