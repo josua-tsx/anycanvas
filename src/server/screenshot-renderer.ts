@@ -7,6 +7,7 @@ import {
   MAX_PDF_PREVIEW_PAGES,
   MAX_SCREENSHOT_HEIGHT_PX,
 } from '../shared/types.js';
+import { isAllowedCanvasAssetRequest, isAllowedLiveRequest } from './screenshot-network-guard.js';
 
 export type CaptureImageFormat = 'jpeg' | 'png';
 
@@ -70,7 +71,6 @@ const DEFAULT_CAPTURE_TIMEOUT_MS = 15_000;
 const LIVE_CAPTURE_TIMEOUT_MS = 12_000;
 const IDLE_CLOSE_MS = 300_000;
 const MAX_CONCURRENCY = 4;
-const FONT_GRACE_WINDOW_MS = 2_000;
 const GOOGLE_FONTS_RE = /fonts\.(?:googleapis|gstatic)\.com/i;
 
 class CaptureAbortedError extends Error {
@@ -675,34 +675,14 @@ export class LocalChromiumRenderer implements ScreenshotRenderer {
 
       await context.route('**/*', (route) => {
         const req = route.request();
-        const urlStr = req.url();
-        if (urlStr === 'about:blank' || urlStr.startsWith('data:') || urlStr.startsWith('blob:')) {
-          return route.continue();
-        }
-        let parsed: URL;
-        try {
-          parsed = new URL(urlStr);
-        } catch {
-          return route.abort();
-        }
-        const method = req.method().toUpperCase();
-        if (method !== 'GET' && method !== 'HEAD') {
-          return route.abort();
-        }
-        if (
-          parsed.origin === allowedOrigin &&
-          (parsed.pathname.startsWith('/vendor/') || parsed.pathname.startsWith('/oc-assets/'))
-        ) {
-          return route.continue();
-        }
-        if (
-          method === 'GET' &&
-          (parsed.hostname === 'fonts.googleapis.com' || parsed.hostname === 'fonts.gstatic.com') &&
-          Date.now() - startMs <= FONT_GRACE_WINDOW_MS
-        ) {
-          return route.continue();
-        }
-        return route.abort();
+        return isAllowedCanvasAssetRequest({
+          url: req.url(),
+          method: req.method(),
+          allowedOrigin,
+          startMs,
+        })
+          ? route.continue()
+          : route.abort();
       });
 
       const page = await context.newPage();
@@ -899,34 +879,18 @@ export class LocalChromiumRenderer implements ScreenshotRenderer {
       const startMs = Date.now();
       await context.route('**/*', (route) => {
         const req = route.request();
-        const reqUrl = req.url();
-        if (reqUrl === 'about:blank' || reqUrl.startsWith('data:') || reqUrl.startsWith('blob:')) {
+        const isMainFrame = req.isNavigationRequest() && req.frame() === page.mainFrame();
+        if (
+          isAllowedLiveRequest({
+            url: req.url(),
+            method: req.method(),
+            isMainFrame,
+            startMs,
+          })
+        ) {
           return route.continue();
         }
-        const method = req.method().toUpperCase();
-        if (method !== 'GET' && method !== 'HEAD') {
-          if (req.isNavigationRequest() && req.frame() === page.mainFrame()) {
-            forbiddenTargetMessage = 'Blocked non-loopback navigation target.';
-          }
-          return route.abort();
-        }
-        if (validateLoopbackUrl(reqUrl).ok) {
-          return route.continue();
-        }
-        try {
-          const parsedSub = new URL(reqUrl);
-          if (
-            method === 'GET' &&
-            (parsedSub.hostname === 'fonts.googleapis.com' ||
-              parsedSub.hostname === 'fonts.gstatic.com') &&
-            Date.now() - startMs <= FONT_GRACE_WINDOW_MS
-          ) {
-            return route.continue();
-          }
-        } catch {
-          // Fall through to abort invalid URL
-        }
-        if (req.isNavigationRequest() && req.frame() === page.mainFrame()) {
+        if (isMainFrame) {
           forbiddenTargetMessage = 'Blocked non-loopback navigation target.';
         }
         return route.abort();
@@ -937,62 +901,21 @@ export class LocalChromiumRenderer implements ScreenshotRenderer {
       const mainFrameId = frameTree.frameTree.frame.id;
 
       cdp.on('Fetch.requestPaused', (event) => {
-        const method = event.request.method.toUpperCase();
-        const reqUrl = event.request.url;
         const isMainFrame = event.resourceType === 'Document' && event.frameId === mainFrameId;
-
+        if (
+          isAllowedLiveRequest({
+            url: event.request.url,
+            method: event.request.method,
+            isMainFrame,
+            startMs,
+          })
+        ) {
+          void cdp.send('Fetch.continueRequest', { requestId: event.requestId }).catch(() => {});
+          return;
+        }
         if (isMainFrame) {
-          const allowedMain =
-            (method === 'GET' || method === 'HEAD') && validateLoopbackUrl(reqUrl).ok;
-          if (!allowedMain) {
-            forbiddenTargetMessage = 'Blocked non-loopback navigation target.';
-            void cdp
-              .send('Fetch.failRequest', {
-                requestId: event.requestId,
-                errorReason: 'BlockedByClient',
-              })
-              .catch(() => {});
-            return;
-          }
-          void cdp.send('Fetch.continueRequest', { requestId: event.requestId }).catch(() => {});
-          return;
+          forbiddenTargetMessage = 'Blocked non-loopback navigation target.';
         }
-
-        if (reqUrl === 'about:blank' || reqUrl.startsWith('data:') || reqUrl.startsWith('blob:')) {
-          void cdp.send('Fetch.continueRequest', { requestId: event.requestId }).catch(() => {});
-          return;
-        }
-
-        if (method !== 'GET' && method !== 'HEAD') {
-          void cdp
-            .send('Fetch.failRequest', {
-              requestId: event.requestId,
-              errorReason: 'BlockedByClient',
-            })
-            .catch(() => {});
-          return;
-        }
-
-        if (validateLoopbackUrl(reqUrl).ok) {
-          void cdp.send('Fetch.continueRequest', { requestId: event.requestId }).catch(() => {});
-          return;
-        }
-
-        try {
-          const parsedSub = new URL(reqUrl);
-          if (
-            method === 'GET' &&
-            (parsedSub.hostname === 'fonts.googleapis.com' ||
-              parsedSub.hostname === 'fonts.gstatic.com') &&
-            Date.now() - startMs <= FONT_GRACE_WINDOW_MS
-          ) {
-            void cdp.send('Fetch.continueRequest', { requestId: event.requestId }).catch(() => {});
-            return;
-          }
-        } catch {
-          // Fall through to block invalid subresource URL
-        }
-
         void cdp
           .send('Fetch.failRequest', {
             requestId: event.requestId,

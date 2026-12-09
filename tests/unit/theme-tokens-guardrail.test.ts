@@ -12,9 +12,10 @@ const STYLES_FILE = join(REPO_ROOT, 'src', 'client', 'styles.css');
 const HEX_COLOR_RE = /#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\b/g;
 const ALLOWED_HEX_COLORS = new Set(['#fff', '#ffffff']);
 const LEGACY_TAILWIND_PALETTE_RE = /\b(?:slate|indigo|stone|zinc|neutral|gray)-[0-9]{2,3}\b/g;
+const FOCUS_OUTLINE_NONE_RE = /\bfocus:outline-none\b/g;
 
 const HINT_MESSAGE =
-  'Use semantic `--oc-*` tokens from `src/client/styles.css` (e.g. `var(--oc-bg)`, `var(--oc-surface)`, `var(--oc-surface-2)`, `var(--oc-text)`, `var(--oc-text-muted)`, `var(--oc-border)`, `var(--oc-brand)`, `var(--oc-accent)`, `var(--oc-success)`) instead of hardcoded hex colors or Tailwind gray/indigo palette classes so both Dark and Light themes remain readable.';
+  'Use semantic `--oc-*` tokens from `src/client/styles.css` (e.g. `var(--oc-bg)`, `var(--oc-surface)`, `var(--oc-surface-2)`, `var(--oc-text)`, `var(--oc-text-muted)`, `var(--oc-border)`, `var(--oc-brand)`, `var(--oc-accent)`, `var(--oc-success)`) instead of hardcoded hex colors or Tailwind gray/indigo palette classes so both Dark and Light themes remain readable. For Tailwind v4 focus rings, replace `focus:outline-none` (which sets `--tw-outline-style: none` and cancels `focus-visible:outline-*`) with `outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]`.';
 
 interface ThemeTokenViolation {
   file: string;
@@ -67,6 +68,9 @@ function findThemeTokenViolations(source: string, fileLabel: string): ThemeToken
     for (const m of text.matchAll(LEGACY_TAILWIND_PALETTE_RE)) {
       violations.push({ file: fileLabel, line: line + 1, match: m[0], snippet });
     }
+    for (const m of text.matchAll(FOCUS_OUTLINE_NONE_RE)) {
+      violations.push({ file: fileLabel, line: line + 1, match: m[0], snippet });
+    }
   };
 
   const visit = (node: ts.Node) => {
@@ -111,7 +115,7 @@ describe('theme-token guardrail', () => {
     const badFixture = [
       'export function Modal() {',
       '  return (',
-      '    <div className="bg-slate-900 text-[#d6cfc5] border-indigo-500" style={{ background: "#0e0c0a" }}>',
+      '    <div className="bg-slate-900 text-[#d6cfc5] border-indigo-500 focus:outline-none" style={{ background: "#0e0c0a" }}>',
       '      <span className="text-stone-400">Hi</span>',
       '    </div>',
       '  );',
@@ -123,10 +127,12 @@ describe('theme-token guardrail', () => {
       '#d6cfc5',
       'slate-900',
       'indigo-500',
+      'focus:outline-none',
       '#0e0c0a',
       'stone-400',
     ]);
     expect(formatViolationError(violations)).toContain('--oc-');
+    expect(formatViolationError(violations)).toContain('focus-visible:outline-solid');
   });
 
   it('allows semantic --oc-* tokens, white-on-brand #fff/#ffffff, placeholders, and toColorPickerHex', () => {
@@ -135,7 +141,7 @@ describe('theme-token guardrail', () => {
       'export function GoodModal() {',
       '  return (',
       '    <div style={{ background: "var(--oc-surface)", color: "var(--oc-text)" }}>',
-      '      <button style={{ background: "var(--oc-brand)", color: "#ffffff" }}>Save</button>',
+      '      <button className="outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]" style={{ background: "var(--oc-brand)", color: "#ffffff" }}>Save</button>',
       '      <textarea placeholder=":root { --oc-brand: #e85d04; }" />',
       '    </div>',
       '  );',

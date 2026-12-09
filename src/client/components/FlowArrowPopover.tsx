@@ -154,7 +154,7 @@ export function FlowArrowPopover({
               commitLabel();
             }
           }}
-          className="h-8 px-2.5 rounded-lg text-[12px] border focus:outline-none"
+          className="h-8 px-2.5 rounded-lg text-[12px] border outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]"
           style={{
             background: 'var(--oc-surface-2)',
             borderColor: 'var(--oc-border)',
@@ -171,7 +171,7 @@ export function FlowArrowPopover({
           aria-label="Go to screen"
           value={flow.toArtboardId}
           onChange={(e) => void onUpdateFlow(flow.id, { toArtboardId: e.target.value })}
-          className="h-8 px-2 rounded-lg text-[12px] border focus:outline-none"
+          className="h-8 px-2 rounded-lg text-[12px] border outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]"
           style={{
             background: 'var(--oc-surface-2)',
             borderColor: 'var(--oc-border)',
@@ -272,7 +272,7 @@ export function FlowArrowPopover({
                 commitSelector();
               }
             }}
-            className="mt-1.5 w-full h-7 px-2 rounded-md text-[11px] font-mono border focus:outline-none"
+            className="mt-1.5 w-full h-7 px-2 rounded-md text-[11px] font-mono border outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]"
             style={{
               background: 'var(--oc-surface-2)',
               borderColor: 'var(--oc-border)',

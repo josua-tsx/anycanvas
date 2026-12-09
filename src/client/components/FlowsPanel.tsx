@@ -191,7 +191,7 @@ export function FlowsPanel({
                 void onTogglePrototypeStart(nextId, true);
               }
             }}
-            className="h-8 px-2 rounded-md text-[12px] border focus:outline-none cursor-pointer"
+            className="h-8 px-2 rounded-md text-[12px] border outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)] cursor-pointer"
             style={{
               background: 'var(--oc-surface)',
               borderColor: 'var(--oc-border)',
@@ -249,7 +249,7 @@ export function FlowsPanel({
                   setFromId(e.target.value);
                   setFormError(null);
                 }}
-                className="h-7 px-2 rounded text-[11.5px] border focus:outline-none"
+                className="h-7 px-2 rounded text-[11.5px] border outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]"
                 style={{
                   background: 'var(--oc-bg)',
                   borderColor: 'var(--oc-border)',
@@ -275,7 +275,7 @@ export function FlowsPanel({
                   setToId(e.target.value);
                   setFormError(null);
                 }}
-                className="h-7 px-2 rounded text-[11.5px] border focus:outline-none"
+                className="h-7 px-2 rounded text-[11.5px] border outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]"
                 style={{
                   background: 'var(--oc-bg)',
                   borderColor: 'var(--oc-border)',
@@ -300,7 +300,7 @@ export function FlowsPanel({
                 value={newLabel}
                 placeholder="e.g. Continue"
                 onChange={(e) => setNewLabel(e.target.value)}
-                className="h-7 px-2 rounded text-[11.5px] border focus:outline-none"
+                className="h-7 px-2 rounded text-[11.5px] border outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]"
                 style={{
                   background: 'var(--oc-bg)',
                   borderColor: 'var(--oc-border)',
@@ -317,7 +317,7 @@ export function FlowsPanel({
                 aria-label="New flow transition"
                 value={newTransition}
                 onChange={(e) => setNewTransition(e.target.value as FlowTransition)}
-                className="h-7 px-2 rounded text-[11.5px] border focus:outline-none"
+                className="h-7 px-2 rounded text-[11.5px] border outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]"
                 style={{
                   background: 'var(--oc-bg)',
                   borderColor: 'var(--oc-border)',
@@ -424,7 +424,7 @@ export function FlowsPanel({
                           aria-label="Edit flow label"
                           value={editLabel}
                           onChange={(e) => setEditLabel(e.target.value)}
-                          className="h-7 px-2 rounded text-[11.5px] border focus:outline-none"
+                          className="h-7 px-2 rounded text-[11.5px] border outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]"
                           style={{
                             background: 'var(--oc-bg)',
                             borderColor: 'var(--oc-border)',
@@ -436,7 +436,7 @@ export function FlowsPanel({
                             aria-label="Edit flow destination"
                             value={editToId}
                             onChange={(e) => setEditToId(e.target.value)}
-                            className="h-7 px-1.5 rounded text-[11px] border focus:outline-none"
+                            className="h-7 px-1.5 rounded text-[11px] border outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]"
                             style={{
                               background: 'var(--oc-bg)',
                               borderColor: 'var(--oc-border)',
@@ -453,7 +453,7 @@ export function FlowsPanel({
                             aria-label="Edit flow transition"
                             value={editTransition}
                             onChange={(e) => setEditTransition(e.target.value as FlowTransition)}
-                            className="h-7 px-1.5 rounded text-[11px] border focus:outline-none"
+                            className="h-7 px-1.5 rounded text-[11px] border outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]"
                             style={{
                               background: 'var(--oc-bg)',
                               borderColor: 'var(--oc-border)',

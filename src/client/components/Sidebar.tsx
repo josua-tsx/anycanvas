@@ -177,7 +177,7 @@ export function Sidebar({
                   onCancelRenameArtboard();
                 }
               }}
-              className="flex-1 min-w-0 h-6 px-1.5 rounded text-[12px] border focus:outline-none"
+              className="flex-1 min-w-0 h-6 px-1.5 rounded text-[12px] border outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]"
               style={{
                 background: 'var(--oc-surface)',
                 borderColor: 'var(--oc-accent)',

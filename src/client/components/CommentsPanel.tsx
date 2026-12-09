@@ -186,7 +186,7 @@ export function CommentsPanel({
           aria-label="Filter comments by tag"
           value={tagFilter}
           onChange={(e) => setTagFilter(e.target.value as CommentTag | 'all')}
-          className="bg-transparent text-[10.5px] font-mono focus:outline-none cursor-pointer"
+          className="bg-transparent text-[10.5px] font-mono outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)] cursor-pointer"
           style={{ color: 'var(--oc-text-muted)' }}
         >
           <option value="all">All tags</option>
@@ -224,7 +224,7 @@ export function CommentsPanel({
               onChange={(e) => setBody(e.target.value)}
               placeholder="What should change here?"
               aria-label="Comment body"
-              className="w-full rounded-md p-2 text-xs border focus:outline-none"
+              className="w-full rounded-md p-2 text-xs border outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]"
               style={{
                 background: 'var(--oc-bg)',
                 borderColor: 'var(--oc-border)',

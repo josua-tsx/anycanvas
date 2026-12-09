@@ -18,7 +18,7 @@ export function DesignSystemGuidelinesTab({
         value={designMd}
         onChange={(e) => onDesignMdChange(e.target.value)}
         placeholder="# Design System guidelines..."
-        className="w-full rounded-md border p-2.5 text-xs font-mono focus:outline-none"
+        className="w-full rounded-md border p-2.5 text-xs font-mono outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]"
         style={{
           background: 'var(--oc-surface)',
           borderColor: 'var(--oc-border)',

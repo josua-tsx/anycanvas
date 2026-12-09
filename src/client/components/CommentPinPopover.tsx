@@ -172,7 +172,7 @@ export function CommentPinPopover({
             }
           }}
           placeholder="Leave feedback for your agent..."
-          className="w-full rounded-md px-2.5 py-2 text-[11.5px] border resize-none focus:outline-none"
+          className="w-full rounded-md px-2.5 py-2 text-[11.5px] border resize-none outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]"
           style={{
             background: 'var(--oc-bg)',
             borderColor: 'var(--oc-border)',

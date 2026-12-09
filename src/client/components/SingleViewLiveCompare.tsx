@@ -397,7 +397,7 @@ export function SingleViewLiveCompare({
             placeholder="http://localhost:3000"
             value={draftBaseUrl}
             onChange={(e) => setDraftBaseUrl(e.target.value)}
-            className="h-7 px-2.5 rounded-full border text-[12px] oc-font-mono w-52 focus:outline-none"
+            className="h-7 px-2.5 rounded-full border text-[12px] oc-font-mono w-52 outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]"
             style={{
               background: 'var(--oc-surface)',
               borderColor: 'var(--oc-border)',
@@ -411,7 +411,7 @@ export function SingleViewLiveCompare({
             placeholder="/route"
             value={draftRoute}
             onChange={(e) => setDraftRoute(e.target.value)}
-            className="h-7 px-2.5 rounded-full border text-[12px] oc-font-mono w-32 focus:outline-none"
+            className="h-7 px-2.5 rounded-full border text-[12px] oc-font-mono w-32 outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]"
             style={{
               background: 'var(--oc-surface)',
               borderColor: 'var(--oc-border)',

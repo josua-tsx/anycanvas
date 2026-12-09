@@ -59,7 +59,7 @@ export function DesignSystemSourcesTab({
               value={scanPath}
               onChange={(e) => onScanPathChange(e.target.value)}
               placeholder="/path/to/your/app"
-              className="flex-1 rounded-md border px-2 py-1.5 text-xs focus:outline-none"
+              className="flex-1 rounded-md border px-2 py-1.5 text-xs outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]"
               style={{
                 background: 'var(--oc-surface)',
                 borderColor: 'var(--oc-border)',
@@ -97,7 +97,7 @@ export function DesignSystemSourcesTab({
           value={linkedPath}
           onChange={(e) => onLinkedPathChange(e.target.value)}
           placeholder="/path/to/repo/DESIGN.md"
-          className="w-full rounded-md border px-2.5 py-1.5 text-xs focus:outline-none"
+          className="w-full rounded-md border px-2.5 py-1.5 text-xs outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]"
           style={{
             background: 'var(--oc-surface)',
             borderColor: 'var(--oc-border)',
@@ -148,7 +148,7 @@ export function DesignSystemSourcesTab({
               data-testid="design-preset-select"
               value={selectedPresetId}
               onChange={(e) => onSelectedPresetIdChange(e.target.value)}
-              className="flex-1 rounded-md border px-2 py-1.5 text-xs focus:outline-none"
+              className="flex-1 rounded-md border px-2 py-1.5 text-xs outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]"
               style={{
                 background: 'var(--oc-surface)',
                 borderColor: 'var(--oc-border)',

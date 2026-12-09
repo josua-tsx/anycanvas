@@ -97,7 +97,7 @@ export function CommandPalette({ actions, onClose }: CommandPaletteProps) {
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Jump to screen, board, tool, or action..."
             aria-label="Command search"
-            className="flex-1 bg-transparent text-xs focus:outline-none"
+            className="flex-1 bg-transparent text-xs outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]"
             style={{ color: 'var(--oc-text)' }}
           />
           <button

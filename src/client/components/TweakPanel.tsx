@@ -376,7 +376,7 @@ export function TweakPanel({
               id="tweak-artboard-select"
               value={selectedArtboard.id}
               onChange={(e) => onSelectArtboard(e.target.value)}
-              className="w-full rounded-md border px-2.5 py-1.5 text-xs focus:outline-none"
+              className="w-full rounded-md border px-2.5 py-1.5 text-xs outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]"
               style={{
                 background: 'var(--oc-surface)',
                 borderColor: 'var(--oc-border)',
@@ -496,7 +496,7 @@ export function TweakPanel({
                             aria-label={control.label}
                             value={currentValue}
                             onChange={(e) => handleCustomControlChange(control, e.target.value)}
-                            className="flex-1 min-w-0 rounded border px-2 py-1 text-xs font-mono focus:outline-none"
+                            className="flex-1 min-w-0 rounded border px-2 py-1 text-xs font-mono outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]"
                             style={{
                               background: 'var(--oc-bg)',
                               borderColor: 'var(--oc-border)',
@@ -511,7 +511,7 @@ export function TweakPanel({
                           aria-label={control.label}
                           value={currentValue}
                           onChange={(e) => handleCustomControlChange(control, e.target.value)}
-                          className="w-full rounded border px-2 py-1 text-xs focus:outline-none"
+                          className="w-full rounded border px-2 py-1 text-xs outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]"
                           style={{
                             background: 'var(--oc-bg)',
                             borderColor: 'var(--oc-border)',
@@ -627,7 +627,7 @@ export function TweakPanel({
                         aria-label={`Value for ${token.name}`}
                         value={currentValue}
                         onChange={(e) => handleTokenChange(token.name, e.target.value)}
-                        className="flex-1 min-w-0 rounded border px-2 py-1 text-xs font-mono focus:outline-none"
+                        className="flex-1 min-w-0 rounded border px-2 py-1 text-xs font-mono outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]"
                         style={{
                           background: 'var(--oc-bg)',
                           borderColor: 'var(--oc-border)',
@@ -655,7 +655,7 @@ export function TweakPanel({
                       aria-label={`Value for ${token.name}`}
                       value={currentValue}
                       onChange={(e) => handleTokenChange(token.name, e.target.value)}
-                      className="w-full rounded border px-2 py-1 text-xs font-mono focus:outline-none"
+                      className="w-full rounded border px-2 py-1 text-xs font-mono outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]"
                       style={{
                         background: 'var(--oc-bg)',
                         borderColor: 'var(--oc-border)',

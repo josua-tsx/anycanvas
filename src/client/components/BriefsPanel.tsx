@@ -187,7 +187,7 @@ export function BriefsPanel({
           onChange={(e) => setPrompt(e.target.value)}
           placeholder="Describe what the agent should explore or build next..."
           rows={3}
-          className="w-full rounded-lg p-2.5 text-[12px] border resize-none focus:outline-none"
+          className="w-full rounded-lg p-2.5 text-[12px] border resize-none outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]"
           style={{
             background: 'var(--oc-surface)',
             borderColor: 'var(--oc-border)',
@@ -210,7 +210,7 @@ export function BriefsPanel({
               aria-label="Brief fidelity"
               value={fidelity}
               onChange={(e) => setFidelity(e.target.value as BriefFidelity)}
-              className="h-7 px-2 rounded-md text-[11px] font-mono border focus:outline-none cursor-pointer"
+              className="h-7 px-2 rounded-md text-[11px] font-mono border outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)] cursor-pointer"
               style={{
                 background: 'var(--oc-surface)',
                 borderColor: 'var(--oc-border)',

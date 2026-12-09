@@ -12,7 +12,6 @@ import type {
   BoardSection,
   Comment,
   Flow,
-  PromotedSystemPreview,
 } from '../shared/types.js';
 import { ArtboardFrame } from './components/ArtboardFrame.js';
 import { BoardNotesLayer } from './components/BoardNotesLayer.js';
@@ -53,6 +52,7 @@ import { useContextMenus } from './hooks/useContextMenus.js';
 import { useFlowWiring } from './hooks/useFlowWiring.js';
 import { useIframeBridge } from './hooks/useIframeBridge.js';
 import { useInspectDrawerState } from './hooks/useInspectDrawerState.js';
+import { useStudioModals } from './hooks/useStudioModals.js';
 import { useWorkspaceChrome } from './hooks/useWorkspaceChrome.js';
 import * as api from './lib/api.js';
 import { type BoardMeta, loadBoardMeta, saveBoardMeta } from './lib/board-meta.js';
@@ -154,30 +154,32 @@ export function App() {
   const [historyVersions, setHistoryVersions] = useState<ArtboardVersion[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
 
-  const [compareIds, setCompareIds] = useState<string[]>([]);
   const [selectedArtboardIds, setSelectedArtboardIds] = useState<string[]>([]);
-  const [singleViewArtboardId, setSingleViewArtboardId] = useState<string | null>(null);
-  const [singleViewInitialMode, setSingleViewInitialMode] = useState<
-    'single' | 'three-up' | 'live'
-  >('single');
-
-  useEffect(() => {
-    if (!singleViewArtboardId) {
-      setSingleViewInitialMode('single');
-    }
-  }, [singleViewArtboardId]);
+  const {
+    compareIds,
+    setCompareIds,
+    compareArtboardIds,
+    showCompareModal,
+    setShowCompareModal,
+    openCompare,
+    singleViewArtboardId,
+    setSingleViewArtboardId,
+    singleViewInitialMode,
+    openLiveCompare,
+    showCommandPalette,
+    setShowCommandPalette,
+    showShortcutsModal,
+    setShowShortcutsModal,
+    decidedPromotePreview,
+    setDecidedPromotePreview,
+    resetBoardModals,
+    closeOverlayModals,
+    hasModalOpen,
+  } = useStudioModals(artboards);
   const [isSpacePressed, setIsSpacePressed] = useState(false);
-  const [showCompareModal, setShowCompareModal] = useState(false);
-  const [showCommandPalette, setShowCommandPalette] = useState(false);
-  const [showShortcutsModal, setShowShortcutsModal] = useState(false);
   const [runtimeErrors, setRuntimeErrors] = useState<Record<string, string>>({});
   const [boardReferences, setBoardReferences] = useState<BoardReference[]>([]);
   const [boardFonts, setBoardFonts] = useState<BoardFont[]>([]);
-  const [decidedPromotePreview, setDecidedPromotePreview] = useState<{
-    boardId: string;
-    artboard: Artboard;
-    preview: PromotedSystemPreview | null;
-  } | null>(null);
 
   const [boardMeta, setBoardMeta] = useState<BoardMeta>({
     lockedIds: [],
@@ -460,10 +462,8 @@ export function App() {
       setEditingTextNoteId(null);
       setPlayingAnimationIds([]);
       setInlineEditWarning(null);
-      setShowCompareModal(false);
-      setCompareIds([]);
+      resetBoardModals();
       setSelectedArtboardIds([]);
-      setSingleViewArtboardId(null);
       setHistoryStack(EMPTY_HISTORY);
       cancelDragRef.current();
       setContextMenu(null);
@@ -628,16 +628,7 @@ export function App() {
     boardMetaRef,
     clipboardRef,
     toolModeRef,
-    isModalOpen: Boolean(
-      showCommandPalette ||
-        showShortcutsModal ||
-        showQuickTour ||
-        confirmDelete ||
-        showCompareModal ||
-        singleViewArtboardId ||
-        decidedPromotePreview ||
-        codeModalArtboardId,
-    ),
+    isModalOpen: Boolean(hasModalOpen || showQuickTour || confirmDelete || codeModalArtboardId),
     workspaceMode,
     hasActiveFloatingMenu: () => activeFloatingMenuRef.current !== 'none',
     onCloseActiveFloatingMenu: () => setActiveFloatingMenu('none'),
@@ -853,9 +844,12 @@ export function App() {
     setEditingSectionId,
   });
 
-  const handleOpenSingleView = useCallback((target: Artboard) => {
-    setSingleViewArtboardId(target.id);
-  }, []);
+  const handleOpenSingleView = useCallback(
+    (target: Artboard) => {
+      setSingleViewArtboardId(target.id);
+    },
+    [setSingleViewArtboardId],
+  );
 
   const shouldVirtualize = displayedArtboards.length > VIRTUALIZATION_THRESHOLD;
   const visibleBounds = useMemo(() => {
@@ -871,11 +865,6 @@ export function App() {
     () => artboards.find((a) => a.id === historyArtboardId) ?? null,
     [artboards, historyArtboardId],
   );
-
-  const compareArtboardIds = useMemo(() => {
-    const validIds = new Set(artboards.map((a) => a.id));
-    return compareIds.filter((id) => validIds.has(id)).slice(0, 4);
-  }, [compareIds, artboards]);
 
   const commandPaletteActions = useMemo<CommandPaletteAction[]>(
     () =>
@@ -915,6 +904,7 @@ export function App() {
       guardedSetRightDrawer,
       handleInspectArtboard,
       selectedArtboardIds,
+      setShowShortcutsModal,
       toggleFlowArrows,
       uiPrefs.sidebarCollapsed,
     ],
@@ -1300,10 +1290,7 @@ export function App() {
           onToggleLock={toggleLockArtboards}
           onExportPng={(art) => void exportArtboardPng(art, false)}
           onCopyScopedPrompt={(ids) => void handleCopyFeedbackPrompt(ids)}
-          onCompare={(ids) => {
-            setCompareIds(ids.slice(0, 4));
-            setShowCompareModal(true);
-          }}
+          onCompare={openCompare}
           onTidyRow={(items) => void handleTidyRow(items)}
           onGroupSection={handleGroupIntoSection}
           sharedSection={findSharedSectionForSelection(selectedArtboardIds, artboards, sections)}
@@ -1422,18 +1409,7 @@ export function App() {
             'noopener',
           );
         }}
-        onOpenLiveCompare={() => {
-          const selectedId = selectedArtboardIds[0];
-          const target =
-            (selectedId ? artboards.find((a) => a.id === selectedId) : undefined) ??
-            artboards.find((a) => a.status === 'decided') ??
-            artboards[0];
-          if (!target) {
-            return;
-          }
-          setSingleViewInitialMode('live');
-          setSingleViewArtboardId(target.id);
-        }}
+        onOpenLiveCompare={() => openLiveCompare(selectedArtboardIds)}
       />
 
       {workspaceMode === 'design' && (
@@ -1740,8 +1716,7 @@ export function App() {
               const target =
                 artboardsRef.current.find((a) => a.id === toastMessage.artboardId) ??
                 toastMessage.artboard;
-              setSingleViewArtboardId(null);
-              setShowCompareModal(false);
+              closeOverlayModals();
               setWorkspaceMode('design');
               if (target) {
                 setSelectedArtboardIds([target.id]);

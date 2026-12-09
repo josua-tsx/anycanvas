@@ -135,7 +135,7 @@ export function BoardSwitcherMenu({
                 onChange={(e) => setNewBoardName(e.target.value)}
                 placeholder="New board name..."
                 aria-label="New board name"
-                className="flex-1 h-7 rounded-lg px-2 text-[12px] border focus:outline-none"
+                className="flex-1 h-7 rounded-lg px-2 text-[12px] border outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]"
                 style={{
                   background: 'var(--oc-bg)',
                   borderColor: 'var(--oc-border)',
@@ -181,7 +181,7 @@ export function BoardSwitcherMenu({
                           }}
                           aria-label="Rename board input"
                           autoFocus
-                          className="flex-1 h-6 rounded px-1.5 text-[12px] border focus:outline-none"
+                          className="flex-1 h-6 rounded px-1.5 text-[12px] border outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]"
                           style={{
                             background: 'var(--oc-bg)',
                             borderColor: 'var(--oc-border-strong)',

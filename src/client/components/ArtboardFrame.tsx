@@ -269,7 +269,7 @@ export const ArtboardFrame = memo(function ArtboardFrame({
                   onEndRenameTitle?.();
                 }
               }}
-              className="border border-[var(--oc-accent)] rounded px-1.5 py-0.5 text-xs focus:outline-none min-w-[120px]"
+              className="border border-[var(--oc-accent)] rounded px-1.5 py-0.5 text-xs outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)] min-w-[120px]"
               style={{ background: 'var(--oc-surface)', color: 'var(--oc-text)' }}
             />
           ) : (

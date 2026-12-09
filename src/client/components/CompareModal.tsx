@@ -156,7 +156,7 @@ export function CompareModal({
                     });
                   }
                 }}
-                className="oc-glass-pill appearance-none rounded-full pl-3.5 pr-8 h-8 w-[188px] text-[12px] font-medium truncate focus:outline-none cursor-pointer"
+                className="oc-glass-pill appearance-none rounded-full pl-3.5 pr-8 h-8 w-[188px] text-[12px] font-medium truncate outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)] cursor-pointer"
                 style={{ color: 'var(--oc-text)' }}
               >
                 <option value="">+ Add screen ({4 - selectedIds.length} left)</option>
