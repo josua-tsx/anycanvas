@@ -571,7 +571,7 @@ export function SingleViewLiveCompare({
             <button
               type="button"
               data-testid="live-refresh-btn"
-              disabled={!activeUrl || snapshotStatus === 'loading'}
+              disabled={!activeUrl}
               onClick={() => setSnapshotRefreshKey((k) => k + 1)}
               className="h-7 px-2.5 rounded-full border text-[11.5px] font-medium inline-flex items-center gap-1 cursor-pointer disabled:opacity-40 whitespace-nowrap"
               style={{
@@ -713,7 +713,7 @@ export function SingleViewLiveCompare({
               onPointerCancel={() => {
                 swipeDraggingRef.current = false;
               }}
-              className="absolute top-0 bottom-0 w-4 -ml-2 cursor-ew-resize flex items-center justify-center z-20 focus:outline-none"
+              className="absolute top-0 bottom-0 w-4 -ml-2 cursor-ew-resize flex items-center justify-center z-20 outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oc-brand)]"
               style={{ left: `${splitPct}%` }}
             >
               <span

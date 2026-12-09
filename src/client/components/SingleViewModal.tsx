@@ -56,8 +56,10 @@ export function SingleViewModal({
   const rawIndex = artboards.findIndex((a) => a.id === activeArtboardId);
   const currentIndex = Math.max(rawIndex, 0);
   const artboard = artboards[currentIndex];
+  const artboardId = artboard?.id;
+  const artboardPreset = artboard?.viewportPreset;
   const [liveViewportPreset, setLiveViewportPreset] = useState<ViewportPreset>(
-    artboard?.viewportPreset ?? 'desktop',
+    artboardPreset ?? 'desktop',
   );
 
   useEffect(() => {
@@ -65,10 +67,11 @@ export function SingleViewModal({
   }, [initialViewMode]);
 
   useEffect(() => {
-    if (artboard) {
-      setLiveViewportPreset(artboard.viewportPreset);
+    void artboardId;
+    if (artboardPreset) {
+      setLiveViewportPreset(artboardPreset);
     }
-  }, [artboard]);
+  }, [artboardId, artboardPreset]);
 
   useEffect(() => {
     const el = stageRef.current;

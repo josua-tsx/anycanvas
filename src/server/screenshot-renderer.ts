@@ -890,10 +890,51 @@ export class LocalChromiumRenderer implements ScreenshotRenderer {
       }
 
       const page = await context.newPage();
+      context.on('page', (popup) => {
+        if (popup !== page) {
+          void popup.close().catch(() => {});
+        }
+      });
+
+      const startMs = Date.now();
+      await context.route('**/*', (route) => {
+        const req = route.request();
+        const reqUrl = req.url();
+        if (reqUrl === 'about:blank' || reqUrl.startsWith('data:') || reqUrl.startsWith('blob:')) {
+          return route.continue();
+        }
+        const method = req.method().toUpperCase();
+        if (method !== 'GET' && method !== 'HEAD') {
+          if (req.isNavigationRequest() && req.frame() === page.mainFrame()) {
+            forbiddenTargetMessage = 'Blocked non-loopback navigation target.';
+          }
+          return route.abort();
+        }
+        if (validateLoopbackUrl(reqUrl).ok) {
+          return route.continue();
+        }
+        try {
+          const parsedSub = new URL(reqUrl);
+          if (
+            method === 'GET' &&
+            (parsedSub.hostname === 'fonts.googleapis.com' ||
+              parsedSub.hostname === 'fonts.gstatic.com') &&
+            Date.now() - startMs <= FONT_GRACE_WINDOW_MS
+          ) {
+            return route.continue();
+          }
+        } catch {
+          // Fall through to abort invalid URL
+        }
+        if (req.isNavigationRequest() && req.frame() === page.mainFrame()) {
+          forbiddenTargetMessage = 'Blocked non-loopback navigation target.';
+        }
+        return route.abort();
+      });
+
       const cdp = await context.newCDPSession(page);
       const frameTree = await cdp.send('Page.getFrameTree');
       const mainFrameId = frameTree.frameTree.frame.id;
-      const startMs = Date.now();
 
       cdp.on('Fetch.requestPaused', (event) => {
         const method = event.request.method.toUpperCase();

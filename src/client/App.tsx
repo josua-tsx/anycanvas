@@ -160,6 +160,12 @@ export function App() {
   const [singleViewInitialMode, setSingleViewInitialMode] = useState<
     'single' | 'three-up' | 'live'
   >('single');
+
+  useEffect(() => {
+    if (!singleViewArtboardId) {
+      setSingleViewInitialMode('single');
+    }
+  }, [singleViewArtboardId]);
   const [isSpacePressed, setIsSpacePressed] = useState(false);
   const [showCompareModal, setShowCompareModal] = useState(false);
   const [showCommandPalette, setShowCommandPalette] = useState(false);
@@ -1669,10 +1675,7 @@ export function App() {
         onSelectSingleView={setSingleViewArtboardId}
         onChangeViewport={handleChangeViewport}
         onExportPng={(art) => void exportArtboardPng(art, false)}
-        onCloseSingleView={() => {
-          setSingleViewArtboardId(null);
-          setSingleViewInitialMode('single');
-        }}
+        onCloseSingleView={() => setSingleViewArtboardId(null)}
         onCloseContextMenu={() => setContextMenu(null)}
         onCancelDelete={() => setConfirmDelete(null)}
         onConfirmDelete={async (target) => {
