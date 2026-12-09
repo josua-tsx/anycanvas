@@ -157,6 +157,9 @@ export function App() {
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [selectedArtboardIds, setSelectedArtboardIds] = useState<string[]>([]);
   const [singleViewArtboardId, setSingleViewArtboardId] = useState<string | null>(null);
+  const [singleViewInitialMode, setSingleViewInitialMode] = useState<
+    'single' | 'three-up' | 'live'
+  >('single');
   const [isSpacePressed, setIsSpacePressed] = useState(false);
   const [showCompareModal, setShowCompareModal] = useState(false);
   const [showCommandPalette, setShowCommandPalette] = useState(false);
@@ -1413,6 +1416,18 @@ export function App() {
             'noopener',
           );
         }}
+        onOpenLiveCompare={() => {
+          const selectedId = selectedArtboardIds[0];
+          const target =
+            (selectedId ? artboards.find((a) => a.id === selectedId) : undefined) ??
+            artboards.find((a) => a.status === 'decided') ??
+            artboards[0];
+          if (!target) {
+            return;
+          }
+          setSingleViewInitialMode('live');
+          setSingleViewArtboardId(target.id);
+        }}
       />
 
       {workspaceMode === 'design' && (
@@ -1626,6 +1641,11 @@ export function App() {
         showCompareModal={showCompareModal}
         compareArtboardIds={compareArtboardIds}
         singleViewArtboardId={singleViewArtboardId}
+        singleViewInitialMode={singleViewInitialMode}
+        liveCompare={boardMeta.liveCompare}
+        onChangeLiveCompare={(nextLiveCompare) =>
+          updateBoardMeta((prev) => ({ ...prev, liveCompare: nextLiveCompare }))
+        }
         contextMenu={contextMenu}
         confirmDelete={confirmDelete}
         showCommandPalette={showCommandPalette}
@@ -1649,7 +1669,10 @@ export function App() {
         onSelectSingleView={setSingleViewArtboardId}
         onChangeViewport={handleChangeViewport}
         onExportPng={(art) => void exportArtboardPng(art, false)}
-        onCloseSingleView={() => setSingleViewArtboardId(null)}
+        onCloseSingleView={() => {
+          setSingleViewArtboardId(null);
+          setSingleViewInitialMode('single');
+        }}
         onCloseContextMenu={() => setContextMenu(null)}
         onCancelDelete={() => setConfirmDelete(null)}
         onConfirmDelete={async (target) => {

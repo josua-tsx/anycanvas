@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -135,6 +136,14 @@ async function run() {
     port: 0,
     dbPath: join(tempDir, 'visual.db'),
   });
+  const liveFixtureServer = createServer((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(LIGHT_EDITORIAL_HTML);
+  });
+  await new Promise((resolve) => liveFixtureServer.listen(0, '127.0.0.1', () => resolve()));
+  const liveAddr = liveFixtureServer.address();
+  const liveFixtureUrl =
+    liveAddr && typeof liveAddr === 'object' ? `http://127.0.0.1:${liveAddr.port}` : '';
 
   let browser;
   try {
@@ -204,7 +213,12 @@ async function run() {
     });
     await page.route('**/*', (route) => {
       const url = route.request().url();
-      if (url.startsWith(`${server.url}/`) || url.startsWith('data:') || url.startsWith('blob:')) {
+      if (
+        url.startsWith(`${server.url}/`) ||
+        (liveFixtureUrl && url.startsWith(`${liveFixtureUrl}/`)) ||
+        url.startsWith('data:') ||
+        url.startsWith('blob:')
+      ) {
         return route.continue();
       }
       return route.abort('failed');
@@ -281,12 +295,36 @@ async function run() {
     await page.screenshot({ path: darkSinglePath });
     saved.push(darkSinglePath);
 
+    // 8. Dark theme Live Compare
+    await page.getByTestId('single-view-mode-live').click();
+    await page.getByTestId('live-compare-base-url').fill(liveFixtureUrl);
+    await page.getByTestId('live-compare-apply').click();
+    await page.getByTestId('live-app-iframe').waitFor({ state: 'visible' });
+    await page.waitForTimeout(250);
+    const darkLivePath = join(outDir, 'dark-live-compare.png');
+    await page.screenshot({ path: darkLivePath });
+    saved.push(darkLivePath);
+    await page.keyboard.press('Escape');
+    await page.getByTestId('single-view-modal').waitFor({ state: 'hidden' });
+
+    // 9. Light theme Live Compare
+    await ensureTheme(page, 'light');
+    await page.getByLabel('Handoff options').click();
+    await page.getByTestId('handoff-live-compare-btn').click();
+    await page.getByTestId('single-view-live-compare').waitFor({ state: 'visible' });
+    await page.getByTestId('live-app-iframe').waitFor({ state: 'visible' });
+    await page.waitForTimeout(250);
+    const lightLivePath = join(outDir, 'light-live-compare.png');
+    await page.screenshot({ path: lightLivePath });
+    saved.push(lightLivePath);
+
     console.log('Visual smoke screenshots saved:');
     for (const file of saved) {
       console.log(`  - ${file}`);
     }
   } finally {
     await browser?.close();
+    await new Promise((resolve) => liveFixtureServer.close(() => resolve()));
     await server.close();
     rmSync(tempDir, { recursive: true, force: true });
   }

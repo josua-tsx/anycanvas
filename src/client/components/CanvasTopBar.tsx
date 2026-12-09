@@ -1,4 +1,4 @@
-import { Check, ChevronDown, ClipboardCopy, Download, PanelLeftOpen } from 'lucide-react';
+import { Check, ChevronDown, ClipboardCopy, Columns2, Download, PanelLeftOpen } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { Board } from '../../shared/types.js';
 import { BoardSwitcherMenu } from './BoardSwitcherMenu.js';
@@ -21,6 +21,7 @@ export interface CanvasTopBarProps {
   onCopyImplementPrompt: () => void;
   onCopyFeedbackPrompt: () => void;
   onExportHandoffZip: () => void;
+  onOpenLiveCompare: () => void;
 }
 
 export function CanvasTopBar({
@@ -40,6 +41,7 @@ export function CanvasTopBar({
   onCopyImplementPrompt,
   onCopyFeedbackPrompt,
   onExportHandoffZip,
+  onOpenLiveCompare,
 }: CanvasTopBarProps) {
   const [handoffMenuOpen, setHandoffMenuOpen] = useState(false);
   const handoffMenuRef = useRef<HTMLDivElement | null>(null);
@@ -213,6 +215,28 @@ export function CanvasTopBar({
                   >
                     <Download className="w-3.5 h-3.5" />
                     <span>Export Handoff (.zip)</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="handoff-live-compare-btn"
+                    disabled={artboardCount === 0}
+                    title={
+                      artboardCount === 0
+                        ? 'Add at least one screen to compare with a live app'
+                        : 'Compare a screen with a live localhost app'
+                    }
+                    onClick={() => {
+                      if (artboardCount === 0) {
+                        return;
+                      }
+                      onOpenLiveCompare();
+                      setHandoffMenuOpen(false);
+                    }}
+                    className="h-8 px-2.5 rounded-xl text-left text-[12px] inline-flex items-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                    style={{ color: 'var(--oc-text)' }}
+                  >
+                    <Columns2 className="w-3.5 h-3.5" />
+                    <span>Compare with Live App</span>
                   </button>
                 </div>
               )}
