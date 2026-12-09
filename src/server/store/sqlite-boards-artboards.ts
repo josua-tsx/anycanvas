@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { applyArtboardHtmlEdits } from '../../shared/artboard-html-patch.js';
 import {
+  isArtboardInSection,
+  SECTION_PADDING_BOTTOM,
+  SECTION_PADDING_TOP,
+  SECTION_PADDING_X,
+} from '../../shared/section-geometry.js';
+import {
   type Artboard,
   type ArtboardStatus,
   type ArtboardVersion,
@@ -9,6 +15,8 @@ import {
   type CreateArtboardInput,
   type CreateBoardInput,
   DEFAULT_ARTBOARD_HEIGHT,
+  MIN_SECTION_HEIGHT,
+  MIN_SECTION_WIDTH,
   StoreError,
   type UpdateArtboardInput,
   type UpdateArtboardLayoutInput,
@@ -20,8 +28,10 @@ import {
   type ArtboardRow,
   type ArtboardVersionRow,
   type BoardRow,
+  type BoardSectionRow,
   mapArtboard,
   mapBoard,
+  mapBoardSection,
   mapVersion,
 } from './sqlite-schema.js';
 import type { SqliteStoreContext } from './sqlite-store-context.js';
@@ -227,10 +237,12 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
       const source = normalizeSource(input.source);
       const sourceJson = JSON.stringify(source);
       const status = input.status !== undefined ? validateArtboardStatus(input.status) : 'draft';
+      const sectionId =
+        input.sectionId !== undefined ? validateNonEmpty(input.sectionId, 'sectionId') : null;
       const note = input.note ?? null;
       const ts = nowIso();
 
-      const { artboard, created } = withTransaction(() => {
+      const { artboard, created, expandedSectionId } = withTransaction(() => {
         const boardExists = db.prepare('SELECT id FROM boards WHERE id = ?').get(input.boardId) as
           | { id: string }
           | undefined;
@@ -243,22 +255,85 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
             .prepare('SELECT * FROM artboards WHERE board_id = ? AND idempotency_key = ?')
             .get(input.boardId, idempotencyKey) as ArtboardRow | undefined;
           if (existing) {
-            return { artboard: mapArtboard(existing), created: false };
+            return { artboard: mapArtboard(existing), created: false, expandedSectionId: null };
           }
         }
 
         let x: number;
-        if (input.x !== undefined) {
-          x = validateFinite(input.x, 'x');
-        } else {
-          const rightRow = db
-            .prepare('SELECT MAX(x + width) AS max_right FROM artboards WHERE board_id = ?')
-            .get(input.boardId) as { max_right: number | null } | undefined;
-          x =
-            rightRow && rightRow.max_right !== null ? rightRow.max_right + AUTO_STAGGER_GAP_PX : 0;
-        }
+        let y: number;
+        let expandedSecId: string | null = null;
 
-        const y = input.y !== undefined ? validateFinite(input.y, 'y') : 0;
+        if (sectionId !== null) {
+          const secRow = db.prepare('SELECT * FROM board_sections WHERE id = ?').get(sectionId) as
+            | BoardSectionRow
+            | undefined;
+          if (!secRow) {
+            throw new StoreError('NOT_FOUND', `Section not found: ${sectionId}`);
+          }
+          if (secRow.board_id !== input.boardId) {
+            throw new StoreError(
+              'VALIDATION_ERROR',
+              `Section ${sectionId} does not belong to board ${input.boardId}`,
+            );
+          }
+          const section = mapBoardSection(secRow);
+          const boardArtboards = (
+            db
+              .prepare(
+                'SELECT * FROM artboards WHERE board_id = ? ORDER BY created_at ASC, rowid ASC',
+              )
+              .all(input.boardId) as unknown as ArtboardRow[]
+          ).map(mapArtboard);
+          const inSection = boardArtboards.filter((a) => isArtboardInSection(a, section));
+
+          if (input.x !== undefined) {
+            x = validateFinite(input.x, 'x');
+          } else if (inSection.length > 0) {
+            x = Math.max(...inSection.map((a) => a.x + a.width)) + AUTO_STAGGER_GAP_PX;
+          } else {
+            x = section.x + SECTION_PADDING_X;
+          }
+          y =
+            input.y !== undefined ? validateFinite(input.y, 'y') : section.y + SECTION_PADDING_TOP;
+
+          const minLeft = Math.min(section.x, x - SECTION_PADDING_X);
+          const minTop = Math.min(section.y, y - SECTION_PADDING_TOP);
+          const maxRight = Math.max(section.x + section.width, x + width + SECTION_PADDING_X);
+          const maxBottom = Math.max(
+            section.y + section.height,
+            y + height + SECTION_PADDING_BOTTOM,
+          );
+          const nextWidth = Math.max(MIN_SECTION_WIDTH, maxRight - minLeft);
+          const nextHeight = Math.max(MIN_SECTION_HEIGHT, maxBottom - minTop);
+
+          if (
+            minLeft !== section.x ||
+            minTop !== section.y ||
+            nextWidth !== section.width ||
+            nextHeight !== section.height
+          ) {
+            db.prepare(
+              `UPDATE board_sections
+               SET x = ?, y = ?, width = ?, height = ?, updated_at = ?
+               WHERE id = ?`,
+            ).run(minLeft, minTop, nextWidth, nextHeight, ts, section.id);
+            expandedSecId = section.id;
+          }
+        } else {
+          if (input.x !== undefined) {
+            x = validateFinite(input.x, 'x');
+          } else {
+            const rightRow = db
+              .prepare('SELECT MAX(x + width) AS max_right FROM artboards WHERE board_id = ?')
+              .get(input.boardId) as { max_right: number | null } | undefined;
+            x =
+              rightRow && rightRow.max_right !== null
+                ? rightRow.max_right + AUTO_STAGGER_GAP_PX
+                : 0;
+          }
+
+          y = input.y !== undefined ? validateFinite(input.y, 'y') : 0;
+        }
 
         const artboardId = randomUUID();
         const versionId = randomUUID();
@@ -297,11 +372,14 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
         const row = db
           .prepare('SELECT * FROM artboards WHERE id = ?')
           .get(artboardId) as unknown as ArtboardRow;
-        return { artboard: mapArtboard(row), created: true };
+        return { artboard: mapArtboard(row), created: true, expandedSectionId: expandedSecId };
       });
 
       if (created) {
         emit('artboard:changed', artboard.boardId, artboard.id, ts);
+      }
+      if (expandedSectionId !== null) {
+        emit('section:updated', artboard.boardId, expandedSectionId, ts);
       }
       return artboard;
     },

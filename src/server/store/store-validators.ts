@@ -776,3 +776,78 @@ export function validateSectionColor(value: unknown): string {
   }
   return trimmed;
 }
+
+export type ParsedBoardSectionAction =
+  | {
+      action: 'create';
+      id?: string;
+      title: string;
+      x?: number;
+      y?: number;
+      width?: number;
+      height?: number;
+      color?: string;
+    }
+  | {
+      action: 'update';
+      id: string;
+      title?: string;
+      x?: number;
+      y?: number;
+      width?: number;
+      height?: number;
+      color?: string;
+    }
+  | {
+      action: 'delete';
+      id: string;
+    };
+
+export function validateBoardSectionPatch(raw: Record<string, unknown>): ParsedBoardSectionAction {
+  const action = raw.action;
+  if (action === 'create') {
+    const id = raw.id !== undefined ? validateSectionId(raw.id) : undefined;
+    const title = validateSectionTitle(raw.title);
+    const x = raw.x !== undefined ? validateFinite(raw.x as number, 'x') : undefined;
+    const y = raw.y !== undefined ? validateFinite(raw.y as number, 'y') : undefined;
+    const width =
+      raw.width !== undefined ? validateSectionDimension(raw.width, 'width') : undefined;
+    const height =
+      raw.height !== undefined ? validateSectionDimension(raw.height, 'height') : undefined;
+    const color = raw.color !== undefined ? validateSectionColor(raw.color) : undefined;
+    return { action: 'create', id, title, x, y, width, height, color };
+  }
+  if (action === 'update') {
+    const id = validateSectionId(raw.id);
+    const title = raw.title !== undefined ? validateSectionTitle(raw.title) : undefined;
+    const x = raw.x !== undefined ? validateFinite(raw.x as number, 'x') : undefined;
+    const y = raw.y !== undefined ? validateFinite(raw.y as number, 'y') : undefined;
+    const width =
+      raw.width !== undefined ? validateSectionDimension(raw.width, 'width') : undefined;
+    const height =
+      raw.height !== undefined ? validateSectionDimension(raw.height, 'height') : undefined;
+    const color = raw.color !== undefined ? validateSectionColor(raw.color) : undefined;
+    if (
+      title === undefined &&
+      x === undefined &&
+      y === undefined &&
+      width === undefined &&
+      height === undefined &&
+      color === undefined
+    ) {
+      throw new StoreError(
+        'VALIDATION_ERROR',
+        'section update requires at least one of title, x, y, width, height, or color',
+      );
+    }
+    return { action: 'update', id, title, x, y, width, height, color };
+  }
+  if (action === 'delete') {
+    const id = validateSectionId(raw.id);
+    return { action: 'delete', id };
+  }
+  throw new StoreError(
+    'VALIDATION_ERROR',
+    `Invalid section.action: ${String(action)}. Expected 'create', 'update', or 'delete'.`,
+  );
+}

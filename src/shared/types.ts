@@ -270,6 +270,7 @@ export interface CreateArtboardInput {
   width?: number;
   height?: number;
   viewportPreset?: ViewportPreset;
+  sectionId?: string;
   status?: ArtboardStatus;
   source?: ArtboardSource;
   note?: string | null;

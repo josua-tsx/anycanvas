@@ -1,13 +1,14 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { DESIGN_PRESETS } from '../../shared/design-presets.js';
-import { StoreError } from '../../shared/types.js';
+import { AUTO_STAGGER_GAP_PX, type BoardSection, StoreError } from '../../shared/types.js';
 import {
   applyPresetToBoard,
   importTokensIntoBoard,
   scanCodebaseIntoBoard,
   setDecidedArtboard,
 } from '../quality-service.js';
+import { validateBoardSectionPatch } from '../store/store-validators.js';
 import {
   errorResult,
   okResult,
@@ -65,6 +66,7 @@ export function registerBoardTools(server: McpServer, deps: ResolvedCanvasMcpDep
         name: z.string().optional(),
         decidedArtboardId: z.string().nullable().optional(),
         prototypeStartArtboardId: z.string().nullable().optional(),
+        section: z.record(z.string(), z.unknown()).optional(),
         promoteSystem: z.boolean().optional(),
         mode: z.enum(['merge', 'replace']).optional(),
         dryRun: z.boolean().optional(),
@@ -75,19 +77,26 @@ export function registerBoardTools(server: McpServer, deps: ResolvedCanvasMcpDep
       name,
       decidedArtboardId,
       prototypeStartArtboardId,
+      section,
       promoteSystem,
       mode,
       dryRun,
     }) => {
       try {
         const hasDecidedUpdate = decidedArtboardId !== undefined;
+        const hasSectionUpdate = section !== undefined;
         const hasPromotionFlags =
           promoteSystem !== undefined || mode !== undefined || dryRun !== undefined;
 
-        if (!hasDecidedUpdate && name === undefined && prototypeStartArtboardId === undefined) {
+        if (
+          !hasDecidedUpdate &&
+          !hasSectionUpdate &&
+          name === undefined &&
+          prototypeStartArtboardId === undefined
+        ) {
           throw new StoreError(
             'VALIDATION_ERROR',
-            'Provide at least one field to update (name, decidedArtboardId, or prototypeStartArtboardId).',
+            'Provide at least one field to update (name, decidedArtboardId, prototypeStartArtboardId, or section).',
           );
         }
         if (hasPromotionFlags && !hasDecidedUpdate) {
@@ -96,11 +105,81 @@ export function registerBoardTools(server: McpServer, deps: ResolvedCanvasMcpDep
             'promoteSystem, mode, and dryRun require decidedArtboardId.',
           );
         }
-        if (dryRun === true && (name !== undefined || prototypeStartArtboardId !== undefined)) {
+        if (
+          dryRun === true &&
+          (name !== undefined || prototypeStartArtboardId !== undefined || hasSectionUpdate)
+        ) {
           throw new StoreError(
             'VALIDATION_ERROR',
-            'dryRun: true cannot be combined with name or prototypeStartArtboardId.',
+            'dryRun: true cannot be combined with name, prototypeStartArtboardId, or section.',
           );
+        }
+
+        let sectionResult: BoardSection | undefined;
+        let deletedSectionId: string | undefined;
+        if (hasSectionUpdate) {
+          const parsedSection = validateBoardSectionPatch(section);
+          const existingBoard = await store.getBoard(boardId);
+          if (!existingBoard) {
+            throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
+          }
+          if (parsedSection.action === 'create') {
+            let x = parsedSection.x;
+            if (x === undefined) {
+              const [sections, artboards] = await Promise.all([
+                store.listBoardSections(boardId),
+                store.listArtboards(boardId),
+              ]);
+              const rights = [
+                ...sections.map((s) => s.x + s.width),
+                ...artboards.map((a) => a.x + a.width),
+              ];
+              x = rights.length > 0 ? Math.max(...rights) + AUTO_STAGGER_GAP_PX : 0;
+            }
+            const y = parsedSection.y ?? 0;
+            sectionResult = await store.createBoardSection({
+              boardId,
+              ...(parsedSection.id !== undefined ? { id: parsedSection.id } : {}),
+              title: parsedSection.title,
+              x,
+              y,
+              ...(parsedSection.width !== undefined ? { width: parsedSection.width } : {}),
+              ...(parsedSection.height !== undefined ? { height: parsedSection.height } : {}),
+              ...(parsedSection.color !== undefined ? { color: parsedSection.color } : {}),
+            });
+          } else if (parsedSection.action === 'update') {
+            const existingSection = await store.getBoardSection(parsedSection.id);
+            if (!existingSection) {
+              throw new StoreError('NOT_FOUND', `Section not found: ${parsedSection.id}`);
+            }
+            if (existingSection.boardId !== boardId) {
+              throw new StoreError(
+                'VALIDATION_ERROR',
+                `Section ${parsedSection.id} does not belong to board ${boardId}`,
+              );
+            }
+            sectionResult = await store.updateBoardSection(parsedSection.id, {
+              ...(parsedSection.title !== undefined ? { title: parsedSection.title } : {}),
+              ...(parsedSection.x !== undefined ? { x: parsedSection.x } : {}),
+              ...(parsedSection.y !== undefined ? { y: parsedSection.y } : {}),
+              ...(parsedSection.width !== undefined ? { width: parsedSection.width } : {}),
+              ...(parsedSection.height !== undefined ? { height: parsedSection.height } : {}),
+              ...(parsedSection.color !== undefined ? { color: parsedSection.color } : {}),
+            });
+          } else {
+            const existingSection = await store.getBoardSection(parsedSection.id);
+            if (!existingSection) {
+              throw new StoreError('NOT_FOUND', `Section not found: ${parsedSection.id}`);
+            }
+            if (existingSection.boardId !== boardId) {
+              throw new StoreError(
+                'VALIDATION_ERROR',
+                `Section ${parsedSection.id} does not belong to board ${boardId}`,
+              );
+            }
+            await store.deleteBoardSection(parsedSection.id);
+            deletedSectionId = parsedSection.id;
+          }
         }
 
         if (hasDecidedUpdate) {
@@ -121,14 +200,29 @@ export function registerBoardTools(server: McpServer, deps: ResolvedCanvasMcpDep
           return okResult({
             board: projectBoardSummary(result.board),
             ...(result.promotedPreview ? { promotedPreview: result.promotedPreview } : {}),
+            ...(sectionResult ? { section: sectionResult } : {}),
+            ...(deletedSectionId ? { deletedSectionId } : {}),
           });
         }
 
-        const board = await store.updateBoard(boardId, {
-          ...(name !== undefined ? { name } : {}),
-          ...(prototypeStartArtboardId !== undefined ? { prototypeStartArtboardId } : {}),
+        if (name !== undefined || prototypeStartArtboardId !== undefined) {
+          const board = await store.updateBoard(boardId, {
+            ...(name !== undefined ? { name } : {}),
+            ...(prototypeStartArtboardId !== undefined ? { prototypeStartArtboardId } : {}),
+          });
+          return okResult({
+            board: projectBoardSummary(board),
+            ...(sectionResult ? { section: sectionResult } : {}),
+            ...(deletedSectionId ? { deletedSectionId } : {}),
+          });
+        }
+
+        const board = (await store.getBoard(boardId))!;
+        return okResult({
+          board: projectBoardSummary(board),
+          ...(sectionResult ? { section: sectionResult } : {}),
+          ...(deletedSectionId ? { deletedSectionId } : {}),
         });
-        return okResult({ board: projectBoardSummary(board) });
       } catch (err) {
         return errorResult(err);
       }
