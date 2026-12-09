@@ -13,6 +13,7 @@ import { createBoardsArtboardsOps } from './sqlite-boards-artboards.js';
 import { createFeedbackOps } from './sqlite-feedback.js';
 import { createNotesOps } from './sqlite-notes.js';
 import { initializeSqliteSchema } from './sqlite-schema.js';
+import { createSectionsOps } from './sqlite-sections.js';
 import type { SqliteStoreContext } from './sqlite-store-context.js';
 
 /**
@@ -27,6 +28,7 @@ export class SqliteCanvasStore implements CanvasStore {
   private readonly feedback: ReturnType<typeof createFeedbackOps>;
   private readonly assetsFlows: ReturnType<typeof createAssetsFlowsOps>;
   private readonly notes: ReturnType<typeof createNotesOps>;
+  private readonly sections: ReturnType<typeof createSectionsOps>;
 
   listBoards: CanvasStore['listBoards'];
   getBoard: CanvasStore['getBoard'];
@@ -79,6 +81,12 @@ export class SqliteCanvasStore implements CanvasStore {
   updateBoardNote: CanvasStore['updateBoardNote'];
   deleteBoardNote: CanvasStore['deleteBoardNote'];
 
+  listBoardSections: CanvasStore['listBoardSections'];
+  getBoardSection: CanvasStore['getBoardSection'];
+  createBoardSection: CanvasStore['createBoardSection'];
+  updateBoardSection: CanvasStore['updateBoardSection'];
+  deleteBoardSection: CanvasStore['deleteBoardSection'];
+
   constructor(dbPath: string) {
     mkdirSync(dirname(dbPath), { recursive: true });
     this.db = new DatabaseSync(dbPath);
@@ -100,6 +108,7 @@ export class SqliteCanvasStore implements CanvasStore {
     this.feedback = createFeedbackOps(ctx);
     this.assetsFlows = createAssetsFlowsOps(ctx);
     this.notes = createNotesOps(ctx);
+    this.sections = createSectionsOps(ctx);
 
     this.listBoards = this.boardsArtboards.listBoards;
     this.getBoard = this.boardsArtboards.getBoard;
@@ -151,6 +160,12 @@ export class SqliteCanvasStore implements CanvasStore {
     this.createBoardNote = this.notes.createBoardNote;
     this.updateBoardNote = this.notes.updateBoardNote;
     this.deleteBoardNote = this.notes.deleteBoardNote;
+
+    this.listBoardSections = this.sections.listBoardSections;
+    this.getBoardSection = this.sections.getBoardSection;
+    this.createBoardSection = this.sections.createBoardSection;
+    this.updateBoardSection = this.sections.updateBoardSection;
+    this.deleteBoardSection = this.sections.deleteBoardSection;
   }
 
   private withTransaction<T>(fn: () => T): T {

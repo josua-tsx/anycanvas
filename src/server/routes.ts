@@ -14,6 +14,7 @@ import {
   type CreateArtboardInput,
   type CreateBoardInput,
   type CreateBoardNoteInput,
+  type CreateBoardSectionInput,
   type CreateCommentInput,
   type CreateFlowInput,
   type DesignSystemApplyMode,
@@ -22,6 +23,7 @@ import {
   type UpdateArtboardLayoutInput,
   type UpdateBoardInput,
   type UpdateBoardNoteInput,
+  type UpdateBoardSectionInput,
   type UpdateFlowInput,
 } from '../shared/types.js';
 import type { AgentActivityTracker } from './agent-activity.js';
@@ -736,6 +738,56 @@ export function mountApiRoutes(
   app.delete('/api/notes/:noteId', async (c) => {
     try {
       await store.deleteBoardNote(c.req.param('noteId'));
+      return c.json({ deleted: true });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.get('/api/boards/:boardId/sections', async (c) => {
+    try {
+      const boardId = c.req.param('boardId');
+      const board = await store.getBoard(boardId);
+      if (!board) {
+        throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
+      }
+      const sections = await store.listBoardSections(boardId);
+      return c.json({ sections });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.post('/api/boards/:boardId/sections', async (c) => {
+    try {
+      const boardId = c.req.param('boardId');
+      const body = await readJsonBody<Omit<CreateBoardSectionInput, 'boardId'>>(c);
+      const section = await store.createBoardSection({
+        ...(body as Omit<CreateBoardSectionInput, 'boardId'>),
+        boardId,
+      });
+      return c.json({ section }, 201);
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.patch('/api/sections/:sectionId', async (c) => {
+    try {
+      const body = await readJsonBody<Record<string, unknown>>(c);
+      const section = await store.updateBoardSection(
+        c.req.param('sectionId'),
+        body as unknown as UpdateBoardSectionInput,
+      );
+      return c.json({ section });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.delete('/api/sections/:sectionId', async (c) => {
+    try {
+      await store.deleteBoardSection(c.req.param('sectionId'));
       return c.json({ deleted: true });
     } catch (err) {
       return handleError(c, err);

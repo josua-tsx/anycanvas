@@ -8,6 +8,12 @@ export const MIN_NOTE_WIDTH = 220;
 export const MIN_NOTE_HEIGHT = 140;
 export const DEFAULT_NOTE_WIDTH = 320;
 export const DEFAULT_NOTE_HEIGHT = 210;
+export const MIN_SECTION_WIDTH = 240;
+export const MIN_SECTION_HEIGHT = 200;
+export const DEFAULT_SECTION_WIDTH = 640;
+export const DEFAULT_SECTION_HEIGHT = 520;
+export const MAX_SECTION_TITLE_LENGTH = 200;
+export const SECTION_COLORS = ['#0ea5e9', '#0369a1', '#10b981', '#a855f7', '#f59e0b'] as const;
 export const MAX_FLOWS_PER_BOARD = 100;
 export const MAX_BINARY_ASSET_BYTES = 10 * 1024 * 1024;
 export const MAX_PDF_PREVIEW_PAGES = 5;
@@ -198,7 +204,10 @@ export type StoreChangeEventType =
   | 'flow:deleted'
   | 'note:created'
   | 'note:updated'
-  | 'note:deleted';
+  | 'note:deleted'
+  | 'section:created'
+  | 'section:updated'
+  | 'section:deleted';
 
 export interface StoreChangeEvent {
   type: StoreChangeEventType;
@@ -568,4 +577,37 @@ export interface UpdateBoardNoteInput {
   height?: number;
   color?: NoteColor;
   fontSize?: NoteFontSize;
+}
+
+export interface BoardSection {
+  id: string;
+  boardId: string;
+  title: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  color: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateBoardSectionInput {
+  id?: string;
+  boardId: string;
+  title: string;
+  x: number;
+  y: number;
+  width?: number;
+  height?: number;
+  color?: string;
+}
+
+export interface UpdateBoardSectionInput {
+  title?: string;
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  color?: string;
 }

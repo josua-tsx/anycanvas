@@ -13,6 +13,7 @@ import type {
   BoardReferenceKind,
   BoardReferenceRole,
   BoardReferenceStatus,
+  BoardSection,
   BriefFidelity,
   BriefIntent,
   BriefStatus,
@@ -327,6 +328,34 @@ export function mapBoardNote(row: BoardNoteRow): BoardNote {
   };
 }
 
+export interface BoardSectionRow {
+  id: string;
+  board_id: string;
+  title: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  color: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export function mapBoardSection(row: BoardSectionRow): BoardSection {
+  return {
+    id: row.id,
+    boardId: row.board_id,
+    title: row.title,
+    x: row.x,
+    y: row.y,
+    width: row.width,
+    height: row.height,
+    color: row.color,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
 export function initializeSqliteSchema(db: DatabaseSyncType): void {
   db.exec(`
     PRAGMA busy_timeout = 5000;
@@ -458,11 +487,25 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
       updated_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS board_sections (
+      id TEXT PRIMARY KEY,
+      board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      x REAL NOT NULL,
+      y REAL NOT NULL,
+      width REAL NOT NULL DEFAULT 640,
+      height REAL NOT NULL DEFAULT 520,
+      color TEXT NOT NULL DEFAULT '#0ea5e9',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
     CREATE INDEX IF NOT EXISTS idx_board_references_board ON board_references(board_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_board_fonts_board ON board_fonts(board_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_board_briefs_board_created ON board_briefs(board_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_flows_board ON flows(board_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_board_notes_board_id ON board_notes(board_id);
+    CREATE INDEX IF NOT EXISTS idx_board_sections_board_id ON board_sections(board_id);
   `);
 
   const boardCols = db.prepare('PRAGMA table_info(boards)').all() as Array<{ name: string }>;

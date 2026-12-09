@@ -12,9 +12,12 @@ import {
   MAX_BOARD_TEXT_BYTES,
   MAX_BRIEF_TEXT_BYTES,
   MAX_NOTE_TEXT_BYTES,
+  MAX_SECTION_TITLE_LENGTH,
   MAX_TWEAK_CONTROLS_PER_ARTBOARD,
   MIN_NOTE_HEIGHT,
   MIN_NOTE_WIDTH,
+  MIN_SECTION_HEIGHT,
+  MIN_SECTION_WIDTH,
   type NoteColor,
   type NoteFontSize,
   StoreError,
@@ -725,4 +728,40 @@ export function validateNoteText(value: unknown, field: 'title' | 'body'): strin
     throw new StoreError('VALIDATION_ERROR', `${field} exceeds max byte limit`);
   }
   return value;
+}
+
+export function validateSectionId(value: unknown): string {
+  const trimmed = validateNonEmpty(value as string, 'id');
+  if (trimmed.length > 128 || /[\r\n\0]/.test(trimmed)) {
+    throw new StoreError('VALIDATION_ERROR', 'id contains invalid characters or exceeds 128 chars');
+  }
+  return trimmed;
+}
+
+export function validateSectionTitle(value: unknown): string {
+  const trimmed = validateNonEmpty(value as string, 'title');
+  if (trimmed.length > MAX_SECTION_TITLE_LENGTH) {
+    throw new StoreError(
+      'VALIDATION_ERROR',
+      `title exceeds ${MAX_SECTION_TITLE_LENGTH} characters`,
+    );
+  }
+  return trimmed;
+}
+
+export function validateSectionDimension(value: unknown, field: 'width' | 'height'): number {
+  const num = validateFinite(value as number, field);
+  const min = field === 'width' ? MIN_SECTION_WIDTH : MIN_SECTION_HEIGHT;
+  if (num < min) {
+    throw new StoreError('VALIDATION_ERROR', `${field} must be >= ${min}`);
+  }
+  return num;
+}
+
+export function validateSectionColor(value: unknown): string {
+  const trimmed = validateNonEmpty(value as string, 'color');
+  if (trimmed.length > 64 || /[;{}\r\n\0]/.test(trimmed)) {
+    throw new StoreError('VALIDATION_ERROR', `Invalid section color: ${String(value)}`);
+  }
+  return trimmed;
 }
