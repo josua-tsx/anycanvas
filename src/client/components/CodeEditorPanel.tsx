@@ -5,7 +5,16 @@ import { openSearchPanel, search, searchKeymap } from '@codemirror/search';
 import { EditorState } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
-import { AlertTriangle, Check, Copy, Maximize2, Minimize2, RotateCcw, Search } from 'lucide-react';
+import {
+  AlertTriangle,
+  Check,
+  Copy,
+  FileCode2,
+  Maximize2,
+  Minimize2,
+  RotateCcw,
+  Search,
+} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { type Artboard, MAX_ARTBOARD_HTML_BYTES } from '../../shared/types.js';
 import {
@@ -21,6 +30,7 @@ import {
   resolveConflictKeepMine,
   resolveConflictReloadExternal,
 } from '../lib/code-editor-state.js';
+import type { LiveCodeDraftSnapshot } from './CodeViewerModal.js';
 
 export interface CodeEditorPanelProps {
   artboard: Artboard;
@@ -28,6 +38,8 @@ export interface CodeEditorPanelProps {
   discardSignal: number;
   onToggleExpand: () => void;
   onDirtyChange: (dirty: boolean) => void;
+  onDraftSnapshotChange?: (snapshot: LiveCodeDraftSnapshot | null) => void;
+  onOpenFullViewer?: () => void;
   onPreviewHtmlChange: (artboardId: string, html: string | null) => void;
   onSaveHtml: (artboardId: string, html: string) => Promise<Artboard>;
 }
@@ -90,6 +102,8 @@ export function CodeEditorPanel({
   discardSignal,
   onToggleExpand,
   onDirtyChange,
+  onDraftSnapshotChange,
+  onOpenFullViewer,
   onPreviewHtmlChange,
   onSaveHtml,
 }: CodeEditorPanelProps) {
@@ -97,6 +111,7 @@ export function CodeEditorPanel({
     createCodeBufferState(artboard.html, artboard.currentVersionId),
   );
   const [copied, setCopied] = useState(false);
+  const [savedFlash, setSavedFlash] = useState(false);
 
   const bufferRef = useRef(buffer);
   bufferRef.current = buffer;
@@ -115,10 +130,20 @@ export function CodeEditorPanel({
   }, [dirty, onDirtyChange]);
 
   useEffect(() => {
+    onDraftSnapshotChange?.({
+      artboardId: artboard.id,
+      html: buffer.draftHtml,
+      dirty,
+      oversized: buffer.oversized,
+    });
+  }, [artboard.id, buffer.draftHtml, buffer.oversized, dirty, onDraftSnapshotChange]);
+
+  useEffect(() => {
     return () => {
       onDirtyChange(false);
+      onDraftSnapshotChange?.(null);
     };
-  }, [onDirtyChange]);
+  }, [onDirtyChange, onDraftSnapshotChange]);
 
   // Clear preview on unmount or artboard switch
   useEffect(() => {
@@ -164,6 +189,8 @@ export function CodeEditorPanel({
       setBuffer((prev) =>
         completeCodeSave(prev, updated.html, updated.currentVersionId, submittedHtml),
       );
+      setSavedFlash(true);
+      window.setTimeout(() => setSavedFlash(false), 1500);
       if (bufferRef.current.draftHtml === submittedHtml) {
         onPreviewHtmlChange(targetId, null);
       }
@@ -373,6 +400,24 @@ export function CodeEditorPanel({
           >
             {expanded ? <Minimize2 className="w-3 h-3" /> : <Maximize2 className="w-3 h-3" />}
           </button>
+          {onOpenFullViewer && (
+            <button
+              type="button"
+              data-testid="code-open-modal-btn"
+              aria-label="Open Full Viewer"
+              title="Open Full Viewer (⇧C)"
+              onClick={onOpenFullViewer}
+              className="h-6 px-2 rounded border inline-flex items-center gap-1 text-[11px] cursor-pointer"
+              style={{
+                background: 'var(--oc-surface)',
+                borderColor: 'var(--oc-border)',
+                color: 'var(--oc-text-muted)',
+              }}
+            >
+              <FileCode2 className="w-3 h-3" />
+              <span>View</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -479,10 +524,18 @@ export function CodeEditorPanel({
           data-testid="code-save-btn"
           disabled={!dirty || buffer.oversized || buffer.saving}
           onClick={() => void handleSave()}
-          className="rounded-md disabled:opacity-40 px-3 py-1.5 text-xs font-semibold text-white cursor-pointer whitespace-nowrap"
+          className="inline-flex items-center justify-center gap-1.5 rounded-md disabled:opacity-40 px-3 py-1.5 text-xs font-semibold text-white cursor-pointer whitespace-nowrap min-w-[92px]"
           style={{ background: 'var(--oc-brand)' }}
         >
-          {buffer.saving ? 'Saving…' : 'Save (⌘S)'}
+          {savedFlash && (
+            <span
+              data-testid="code-save-medallion"
+              className="w-3.5 h-3.5 rounded-full bg-white/25 inline-flex items-center justify-center"
+            >
+              <Check className="w-2.5 h-2.5" />
+            </span>
+          )}
+          <span>{buffer.saving ? 'Saving…' : 'Save (⌘S)'}</span>
         </button>
       </div>
     </div>

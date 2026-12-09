@@ -4,6 +4,7 @@ import type {
   Board,
   BoardBrief,
   BoardFont,
+  BoardNote,
   BoardReference,
   BriefStatus,
   Comment,
@@ -12,6 +13,7 @@ import type {
   CreateBoardBriefInput,
   CreateBoardFontInput,
   CreateBoardInput,
+  CreateBoardNoteInput,
   CreateBoardReferenceInput,
   CreateCommentInput,
   CreateFlowInput,
@@ -23,6 +25,7 @@ import type {
   UpdateArtboardLayoutInput,
   UpdateBoardBriefInput,
   UpdateBoardInput,
+  UpdateBoardNoteInput,
   UpdateFlowInput,
 } from '../../shared/types.js';
 
@@ -80,6 +83,12 @@ export interface CanvasStore {
   createFlow(input: CreateFlowInput): Promise<Flow>;
   updateFlow(flowId: string, input: UpdateFlowInput): Promise<Flow>;
   deleteFlow(flowId: string): Promise<void>;
+
+  listBoardNotes(boardId: string): Promise<BoardNote[]>;
+  getBoardNote(noteId: string): Promise<BoardNote | null>;
+  createBoardNote(input: CreateBoardNoteInput): Promise<BoardNote>;
+  updateBoardNote(noteId: string, input: UpdateBoardNoteInput): Promise<BoardNote>;
+  deleteBoardNote(noteId: string): Promise<void>;
 
   subscribe(listener: (event: StoreChangeEvent) => void): () => void;
   close(): void;

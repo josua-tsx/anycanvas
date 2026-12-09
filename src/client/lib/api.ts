@@ -465,3 +465,46 @@ export async function getAgentActivity(): Promise<
   }>('/api/agent-activity');
   return data.activity;
 }
+
+export async function listBoardNotes(
+  boardId: string,
+): Promise<import('../../shared/types.js').BoardNote[]> {
+  const data = await requestJson<{ notes: import('../../shared/types.js').BoardNote[] }>(
+    `/api/boards/${encodeURIComponent(boardId)}/notes`,
+  );
+  return data.notes;
+}
+
+export async function createBoardNote(
+  boardId: string,
+  input: Omit<import('../../shared/types.js').CreateBoardNoteInput, 'boardId'>,
+): Promise<import('../../shared/types.js').BoardNote> {
+  const data = await requestJson<{ note: import('../../shared/types.js').BoardNote }>(
+    `/api/boards/${encodeURIComponent(boardId)}/notes`,
+    {
+      method: 'POST',
+      body: JSON.stringify(input),
+    },
+  );
+  return data.note;
+}
+
+export async function updateBoardNote(
+  noteId: string,
+  input: import('../../shared/types.js').UpdateBoardNoteInput,
+): Promise<import('../../shared/types.js').BoardNote> {
+  const data = await requestJson<{ note: import('../../shared/types.js').BoardNote }>(
+    `/api/notes/${encodeURIComponent(noteId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    },
+  );
+  return data.note;
+}
+
+export async function deleteBoardNote(noteId: string): Promise<void> {
+  await requestJson<void>(`/api/notes/${encodeURIComponent(noteId)}`, {
+    method: 'DELETE',
+  });
+}

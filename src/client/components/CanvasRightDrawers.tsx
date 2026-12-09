@@ -1,6 +1,7 @@
 import { ShieldAlert, X } from 'lucide-react';
 import { type Dispatch, type MutableRefObject, type SetStateAction, useState } from 'react';
 import type {
+  AgentActivitySnapshot,
   Artboard,
   ArtboardAuditReport,
   ArtboardVersion,
@@ -20,6 +21,7 @@ import type { RightDrawerKind } from '../lib/canvas-menus.js';
 import type { HistoryCommand } from '../lib/history.js';
 import { BriefsPanel } from './BriefsPanel.js';
 import { CodeEditorPanel } from './CodeEditorPanel.js';
+import type { LiveCodeDraftSnapshot } from './CodeViewerModal.js';
 import { CommentsPanel, type PendingCommentPick } from './CommentsPanel.js';
 import { ConnectAgentDrawer } from './ConnectAgentDrawer.js';
 import { DesignSystemPanel, type DesignSystemTab } from './DesignSystemPanel.js';
@@ -54,6 +56,7 @@ export interface CanvasRightDrawersProps {
   commentsRef: MutableRefObject<Comment[]>;
   artboardTitles: Record<string, string>;
   activeCommentId: string | null;
+  agentActivity: AgentActivitySnapshot;
   vendorBaseUrl: string;
   markLocalMutation: (artboardId: string) => void;
   recordHistory: (cmd: HistoryCommand) => void;
@@ -69,6 +72,8 @@ export interface CanvasRightDrawersProps {
   ) => void;
   codeDiscardNonce: number;
   onCodeDirtyChange: (dirty: boolean) => void;
+  onCodeDraftSnapshotChange?: (snapshot: LiveCodeDraftSnapshot | null) => void;
+  onOpenCodeViewerModal?: (artboardId: string) => void;
   onPreviewHtmlChange: (artboardId: string, html: string | null) => void;
   onRevertVersion: (artboardId: string, versionId: string) => Promise<void>;
   onSelectComment: (comment: Comment) => void;
@@ -127,6 +132,7 @@ export function CanvasRightDrawers({
   commentsRef,
   artboardTitles,
   activeCommentId,
+  agentActivity,
   vendorBaseUrl,
   markLocalMutation,
   recordHistory,
@@ -135,6 +141,8 @@ export function CanvasRightDrawers({
   onPreviewTweaks,
   codeDiscardNonce,
   onCodeDirtyChange,
+  onCodeDraftSnapshotChange,
+  onOpenCodeViewerModal,
   onPreviewHtmlChange,
   onRevertVersion,
   onSelectComment,
@@ -368,6 +376,12 @@ export function CanvasRightDrawers({
                 discardSignal={codeDiscardNonce}
                 onToggleExpand={() => setCodeExpanded((prev) => !prev)}
                 onDirtyChange={onCodeDirtyChange}
+                onDraftSnapshotChange={onCodeDraftSnapshotChange}
+                onOpenFullViewer={
+                  onOpenCodeViewerModal
+                    ? () => onOpenCodeViewerModal(inspectedArtboard.id)
+                    : undefined
+                }
                 onPreviewHtmlChange={onPreviewHtmlChange}
                 onSaveHtml={async (artboardId, html) => {
                   const existing = artboardsRef.current.find((a) => a.id === artboardId);
@@ -516,7 +530,12 @@ export function CanvasRightDrawers({
       )}
 
       {rightDrawer === 'connect-agent' && (
-        <ConnectAgentDrawer serverOrigin={vendorBaseUrl} onClose={() => setRightDrawer(null)} />
+        <ConnectAgentDrawer
+          serverOrigin={vendorBaseUrl}
+          boardId={activeBoard?.id ?? null}
+          agentActivity={agentActivity}
+          onClose={() => setRightDrawer(null)}
+        />
       )}
     </>
   );

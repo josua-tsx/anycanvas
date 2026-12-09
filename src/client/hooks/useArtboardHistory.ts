@@ -1,13 +1,22 @@
-import { type Dispatch, type MutableRefObject, type SetStateAction, useCallback } from 'react';
-import type { Artboard, Board, Flow } from '../../shared/types.js';
+import {
+  type Dispatch,
+  type MutableRefObject,
+  type SetStateAction,
+  useCallback,
+  useRef,
+} from 'react';
+import type { Artboard, Board, BoardNote, Flow } from '../../shared/types.js';
 import * as api from '../lib/api.js';
 import type { BoardMeta } from '../lib/board-meta.js';
 import {
   artboardSnapshotToCreateInput,
+  canUndoEntryId,
   flowSnapshotToCreateInput,
   type HistoryStack,
+  noteSnapshotToCreateInput,
   remapHistoryArtboardId,
   remapHistoryFlowId,
+  remapHistoryNoteId,
 } from '../lib/history.js';
 
 export interface UseArtboardHistoryOptions {
@@ -18,10 +27,12 @@ export interface UseArtboardHistoryOptions {
   updateBoardMeta: (updater: (prev: BoardMeta) => BoardMeta) => void;
   loadArtboards: (boardId: string | null) => Promise<void>;
   loadFlows: (boardId: string | null) => Promise<void>;
+  loadNotes: (boardId: string | null) => Promise<void>;
   showToast: (text: string) => void;
   setBoards: Dispatch<SetStateAction<Board[]>>;
   setArtboards: Dispatch<SetStateAction<Artboard[]>>;
   setFlows: Dispatch<SetStateAction<Flow[]>>;
+  setNotes: Dispatch<SetStateAction<BoardNote[]>>;
   setSelectedArtboardIds: Dispatch<SetStateAction<string[]>>;
   setHistoryStack: Dispatch<SetStateAction<HistoryStack>>;
 }
@@ -34,19 +45,27 @@ export function useArtboardHistory({
   updateBoardMeta,
   loadArtboards,
   loadFlows,
+  loadNotes,
   showToast,
   setBoards,
   setArtboards,
   setFlows,
+  setNotes,
   setSelectedArtboardIds,
   setHistoryStack,
 }: UseArtboardHistoryOptions) {
+  const undoBusyRef = useRef(false);
+
   // biome-ignore lint/correctness/useExhaustiveDependencies: refs and React state setters are stable
   const performUndo = useCallback(async () => {
+    if (undoBusyRef.current) {
+      return;
+    }
     const stack = historyRef.current;
     if (stack.past.length === 0) {
       return;
     }
+    undoBusyRef.current = true;
     const cmd = stack.past[stack.past.length - 1]!;
     let nextStack: HistoryStack = {
       past: stack.past.slice(0, -1),
@@ -203,20 +222,61 @@ export function useArtboardHistory({
           await loadFlows(boardId);
           break;
         }
+        case 'note-create': {
+          await api.deleteBoardNote(cmd.noteId);
+          setNotes((prev) => prev.filter((n) => n.id !== cmd.noteId));
+          break;
+        }
+        case 'note-update': {
+          const updated = await api.updateBoardNote(cmd.noteId, cmd.before);
+          setNotes((prev) => prev.map((n) => (n.id === updated.id ? updated : n)));
+          break;
+        }
+        case 'note-delete': {
+          if (!boardId) {
+            break;
+          }
+          const recreated = await api.createBoardNote(
+            boardId,
+            noteSnapshotToCreateInput(cmd.snapshot),
+          );
+          nextStack = remapHistoryNoteId(nextStack, cmd.noteId, recreated.id);
+          await loadNotes(boardId);
+          break;
+        }
       }
       setHistoryStack(nextStack);
       showToast(`Undid ${cmd.label}`);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Nothing to undo');
+    } finally {
+      undoBusyRef.current = false;
     }
-  }, [loadArtboards, loadFlows, markLocalMutation, showToast, updateBoardMeta]);
+  }, [loadArtboards, loadFlows, loadNotes, markLocalMutation, showToast, updateBoardMeta]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refs and React state setters are stable
+  const performUndoIfTop = useCallback(
+    async (entryId: number): Promise<boolean> => {
+      if (!canUndoEntryId(historyRef.current, entryId)) {
+        showToast('Nothing to undo for this action');
+        return false;
+      }
+      await performUndo();
+      return true;
+    },
+    [performUndo, showToast],
+  );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: refs and React state setters are stable
   const performRedo = useCallback(async () => {
+    if (undoBusyRef.current) {
+      return;
+    }
     const stack = historyRef.current;
     if (stack.future.length === 0) {
       return;
     }
+    undoBusyRef.current = true;
     const cmd = stack.future[0]!;
     let nextStack: HistoryStack = {
       past: [...stack.past, cmd],
@@ -336,13 +396,37 @@ export function useArtboardHistory({
           setFlows((prev) => prev.filter((f) => f.id !== cmd.flowId));
           break;
         }
+        case 'note-create': {
+          if (!boardId) {
+            break;
+          }
+          const recreated = await api.createBoardNote(
+            boardId,
+            noteSnapshotToCreateInput(cmd.snapshot),
+          );
+          nextStack = remapHistoryNoteId(nextStack, cmd.noteId, recreated.id);
+          await loadNotes(boardId);
+          break;
+        }
+        case 'note-update': {
+          const updated = await api.updateBoardNote(cmd.noteId, cmd.after);
+          setNotes((prev) => prev.map((n) => (n.id === updated.id ? updated : n)));
+          break;
+        }
+        case 'note-delete': {
+          await api.deleteBoardNote(cmd.noteId);
+          setNotes((prev) => prev.filter((n) => n.id !== cmd.noteId));
+          break;
+        }
       }
       setHistoryStack(nextStack);
       showToast(`Redid ${cmd.label}`);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Nothing to redo');
+    } finally {
+      undoBusyRef.current = false;
     }
-  }, [loadArtboards, loadFlows, markLocalMutation, showToast, updateBoardMeta]);
+  }, [loadArtboards, loadFlows, loadNotes, markLocalMutation, showToast, updateBoardMeta]);
 
-  return { performUndo, performRedo };
+  return { performUndo, performUndoIfTop, performRedo };
 }

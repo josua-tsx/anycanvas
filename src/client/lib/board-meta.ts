@@ -31,7 +31,7 @@ const DEFAULT_META: BoardMeta = {
   textNotes: [],
 };
 
-export const SECTION_COLORS = ['#6ea8ff', '#e85d04', '#10b981', '#a855f7', '#f59e0b'] as const;
+export const SECTION_COLORS = ['#0ea5e9', '#0369a1', '#10b981', '#a855f7', '#f59e0b'] as const;
 
 export const TEXT_NOTE_COLORS = [
   'var(--oc-text)',

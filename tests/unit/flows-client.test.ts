@@ -24,6 +24,17 @@ describe('iframe-bridge flow/prototype mode & ui-prefs (AC-1, AC-4, AC-5)', () =
     expect(protoScript).toContain("protoTarget.closest('a[href]')");
   });
 
+  it('expands Flow trigger detection to semantic controls, compact cards, and Shift+Click whole-screen fallback (Spec B: AC-3)', () => {
+    const script = buildIframeBridgeScript('art-1');
+    expect(script).toContain('[role="link"]');
+    expect(script).toContain('[role="tab"]');
+    expect(script).toContain('[role="menuitem"]');
+    expect(script).toContain('summary');
+    expect(script).toContain('label[for]');
+    expect(script).toContain('oc:flow-screen-picked');
+    expect(script).toContain('0.65');
+  });
+
   it('defaults showFlowArrows and prototypeSidebarOpen to true in ui-prefs', () => {
     expect(DEFAULT_UI_PREFS.showFlowArrows).toBe(true);
     expect(DEFAULT_UI_PREFS.prototypeSidebarOpen).toBe(true);

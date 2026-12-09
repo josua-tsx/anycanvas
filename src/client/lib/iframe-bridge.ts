@@ -33,6 +33,10 @@ export type IframeBridgeEvent =
       artboardId: string;
     }
   | {
+      type: 'oc:comment-escape';
+      artboardId: string;
+    }
+  | {
       type: 'oc:runtime-error';
       artboardId: string;
       message: string;
@@ -94,6 +98,12 @@ export type IframeBridgeEvent =
       selector: string;
       elementSnippet: string;
       suggestedLabel: string;
+      clientX?: number;
+      clientY?: number;
+    }
+  | {
+      type: 'oc:flow-screen-picked';
+      artboardId: string;
       clientX?: number;
       clientY?: number;
     }
@@ -766,6 +776,12 @@ ${buildFlowBridgeClickBranch()}
   }, true);
 
   window.addEventListener('keydown', function (e) {
+    if (mode === 'comment' && e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      post({ type: 'oc:comment-escape', artboardId: artboardId });
+      return;
+    }
 ${buildFlowBridgeKeydownBranch()}
     if (e.code === 'Space' && !isTypingTarget(e.target)) {
       post({ type: 'oc:space-key', artboardId: artboardId, pressed: true });
@@ -848,6 +864,12 @@ ${buildFlowBridgeKeydownBranch()}
     }
     if (msg.type === 'oc:set-mode' && typeof msg.mode === 'string') {
       mode = msg.mode;
+      if (document.documentElement) {
+        document.documentElement.style.cursor =
+          mode === 'comment'
+            ? "url('data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2224%22 height=%2224%22 viewBox=%220 0 24 24%22%3E%3Cpath d=%22M7 16h9a4 4 0 0 0 .5-7.97A5 5 0 0 0 6.8 6.8 3.5 3.5 0 0 0 7 16Z%22 fill=%22%230ea5e9%22 stroke=%22%23ffffff%22 stroke-width=%221.5%22/%3E%3Ccircle cx=%226%22 cy=%2219.5%22 r=%221.5%22 fill=%22%230ea5e9%22 stroke=%22%23ffffff%22 stroke-width=%221%22/%3E%3C/svg%3E') 6 20, crosshair"
+            : '';
+      }
       if (mode !== 'edit' && activeEditCleanup) {
         activeEditCleanup(true);
       }

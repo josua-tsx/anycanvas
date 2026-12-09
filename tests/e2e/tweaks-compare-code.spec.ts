@@ -8,7 +8,24 @@ import type { TweakControl } from '../../src/shared/types.js';
 let tempDir = '';
 let server: CanvasServerHandle;
 
-test.beforeEach(async () => {
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    try {
+      if (window.self !== window.top) return;
+      const raw = window.localStorage.getItem('open-canvas:ui-prefs');
+      const existing = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+      window.localStorage.setItem(
+        'open-canvas:ui-prefs',
+        JSON.stringify({
+          ...existing,
+          hasSeenQuickTour: true,
+          dismissedModeTips: ['flow', 'comment', 'edit'],
+        }),
+      );
+    } catch {
+      // Ignore sandboxed iframe origins
+    }
+  });
   tempDir = mkdtempSync(join(tmpdir(), 'open-canvas-e2e-tcc-'));
   server = await startCanvasServer({
     port: 0,
@@ -352,20 +369,21 @@ test('AC-6: 2-4 Compare grid supports add/remove, viewport + Fit/100%, and 1-cli
   await page.getByTestId('selection-action-bar').getByRole('button', { name: 'Compare' }).click();
   const modal = page.getByTestId('compare-modal');
   await expect(modal).toBeVisible();
-  await expect(modal.getByRole('heading', { name: '3-Up Compare Mode' })).toBeVisible();
+  await expect(modal.getByRole('heading', { name: 'Compare' })).toBeVisible();
+  await expect(modal).toContainText('3 screens');
 
   // Add 4th screen in-modal
   await modal.getByTestId('compare-add-select').selectOption(a4.id);
-  await expect(modal.getByRole('heading', { name: '4-Up Compare Mode' })).toBeVisible();
+  await expect(modal).toContainText('4 screens');
   await expect(modal.getByTestId(`compare-pane-${a4.id}`)).toBeVisible();
 
   // Remove 1 pane back to 3-Up
   await modal.getByTestId(`compare-remove-${a2.id}`).click();
-  await expect(modal.getByRole('heading', { name: '3-Up Compare Mode' })).toBeVisible();
+  await expect(modal).toContainText('3 screens');
   await expect(modal.getByTestId(`compare-pane-${a2.id}`)).toHaveCount(0);
 
   // Switch shared viewport and Fit / 100%
-  await modal.getByRole('button', { name: 'Mobile (390px)' }).click();
+  await modal.getByTestId('compare-preset-mobile').click();
   await expect(modal.locator(`iframe[data-compare-artboard-id="${a1.id}"]`)).toHaveCSS(
     'width',
     '390px',
@@ -408,6 +426,7 @@ test('AC-7: CodeMirror 6 Code tab live previews, recovers from preview errors vi
   await page.getByTestId(`artboard-drag-handle-${art.id}`).click();
   await page.getByTestId('selection-inspect-btn').click();
   await page.getByTestId('inspect-tab-code').click();
+  await page.getByTestId('dock-zoom-trigger').click();
   await page.getByRole('button', { name: 'Fit to screen' }).click();
 
   const codePanel = page.getByTestId('code-editor-panel');
@@ -490,6 +509,7 @@ test('AC-8: Code tab enforces 512KB limit and guards dirty drafts from non-HTML 
   await page.getByTestId(`artboard-drag-handle-${art.id}`).click();
   await page.getByTestId('selection-inspect-btn').click();
   await page.getByTestId('inspect-tab-code').click();
+  await page.getByTestId('dock-zoom-trigger').click();
   await page.getByRole('button', { name: 'Fit to screen' }).click();
 
   const codePanel = page.getByTestId('code-editor-panel');

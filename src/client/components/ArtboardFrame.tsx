@@ -1,5 +1,13 @@
 import { AlertTriangle, Lock, Plus, RotateCcw, ShieldAlert } from 'lucide-react';
-import { type MouseEvent, memo, type PointerEvent, useMemo, useState } from 'react';
+import {
+  type MouseEvent,
+  memo,
+  type PointerEvent,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { renderArtboardDocument } from '../../shared/html-runtime.js';
 import type { Artboard, ArtboardAuditReport, BoardFont, Comment } from '../../shared/types.js';
 import {
@@ -51,6 +59,8 @@ export interface ArtboardFrameProps {
   isSelectedForCompare: boolean;
   isMcpHighlighted?: boolean;
   isAgentWorking?: boolean;
+  forceEditingTitle?: boolean;
+  onEndRenameTitle?: () => void;
   openComments: Comment[];
   pinPositions: ResolvedPinPosition[];
   pendingCommentPick?: PendingCommentPick | null;
@@ -100,6 +110,8 @@ export const ArtboardFrame = memo(function ArtboardFrame({
   isSelectedForCompare,
   isMcpHighlighted = false,
   isAgentWorking = false,
+  forceEditingTitle = false,
+  onEndRenameTitle,
   openComments,
   pinPositions,
   pendingCommentPick,
@@ -123,6 +135,15 @@ export const ArtboardFrame = memo(function ArtboardFrame({
 }: ArtboardFrameProps) {
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(artboard.title);
+  const committingTitleRef = useRef(false);
+
+  useEffect(() => {
+    if (forceEditingTitle) {
+      committingTitleRef.current = false;
+      setTitleDraft(artboard.title);
+      setEditingTitle(true);
+    }
+  }, [forceEditingTitle, artboard.title]);
 
   const pinPosMap = useMemo(() => new Map(pinPositions.map((p) => [p.id, p])), [pinPositions]);
   const srcdoc = useMemo(() => {
@@ -166,13 +187,23 @@ export const ArtboardFrame = memo(function ArtboardFrame({
     toolMode === 'section';
 
   const commitTitleRename = async () => {
+    if (committingTitleRef.current) {
+      return;
+    }
+    committingTitleRef.current = true;
     setEditingTitle(false);
+    onEndRenameTitle?.();
     const trimmed = titleDraft.trim();
     if (!trimmed || trimmed === artboard.title) {
       setTitleDraft(artboard.title);
+      committingTitleRef.current = false;
       return;
     }
-    await onRenameTitle(artboard.id, trimmed);
+    try {
+      await onRenameTitle(artboard.id, trimmed);
+    } finally {
+      committingTitleRef.current = false;
+    }
   };
 
   return (
@@ -232,8 +263,10 @@ export const ArtboardFrame = memo(function ArtboardFrame({
                   e.preventDefault();
                   void commitTitleRename();
                 } else if (e.key === 'Escape') {
+                  e.stopPropagation();
                   setTitleDraft(artboard.title);
                   setEditingTitle(false);
+                  onEndRenameTitle?.();
                 }
               }}
               className="border border-[var(--oc-accent)] rounded px-1.5 py-0.5 text-xs focus:outline-none min-w-[120px]"
@@ -288,15 +321,10 @@ export const ArtboardFrame = memo(function ArtboardFrame({
           {isAgentWorking && (
             <span
               data-testid={`artboard-working-badge-${artboard.id}`}
-              className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium"
-              style={{ background: 'rgba(232, 93, 4, 0.14)', color: 'var(--oc-brand)' }}
+              className="oc-font-mono shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-semibold uppercase tracking-[0.04em]"
+              style={{ background: 'var(--oc-accent-soft)', color: 'var(--oc-accent)' }}
             >
-              <span className="oc-eq-bars" data-live="true" aria-hidden="true">
-                <i />
-                <i />
-                <i />
-              </span>
-              <span>updating</span>
+              <span>Agent updating</span>
             </span>
           )}
         </div>
@@ -530,14 +558,18 @@ export const ArtboardFrame = memo(function ArtboardFrame({
           />
         )}
 
-        {(isSelected || isSelectedForCompare || isMcpHighlighted) && (
+        {(isSelected || isSelectedForCompare || isMcpHighlighted || isAgentWorking) && (
           <div
             data-testid={`artboard-selection-ring-${artboard.id}`}
-            className="pointer-events-none absolute inset-0 rounded-xl"
+            className={`pointer-events-none absolute inset-0 rounded-xl ${
+              isAgentWorking && !isSelected ? 'oc-agent-halo' : ''
+            }`}
             style={{
               boxShadow: isMcpHighlighted
-                ? `0 0 0 ${ringPx}px var(--oc-brand), 0 0 ${18 * invScale}px rgba(232, 93, 4, 0.55)`
-                : `0 0 0 ${ringPx}px var(--oc-accent), 0 0 ${16 * invScale}px rgba(110, 168, 255, 0.45)`,
+                ? `0 0 0 ${ringPx}px var(--oc-sky-blue), 0 0 ${18 * invScale}px rgba(14, 165, 233, 0.42)`
+                : isAgentWorking && !isSelected
+                  ? undefined
+                  : `0 0 0 ${ringPx}px var(--oc-accent), 0 0 ${16 * invScale}px rgba(14, 165, 233, 0.35)`,
             }}
           >
             {isSelected &&
@@ -641,16 +673,64 @@ export const ArtboardFrame = memo(function ArtboardFrame({
                       title={comment.body}
                       onPointerDown={(e) => e.stopPropagation()}
                       onClick={() => onSelectPin?.(comment)}
-                      className={`pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 h-6 w-6 rounded-full text-white text-[11px] font-bold shadow-lg ring-2 ring-white flex items-center justify-center cursor-pointer ${
-                        isHighlighted ? 'oc-pin-pulse scale-110' : ''
+                      className={`pointer-events-auto absolute -translate-x-1/2 -translate-y-full inline-flex items-center justify-center cursor-pointer transition-transform ${
+                        isHighlighted ? 'scale-110' : 'hover:scale-105'
                       }`}
                       style={{
                         left: `${left}px`,
                         top: `${top}px`,
-                        background: isHighlighted ? 'var(--oc-brand)' : 'var(--oc-accent)',
                       }}
                     >
-                      {idx + 1}
+                      <svg
+                        width={isHighlighted ? 44 : 36}
+                        height={isHighlighted ? 38 : 32}
+                        viewBox="0 0 44 38"
+                        fill="none"
+                        aria-hidden="true"
+                        style={{
+                          filter: isHighlighted
+                            ? 'drop-shadow(0 8px 16px rgba(3, 105, 161, 0.32))'
+                            : 'drop-shadow(0 5px 12px rgba(15, 23, 42, 0.16))',
+                        }}
+                      >
+                        <path
+                          d="M14.5 27.5h17a8.5 8.5 0 0 0 1.4-16.88A10.5 10.5 0 0 0 12.7 11.4 7.8 7.8 0 0 0 14.5 27.5Z"
+                          fill={isHighlighted ? 'var(--oc-brand)' : 'var(--oc-surface)'}
+                          stroke={isHighlighted ? '#ffffff' : 'var(--oc-sky-blue)'}
+                          strokeWidth="1.8"
+                          strokeLinejoin="round"
+                        />
+                        <circle
+                          cx="10"
+                          cy="31.5"
+                          r="3"
+                          fill={isHighlighted ? 'var(--oc-sky-blue)' : 'var(--oc-surface)'}
+                          stroke={isHighlighted ? '#ffffff' : 'var(--oc-sky-blue)'}
+                          strokeWidth="1.4"
+                        />
+                        {isHighlighted && (
+                          <circle
+                            cx="5.5"
+                            cy="35.2"
+                            r="1.7"
+                            fill="var(--oc-brand)"
+                            stroke="#ffffff"
+                            strokeWidth="1.1"
+                          />
+                        )}
+                        <text
+                          x="22.5"
+                          y="20.5"
+                          textAnchor="middle"
+                          dominantBaseline="middle"
+                          fill={isHighlighted ? '#ffffff' : 'var(--oc-accent)'}
+                          fontSize="11.5"
+                          fontWeight="700"
+                          fontFamily="JetBrains Mono, ui-monospace, monospace"
+                        >
+                          {idx + 1}
+                        </text>
+                      </svg>
                     </button>
                   </div>
                 );

@@ -42,7 +42,12 @@ export function FlowArrowPopover({
 
   const targetOptions = artboards.filter((a) => a.id !== flow.fromArtboardId);
   const left = Math.max(16, Math.min(window.innerWidth - 316, anchorX - 148));
-  const top = Math.max(64, Math.min(window.innerHeight - 360, anchorY + 14));
+  const top = Math.max(64, Math.min(window.innerHeight - 400, anchorY + 14));
+  const triggerKindLabel = !flow.triggerSelector
+    ? 'Whole screen'
+    : /card|tile|item|panel/i.test(flow.triggerSelector)
+      ? 'Card trigger'
+      : 'Element trigger';
 
   const commitLabel = () => {
     const trimmed = labelDraft.trim();
@@ -63,28 +68,40 @@ export function FlowArrowPopover({
     <div
       data-testid="flow-arrow-popover"
       onPointerDown={(e) => e.stopPropagation()}
-      className="fixed z-40 w-[296px] rounded-xl border p-3 flex flex-col gap-2.5 shadow-xl"
+      className="oc-glass-panel oc-pop-in fixed z-40 w-[300px] rounded-2xl p-3.5 flex flex-col gap-2.5"
       style={{
         left,
         top,
-        background: 'var(--oc-surface)',
-        borderColor: 'var(--oc-border-strong)',
         color: 'var(--oc-text)',
-        boxShadow: 'var(--oc-shadow-lg)',
       }}
     >
       <div className="flex items-center justify-between gap-2">
-        <span
-          className="text-[11px] font-semibold uppercase tracking-wider"
-          style={{ color: 'var(--oc-text-muted)' }}
-        >
-          Flow Connection
-        </span>
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span
+            data-testid="flow-trigger-kind-chip"
+            className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold"
+            style={{
+              background: 'var(--oc-accent-soft)',
+              color: 'var(--oc-accent)',
+            }}
+          >
+            {triggerKindLabel}
+          </span>
+          <span
+            className="px-2 py-0.5 rounded-full text-[10px] font-medium"
+            style={{
+              background: isStale ? 'var(--oc-warning-bg)' : 'var(--oc-success-bg)',
+              color: isStale ? 'var(--oc-warning)' : 'var(--oc-success)',
+            }}
+          >
+            {isStale ? 'Stale' : 'Matched'}
+          </span>
+        </div>
         <button
           type="button"
           aria-label="Close flow popover"
           onClick={onClose}
-          className="w-6 h-6 rounded-md flex items-center justify-center cursor-pointer hover:bg-white/5"
+          className="w-6 h-6 rounded-full flex items-center justify-center cursor-pointer"
           style={{ color: 'var(--oc-text-muted)' }}
         >
           <X className="w-3.5 h-3.5" />

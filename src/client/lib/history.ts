@@ -1,14 +1,57 @@
 import type {
   Artboard,
   ArtboardSource,
+  BoardNote,
   CreateArtboardInput,
+  CreateBoardNoteInput,
   CreateFlowInput,
   Flow,
   FlowTransition,
+  NoteColor,
+  NoteFontSize,
   TweakControl,
   ViewportPreset,
 } from '../../shared/types.js';
 import type { CanvasSection, CanvasTextNote } from './board-meta.js';
+
+export interface NoteSnapshot {
+  title: string;
+  body: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  color: NoteColor;
+  fontSize: NoteFontSize;
+}
+
+export function snapshotBoardNote(note: BoardNote): NoteSnapshot {
+  return {
+    title: note.title,
+    body: note.body,
+    x: note.x,
+    y: note.y,
+    width: note.width,
+    height: note.height,
+    color: note.color,
+    fontSize: note.fontSize,
+  };
+}
+
+export function noteSnapshotToCreateInput(
+  snap: NoteSnapshot,
+): Omit<CreateBoardNoteInput, 'boardId'> {
+  return {
+    title: snap.title,
+    body: snap.body,
+    x: snap.x,
+    y: snap.y,
+    width: snap.width,
+    height: snap.height,
+    color: snap.color,
+    fontSize: snap.fontSize,
+  };
+}
 
 export interface FlowSnapshot {
   fromArtboardId: string;
@@ -88,7 +131,7 @@ export function artboardSnapshotToCreateInput(
   };
 }
 
-export type HistoryCommand =
+export type HistoryCommand = (
   | {
       type: 'move';
       label: string;
@@ -177,7 +220,27 @@ export type HistoryCommand =
       label: string;
       flowId: string;
       snapshot: FlowSnapshot;
-    };
+    }
+  | {
+      type: 'note-create';
+      label: string;
+      noteId: string;
+      snapshot: NoteSnapshot;
+    }
+  | {
+      type: 'note-update';
+      label: string;
+      noteId: string;
+      before: NoteSnapshot;
+      after: NoteSnapshot;
+    }
+  | {
+      type: 'note-delete';
+      label: string;
+      noteId: string;
+      snapshot: NoteSnapshot;
+    }
+) & { entryId?: number };
 
 export interface HistoryStack {
   past: HistoryCommand[];
@@ -189,8 +252,26 @@ export const EMPTY_HISTORY: HistoryStack = {
   future: [],
 };
 
+let nextHistoryEntryId = 1;
+
+export function allocateHistoryEntryId(): number {
+  const id = nextHistoryEntryId;
+  nextHistoryEntryId += 1;
+  return id;
+}
+
+export function getTopHistoryEntryId(stack: HistoryStack): number | undefined {
+  return stack.past[stack.past.length - 1]?.entryId;
+}
+
+export function canUndoEntryId(stack: HistoryStack, entryId: number): boolean {
+  return stack.past[stack.past.length - 1]?.entryId === entryId;
+}
+
 export function pushHistory(stack: HistoryStack, cmd: HistoryCommand, max = 50): HistoryStack {
-  const nextPast = [...stack.past, cmd];
+  const tagged: HistoryCommand =
+    typeof cmd.entryId === 'number' ? cmd : { ...cmd, entryId: allocateHistoryEntryId() };
+  const nextPast = [...stack.past, tagged];
   if (nextPast.length > max) {
     nextPast.splice(0, nextPast.length - max);
   }
@@ -274,6 +355,9 @@ export function remapHistoryArtboardId(
         };
       case 'sections':
       case 'text-notes':
+      case 'note-create':
+      case 'note-update':
+      case 'note-delete':
         return cmd;
     }
   };
@@ -306,6 +390,30 @@ export function remapHistoryFlowId(
               ),
             }
           : cmd;
+      default:
+        return cmd;
+    }
+  };
+  return {
+    past: stack.past.map(remapCmd),
+    future: stack.future.map(remapCmd),
+  };
+}
+
+/**
+ * Replaces references to an old note ID with a newly recreated note ID (when undoing/redoing note recreation).
+ */
+export function remapHistoryNoteId(
+  stack: HistoryStack,
+  oldNoteId: string,
+  newNoteId: string,
+): HistoryStack {
+  const remapCmd = (cmd: HistoryCommand): HistoryCommand => {
+    switch (cmd.type) {
+      case 'note-create':
+      case 'note-update':
+      case 'note-delete':
+        return cmd.noteId === oldNoteId ? { ...cmd, noteId: newNoteId } : cmd;
       default:
         return cmd;
     }

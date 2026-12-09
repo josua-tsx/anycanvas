@@ -15,14 +15,14 @@ import {
   type ViewportPreset,
 } from '../../shared/types.js';
 import * as api from '../lib/api.js';
-import {
-  type BoardMeta,
-  type CanvasSection,
-  type CanvasTextNote,
-  SECTION_COLORS,
-} from '../lib/board-meta.js';
+import { type BoardMeta, type CanvasSection, SECTION_COLORS } from '../lib/board-meta.js';
 import type { HistoryCommand } from '../lib/history.js';
 import type { ToolMode } from '../lib/iframe-bridge.js';
+import {
+  computeResizedSectionRect,
+  isArtboardInSection,
+  type SectionResizeHandle,
+} from '../lib/section-geometry.js';
 import { computeSnapPosition, type SnapGuide } from '../lib/snap-guides.js';
 import type { CameraState } from './useCamera.js';
 
@@ -97,6 +97,15 @@ export type DragState =
       childOrigPositions: Record<string, { x: number; y: number }>;
       dx: number;
       dy: number;
+    }
+  | {
+      type: 'resize-section';
+      sectionId: string;
+      handle: SectionResizeHandle;
+      startClientX: number;
+      startClientY: number;
+      origRect: { x: number; y: number; width: number; height: number };
+      rect: { x: number; y: number; width: number; height: number };
     }
   | {
       type: 'drag-text-note';
@@ -295,6 +304,12 @@ export function useCanvasDrag(options: UseCanvasDragOptions) {
         const worldDy = Math.round(dy / zoomRef.current);
         latest = { ...latest, dx: worldDx, dy: worldDy };
         setDragState(latest);
+      } else if (latest.type === 'resize-section') {
+        const worldDx = dx / zoomRef.current;
+        const worldDy = dy / zoomRef.current;
+        const rect = computeResizedSectionRect(latest.origRect, latest.handle, worldDx, worldDy);
+        latest = { ...latest, rect };
+        setDragState(latest);
       } else if (latest.type === 'drag-text-note') {
         const worldDx = Math.round(dx / zoomRef.current);
         const worldDy = Math.round(dy / zoomRef.current);
@@ -427,6 +442,23 @@ export function useCanvasDrag(options: UseCanvasDragOptions) {
             }),
           );
         }
+      } else if (
+        latest.type === 'resize-section' &&
+        (latest.rect.x !== latest.origRect.x ||
+          latest.rect.y !== latest.origRect.y ||
+          latest.rect.width !== latest.origRect.width ||
+          latest.rect.height !== latest.origRect.height)
+      ) {
+        const prevSections = boardMetaRef.current.sections;
+        const { sectionId, rect } = latest;
+        const nextSections = prevSections.map((s) => (s.id === sectionId ? { ...s, ...rect } : s));
+        recordHistory({
+          type: 'sections',
+          label: 'Resize section',
+          before: prevSections,
+          after: nextSections,
+        });
+        updateBoardMeta((prev) => ({ ...prev, sections: nextSections }));
       } else if (latest.type === 'drag-text-note' && (latest.dx !== 0 || latest.dy !== 0)) {
         const prevNotes = boardMetaRef.current.textNotes;
         const noteId = latest.noteId;
@@ -723,14 +755,7 @@ export function useCanvasDrag(options: UseCanvasDragOptions) {
       if (locked.has(a.id)) {
         continue;
       }
-      const cx = a.x + a.width / 2;
-      const cy = a.y + a.height / 2;
-      if (
-        cx >= section.x &&
-        cx <= section.x + section.width &&
-        cy >= section.y &&
-        cy <= section.y + section.height
-      ) {
+      if (isArtboardInSection(a, section)) {
         childOrigPositions[a.id] = { x: a.x, y: a.y };
       }
     }
@@ -751,6 +776,31 @@ export function useCanvasDrag(options: UseCanvasDragOptions) {
     );
   };
 
+  const handleStartSectionResize = (
+    section: CanvasSection,
+    handle: SectionResizeHandle,
+    e: ReactPointerEvent<HTMLDivElement>,
+  ) => {
+    if (e.button !== 0 || isSpacePressedRef.current || toolModeRef.current === 'hand') {
+      return;
+    }
+    e.stopPropagation();
+    const origRect = { x: section.x, y: section.y, width: section.width, height: section.height };
+    beginDrag(
+      {
+        type: 'resize-section',
+        sectionId: section.id,
+        handle,
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        origRect,
+        rect: origRect,
+      },
+      e.currentTarget,
+      e.pointerId,
+    );
+  };
+
   return {
     dragState,
     snapGuides,
@@ -761,6 +811,7 @@ export function useCanvasDrag(options: UseCanvasDragOptions) {
     handleStartArtboardDrag,
     handleStartResize,
     handleStartSectionDrag,
+    handleStartSectionResize,
   };
 }
 
@@ -805,21 +856,10 @@ export function projectDisplayedSections(
         : s,
     );
   }
-  return sections;
-}
-
-export function projectDisplayedTextNotes(
-  textNotes: CanvasTextNote[],
-  dragState: DragState | null,
-): CanvasTextNote[] {
-  if (dragState?.type === 'drag-text-note') {
-    return textNotes.map((n) =>
-      n.id === dragState.noteId
-        ? { ...n, x: dragState.origX + dragState.dx, y: dragState.origY + dragState.dy }
-        : n,
-    );
+  if (dragState?.type === 'resize-section') {
+    return sections.map((s) => (s.id === dragState.sectionId ? { ...s, ...dragState.rect } : s));
   }
-  return textNotes;
+  return sections;
 }
 
 export function computeSelectionGroupBox(

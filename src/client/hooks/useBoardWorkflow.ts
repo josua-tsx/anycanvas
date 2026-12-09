@@ -22,7 +22,7 @@ import type {
 import type { ArtboardInspectTab } from '../components/CanvasRightDrawers.js';
 import type { PendingCommentPick } from '../components/CommentsPanel.js';
 import * as api from '../lib/api.js';
-import type { BoardMeta, CanvasSection, CanvasTextNote } from '../lib/board-meta.js';
+import type { BoardMeta, CanvasSection } from '../lib/board-meta.js';
 import type { RightDrawerKind } from '../lib/canvas-menus.js';
 import type { HistoryCommand } from '../lib/history.js';
 import type { ResolvedPinPosition } from '../lib/iframe-bridge.js';
@@ -47,7 +47,8 @@ export interface UseBoardWorkflowOptions {
   activePinCommentId: string | null;
   animateCameraTo: (target: CameraState, durationMs?: number) => void;
   loadVersions: (artboardId: string) => Promise<void>;
-  recordHistory: (cmd: HistoryCommand) => void;
+  recordHistory: (cmd: HistoryCommand) => number | undefined;
+  showToast?: (text: string, opts?: { actionLabel?: string; undoHistoryEntryId?: number }) => void;
   updateBoardMeta: (updater: (prev: BoardMeta) => BoardMeta) => void;
   setBoards: Dispatch<SetStateAction<Board[]>>;
   setComments: Dispatch<SetStateAction<Comment[]>>;
@@ -61,8 +62,6 @@ export interface UseBoardWorkflowOptions {
   setInspectTab: Dispatch<SetStateAction<ArtboardInspectTab>>;
   setRightDrawer: Dispatch<SetStateAction<RightDrawerKind>>;
   setEditingSectionId: Dispatch<SetStateAction<string | null>>;
-  setSelectedTextNoteId: Dispatch<SetStateAction<string | null>>;
-  setEditingTextNoteId: Dispatch<SetStateAction<string | null>>;
 }
 
 export function useBoardWorkflow({
@@ -85,6 +84,7 @@ export function useBoardWorkflow({
   animateCameraTo,
   loadVersions,
   recordHistory,
+  showToast,
   updateBoardMeta,
   setBoards,
   setComments,
@@ -98,8 +98,6 @@ export function useBoardWorkflow({
   setInspectTab,
   setRightDrawer,
   setEditingSectionId,
-  setSelectedTextNoteId,
-  setEditingTextNoteId,
 }: UseBoardWorkflowOptions) {
   const [dismissedOnboardingIds, setDismissedOnboardingIds] = useState<Record<string, boolean>>({});
   const [latchedWizardIds, setLatchedWizardIds] = useState<Record<string, boolean>>({});
@@ -395,97 +393,19 @@ export function useBoardWorkflow({
     (section: CanvasSection) => {
       const before = boardMetaRef.current.sections;
       const after = before.filter((s) => s.id !== section.id);
-      recordHistory({
+      const entryId = recordHistory({
         type: 'sections',
-        label: `Remove section "${section.title}"`,
+        label: `Ungroup "${section.title}"`,
         before,
         after,
       });
       updateBoardMeta((prev) => ({ ...prev, sections: after }));
-    },
-    [recordHistory, updateBoardMeta],
-  );
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: boardMetaRef is a stable React ref
-  const handleCommitTextNoteChange = useCallback(
-    (note: CanvasTextNote, nextText: string) => {
-      setEditingTextNoteId(null);
-      const trimmed = nextText.trim();
-      const prevNotes = boardMetaRef.current.textNotes;
-      if (!trimmed) {
-        const after = prevNotes.filter((n) => n.id !== note.id);
-        recordHistory({
-          type: 'text-notes',
-          label: 'Delete text note',
-          before: prevNotes,
-          after,
-        });
-        updateBoardMeta((prev) => ({ ...prev, textNotes: after }));
-        setSelectedTextNoteId(null);
-        return;
-      }
-      if (trimmed === note.text) {
-        return;
-      }
-      const after = prevNotes.map((n) => (n.id === note.id ? { ...n, text: nextText } : n));
-      recordHistory({
-        type: 'text-notes',
-        label: 'Edit text note',
-        before: prevNotes,
-        after,
+      showToast?.(`Ungrouped ${section.title}`, {
+        actionLabel: 'Undo',
+        undoHistoryEntryId: entryId,
       });
-      updateBoardMeta((prev) => ({ ...prev, textNotes: after }));
     },
-    [recordHistory, setEditingTextNoteId, setSelectedTextNoteId, updateBoardMeta],
-  );
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: boardMetaRef is a stable React ref
-  const handleChangeTextNoteFontSize = useCallback(
-    (note: CanvasTextNote, sz: CanvasTextNote['fontSize']) => {
-      const before = boardMetaRef.current.textNotes;
-      const after = before.map((n) => (n.id === note.id ? { ...n, fontSize: sz } : n));
-      recordHistory({
-        type: 'text-notes',
-        label: 'Resize text note',
-        before,
-        after,
-      });
-      updateBoardMeta((prev) => ({ ...prev, textNotes: after }));
-    },
-    [recordHistory, updateBoardMeta],
-  );
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: boardMetaRef is a stable React ref
-  const handleChangeTextNoteColor = useCallback(
-    (note: CanvasTextNote, col: string) => {
-      const before = boardMetaRef.current.textNotes;
-      const after = before.map((n) => (n.id === note.id ? { ...n, color: col } : n));
-      recordHistory({
-        type: 'text-notes',
-        label: 'Color text note',
-        before,
-        after,
-      });
-      updateBoardMeta((prev) => ({ ...prev, textNotes: after }));
-    },
-    [recordHistory, updateBoardMeta],
-  );
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: boardMetaRef is a stable React ref
-  const handleDeleteTextNote = useCallback(
-    (noteId: string) => {
-      const before = boardMetaRef.current.textNotes;
-      const after = before.filter((n) => n.id !== noteId);
-      recordHistory({
-        type: 'text-notes',
-        label: 'Delete text note',
-        before,
-        after,
-      });
-      updateBoardMeta((prev) => ({ ...prev, textNotes: after }));
-      setSelectedTextNoteId(null);
-    },
-    [recordHistory, setSelectedTextNoteId, updateBoardMeta],
+    [recordHistory, showToast, updateBoardMeta],
   );
 
   return {
@@ -509,9 +429,5 @@ export function useBoardWorkflow({
     handleSubmitInlineComment,
     handleCommitSectionEdit,
     handleDeleteSection,
-    handleCommitTextNoteChange,
-    handleChangeTextNoteFontSize,
-    handleChangeTextNoteColor,
-    handleDeleteTextNote,
   };
 }

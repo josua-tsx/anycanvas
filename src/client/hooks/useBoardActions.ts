@@ -5,6 +5,7 @@ import {
   type ArtboardAuditReport,
   AUTO_STAGGER_GAP_PX,
   type Board,
+  type BoardNote,
   type Comment,
   type Flow,
   VIEWPORT_WIDTHS,
@@ -53,6 +54,7 @@ export interface UseBoardActionsOptions {
   loadBoards: (selectBoardId?: string | null) => Promise<void>;
   loadArtboards: (boardId: string | null) => Promise<void>;
   loadFlows: (boardId: string | null) => Promise<void>;
+  loadNotes: (boardId: string | null) => Promise<void>;
   loadVersions: (artboardId: string) => Promise<void>;
   historyArtboardId: string | null;
   fitArtboards: (list: Artboard[], animate?: boolean) => void;
@@ -60,6 +62,7 @@ export interface UseBoardActionsOptions {
   setBoards: Dispatch<SetStateAction<Board[]>>;
   setArtboards: Dispatch<SetStateAction<Artboard[]>>;
   setFlows: Dispatch<SetStateAction<Flow[]>>;
+  setNotes: Dispatch<SetStateAction<BoardNote[]>>;
   setSelectedArtboardIds: Dispatch<SetStateAction<string[]>>;
   setSelectedTextNoteId: Dispatch<SetStateAction<string | null>>;
   setEditingTextNoteId: Dispatch<SetStateAction<string | null>>;
@@ -94,6 +97,7 @@ export function useBoardActions(options: UseBoardActionsOptions) {
     loadBoards,
     loadArtboards,
     loadFlows,
+    loadNotes,
     loadVersions,
     historyArtboardId,
     fitArtboards,
@@ -104,6 +108,7 @@ export function useBoardActions(options: UseBoardActionsOptions) {
     setSelectedArtboardIds,
     setSelectedTextNoteId,
     setEditingTextNoteId,
+    setNotes,
     setHistoryStack,
     setCopiedPrompt,
     setCompareIds,
@@ -464,7 +469,7 @@ export function useBoardActions(options: UseBoardActionsOptions) {
     [recordHistory, updateBoardMeta],
   );
 
-  const { performUndo, performRedo } = useArtboardHistory({
+  const { performUndo, performUndoIfTop, performRedo } = useArtboardHistory({
     activeBoardIdRef,
     artboardsRef,
     historyRef,
@@ -472,10 +477,12 @@ export function useBoardActions(options: UseBoardActionsOptions) {
     updateBoardMeta,
     loadArtboards,
     loadFlows,
+    loadNotes,
     showToast,
     setBoards,
     setArtboards,
     setFlows,
+    setNotes,
     setSelectedArtboardIds,
     setHistoryStack,
   });
@@ -624,21 +631,29 @@ export function useBoardActions(options: UseBoardActionsOptions) {
   const handleRenameArtboardTitle = useCallback(
     async (artboardId: string, newTitle: string) => {
       const existing = artboardsRef.current.find((a) => a.id === artboardId);
-      if (!existing || existing.title === newTitle) {
+      const trimmed = newTitle.trim();
+      if (!existing || !trimmed || existing.title === trimmed) {
         return;
       }
-      markLocalMutation(artboardId);
-      const updated = await api.updateArtboard(artboardId, { title: newTitle });
-      setArtboards((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
-      recordHistory({
-        type: 'rename',
-        label: `Rename "${existing.title}"`,
-        artboardId,
-        beforeTitle: existing.title,
-        afterTitle: newTitle,
-      });
+      try {
+        markLocalMutation(artboardId);
+        const updated = await api.updateArtboard(artboardId, { title: trimmed });
+        setArtboards((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+        recordHistory({
+          type: 'rename',
+          label: `Rename "${existing.title}"`,
+          artboardId,
+          beforeTitle: existing.title,
+          afterTitle: trimmed,
+        });
+      } catch (err) {
+        setArtboards((prev) =>
+          prev.map((a) => (a.id === artboardId ? { ...a, title: existing.title } : a)),
+        );
+        showToast(err instanceof Error ? err.message : 'Failed to rename screen');
+      }
     },
-    [markLocalMutation, recordHistory],
+    [markLocalMutation, recordHistory, showToast],
   );
 
   const handleCreateBoard = useCallback(
@@ -797,6 +812,7 @@ export function useBoardActions(options: UseBoardActionsOptions) {
     createScreenshotArtboard,
     addTextNoteAt,
     performUndo,
+    performUndoIfTop,
     performRedo,
     handleCopyBoardLink,
     handleCopyFeedbackPrompt,

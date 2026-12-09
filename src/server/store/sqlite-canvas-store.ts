@@ -11,6 +11,7 @@ import type { CanvasStore } from './canvas-store.js';
 import { createAssetsFlowsOps } from './sqlite-assets-flows.js';
 import { createBoardsArtboardsOps } from './sqlite-boards-artboards.js';
 import { createFeedbackOps } from './sqlite-feedback.js';
+import { createNotesOps } from './sqlite-notes.js';
 import { initializeSqliteSchema } from './sqlite-schema.js';
 import type { SqliteStoreContext } from './sqlite-store-context.js';
 
@@ -25,6 +26,7 @@ export class SqliteCanvasStore implements CanvasStore {
   private readonly boardsArtboards: ReturnType<typeof createBoardsArtboardsOps>;
   private readonly feedback: ReturnType<typeof createFeedbackOps>;
   private readonly assetsFlows: ReturnType<typeof createAssetsFlowsOps>;
+  private readonly notes: ReturnType<typeof createNotesOps>;
 
   listBoards: CanvasStore['listBoards'];
   getBoard: CanvasStore['getBoard'];
@@ -71,6 +73,12 @@ export class SqliteCanvasStore implements CanvasStore {
   updateFlow: CanvasStore['updateFlow'];
   deleteFlow: CanvasStore['deleteFlow'];
 
+  listBoardNotes: CanvasStore['listBoardNotes'];
+  getBoardNote: CanvasStore['getBoardNote'];
+  createBoardNote: CanvasStore['createBoardNote'];
+  updateBoardNote: CanvasStore['updateBoardNote'];
+  deleteBoardNote: CanvasStore['deleteBoardNote'];
+
   constructor(dbPath: string) {
     mkdirSync(dirname(dbPath), { recursive: true });
     this.db = new DatabaseSync(dbPath);
@@ -91,6 +99,7 @@ export class SqliteCanvasStore implements CanvasStore {
     this.boardsArtboards = createBoardsArtboardsOps(ctx);
     this.feedback = createFeedbackOps(ctx);
     this.assetsFlows = createAssetsFlowsOps(ctx);
+    this.notes = createNotesOps(ctx);
 
     this.listBoards = this.boardsArtboards.listBoards;
     this.getBoard = this.boardsArtboards.getBoard;
@@ -136,6 +145,12 @@ export class SqliteCanvasStore implements CanvasStore {
     this.createFlow = this.assetsFlows.createFlow;
     this.updateFlow = this.assetsFlows.updateFlow;
     this.deleteFlow = this.assetsFlows.deleteFlow;
+
+    this.listBoardNotes = this.notes.listBoardNotes;
+    this.getBoardNote = this.notes.getBoardNote;
+    this.createBoardNote = this.notes.createBoardNote;
+    this.updateBoardNote = this.notes.updateBoardNote;
+    this.deleteBoardNote = this.notes.deleteBoardNote;
   }
 
   private withTransaction<T>(fn: () => T): T {

@@ -218,10 +218,10 @@ describe('WebSocket live sync & port handling (FR-5, NFR-Perf-WS, NFR-Port)', ()
       );
       expect(
         activityMsgs.some(
-          (m) => m.activity.status === 'running' && m.activity.toolName === 'list_boards',
+          (m) => m.activity.status === 'creating' && m.activity.toolName === 'list_boards',
         ),
       ).toBe(true);
-      expect(activityMsgs.at(-1)?.activity.status).toBe('idle');
+      expect(activityMsgs.at(-1)?.activity.status).toBe('creating');
       expect(activityMsgs.at(-1)?.activity.activeCount).toBe(0);
     } finally {
       await client.close();

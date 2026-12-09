@@ -8,6 +8,7 @@ import type {
   BoardFont,
   BoardFontFormat,
   BoardFontStyle,
+  BoardNote,
   BoardReference,
   BoardReferenceKind,
   BoardReferenceRole,
@@ -20,6 +21,8 @@ import type {
   CommentTag,
   Flow,
   FlowTransition,
+  NoteColor,
+  NoteFontSize,
   TweakControl,
   ViewportPreset,
 } from '../../shared/types.js';
@@ -292,6 +295,38 @@ export function mapFlow(row: FlowRow): Flow {
   };
 }
 
+export interface BoardNoteRow {
+  id: string;
+  board_id: string;
+  title: string;
+  body: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  color: string;
+  font_size: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export function mapBoardNote(row: BoardNoteRow): BoardNote {
+  return {
+    id: row.id,
+    boardId: row.board_id,
+    title: row.title,
+    body: row.body,
+    x: row.x,
+    y: row.y,
+    width: row.width,
+    height: row.height,
+    color: row.color as NoteColor,
+    fontSize: row.font_size as NoteFontSize,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
 export function initializeSqliteSchema(db: DatabaseSyncType): void {
   db.exec(`
     PRAGMA busy_timeout = 5000;
@@ -408,10 +443,26 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
       updated_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS board_notes (
+      id TEXT PRIMARY KEY,
+      board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+      title TEXT NOT NULL DEFAULT '',
+      body TEXT NOT NULL DEFAULT '',
+      x REAL NOT NULL,
+      y REAL NOT NULL,
+      width REAL NOT NULL DEFAULT 320,
+      height REAL NOT NULL DEFAULT 210,
+      color TEXT NOT NULL DEFAULT 'paper',
+      font_size TEXT NOT NULL DEFAULT 'md',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
     CREATE INDEX IF NOT EXISTS idx_board_references_board ON board_references(board_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_board_fonts_board ON board_fonts(board_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_board_briefs_board_created ON board_briefs(board_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_flows_board ON flows(board_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_board_notes_board_id ON board_notes(board_id);
   `);
 
   const boardCols = db.prepare('PRAGMA table_info(boards)').all() as Array<{ name: string }>;

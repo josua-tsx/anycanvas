@@ -125,6 +125,15 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
           })
           .filter((entry) => entry.controls.length > 0);
 
+        const rawNotes = await store.listBoardNotes(board.id);
+        const notes = rawNotes.map((n) => ({
+          id: n.id,
+          title: n.title,
+          body: n.body,
+          color: n.color,
+          updatedAt: n.updatedAt,
+        }));
+
         return okResult({
           boardId: board.id,
           prototypeStartArtboardId: board.prototypeStartArtboardId,
@@ -132,6 +141,7 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
           artboardTweakStates,
           openComments,
           briefs,
+          notes,
           openAuditIssues,
           ...(wantFlows ? { flows } : {}),
         });

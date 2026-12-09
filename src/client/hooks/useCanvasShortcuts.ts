@@ -31,6 +31,9 @@ export interface UseCanvasShortcutsOptions {
   toolModeRef: MutableRefObject<ToolMode>;
   isModalOpen: boolean;
   workspaceMode?: 'design' | 'prototype';
+  hasActiveFloatingMenu?: () => boolean;
+  onCloseActiveFloatingMenu?: () => void;
+  onOpenCodeViewerModal?: () => void;
   hasActiveFlowDraft?: () => boolean;
   cancelFlowDraft?: () => void;
   animateCameraTo: (target: CameraState, durationMs?: number) => void;
@@ -67,6 +70,9 @@ export function useCanvasShortcuts(options: UseCanvasShortcutsOptions): void {
     toolModeRef,
     isModalOpen,
     workspaceMode = 'design',
+    hasActiveFloatingMenu,
+    onCloseActiveFloatingMenu,
+    onOpenCodeViewerModal,
     hasActiveFlowDraft,
     cancelFlowDraft,
     animateCameraTo,
@@ -223,6 +229,13 @@ export function useCanvasShortcuts(options: UseCanvasShortcutsOptions): void {
       }
 
       if (!e.altKey) {
+        if (e.shiftKey && e.key.toLowerCase() === 'c' && !e.metaKey && !e.ctrlKey) {
+          if (selectedArtboardIdsRef.current.length === 1) {
+            e.preventDefault();
+            onOpenCodeViewerModal?.();
+          }
+          return;
+        }
         if (e.key === '?' || (e.shiftKey && e.key === '/')) {
           e.preventDefault();
           setShowShortcutsModal((v) => !v);
@@ -250,6 +263,7 @@ export function useCanvasShortcuts(options: UseCanvasShortcutsOptions): void {
               setToolMode('comment');
               setInlineEditWarning(null);
               return;
+            case 'n':
             case 't':
               setToolMode('edit');
               setInlineEditWarning(null);
@@ -275,6 +289,11 @@ export function useCanvasShortcuts(options: UseCanvasShortcutsOptions): void {
           return;
         }
         if (e.key === 'Escape') {
+          if (hasActiveFloatingMenu?.()) {
+            e.preventDefault();
+            onCloseActiveFloatingMenu?.();
+            return;
+          }
           onClearContextMenuRef.current();
           setActivePinCommentId(null);
           setHighlightedCommentId(null);

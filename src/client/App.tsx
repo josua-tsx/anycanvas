@@ -7,28 +7,35 @@ import type {
   Board,
   BoardBrief,
   BoardFont,
+  BoardNote,
   BoardReference,
   Comment,
   Flow,
   PromotedSystemPreview,
 } from '../shared/types.js';
 import { ArtboardFrame } from './components/ArtboardFrame.js';
-import { CanvasDock } from './components/CanvasDock.js';
+import { BoardNotesLayer } from './components/BoardNotesLayer.js';
+import { CanvasAtmosphere } from './components/CanvasAtmosphere.js';
+import { type ActiveFloatingMenu, CanvasDock } from './components/CanvasDock.js';
 import { CanvasDragOverlays } from './components/CanvasDragOverlays.js';
 import { CanvasModals } from './components/CanvasModals.js';
 import { CanvasRightDrawers } from './components/CanvasRightDrawers.js';
 import { CanvasSectionsLayer } from './components/CanvasSectionsLayer.js';
-import { CanvasTextNotesLayer } from './components/CanvasTextNotesLayer.js';
+import { CanvasToast, type ToastState } from './components/CanvasToast.js';
 import { CanvasTopBar } from './components/CanvasTopBar.js';
 import { CanvasViewportOverlays } from './components/CanvasViewportOverlays.js';
+import { CodeViewerModal, type LiveCodeDraftSnapshot } from './components/CodeViewerModal.js';
 import type { CommandPaletteAction } from './components/CommandPalette.js';
 import type { PendingCommentPick } from './components/CommentsPanel.js';
 import type { ContextMenuEntry } from './components/ContextMenu.js';
+import { FirstVisitModeTip, type FirstVisitTipMode } from './components/FirstVisitModeTip.js';
 import { FlowArrowPopover } from './components/FlowArrowPopover.js';
 import { FlowArrowsLayer } from './components/FlowArrowsLayer.js';
 import { PrototypePlayer } from './components/PrototypePlayer.js';
+import { QuickTourModal } from './components/QuickTourModal.js';
 import { Sidebar } from './components/Sidebar.js';
 import { useBoardActions } from './hooks/useBoardActions.js';
+import { useBoardNotes } from './hooks/useBoardNotes.js';
 import { useBoardSync } from './hooks/useBoardSync.js';
 import { useBoardWorkflow } from './hooks/useBoardWorkflow.js';
 import { type CameraSafeInsets, clampZoom, useCamera } from './hooks/useCamera.js';
@@ -36,7 +43,6 @@ import {
   computeSelectionGroupBox,
   projectDisplayedArtboards,
   projectDisplayedSections,
-  projectDisplayedTextNotes,
   useCanvasDrag,
 } from './hooks/useCanvasDrag.js';
 import { useCanvasShortcuts } from './hooks/useCanvasShortcuts.js';
@@ -50,13 +56,22 @@ import { buildCommandPaletteActions } from './lib/canvas-menus.js';
 import { computeFlowArrowGeometry } from './lib/flow-geometry.js';
 import {
   type ArtboardSnapshot,
+  allocateHistoryEntryId,
   EMPTY_HISTORY,
   type HistoryCommand,
   type HistoryStack,
   pushHistory,
 } from './lib/history.js';
 import type { ResolvedPinPosition, ToolMode } from './lib/iframe-bridge.js';
-import { applyThemeToDocument, loadUiPrefs, saveUiPrefs, type UiPrefs } from './lib/ui-prefs.js';
+import { findSharedSectionForSelection } from './lib/section-geometry.js';
+import {
+  applyThemeToDocument,
+  loadUiPrefs,
+  resolveUiTheme,
+  saveUiPrefs,
+  type UiPrefs,
+  type UiThemePreference,
+} from './lib/ui-prefs.js';
 
 const VIRTUALIZATION_THRESHOLD = 12;
 const VIRTUALIZATION_OVERSCAN_PX = 200;
@@ -65,12 +80,15 @@ const EMPTY_PIN_POSITIONS: ResolvedPinPosition[] = [];
 const INITIAL_AGENT_ACTIVITY: AgentActivitySnapshot = {
   status: 'idle',
   activeCount: 0,
+  sessionCount: 0,
+  sessionStartedAt: null,
   agentName: null,
   toolName: null,
   boardId: null,
   artboardId: null,
   lastActiveAt: null,
   lastError: null,
+  recentEvents: [],
 };
 
 export function App() {
@@ -79,6 +97,7 @@ export function App() {
   const [artboards, setArtboards] = useState<Artboard[]>([]);
   const [comments, setComments] = useState<Comment[]>([]);
   const [flows, setFlows] = useState<Flow[]>([]);
+  const [notes, setNotes] = useState<BoardNote[]>([]);
   const [loadedBoardId, setLoadedBoardId] = useState<string | null>(null);
   const [briefs, setBriefs] = useState<BoardBrief[]>([]);
   const [agentActivity, setAgentActivity] = useState<AgentActivitySnapshot>(INITIAL_AGENT_ACTIVITY);
@@ -106,6 +125,7 @@ export function App() {
     applyCameraToDom,
     commitCamera,
     animateCameraTo,
+    focusWorldPoint,
     fitArtboards,
     applyZoomAtClientPoint,
     scheduleWheelFlush,
@@ -120,12 +140,27 @@ export function App() {
   const [activePinCommentId, setActivePinCommentId] = useState<string | null>(null);
   const [highlightedCommentId, setHighlightedCommentId] = useState<string | null>(null);
   const [inlineEditWarning, setInlineEditWarning] = useState<string | null>(null);
-  const [toastMessage, setToastMessage] = useState<{
-    text: string;
-    actionLabel?: string;
-    artboardId?: string;
-    artboard?: Artboard;
+  const [toastMessage, setToastMessage] = useState<(ToastState & { artboard?: Artboard }) | null>(
+    null,
+  );
+  const toastCounterRef = useRef(0);
+  const [activeFloatingMenu, setActiveFloatingMenu] = useState<ActiveFloatingMenu>('none');
+  const activeFloatingMenuRef = useRef<ActiveFloatingMenu>(activeFloatingMenu);
+  activeFloatingMenuRef.current = activeFloatingMenu;
+  const [rightDrawerWidth, setRightDrawerWidth] = useState(0);
+  const rightDrawerWrapperRef = useRef<HTMLDivElement | null>(null);
+  const [renamingTarget, setRenamingTarget] = useState<{
+    artboardId: string;
+    surface: 'sidebar' | 'canvas';
   } | null>(null);
+  const [codeModalArtboardId, setCodeModalArtboardId] = useState<string | null>(null);
+  const [liveCodeDraft, setLiveCodeDraft] = useState<LiveCodeDraftSnapshot | null>(null);
+  const uploadImageInputRef = useRef<HTMLInputElement | null>(null);
+  const [osPrefersDark, setOsPrefersDark] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-color-scheme: dark)').matches
+      : true,
+  );
   const [mcpHighlightedArtboardId, setMcpHighlightedArtboardId] = useState<string | null>(null);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
 
@@ -138,11 +173,13 @@ export function App() {
 
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [selectedArtboardIds, setSelectedArtboardIds] = useState<string[]>([]);
+  const [selectedSectionId, setSelectedSectionId] = useState<string | null>(null);
   const [singleViewArtboardId, setSingleViewArtboardId] = useState<string | null>(null);
   const [isSpacePressed, setIsSpacePressed] = useState(false);
   const [showCompareModal, setShowCompareModal] = useState(false);
   const [showCommandPalette, setShowCommandPalette] = useState(false);
   const [showShortcutsModal, setShowShortcutsModal] = useState(false);
+  const [showQuickTour, setShowQuickTour] = useState(() => !uiPrefs.hasSeenQuickTour);
   const [runtimeErrors, setRuntimeErrors] = useState<Record<string, string>>({});
   const [boardReferences, setBoardReferences] = useState<BoardReference[]>([]);
   const [boardFonts, setBoardFonts] = useState<BoardFont[]>([]);
@@ -159,8 +196,6 @@ export function App() {
   });
   const [editingSectionId, setEditingSectionId] = useState<string | null>(null);
   const [sectionDraftTitle, setSectionDraftTitle] = useState('');
-  const [selectedTextNoteId, setSelectedTextNoteId] = useState<string | null>(null);
-  const [editingTextNoteId, setEditingTextNoteId] = useState<string | null>(null);
   const [historyStack, setHistoryStack] = useState<HistoryStack>(EMPTY_HISTORY);
   const [clipboardSnapshots, setClipboardSnapshots] = useState<ArtboardSnapshot[]>([]);
 
@@ -238,12 +273,27 @@ export function App() {
   playingAnimationIdsRef.current = playingAnimationIds;
 
   useEffect(() => {
-    applyThemeToDocument(uiPrefs.theme);
-    saveUiPrefs(uiPrefs);
-  }, [uiPrefs]);
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return;
+    }
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = (e: MediaQueryListEvent) => setOsPrefersDark(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
 
-  const toggleTheme = useCallback(() => {
-    setUiPrefs((prev) => ({ ...prev, theme: prev.theme === 'dark' ? 'light' : 'dark' }));
+  const resolvedTheme = useMemo(
+    () => resolveUiTheme(uiPrefs.theme, osPrefersDark),
+    [uiPrefs.theme, osPrefersDark],
+  );
+
+  useEffect(() => {
+    applyThemeToDocument(resolvedTheme);
+    saveUiPrefs(uiPrefs);
+  }, [uiPrefs, resolvedTheme]);
+
+  const setThemePreference = useCallback((theme: UiThemePreference) => {
+    setUiPrefs((prev) => ({ ...prev, theme }));
   }, []);
 
   const toggleSidebar = useCallback(() => {
@@ -273,22 +323,30 @@ export function App() {
         actionLabel?: string;
         artboardId?: string;
         artboard?: Artboard;
+        undoHistoryEntryId?: number;
         durationMs?: number;
       },
     ) => {
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
       }
+      toastCounterRef.current += 1;
+      const id = toastCounterRef.current;
+      const durationMs = opts?.durationMs ?? 4500;
       setToastMessage({
+        id,
         text,
-        actionLabel: opts?.actionLabel,
+        durationMs,
+        actionLabel:
+          opts?.actionLabel ?? (opts?.undoHistoryEntryId !== undefined ? 'Undo' : undefined),
         artboardId: opts?.artboardId,
         artboard: opts?.artboard,
+        undoHistoryEntryId: opts?.undoHistoryEntryId,
       });
       toastTimerRef.current = window.setTimeout(() => {
         setToastMessage(null);
         toastTimerRef.current = null;
-      }, opts?.durationMs ?? 4500);
+      }, durationMs);
     },
     [],
   );
@@ -316,8 +374,11 @@ export function App() {
     });
   }, []);
 
-  const recordHistory = useCallback((cmd: HistoryCommand) => {
-    setHistoryStack((prev) => pushHistory(prev, cmd));
+  const recordHistory = useCallback((cmd: HistoryCommand): number => {
+    const entryId = typeof cmd.entryId === 'number' ? cmd.entryId : allocateHistoryEntryId();
+    const tagged = { ...cmd, entryId };
+    setHistoryStack((prev) => pushHistory(prev, tagged));
+    return entryId;
   }, []);
 
   const cancelDragRef = useRef<() => void>(() => {});
@@ -333,6 +394,7 @@ export function App() {
     resetFlowUiState,
     handleTogglePrototypeStart,
     handleFlowTriggerPicked,
+    handleFlowScreenPicked,
     handleFlowHeaderClick,
     handleFlowPortPointerDown,
     handleFlowTargetPick,
@@ -356,65 +418,101 @@ export function App() {
     showToast,
   });
 
-  const { loadBoards, loadArtboards, loadFlows, loadComments, loadVersions } = useBoardSync({
+  const {
+    selectedNoteId,
+    setSelectedNoteId,
+    editingNoteId,
+    setEditingNoteId,
+    resizingNoteId,
+    createNoteAt,
+    commitNotePatch,
+    duplicateNote,
+    deleteNote,
+    startMoveNote,
+    startResizeNote,
+  } = useBoardNotes({
     activeBoardId,
-    artboards,
-    activeBoardIdRef,
-    artboardsRef,
-    historyArtboardIdRef,
-    recentLocalMutationRef,
-    pendingLocalCreateCountRef,
-    canvasViewportRef,
-    viewportSizeRef,
-    autoFittedBoardsRef,
-    fitArtboards,
-    markLocalMutation,
+    loadedBoardId,
+    notes,
+    setNotes,
+    boardMeta,
+    updateBoardMeta,
+    recordHistory,
     showToast,
-    setBoards,
-    setActiveBoardId,
-    setArtboards,
-    setComments,
-    setFlows,
-    setLoadedBoardId,
-    setBriefs,
-    setAgentActivity,
-    setBoardReferences,
-    setBoardFonts,
-    setHistoryLoading,
-    setHistoryVersions,
-    setHistoryArtboardId,
-    setRightDrawer: guardedSetRightDrawer,
-    setCompareIds,
-    setSelectedArtboardIds,
-    setSingleViewArtboardId,
-    setTweakArtboardId: guardedSetTweakArtboardId,
-    setRuntimeErrors,
-    setMcpHighlightedArtboardId,
-    onBoardChanged: (boardId) => {
-      setBoardMeta(
-        boardId ? loadBoardMeta(boardId) : { lockedIds: [], sections: [], textNotes: [] },
-      );
-      setHistoryArtboardId(null);
-      resetInspectDrawerOnBoardChange();
-      setPendingCommentPick(null);
-      setActivePinCommentId(null);
-      setHighlightedCommentId(null);
-      setPinPositionsByArtboard({});
-      setSelectedTextNoteId(null);
-      setEditingTextNoteId(null);
-      setPlayingAnimationIds([]);
-      setInlineEditWarning(null);
-      setShowCompareModal(false);
-      setCompareIds([]);
-      setSelectedArtboardIds([]);
-      setSingleViewArtboardId(null);
-      setHistoryStack(EMPTY_HISTORY);
-      cancelDragRef.current();
-      setContextMenu(null);
-      setRuntimeErrors({});
-      resetFlowUiState();
-    },
+    zoomRef,
   });
+
+  const addTextNoteAt = useCallback(
+    (worldX: number, worldY: number) => {
+      void createNoteAt(worldX, worldY);
+    },
+    [createNoteAt],
+  );
+
+  const setSelectedTextNoteId = setSelectedNoteId;
+  const setEditingTextNoteId = setEditingNoteId;
+
+  const { loadBoards, loadArtboards, loadFlows, loadNotes, loadComments, loadVersions } =
+    useBoardSync({
+      activeBoardId,
+      artboards,
+      activeBoardIdRef,
+      artboardsRef,
+      historyArtboardIdRef,
+      recentLocalMutationRef,
+      pendingLocalCreateCountRef,
+      canvasViewportRef,
+      viewportSizeRef,
+      autoFittedBoardsRef,
+      fitArtboards,
+      markLocalMutation,
+      showToast,
+      setBoards,
+      setActiveBoardId,
+      setArtboards,
+      setComments,
+      setFlows,
+      setNotes,
+      setLoadedBoardId,
+      setBriefs,
+      setAgentActivity,
+      setBoardReferences,
+      setBoardFonts,
+      setHistoryLoading,
+      setHistoryVersions,
+      setHistoryArtboardId,
+      setRightDrawer: guardedSetRightDrawer,
+      setCompareIds,
+      setSelectedArtboardIds,
+      setSingleViewArtboardId,
+      setTweakArtboardId: guardedSetTweakArtboardId,
+      setRuntimeErrors,
+      setMcpHighlightedArtboardId,
+      onBoardChanged: (boardId) => {
+        setBoardMeta(
+          boardId ? loadBoardMeta(boardId) : { lockedIds: [], sections: [], textNotes: [] },
+        );
+        setHistoryArtboardId(null);
+        resetInspectDrawerOnBoardChange();
+        setPendingCommentPick(null);
+        setActivePinCommentId(null);
+        setHighlightedCommentId(null);
+        setPinPositionsByArtboard({});
+        setSelectedTextNoteId(null);
+        setEditingTextNoteId(null);
+        setPlayingAnimationIds([]);
+        setInlineEditWarning(null);
+        setShowCompareModal(false);
+        setCompareIds([]);
+        setSelectedArtboardIds([]);
+        setSingleViewArtboardId(null);
+        setHistoryStack(EMPTY_HISTORY);
+        cancelDragRef.current();
+        setContextMenu(null);
+        setRuntimeErrors({});
+        resetFlowUiState();
+      },
+    });
 
   const { isArtboardAnimating, registerIframe } = useIframeBridge({
     iframeRefs,
@@ -446,9 +544,15 @@ export function App() {
     setArtboards,
     setPinPositionsByArtboard,
     onFlowTriggerPicked: (pick) => void handleFlowTriggerPicked(pick),
+    onFlowScreenPicked: handleFlowScreenPicked,
     onFlowNonInteractiveClick: handleFlowNonInteractiveClick,
     onFlowEscape: handleFlowEscape,
     onFlowSelectorStatus: handleFlowSelectorStatus,
+    onCommentPickFocus: (_art, worldX, worldY) => focusWorldPoint(worldX, worldY, 1.0),
+    onCommentEscape: () => {
+      cancelCameraAnimationRef.current?.();
+      setPendingCommentPick(null);
+    },
   });
 
   // Measure canvas container for off-screen virtualization (NFR-Perf-Virt).
@@ -478,8 +582,8 @@ export function App() {
     requestDeleteArtboards,
     createPresetArtboard,
     createScreenshotArtboard,
-    addTextNoteAt,
     performUndo,
+    performUndoIfTop,
     performRedo,
     handleCopyBoardLink,
     handleCopyFeedbackPrompt,
@@ -511,6 +615,7 @@ export function App() {
     loadBoards,
     loadArtboards,
     loadFlows,
+    loadNotes,
     loadVersions,
     historyArtboardId,
     fitArtboards,
@@ -518,6 +623,7 @@ export function App() {
     setBoards,
     setArtboards,
     setFlows,
+    setNotes,
     setSelectedArtboardIds,
     setSelectedTextNoteId,
     setEditingTextNoteId,
@@ -561,12 +667,21 @@ export function App() {
     isModalOpen: Boolean(
       showCommandPalette ||
         showShortcutsModal ||
+        showQuickTour ||
         confirmDelete ||
         showCompareModal ||
         singleViewArtboardId ||
-        decidedPromotePreview,
+        decidedPromotePreview ||
+        codeModalArtboardId,
     ),
     workspaceMode,
+    hasActiveFloatingMenu: () => activeFloatingMenuRef.current !== 'none',
+    onCloseActiveFloatingMenu: () => setActiveFloatingMenu('none'),
+    onOpenCodeViewerModal: () => {
+      if (selectedArtboardIdsRef.current.length === 1) {
+        setCodeModalArtboardId(selectedArtboardIdsRef.current[0]!);
+      }
+    },
     hasActiveFlowDraft: () => flowWiringStateRef.current.kind !== 'idle',
     cancelFlowDraft: handleFlowEscape,
     animateCameraTo,
@@ -588,6 +703,8 @@ export function App() {
     setToolMode,
     setInlineEditWarning,
     onClearContextMenu: () => {
+      cancelCameraAnimationRef.current?.();
+      setPendingCommentPick(null);
       setContextMenu(null);
       setSelectedFlowId(null);
     },
@@ -600,11 +717,11 @@ export function App() {
     dragState,
     snapGuides,
     cancelDrag,
-    beginDrag,
     handleCanvasPointerDown,
     handleStartArtboardDrag,
     handleStartResize,
     handleStartSectionDrag,
+    handleStartSectionResize,
   } = useCanvasDrag({
     cameraRef,
     zoomRef,
@@ -632,6 +749,7 @@ export function App() {
       setContextMenu(null);
       setActivePinCommentId(null);
       setSelectedFlowId(null);
+      setSelectedSectionId(null);
       if (flowWiringStateRef.current.kind !== 'idle') {
         setFlowWiringState({ kind: 'idle' });
       }
@@ -683,10 +801,6 @@ export function App() {
     () => projectDisplayedSections(boardMeta.sections, dragState),
     [boardMeta.sections, dragState],
   );
-  const displayedTextNotes = useMemo(
-    () => projectDisplayedTextNotes(boardMeta.textNotes, dragState),
-    [boardMeta.textNotes, dragState],
-  );
   const selectedDisplayedArtboards = useMemo(
     () => displayedArtboards.filter((a) => selectedArtboardIds.includes(a.id)),
     [displayedArtboards, selectedArtboardIds],
@@ -735,10 +849,6 @@ export function App() {
     handleSubmitInlineComment,
     handleCommitSectionEdit,
     handleDeleteSection,
-    handleCommitTextNoteChange,
-    handleChangeTextNoteFontSize,
-    handleChangeTextNoteColor,
-    handleDeleteTextNote,
   } = useBoardWorkflow({
     activeBoard,
     activeBoardIdRef,
@@ -759,6 +869,7 @@ export function App() {
     animateCameraTo,
     loadVersions,
     recordHistory,
+    showToast,
     updateBoardMeta,
     setBoards,
     setComments,
@@ -772,8 +883,6 @@ export function App() {
     setInspectTab: guardedSetInspectTab,
     setRightDrawer: guardedSetRightDrawer,
     setEditingSectionId,
-    setSelectedTextNoteId,
-    setEditingTextNoteId,
   });
 
   const handleOpenSingleView = useCallback((target: Artboard) => {
@@ -866,22 +975,62 @@ export function App() {
     };
   }, [selectedFlow, displayedArtboards, camera, canvasViewportRef]);
 
+  useEffect(() => {
+    if (workspaceMode !== 'design' || rightDrawer === null) {
+      setRightDrawerWidth(0);
+      return;
+    }
+    const el = rightDrawerWrapperRef.current;
+    if (!el) {
+      return;
+    }
+    const updateWidth = () => {
+      setRightDrawerWidth(Math.round(el.getBoundingClientRect().width));
+    };
+    updateWidth();
+    if (typeof ResizeObserver === 'undefined') {
+      return;
+    }
+    const observer = new ResizeObserver(updateWidth);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [rightDrawer, workspaceMode]);
+
   const vendorBaseUrl = window.location.origin;
-  const dockShifted = rightDrawer !== null;
   safeInsetsRef.current = {
-    left: uiPrefs.sidebarCollapsed ? 48 : 264,
+    left: uiPrefs.sidebarCollapsed ? 48 : 272,
     top: 68,
-    right: rightDrawer !== null ? 344 : 48,
+    right: rightDrawer !== null ? Math.max(320, rightDrawerWidth + 24) : 48,
     bottom: 92,
   };
   const liveCam = cameraRef.current;
   const invZoom = 1 / Math.max(liveCam.zoom, 0.1);
+  const sidebarOffset = uiPrefs.sidebarCollapsed ? 12 : 272;
+  const effectiveDrawerWidth = workspaceMode === 'design' ? rightDrawerWidth : 0;
+  const toastCenterX =
+    workspaceMode === 'prototype'
+      ? viewportSize.width / 2
+      : sidebarOffset +
+        Math.max(240, viewportSize.width - sidebarOffset - effectiveDrawerWidth) / 2;
 
   return (
     <div
       className="h-screen w-screen overflow-hidden relative"
       style={{ background: 'var(--oc-bg)', color: 'var(--oc-text)' }}
     >
+      <input
+        ref={uploadImageInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (file) {
+            void createScreenshotArtboard(file);
+          }
+        }}
+      />
       {/* Full-bleed infinite canvas viewport */}
       <main
         ref={canvasViewportRef}
@@ -923,6 +1072,9 @@ export function App() {
                 : ''
         }`}
       >
+        {/* First-v4 Canvas Atmosphere (sky whisper, 2-cloud sculpted cumulus, dot grid) */}
+        <CanvasAtmosphere rightOffset={effectiveDrawerWidth} />
+
         {!activeBoard ? (
           <div
             className="h-full w-full flex items-center justify-center text-sm"
@@ -945,11 +1097,18 @@ export function App() {
           >
             <CanvasSectionsLayer
               sections={displayedSections}
+              artboards={displayedArtboards}
+              selectedSectionId={selectedSectionId}
               zoom={liveCam.zoom}
               invZoom={invZoom}
               editingSectionId={editingSectionId}
               sectionDraftTitle={sectionDraftTitle}
+              onSelectSection={(sectionId) => {
+                setSelectedSectionId(sectionId);
+                setSelectedArtboardIds([]);
+              }}
               onStartDrag={handleStartSectionDrag}
+              onStartResize={handleStartSectionResize}
               onBeginEdit={(section) => {
                 setSectionDraftTitle(section.title);
                 setEditingSectionId(section.id);
@@ -993,7 +1152,16 @@ export function App() {
                   isSelectedForCompare={compareIds.includes(artboard.id)}
                   isMcpHighlighted={mcpHighlightedArtboardId === artboard.id}
                   isAgentWorking={
-                    agentActivity.status === 'running' && agentActivity.artboardId === artboard.id
+                    agentActivity.status === 'creating' && agentActivity.artboardId === artboard.id
+                  }
+                  forceEditingTitle={
+                    renamingTarget?.surface === 'canvas' &&
+                    renamingTarget.artboardId === artboard.id
+                  }
+                  onEndRenameTitle={() =>
+                    setRenamingTarget((prev) =>
+                      prev?.surface === 'canvas' && prev.artboardId === artboard.id ? null : prev,
+                    )
                   }
                   openComments={openCommentsByArtboard[artboard.id] ?? EMPTY_COMMENTS}
                   pinPositions={pinPositionsByArtboard[artboard.id] ?? EMPTY_PIN_POSITIONS}
@@ -1019,42 +1187,35 @@ export function App() {
               );
             })}
 
-            <CanvasTextNotesLayer
-              notes={displayedTextNotes}
-              invZoom={invZoom}
-              selectedTextNoteId={selectedTextNoteId}
-              editingTextNoteId={editingTextNoteId}
-              onPointerDownNote={(note, e) => {
-                e.stopPropagation();
+            <BoardNotesLayer
+              notes={notes}
+              selectedNoteId={selectedNoteId}
+              editingNoteId={editingNoteId}
+              resizingNoteId={resizingNoteId}
+              onSelectNote={(noteId) => {
                 setSelectedArtboardIds([]);
-                setSelectedTextNoteId(note.id);
-                if (editingTextNoteId === note.id || e.button !== 0) {
-                  return;
-                }
-                beginDrag(
-                  {
-                    type: 'drag-text-note',
-                    noteId: note.id,
-                    startClientX: e.clientX,
-                    startClientY: e.clientY,
-                    origX: note.x,
-                    origY: note.y,
-                    dx: 0,
-                    dy: 0,
-                  },
-                  e.currentTarget,
-                  e.pointerId,
-                );
+                setSelectedNoteId(noteId);
+                setSelectedTextNoteId(noteId);
               }}
-              onBeginEditNote={(noteId) => {
+              onStartEditNote={(noteId) => {
+                setSelectedArtboardIds([]);
+                setSelectedNoteId(noteId);
+                setEditingNoteId(noteId);
                 setSelectedTextNoteId(noteId);
                 setEditingTextNoteId(noteId);
               }}
-              onCancelEditNote={() => setEditingTextNoteId(null)}
-              onCommitTextChange={handleCommitTextNoteChange}
-              onChangeFontSize={handleChangeTextNoteFontSize}
-              onChangeColor={handleChangeTextNoteColor}
-              onDeleteNote={handleDeleteTextNote}
+              onStopEditNote={() => {
+                setEditingNoteId(null);
+                setEditingTextNoteId(null);
+              }}
+              onCommitPatch={commitNotePatch}
+              onDuplicateNote={duplicateNote}
+              onDeleteNote={deleteNote}
+              onStartMoveNote={(note, e) => {
+                setSelectedArtboardIds([]);
+                startMoveNote(note, e);
+              }}
+              onStartResizeNote={startResizeNote}
             />
 
             <CanvasDragOverlays
@@ -1159,6 +1320,14 @@ export function App() {
       {workspaceMode === 'design' && (
         <CanvasViewportOverlays
           activeBoard={activeBoard}
+          resolvedTheme={resolvedTheme}
+          toolMode={toolMode}
+          suppressFlowHint={
+            workspaceMode === 'design' &&
+            !showQuickTour &&
+            !uiPrefs.dismissedModeTips.includes('flow')
+          }
+          hintCenterX={toastCenterX}
           rightDrawer={rightDrawer}
           inlineEditWarning={inlineEditWarning}
           selectionActionScreenPos={selectionActionScreenPos}
@@ -1167,6 +1336,10 @@ export function App() {
           activePinPopoverData={activePinPopoverData}
           pendingPinPopoverData={pendingPinPopoverData}
           showWizard={showWizard}
+          moreMenuOpen={activeFloatingMenu === 'screen-actions'}
+          onSetMoreMenuOpen={(open) => setActiveFloatingMenu(open ? 'screen-actions' : 'none')}
+          onRenameArtboard={(art) => setRenamingTarget({ artboardId: art.id, surface: 'canvas' })}
+          onViewCode={(art) => setCodeModalArtboardId(art.id)}
           onDismissInlineEditWarning={() => setInlineEditWarning(null)}
           onInspectArtboard={(target) => handleInspectArtboard(target, 'tweaks')}
           onOpenSingleView={setSingleViewArtboardId}
@@ -1182,6 +1355,12 @@ export function App() {
           }}
           onTidyRow={(items) => void handleTidyRow(items)}
           onGroupSection={handleGroupIntoSection}
+          sharedSection={findSharedSectionForSelection(
+            selectedArtboardIds,
+            artboards,
+            boardMeta.sections,
+          )}
+          onUngroupSection={handleDeleteSection}
           onRequestDelete={requestDeleteArtboards}
           onSetComments={setComments}
           onSubmitInlineComment={handleSubmitInlineComment}
@@ -1199,21 +1378,32 @@ export function App() {
         />
       )}
 
-      {workspaceMode === 'design' && activeBoard && (
+      {workspaceMode === 'design' && (
         <CanvasDock
-          dockShifted={dockShifted}
+          hasActiveBoard={Boolean(activeBoard)}
+          sidebarCollapsed={uiPrefs.sidebarCollapsed}
+          rightDrawerWidth={rightDrawerWidth}
+          viewportWidth={viewportSize.width}
           toolMode={toolMode}
           artboardCount={artboards.length}
+          canUndo={historyStack.past.length > 0}
+          canRedo={historyStack.future.length > 0}
+          themePref={uiPrefs.theme}
           globalPlayAnimations={globalPlayAnimations}
           showFlowArrows={uiPrefs.showFlowArrows}
+          activeFloatingMenu={activeFloatingMenu}
           zoomPercentRef={zoomPercentRef}
           zoomPercent={Math.round(liveCam.zoom * 100)}
+          onSetActiveFloatingMenu={setActiveFloatingMenu}
           onSelectToolMode={(mode) => {
             setToolMode(mode);
             setInlineEditWarning(null);
+            setActiveFloatingMenu('none');
           }}
-          onToggleGlobalAnimations={() => setGlobalPlayAnimations((v) => !v)}
-          onToggleFlowArrows={toggleFlowArrows}
+          onCreatePresetArtboard={(preset) => void createPresetArtboard(preset)}
+          onTriggerUploadImage={() => uploadImageInputRef.current?.click()}
+          onUndo={() => void performUndo()}
+          onRedo={() => void performRedo()}
           onZoomOut={() =>
             commitCamera({
               ...cameraRef.current,
@@ -1234,6 +1424,14 @@ export function App() {
               zoom: 1,
             })
           }
+          onSelectTheme={setThemePreference}
+          onOpenShortcuts={() => setShowShortcutsModal(true)}
+          onOpenQuickTour={() => {
+            setUiPrefs((prev) => ({ ...prev, dismissedModeTips: [] }));
+            setShowQuickTour(true);
+          }}
+          onToggleGlobalAnimations={() => setGlobalPlayAnimations((v) => !v)}
+          onToggleFlowArrows={toggleFlowArrows}
         />
       )}
 
@@ -1241,29 +1439,18 @@ export function App() {
         boards={boards}
         activeBoard={activeBoard}
         artboardCount={artboards.length}
-        theme={uiPrefs.theme}
         sidebarCollapsed={
           workspaceMode === 'prototype' ? !uiPrefs.prototypeSidebarOpen : uiPrefs.sidebarCollapsed
         }
-        canUndo={historyStack.past.length > 0}
-        canRedo={historyStack.future.length > 0}
-        rightDrawer={rightDrawer}
+        rightDrawerWidth={rightDrawerWidth}
         workspaceMode={workspaceMode}
         copiedPrompt={copiedPrompt}
-        agentActivity={agentActivity}
         onToggleSidebar={workspaceMode === 'prototype' ? togglePrototypeSidebar : toggleSidebar}
-        onToggleTheme={toggleTheme}
         onChangeWorkspaceMode={handleChangeWorkspaceMode}
         onSelectBoard={guardedSelectBoard}
         onCreateBoard={handleCreateBoard}
         onRenameBoard={handleRenameBoard}
         onDeleteBoard={handleRequestDeleteBoard}
-        onUndo={() => void performUndo()}
-        onRedo={() => void performRedo()}
-        onOpenCommandPalette={() => setShowCommandPalette(true)}
-        onToggleConnectAgent={() =>
-          guardedSetRightDrawer((curr) => (curr === 'connect-agent' ? null : 'connect-agent'))
-        }
         onCopyFeedbackPrompt={() => void handleCopyFeedbackPrompt()}
         onExportHandoffZip={() => {
           if (!activeBoard) {
@@ -1280,9 +1467,13 @@ export function App() {
       {workspaceMode === 'design' && (
         <Sidebar
           collapsed={uiPrefs.sidebarCollapsed}
+          resolvedTheme={resolvedTheme}
+          boards={boards}
           activeBoard={activeBoard}
           artboards={artboards}
           sections={boardMeta.sections}
+          notes={notes}
+          selectedNoteId={selectedNoteId}
           selectedArtboardIds={selectedArtboardIds}
           lockedIds={boardMeta.lockedIds}
           openCommentCount={openCommentCount}
@@ -1291,24 +1482,49 @@ export function App() {
           flowCount={flows.length}
           rightDrawer={rightDrawer}
           agentActivity={agentActivity}
+          renamingArtboardId={
+            renamingTarget?.surface === 'sidebar' ? renamingTarget.artboardId : null
+          }
+          onStartRenameArtboard={(artboardId) =>
+            setRenamingTarget({ artboardId, surface: 'sidebar' })
+          }
+          onCancelRenameArtboard={() => setRenamingTarget(null)}
+          onCommitRenameArtboard={async (artboardId, newTitle) => {
+            setRenamingTarget(null);
+            await handleRenameArtboardTitle(artboardId, newTitle);
+          }}
+          onToggleSidebar={toggleSidebar}
+          onSelectBoard={guardedSelectBoard}
+          onCreateBoard={handleCreateBoard}
+          onRenameBoard={handleRenameBoard}
+          onDeleteBoard={handleRequestDeleteBoard}
           onFocusArtboard={(art) => {
             setSelectedArtboardIds([art.id]);
             fitArtboards([art], true);
           }}
-          onCreatePresetArtboard={(preset) => void createPresetArtboard(preset)}
+          onFocusNote={(note) => {
+            setSelectedArtboardIds([]);
+            setSelectedNoteId(note.id);
+            void focusWorldPoint(note.x + note.width / 2, note.y + note.height / 2, 1.0);
+          }}
           onToggleRightDrawer={(kind) => {
             guardedSetRightDrawer((curr) => (curr === kind ? null : kind));
             if (kind === 'design-system') {
               setDesignSystemTab('sources');
             }
           }}
+          onOpenCommandPalette={() => setShowCommandPalette(true)}
+          onToggleConnectAgent={() =>
+            guardedSetRightDrawer((curr) => (curr === 'connect-agent' ? null : 'connect-agent'))
+          }
           onDeleteSection={handleDeleteSection}
         />
       )}
 
       {workspaceMode === 'design' && rightDrawer !== null && (
         <div
-          className="absolute top-11 bottom-0 right-0 z-20 flex pointer-events-auto"
+          ref={rightDrawerWrapperRef}
+          className="absolute top-0 bottom-0 right-0 z-20 flex pointer-events-auto"
           style={{
             background: 'var(--oc-bg)',
             borderLeft: '1px solid var(--oc-border)',
@@ -1320,6 +1536,7 @@ export function App() {
             inspectTab={inspectTab}
             onChangeInspectTab={guardedSetInspectTab}
             activeBoard={activeBoard}
+            agentActivity={agentActivity}
             artboards={artboards}
             selectedArtboardIds={selectedArtboardIds}
             artboardsRef={artboardsRef}
@@ -1347,6 +1564,8 @@ export function App() {
             onPreviewTweaks={handlePreviewTweaks}
             codeDiscardNonce={codeDiscardNonce}
             onCodeDirtyChange={setCodeDirty}
+            onCodeDraftSnapshotChange={setLiveCodeDraft}
+            onOpenCodeViewerModal={(artboardId) => setCodeModalArtboardId(artboardId)}
             onPreviewHtmlChange={handlePreviewHtmlChange}
             onRevertVersion={handleRevertVersion}
             onSelectComment={navigateToComment}
@@ -1398,17 +1617,52 @@ export function App() {
           boardFonts={boardFonts}
           vendorBaseUrl={vendorBaseUrl}
           sidebarOpen={uiPrefs.prototypeSidebarOpen}
+          onToggleSidebar={togglePrototypeSidebar}
           onTogglePrototypeStart={(artId, nextStart) =>
             void handleTogglePrototypeStart(artId, nextStart)
           }
-          onWireFlows={() => {
+          onWireFlows={(artId) => {
             setWorkspaceMode('design');
             setToolMode('flow');
+            setSelectedArtboardIds([artId]);
             setUiPrefs((prev) => (prev.showFlowArrows ? prev : { ...prev, showFlowArrows: true }));
+            const target = artboards.find((a) => a.id === artId);
+            if (target) {
+              void focusWorldPoint(target.x + target.width / 2, target.y + target.height / 2, 1.0, {
+                forcePan: true,
+              });
+            }
           }}
           onExit={() => setWorkspaceMode('design')}
         />
       )}
+
+      {workspaceMode === 'design' &&
+        !showQuickTour &&
+        (toolMode === 'flow' || toolMode === 'comment' || toolMode === 'edit') &&
+        !uiPrefs.dismissedModeTips.includes(toolMode) && (
+          <FirstVisitModeTip
+            mode={toolMode as FirstVisitTipMode}
+            centerX={toastCenterX}
+            onDismiss={() =>
+              setUiPrefs((prev) =>
+                prev.dismissedModeTips.includes(toolMode)
+                  ? prev
+                  : { ...prev, dismissedModeTips: [...prev.dismissedModeTips, toolMode] },
+              )
+            }
+          />
+        )}
+
+      <QuickTourModal
+        open={showQuickTour}
+        onClose={() => {
+          setShowQuickTour(false);
+          setUiPrefs((prev) =>
+            prev.hasSeenQuickTour ? prev : { ...prev, hasSeenQuickTour: true },
+          );
+        }}
+      />
 
       <CanvasModals
         activeBoard={activeBoard}
@@ -1469,37 +1723,44 @@ export function App() {
         }}
       />
 
+      {codeModalArtboardId &&
+        (() => {
+          const target = artboards.find((a) => a.id === codeModalArtboardId);
+          return target ? (
+            <CodeViewerModal
+              artboard={target}
+              liveDraft={liveCodeDraft}
+              onClose={() => setCodeModalArtboardId(null)}
+            />
+          ) : null;
+        })()}
+
       {toastMessage && (
-        <div
-          data-testid="canvas-toast"
-          onPointerDown={(e) => e.stopPropagation()}
-          className="fixed bottom-5 right-5 z-[60] oc-dock px-3 py-2 flex items-center gap-2.5 text-xs"
-          style={{ color: 'var(--oc-text)' }}
-        >
-          <span>{toastMessage.text}</span>
-          {toastMessage.actionLabel && toastMessage.artboardId && (
-            <button
-              type="button"
-              onClick={() => {
-                const target =
-                  artboardsRef.current.find((a) => a.id === toastMessage.artboardId) ??
-                  toastMessage.artboard;
-                setSingleViewArtboardId(null);
-                setShowCompareModal(false);
-                setWorkspaceMode('design');
-                if (target) {
-                  setSelectedArtboardIds([target.id]);
-                  fitArtboards([target], true);
-                }
-                setToastMessage(null);
-              }}
-              className="px-2 py-0.5 rounded font-medium text-white cursor-pointer"
-              style={{ background: 'var(--oc-brand)' }}
-            >
-              {toastMessage.actionLabel}
-            </button>
-          )}
-        </div>
+        <CanvasToast
+          toast={toastMessage}
+          centerX={toastCenterX}
+          onAction={() => {
+            if (typeof toastMessage.undoHistoryEntryId === 'number') {
+              void performUndoIfTop(toastMessage.undoHistoryEntryId);
+              setToastMessage(null);
+              return;
+            }
+            if (toastMessage.artboardId) {
+              const target =
+                artboardsRef.current.find((a) => a.id === toastMessage.artboardId) ??
+                toastMessage.artboard;
+              setSingleViewArtboardId(null);
+              setShowCompareModal(false);
+              setWorkspaceMode('design');
+              if (target) {
+                setSelectedArtboardIds([target.id]);
+                fitArtboards([target], true);
+              }
+              setToastMessage(null);
+            }
+          }}
+          onDismiss={() => setToastMessage(null)}
+        />
       )}
     </div>
   );

@@ -57,9 +57,12 @@ export interface UseIframeBridgeOptions {
     anchorX: number;
     anchorY: number;
   }) => void;
+  onFlowScreenPicked?: (pick: { artboardId: string; anchorX: number; anchorY: number }) => void;
   onFlowNonInteractiveClick?: () => void;
   onFlowEscape?: () => void;
   onFlowSelectorStatus?: (artboardId: string, statusByFlowId: Record<string, boolean>) => void;
+  onCommentPickFocus?: (artboard: Artboard, worldX: number, worldY: number) => Promise<boolean>;
+  onCommentEscape?: () => void;
 }
 
 export function useIframeBridge(options: UseIframeBridgeOptions) {
@@ -93,9 +96,12 @@ export function useIframeBridge(options: UseIframeBridgeOptions) {
     setArtboards,
     setPinPositionsByArtboard,
     onFlowTriggerPicked,
+    onFlowScreenPicked,
     onFlowNonInteractiveClick,
     onFlowEscape,
     onFlowSelectorStatus,
+    onCommentPickFocus,
+    onCommentEscape,
   } = options;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: refs are stable React RefObjects passed from App
@@ -207,6 +213,10 @@ export function useIframeBridge(options: UseIframeBridgeOptions) {
         }));
         return;
       }
+      if (msg.type === 'oc:comment-escape') {
+        onCommentEscape?.();
+        return;
+      }
       if (
         msg.type === 'oc:element-picked' &&
         toolModeRef.current === 'comment' &&
@@ -215,16 +225,30 @@ export function useIframeBridge(options: UseIframeBridgeOptions) {
         typeof msg.yPct === 'number'
       ) {
         const art = artboardsRef.current.find((a) => a.id === msg.artboardId);
-        setPendingCommentPick({
+        if (!art) {
+          return;
+        }
+        const pick: PendingCommentPick = {
           artboardId: msg.artboardId,
-          artboardTitle: art?.title ?? 'Artboard',
+          artboardTitle: art.title,
           selector: msg.selector,
           elementSnippet: typeof msg.elementSnippet === 'string' ? msg.elementSnippet : '',
           xPct: msg.xPct,
           yPct: msg.yPct,
           wPct: null,
           hPct: null,
-        });
+        };
+        const worldX = art.x + (msg.xPct / 100) * art.width;
+        const worldY = art.y + (msg.yPct / 100) * art.height;
+        if (onCommentPickFocus) {
+          void onCommentPickFocus(art, worldX, worldY).then((ok) => {
+            if (ok && artboardsRef.current.some((a) => a.id === art.id)) {
+              setPendingCommentPick(pick);
+            }
+          });
+        } else {
+          setPendingCommentPick(pick);
+        }
         return;
       }
       if (
@@ -237,16 +261,32 @@ export function useIframeBridge(options: UseIframeBridgeOptions) {
         typeof msg.hPct === 'number'
       ) {
         const art = artboardsRef.current.find((a) => a.id === msg.artboardId);
-        setPendingCommentPick({
+        if (!art) {
+          return;
+        }
+        const pick: PendingCommentPick = {
           artboardId: msg.artboardId,
-          artboardTitle: art?.title ?? 'Artboard',
+          artboardTitle: art.title,
           selector: msg.selector,
           elementSnippet: typeof msg.elementSnippet === 'string' ? msg.elementSnippet : '',
           xPct: msg.xPct,
           yPct: msg.yPct,
           wPct: msg.wPct,
           hPct: msg.hPct,
-        });
+        };
+        const midXPct = msg.xPct + msg.wPct / 2;
+        const midYPct = msg.yPct + msg.hPct / 2;
+        const worldX = art.x + (midXPct / 100) * art.width;
+        const worldY = art.y + (midYPct / 100) * art.height;
+        if (onCommentPickFocus) {
+          void onCommentPickFocus(art, worldX, worldY).then((ok) => {
+            if (ok && artboardsRef.current.some((a) => a.id === art.id)) {
+              setPendingCommentPick(pick);
+            }
+          });
+        } else {
+          setPendingCommentPick(pick);
+        }
         return;
       }
       if (
@@ -312,6 +352,26 @@ export function useIframeBridge(options: UseIframeBridgeOptions) {
           selector: msg.selector,
           elementSnippet: typeof msg.elementSnippet === 'string' ? msg.elementSnippet : '',
           suggestedLabel: typeof msg.suggestedLabel === 'string' ? msg.suggestedLabel : '',
+          anchorX,
+          anchorY,
+        });
+        return;
+      }
+      if (msg.type === 'oc:flow-screen-picked' && toolModeRef.current === 'flow') {
+        const iframeRect = expectedIframe.getBoundingClientRect();
+        const viewportRect = canvasViewportRef.current?.getBoundingClientRect();
+        const z = Math.max(zoomRef.current, 0.1);
+        const cam = cameraRef.current;
+        const localX =
+          typeof msg.clientX === 'number' ? msg.clientX : expectedIframe.clientWidth / 2;
+        const localY =
+          typeof msg.clientY === 'number' ? msg.clientY : expectedIframe.clientHeight / 2;
+        const screenX = iframeRect.left + localX * z;
+        const screenY = iframeRect.top + localY * z;
+        const anchorX = (screenX - (viewportRect?.left ?? 0) - cam.panX) / z;
+        const anchorY = (screenY - (viewportRect?.top ?? 0) - cam.panY) / z;
+        onFlowScreenPicked?.({
+          artboardId: msg.artboardId,
           anchorX,
           anchorY,
         });

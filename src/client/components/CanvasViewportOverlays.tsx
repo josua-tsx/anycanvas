@@ -10,7 +10,10 @@ import type {
   PromotedSystemPreview,
 } from '../../shared/types.js';
 import * as api from '../lib/api.js';
+import type { CanvasSection } from '../lib/board-meta.js';
 import { type ArtboardSnapshot, snapshotArtboard } from '../lib/history.js';
+import type { ToolMode } from '../lib/iframe-bridge.js';
+import type { ResolvedUiTheme } from '../lib/ui-prefs.js';
 import { CommentPinPopover } from './CommentPinPopover.js';
 import type { PendingCommentPick } from './CommentsPanel.js';
 import type { DesignSystemTab } from './DesignSystemPanel.js';
@@ -33,6 +36,10 @@ export interface PendingPinPopoverData {
 
 export interface CanvasViewportOverlaysProps {
   activeBoard: Board | null;
+  resolvedTheme: ResolvedUiTheme;
+  toolMode?: ToolMode;
+  suppressFlowHint?: boolean;
+  hintCenterX?: number;
   rightDrawer: string | null;
   inlineEditWarning: string | null;
   selectionActionScreenPos: { centerX: number; topY: number } | null;
@@ -41,6 +48,10 @@ export interface CanvasViewportOverlaysProps {
   activePinPopoverData: ActivePinPopoverData | null;
   pendingPinPopoverData: PendingPinPopoverData | null;
   showWizard: boolean;
+  moreMenuOpen?: boolean;
+  onSetMoreMenuOpen?: (open: boolean) => void;
+  onRenameArtboard?: (artboard: Artboard) => void;
+  onViewCode?: (artboard: Artboard) => void;
   onDismissInlineEditWarning: () => void;
   onInspectArtboard: (artboard: Artboard) => void;
   onOpenSingleView: (artboardId: string) => void;
@@ -59,6 +70,8 @@ export interface CanvasViewportOverlaysProps {
   onCompare: (artboardIds: string[]) => void;
   onTidyRow: (items: Artboard[]) => void;
   onGroupSection: (items: Artboard[]) => void;
+  sharedSection?: CanvasSection | null;
+  onUngroupSection?: (section: CanvasSection) => void;
   onRequestDelete: (items: Artboard[]) => void;
   onSetComments: Dispatch<SetStateAction<Comment[]>>;
   onSubmitInlineComment: (input: { body: string; tag: CommentTag | null }) => Promise<void>;
@@ -79,6 +92,10 @@ export interface CanvasViewportOverlaysProps {
 
 export function CanvasViewportOverlays({
   activeBoard,
+  resolvedTheme,
+  toolMode = 'select',
+  suppressFlowHint = false,
+  hintCenterX,
   rightDrawer,
   inlineEditWarning,
   selectionActionScreenPos,
@@ -87,6 +104,10 @@ export function CanvasViewportOverlays({
   activePinPopoverData,
   pendingPinPopoverData,
   showWizard,
+  moreMenuOpen = false,
+  onSetMoreMenuOpen,
+  onRenameArtboard,
+  onViewCode,
   onDismissInlineEditWarning,
   onInspectArtboard,
   onOpenSingleView,
@@ -99,6 +120,8 @@ export function CanvasViewportOverlays({
   onCompare,
   onTidyRow,
   onGroupSection,
+  sharedSection = null,
+  onUngroupSection,
   onRequestDelete,
   onSetComments,
   onSubmitInlineComment,
@@ -141,40 +164,43 @@ export function CanvasViewportOverlays({
           decidedArtboardId={activeBoard.decidedArtboardId}
           screenCenterX={selectionActionScreenPos.centerX}
           screenTopY={selectionActionScreenPos.topY}
+          moreMenuOpen={moreMenuOpen}
+          onSetMoreMenuOpen={onSetMoreMenuOpen}
           onInspectArtboard={onInspectArtboard}
           onOpenSingleView={(art) => onOpenSingleView(art.id)}
-          onToggleDecided={(art) => {
-            void (async () => {
-              if (activeBoard.decidedArtboardId === art.id) {
-                const res = await api.setDecidedArtboard(activeBoard.id, {
-                  artboardId: null,
-                });
-                onSetBoards((prev) => prev.map((b) => (b.id === res.board.id ? res.board : b)));
-                return;
-              }
-              const isPopulated =
-                activeBoard.designMd.trim().length > 0 || activeBoard.tokensCss.trim().length > 0;
-              if (isPopulated) {
-                const previewRes = await api.setDecidedArtboard(activeBoard.id, {
-                  artboardId: art.id,
-                  promoteSystem: true,
-                  dryRun: true,
-                });
-                onSetDecidedPromotePreview({
-                  boardId: activeBoard.id,
-                  artboard: art,
-                  preview: previewRes.promotedPreview,
-                });
-              } else {
-                const res = await api.setDecidedArtboard(activeBoard.id, {
-                  artboardId: art.id,
-                  promoteSystem: true,
-                  mode: 'replace',
-                  dryRun: false,
-                });
-                onSetBoards((prev) => prev.map((b) => (b.id === res.board.id ? res.board : b)));
-              }
-            })();
+          onRenameArtboard={onRenameArtboard}
+          onViewCode={onViewCode}
+          onToggleDecided={async (art) => {
+            if (activeBoard.decidedArtboardId === art.id) {
+              const res = await api.setDecidedArtboard(activeBoard.id, {
+                artboardId: null,
+              });
+              onSetBoards((prev) => prev.map((b) => (b.id === res.board.id ? res.board : b)));
+              return true;
+            }
+            const isPopulated =
+              activeBoard.designMd.trim().length > 0 || activeBoard.tokensCss.trim().length > 0;
+            if (isPopulated) {
+              const previewRes = await api.setDecidedArtboard(activeBoard.id, {
+                artboardId: art.id,
+                promoteSystem: true,
+                dryRun: true,
+              });
+              onSetDecidedPromotePreview({
+                boardId: activeBoard.id,
+                artboard: art,
+                preview: previewRes.promotedPreview,
+              });
+              return false;
+            }
+            const res = await api.setDecidedArtboard(activeBoard.id, {
+              artboardId: art.id,
+              promoteSystem: true,
+              mode: 'replace',
+              dryRun: false,
+            });
+            onSetBoards((prev) => prev.map((b) => (b.id === res.board.id ? res.board : b)));
+            return true;
           }}
           onDuplicate={(items) => onDuplicateSnapshots(items.map(snapshotArtboard))}
           onToggleLock={onToggleLock}
@@ -183,6 +209,8 @@ export function CanvasViewportOverlays({
           onCompare={onCompare}
           onTidyRow={onTidyRow}
           onGroupSection={onGroupSection}
+          sharedSection={sharedSection}
+          onUngroupSection={onUngroupSection}
           onRequestDelete={onRequestDelete}
         />
       )}
@@ -223,11 +251,33 @@ export function CanvasViewportOverlays({
         )
       )}
 
+      {toolMode === 'flow' && activeBoard && !suppressFlowHint && (
+        <div
+          data-testid="flow-mode-hint-pill"
+          className="oc-glass-pill oc-pop-in pointer-events-none fixed bottom-[76px] z-20 h-9 px-3.5 rounded-full text-[11.5px] whitespace-nowrap flex items-center gap-2"
+          style={{
+            left: hintCenterX !== undefined ? `${hintCenterX}px` : '50%',
+            transform: 'translateX(-50%)',
+            color: 'var(--oc-text-muted)',
+          }}
+        >
+          <span>Click any button, link, or card to wire</span>
+          <span aria-hidden="true" style={{ color: 'var(--oc-border-strong)' }}>
+            |
+          </span>
+          <span>
+            <strong style={{ color: 'var(--oc-text)' }}>⇧ Shift + Click</strong> for whole-screen
+            link
+          </span>
+        </div>
+      )}
+
       {activeBoard && showWizard && (
         <div className={rightDrawer ? 'hidden' : undefined}>
           <EmptyBoardOnboarding
             key={activeBoard.id}
             board={activeBoard}
+            resolvedTheme={resolvedTheme}
             onDismiss={() => onDismissOnboarding(activeBoard.id)}
             onOpenDesignSystem={onOpenDesignSystem}
             onOpenConnectAgent={onOpenConnectAgent}

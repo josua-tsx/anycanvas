@@ -11,7 +11,12 @@ import {
   MAX_ARTBOARD_HTML_BYTES,
   MAX_BOARD_TEXT_BYTES,
   MAX_BRIEF_TEXT_BYTES,
+  MAX_NOTE_TEXT_BYTES,
   MAX_TWEAK_CONTROLS_PER_ARTBOARD,
+  MIN_NOTE_HEIGHT,
+  MIN_NOTE_WIDTH,
+  type NoteColor,
+  type NoteFontSize,
   StoreError,
   type TweakControl,
   type TweakControlTarget,
@@ -687,4 +692,37 @@ export function validateTweakControls(controls: unknown): TweakControl[] {
   }
 
   return result;
+}
+
+export function validateNoteColor(value: unknown): NoteColor {
+  if (value === 'paper' || value === 'cream' || value === 'sky' || value === 'mint') {
+    return value;
+  }
+  throw new StoreError('VALIDATION_ERROR', `Invalid note color: ${String(value)}`);
+}
+
+export function validateNoteFontSize(value: unknown): NoteFontSize {
+  if (value === 'sm' || value === 'md' || value === 'lg') {
+    return value;
+  }
+  throw new StoreError('VALIDATION_ERROR', `Invalid note fontSize: ${String(value)}`);
+}
+
+export function validateNoteDimension(value: unknown, field: 'width' | 'height'): number {
+  const num = validateFinite(value as number, field);
+  const min = field === 'width' ? MIN_NOTE_WIDTH : MIN_NOTE_HEIGHT;
+  if (num < min) {
+    throw new StoreError('VALIDATION_ERROR', `${field} must be >= ${min}`);
+  }
+  return num;
+}
+
+export function validateNoteText(value: unknown, field: 'title' | 'body'): string {
+  if (typeof value !== 'string') {
+    throw new StoreError('VALIDATION_ERROR', `${field} must be a string`);
+  }
+  if (Buffer.byteLength(value, 'utf8') > MAX_NOTE_TEXT_BYTES) {
+    throw new StoreError('VALIDATION_ERROR', `${field} exceeds max byte limit`);
+  }
+  return value;
 }

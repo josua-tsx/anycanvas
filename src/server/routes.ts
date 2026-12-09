@@ -13,6 +13,7 @@ import {
   type CommentStatus,
   type CreateArtboardInput,
   type CreateBoardInput,
+  type CreateBoardNoteInput,
   type CreateCommentInput,
   type CreateFlowInput,
   type DesignSystemApplyMode,
@@ -20,6 +21,7 @@ import {
   type UpdateArtboardInput,
   type UpdateArtboardLayoutInput,
   type UpdateBoardInput,
+  type UpdateBoardNoteInput,
   type UpdateFlowInput,
 } from '../shared/types.js';
 import type { AgentActivityTracker } from './agent-activity.js';
@@ -206,12 +208,15 @@ export function mountApiRoutes(
       activity: agentActivity?.getSnapshot() ?? {
         status: 'idle',
         activeCount: 0,
+        sessionCount: 0,
+        sessionStartedAt: null,
         agentName: null,
         toolName: null,
         boardId: null,
         artboardId: null,
         lastActiveAt: null,
         lastError: null,
+        recentEvents: [],
       },
     });
   });
@@ -687,6 +692,51 @@ export function mountApiRoutes(
     try {
       await store.deleteFlow(c.req.param('flowId'));
       return c.body(null, 204);
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.get('/api/boards/:boardId/notes', async (c) => {
+    try {
+      const notes = await store.listBoardNotes(c.req.param('boardId'));
+      return c.json({ notes });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.post('/api/boards/:boardId/notes', async (c) => {
+    try {
+      const boardId = c.req.param('boardId');
+      const body = await readJsonBody<Omit<CreateBoardNoteInput, 'boardId'>>(c);
+      const note = await store.createBoardNote({
+        ...(body as Omit<CreateBoardNoteInput, 'boardId'>),
+        boardId,
+      });
+      return c.json({ note }, 201);
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.patch('/api/notes/:noteId', async (c) => {
+    try {
+      const body = await readJsonBody<Record<string, unknown>>(c);
+      const note = await store.updateBoardNote(
+        c.req.param('noteId'),
+        body as unknown as UpdateBoardNoteInput,
+      );
+      return c.json({ note });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.delete('/api/notes/:noteId', async (c) => {
+    try {
+      await store.deleteBoardNote(c.req.param('noteId'));
+      return c.json({ deleted: true });
     } catch (err) {
       return handleError(c, err);
     }

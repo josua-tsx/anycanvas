@@ -131,12 +131,31 @@ describe('MCP manage_flows, update_board & feedback/handoff (AC-6, AC-8, AC-9)',
     expect(updated.transition).toBe('instant');
     expect(updated.label).toBe('Settings');
 
+    await fetch(`${handle.url}/api/boards/${board.id}/notes`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: handle.url },
+      body: JSON.stringify({
+        title: 'Design Rationale',
+        body: 'Keep header minimal',
+        x: 100,
+        y: 100,
+        color: 'sky',
+      }),
+    });
+
     const feedbackDefault = parseToolJson<{
       prototypeStartArtboardId: string | null;
       flows?: Flow[];
+      notes: Array<{ id: string; title: string; body: string; color: string; updatedAt: string }>;
     }>(await client.callTool({ name: 'get_board_feedback', arguments: { boardId: board.id } }));
     expect(feedbackDefault.prototypeStartArtboardId).toBe(a1.id);
     expect(feedbackDefault.flows).toBeUndefined();
+    expect(feedbackDefault.notes).toHaveLength(1);
+    expect(feedbackDefault.notes[0]).toMatchObject({
+      title: 'Design Rationale',
+      body: 'Keep header minimal',
+      color: 'sky',
+    });
 
     const feedbackWithFlows = parseToolJson<{
       prototypeStartArtboardId: string | null;

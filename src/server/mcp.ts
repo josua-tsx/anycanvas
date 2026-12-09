@@ -93,9 +93,12 @@ function resolveRequestClientName(req: Request): string | null {
 export function mountMcpRoutes(app: Hono, storeOrDeps: CanvasStore | CanvasMcpDeps): void {
   app.post('/mcp', async (c) => {
     const resolved = resolveMcpDeps(storeOrDeps);
+    const clientName = resolved.requestClientName ?? resolveRequestClientName(c.req.raw);
+    const sessionKey = `http:${clientName ?? 'mcp-client'}`;
+    resolved.agentActivity?.touchSessionLease(sessionKey, clientName);
     const server = createCanvasMcpServer({
       ...resolved,
-      requestClientName: resolved.requestClientName ?? resolveRequestClientName(c.req.raw),
+      requestClientName: clientName,
     });
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,

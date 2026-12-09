@@ -2,27 +2,36 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  FolderOpen,
   GitBranch,
   Layers,
   Lock,
   MessageSquare,
-  Monitor,
-  Plus,
-  Smartphone,
+  PanelLeftClose,
+  Pencil,
+  Search,
   Sparkles,
-  Tablet,
+  StickyNote,
   Trash2,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import type { AgentActivitySnapshot, Artboard, Board, ViewportPreset } from '../../shared/types.js';
+import type { AgentActivitySnapshot, Artboard, Board, BoardNote } from '../../shared/types.js';
 import type { CanvasSection } from '../lib/board-meta.js';
 import type { RightDrawerKind } from '../lib/canvas-menus.js';
+import { isArtboardInSection } from '../lib/section-geometry.js';
+import type { ResolvedUiTheme } from '../lib/ui-prefs.js';
+import { BoardSwitcherMenu } from './BoardSwitcherMenu.js';
+import { CloudEmblem } from './CloudEmblem.js';
 
 export interface SidebarProps {
   collapsed: boolean;
+  resolvedTheme: ResolvedUiTheme;
+  boards: Board[];
   activeBoard: Board | null;
   artboards: Artboard[];
   sections: CanvasSection[];
+  notes?: BoardNote[];
+  selectedNoteId?: string | null;
   selectedArtboardIds: string[];
   lockedIds: string[];
   openCommentCount: number;
@@ -31,44 +40,31 @@ export interface SidebarProps {
   flowCount: number;
   rightDrawer: RightDrawerKind;
   agentActivity: AgentActivitySnapshot;
+  renamingArtboardId: string | null;
+  onStartRenameArtboard: (artboardId: string) => void;
+  onCancelRenameArtboard: () => void;
+  onCommitRenameArtboard: (artboardId: string, newTitle: string) => Promise<void>;
+  onToggleSidebar: () => void;
+  onSelectBoard: (boardId: string) => void;
+  onCreateBoard: (name: string) => Promise<void>;
+  onRenameBoard: (boardId: string, name: string) => Promise<void>;
+  onDeleteBoard: (boardId: string) => Promise<void>;
   onFocusArtboard: (artboard: Artboard) => void;
-  onCreatePresetArtboard: (preset: ViewportPreset) => void;
+  onFocusNote?: (note: BoardNote) => void;
   onToggleRightDrawer: (kind: Exclude<RightDrawerKind, null>) => void;
+  onOpenCommandPalette: () => void;
+  onToggleConnectAgent: () => void;
   onDeleteSection?: (section: CanvasSection) => void;
-}
-
-const NEW_ARTBOARD_PRESETS: ReadonlyArray<readonly [ViewportPreset, string]> = [
-  ['desktop', 'Desktop (1280×800)'],
-  ['tablet', 'Tablet (768×800)'],
-  ['mobile', 'Mobile (390×800)'],
-];
-
-function PresetIcon({ preset }: { preset: ViewportPreset }) {
-  if (preset === 'mobile') {
-    return <Smartphone className="w-3 h-3 shrink-0" />;
-  }
-  if (preset === 'tablet') {
-    return <Tablet className="w-3 h-3 shrink-0" />;
-  }
-  return <Monitor className="w-3 h-3 shrink-0" />;
-}
-
-function isInsideSection(artboard: Artboard, section: CanvasSection): boolean {
-  const cx = artboard.x + artboard.width / 2;
-  const cy = artboard.y + artboard.height / 2;
-  return (
-    cx >= section.x &&
-    cx <= section.x + section.width &&
-    cy >= section.y &&
-    cy <= section.y + section.height
-  );
 }
 
 export function Sidebar({
   collapsed,
+  boards,
   activeBoard,
   artboards,
   sections,
+  notes = [],
+  selectedNoteId = null,
   selectedArtboardIds,
   lockedIds,
   openCommentCount,
@@ -77,27 +73,38 @@ export function Sidebar({
   flowCount,
   rightDrawer,
   agentActivity,
+  renamingArtboardId,
+  onStartRenameArtboard,
+  onCancelRenameArtboard,
+  onCommitRenameArtboard,
+  onToggleSidebar,
+  onSelectBoard,
+  onCreateBoard,
+  onRenameBoard,
+  onDeleteBoard,
   onFocusArtboard,
-  onCreatePresetArtboard,
+  onFocusNote,
   onToggleRightDrawer,
+  onOpenCommandPalette,
+  onToggleConnectAgent,
   onDeleteSection,
 }: SidebarProps) {
-  const [presetMenuOpen, setPresetMenuOpen] = useState(false);
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
-  const menuRef = useRef<HTMLDivElement | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
+  const committingRef = useRef(false);
+  const artboardsRef = useRef(artboards);
+  artboardsRef.current = artboards;
 
   useEffect(() => {
-    if (!presetMenuOpen) {
+    if (!renamingArtboardId) {
       return;
     }
-    const onPointerDown = (e: PointerEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setPresetMenuOpen(false);
-      }
-    };
-    window.addEventListener('pointerdown', onPointerDown);
-    return () => window.removeEventListener('pointerdown', onPointerDown);
-  }, [presetMenuOpen]);
+    const target = artboardsRef.current.find((a) => a.id === renamingArtboardId);
+    if (target) {
+      setRenameDraft(target.title);
+      committingRef.current = false;
+    }
+  }, [renamingArtboardId]);
 
   if (collapsed) {
     return null;
@@ -109,7 +116,7 @@ export function Sidebar({
       if (assignedIds.has(a.id)) {
         return false;
       }
-      if (isInsideSection(a, section)) {
+      if (isArtboardInSection(a, section)) {
         assignedIds.add(a.id);
         return true;
       }
@@ -119,288 +126,469 @@ export function Sidebar({
   });
   const ungrouped = artboards.filter((a) => !assignedIds.has(a.id));
 
+  const commitSidebarRename = async (artboard: Artboard) => {
+    if (committingRef.current) {
+      return;
+    }
+    const trimmed = renameDraft.trim();
+    if (!trimmed || trimmed === artboard.title) {
+      onCancelRenameArtboard();
+      return;
+    }
+    committingRef.current = true;
+    try {
+      await onCommitRenameArtboard(artboard.id, trimmed);
+    } finally {
+      committingRef.current = false;
+    }
+  };
+
   const renderArtboardRow = (artboard: Artboard) => {
     const isSelected = selectedArtboardIds.includes(artboard.id);
     const isDecided = activeBoard?.decidedArtboardId === artboard.id;
+    const isStart = activeBoard?.prototypeStartArtboardId === artboard.id;
     const isLocked = lockedIds.includes(artboard.id);
     const isWorking =
-      agentActivity.status === 'running' && agentActivity.artboardId === artboard.id;
+      agentActivity.status === 'creating' && agentActivity.artboardId === artboard.id;
+    const isEditing = renamingArtboardId === artboard.id;
 
     return (
-      <button
-        key={artboard.id}
-        type="button"
-        data-testid={`outline-artboard-${artboard.id}`}
-        onClick={() => onFocusArtboard(artboard)}
-        className="w-full h-[30px] px-2.5 rounded-md flex items-center justify-between gap-2 text-left text-[12px] cursor-pointer transition-colors"
-        style={{
-          background: isSelected ? 'var(--oc-surface-2)' : 'transparent',
-          color: isSelected || isWorking ? 'var(--oc-text)' : 'var(--oc-text-muted)',
-          fontWeight: isSelected ? 500 : 400,
-        }}
-      >
-        <span className="flex items-center gap-2 min-w-0">
-          <PresetIcon preset={artboard.viewportPreset} />
-          <span className="truncate">{artboard.title}</span>
-        </span>
-        <span className="flex items-center gap-1.5 shrink-0">
-          {isWorking ? (
-            <span
-              data-testid={`outline-working-${artboard.id}`}
-              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9.5px] font-medium"
-              style={{ background: 'rgba(232, 93, 4, 0.14)', color: 'var(--oc-brand)' }}
+      <div key={artboard.id} className="oc-tree-item group">
+        {isEditing ? (
+          <div className="oc-tree-row" data-active="true">
+            <input
+              type="text"
+              autoFocus
+              data-testid={`sidebar-rename-input-${artboard.id}`}
+              aria-label={`Rename ${artboard.title}`}
+              value={renameDraft}
+              onChange={(e) => setRenameDraft(e.target.value)}
+              onBlur={() => void commitSidebarRename(artboard)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  void commitSidebarRename(artboard);
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onCancelRenameArtboard();
+                }
+              }}
+              className="flex-1 min-w-0 h-6 px-1.5 rounded text-[12px] border focus:outline-none"
+              style={{
+                background: 'var(--oc-surface)',
+                borderColor: 'var(--oc-accent)',
+                color: 'var(--oc-text)',
+              }}
+            />
+          </div>
+        ) : (
+          <div className="oc-tree-row" data-active={isSelected ? 'true' : 'false'}>
+            <button
+              type="button"
+              data-testid={`outline-artboard-${artboard.id}`}
+              onClick={() => onFocusArtboard(artboard)}
+              className="flex-1 min-w-0 flex items-center gap-1.5 text-left text-[12.5px] cursor-pointer"
+              style={{
+                color: isSelected || isWorking ? 'var(--oc-text)' : 'var(--oc-text-muted)',
+                fontWeight: isSelected || isWorking ? 600 : 400,
+              }}
             >
-              <span className="oc-eq-bars" data-live="true" aria-hidden="true">
-                <i />
-                <i />
-                <i />
-              </span>
-              <span>working</span>
-            </span>
-          ) : (
-            <>
-              {isLocked && <Lock className="w-3 h-3" style={{ color: 'var(--oc-text-subtle)' }} />}
-              {isDecided && (
-                <Check className="w-3.5 h-3.5" style={{ color: 'var(--oc-success)' }} />
+              <span className="truncate">{artboard.title}</span>
+            </button>
+            <span className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                data-testid={`sidebar-rename-btn-${artboard.id}`}
+                aria-label={`Rename ${artboard.title}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onStartRenameArtboard(artboard.id);
+                }}
+                className="w-5 h-5 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer transition-opacity"
+                style={{ color: 'var(--oc-text-muted)' }}
+              >
+                <Pencil className="w-3 h-3" />
+              </button>
+              {isWorking ? (
+                <span
+                  data-testid={`outline-working-${artboard.id}`}
+                  className="oc-font-mono text-[9.5px] font-semibold px-1.5 py-0.5 rounded-full uppercase"
+                  style={{ background: 'var(--oc-accent-soft)', color: 'var(--oc-accent)' }}
+                >
+                  LIVE
+                </span>
+              ) : (
+                <>
+                  {isStart && (
+                    <span
+                      className="oc-font-mono text-[9px] font-semibold uppercase tracking-[0.04em]"
+                      style={{ color: 'var(--oc-accent)' }}
+                    >
+                      START
+                    </span>
+                  )}
+                  {isLocked && (
+                    <Lock className="w-3 h-3" style={{ color: 'var(--oc-text-subtle)' }} />
+                  )}
+                  {isDecided && (
+                    <Check
+                      className="w-3.5 h-3.5"
+                      aria-label="Decided"
+                      style={{ color: 'var(--oc-success)' }}
+                    />
+                  )}
+                </>
               )}
-            </>
-          )}
-        </span>
-      </button>
+            </span>
+          </div>
+        )}
+      </div>
     );
   };
+
+  const isCreating = agentActivity.status === 'creating';
+  const isReady = agentActivity.status === 'ready';
+
+  const inspectorItems: Array<{
+    id: Exclude<RightDrawerKind, null>;
+    testId: string;
+    label: string;
+    count: number;
+    icon: typeof Layers;
+  }> = [
+    {
+      id: 'design-system',
+      testId: 'sidebar-design-system-btn',
+      label: 'Design System',
+      count: designTokenCount,
+      icon: Layers,
+    },
+    {
+      id: 'briefs',
+      testId: 'sidebar-briefs-btn',
+      label: 'Briefs',
+      count: pendingBriefCount,
+      icon: Sparkles,
+    },
+    {
+      id: 'comments',
+      testId: 'sidebar-comments-btn',
+      label: 'Comments',
+      count: openCommentCount,
+      icon: MessageSquare,
+    },
+    {
+      id: 'flows',
+      testId: 'sidebar-flows-btn',
+      label: 'Flows',
+      count: flowCount,
+      icon: GitBranch,
+    },
+  ];
 
   return (
     <aside
       data-testid="boards-sidebar"
-      className="w-[240px] shrink-0 flex flex-col px-2.5 pt-2 pb-3 absolute top-11 bottom-0 left-0 z-20 select-none"
-      style={{
-        background: 'var(--oc-bg)',
-        borderRight: '1px solid var(--oc-border)',
-        color: 'var(--oc-text)',
-      }}
+      className="oc-glass-panel w-[248px] shrink-0 flex flex-col absolute top-4 bottom-4 left-4 z-20 rounded-[22px] overflow-hidden select-none"
+      style={{ color: 'var(--oc-text)' }}
+      onPointerDown={(e) => e.stopPropagation()}
     >
-      {/* Screens & Sections Outline */}
-      <div className="flex-1 min-h-0 flex flex-col">
-        <div className="flex items-center justify-between px-1.5 mb-2">
-          <span
-            className="text-[10px] font-semibold uppercase tracking-[0.07em]"
-            style={{ color: 'var(--oc-text-subtle)' }}
-          >
-            Screens &amp; Sections
-          </span>
-          <div ref={menuRef} className="relative">
+      {/* Daylight / Twilight Photographic Cloud Crest Header */}
+      <div data-testid="sidebar-cloud-crest" className="oc-cloud-crest px-3.5 pt-3.5 pb-4 shrink-0">
+        <div className="relative z-10 flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="oc-cloud-badge">
+                <CloudEmblem size={20} />
+              </span>
+              <div className="min-w-0 flex flex-col">
+                <span className="text-[13px] font-bold leading-tight tracking-[-0.015em] truncate">
+                  Open Canvas
+                </span>
+                <span
+                  className="text-[10.5px] font-medium leading-tight truncate"
+                  style={{ color: 'var(--oc-text-subtle)' }}
+                >
+                  Studio
+                </span>
+              </div>
+            </div>
             <button
               type="button"
-              aria-label="New Artboard"
-              title="New Artboard"
-              disabled={!activeBoard}
-              onClick={() => setPresetMenuOpen((v) => !v)}
-              className="w-6 h-6 rounded-md flex items-center justify-center disabled:opacity-40 cursor-pointer hover:bg-white/5"
-              style={{ color: 'var(--oc-text-muted)' }}
+              aria-label="Collapse sidebar"
+              title="Collapse sidebar"
+              onClick={onToggleSidebar}
+              className="oc-icon-orb"
             >
-              <Plus className="w-3.5 h-3.5" />
+              <PanelLeftClose className="w-3.5 h-3.5" />
             </button>
-            {presetMenuOpen && (
-              <div className="oc-glass-panel absolute left-0 top-7 w-48 rounded-xl p-1.5 z-50 flex flex-col gap-0.5">
-                {NEW_ARTBOARD_PRESETS.map(([preset, label]) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    onClick={() => {
-                      onCreatePresetArtboard(preset);
-                      setPresetMenuOpen(false);
-                    }}
-                    className="h-7 px-2 rounded-md text-left text-[11.5px] flex items-center gap-2 cursor-pointer hover:bg-white/5"
-                    style={{ color: 'var(--oc-text)' }}
-                  >
-                    <PresetIcon preset={preset} />
-                    <span>{label}</span>
-                  </button>
-                ))}
-              </div>
-            )}
           </div>
-        </div>
 
-        <div
-          className="flex-1 overflow-y-auto flex flex-col gap-2 pr-0.5"
-          style={{
-            maskImage: 'linear-gradient(180deg, black 0%, black 88%, transparent 100%)',
-            WebkitMaskImage: 'linear-gradient(180deg, black 0%, black 88%, transparent 100%)',
-          }}
-        >
-          {artboards.length === 0 ? (
-            <p
-              className="px-2 py-3 text-[11.5px] leading-relaxed"
-              style={{ color: 'var(--oc-text-subtle)' }}
-            >
-              No artboards yet. Complete setup or press{' '}
-              <span className="font-mono" style={{ color: 'var(--oc-text-muted)' }}>
-                A
-              </span>{' '}
-              to draw a frame.
-            </p>
-          ) : (
-            <>
-              {sectionGroups.map(({ section, items }) => {
-                const isClosed = collapsedSections[section.id] === true;
-                return (
-                  <div key={section.id} className="flex flex-col gap-0.5">
-                    <div className="group flex items-center justify-between gap-1 px-1.5 py-1">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setCollapsedSections((prev) => ({ ...prev, [section.id]: !isClosed }))
-                        }
-                        className="flex-1 min-w-0 flex items-center justify-between text-[10.5px] font-semibold cursor-pointer"
-                        style={{ color: 'var(--oc-text-subtle)' }}
-                      >
-                        <span className="flex items-center gap-1 truncate">
-                          {isClosed ? (
-                            <ChevronRight className="w-3 h-3 shrink-0" />
-                          ) : (
-                            <ChevronDown className="w-3 h-3 shrink-0" />
-                          )}
-                          <span className="truncate">{section.title}</span>
-                        </span>
-                        <span className="font-mono shrink-0">{items.length}</span>
-                      </button>
-                      {onDeleteSection && (
-                        <button
-                          type="button"
-                          data-testid={`sidebar-delete-section-${section.id}`}
-                          aria-label={`Delete section ${section.title}`}
-                          title={`Delete section ${section.title}`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onDeleteSection(section);
-                          }}
-                          className="w-5 h-5 rounded flex items-center justify-center opacity-60 hover:opacity-100 cursor-pointer shrink-0 transition-opacity"
-                          style={{ color: 'var(--oc-text-muted)' }}
-                        >
-                          <Trash2 className="w-3 h-3" />
-                        </button>
-                      )}
-                    </div>
-                    {!isClosed && items.map(renderArtboardRow)}
-                  </div>
-                );
-              })}
-
-              {ungrouped.length > 0 && (
-                <div className="flex flex-col gap-0.5">
-                  {sectionGroups.length > 0 && (
-                    <div
-                      className="px-1.5 py-1 text-[10.5px] font-semibold"
-                      style={{ color: 'var(--oc-text-subtle)' }}
-                    >
-                      Screens
-                    </div>
-                  )}
-                  {ungrouped.map(renderArtboardRow)}
-                </div>
-              )}
-            </>
-          )}
+          <BoardSwitcherMenu
+            boards={boards}
+            activeBoard={activeBoard}
+            onSelectBoard={onSelectBoard}
+            onCreateBoard={onCreateBoard}
+            onRenameBoard={onRenameBoard}
+            onDeleteBoard={onDeleteBoard}
+            screenCount={artboards.length}
+            crestMode
+          />
         </div>
       </div>
 
-      {/* Footer Triggers (Single Home for Board Panels) */}
+      {/* Tree 1: Ghost Headers + Curved Hairlines + Single Lifted Active Row */}
+      <div className="flex-1 min-h-0 overflow-y-auto px-3 py-3.5 flex flex-col gap-4">
+        {artboards.length === 0 && notes.length === 0 ? (
+          <p
+            className="px-2 py-3 text-[12px] leading-relaxed"
+            style={{ color: 'var(--oc-text-subtle)' }}
+          >
+            No screens yet. Use{' '}
+            <span className="oc-font-mono" style={{ color: 'var(--oc-text-muted)' }}>
+              +
+            </span>{' '}
+            in the dock or press{' '}
+            <span className="oc-font-mono" style={{ color: 'var(--oc-text-muted)' }}>
+              A
+            </span>
+            .
+          </p>
+        ) : (
+          <>
+            {sectionGroups.map(({ section, items }) => {
+              const isClosed = collapsedSections[section.id] === true;
+              return (
+                <div key={section.id} className="flex flex-col gap-1">
+                  <div className="group flex items-center justify-between gap-1 px-1.5 py-0.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCollapsedSections((prev) => ({ ...prev, [section.id]: !isClosed }))
+                      }
+                      className="flex-1 min-w-0 flex items-center justify-between text-[11px] font-bold tracking-[0.02em] cursor-pointer"
+                      style={{ color: 'var(--oc-text-subtle)' }}
+                    >
+                      <span className="flex items-center gap-1.5 truncate">
+                        {isClosed ? (
+                          <ChevronRight className="w-3 h-3 shrink-0" />
+                        ) : (
+                          <ChevronDown className="w-3 h-3 shrink-0" />
+                        )}
+                        <FolderOpen
+                          className="w-3.5 h-3.5 shrink-0"
+                          style={{ color: 'var(--oc-accent)' }}
+                        />
+                        <span className="truncate">{section.title}</span>
+                      </span>
+                      <span className="oc-font-mono tabular-nums shrink-0 text-[10.5px] font-medium">
+                        {items.length}
+                      </span>
+                    </button>
+                    {onDeleteSection && (
+                      <button
+                        type="button"
+                        data-testid={`sidebar-delete-section-${section.id}`}
+                        aria-label={`Delete section ${section.title}`}
+                        title={`Delete section ${section.title}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onDeleteSection(section);
+                        }}
+                        className="w-5 h-5 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer shrink-0 transition-opacity"
+                        style={{ color: 'var(--oc-text-muted)' }}
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                  {!isClosed && items.length > 0 && (
+                    <div className="oc-tree-list">
+                      {items.map((item) => renderArtboardRow(item))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+
+            {ungrouped.length > 0 && (
+              <div className="flex flex-col gap-1">
+                <div
+                  className="px-1.5 py-0.5 flex items-center justify-between text-[11px] font-bold tracking-[0.02em]"
+                  style={{ color: 'var(--oc-text-subtle)' }}
+                >
+                  <span>{sectionGroups.length > 0 ? 'Explorations' : 'Screens'}</span>
+                  <span className="oc-font-mono tabular-nums text-[10.5px] font-medium">
+                    {ungrouped.length}
+                  </span>
+                </div>
+                <div className="oc-tree-list">
+                  {ungrouped.map((item) => renderArtboardRow(item))}
+                </div>
+              </div>
+            )}
+
+            {notes.length > 0 && (
+              <div className="flex flex-col gap-1">
+                <div
+                  className="px-1.5 py-0.5 flex items-center justify-between text-[11px] font-bold tracking-[0.02em]"
+                  style={{ color: 'var(--oc-text-subtle)' }}
+                >
+                  <span>Canvas Notes</span>
+                  <span className="oc-font-mono tabular-nums text-[10.5px] font-medium">
+                    {notes.length}
+                  </span>
+                </div>
+                <div className="oc-tree-list">
+                  {notes.map((note) => {
+                    const active = selectedNoteId === note.id;
+                    const label =
+                      note.title.trim() || note.body.trim().split('\n')[0] || 'Untitled note';
+                    return (
+                      <div key={note.id} className="oc-tree-item">
+                        <button
+                          type="button"
+                          data-testid={`sidebar-note-row-${note.id}`}
+                          onClick={() => onFocusNote?.(note)}
+                          className="oc-tree-row text-left text-[12.5px] cursor-pointer"
+                          data-active={active ? 'true' : 'false'}
+                          style={{
+                            color: active ? 'var(--oc-text)' : 'var(--oc-text-muted)',
+                            fontWeight: active ? 600 : 400,
+                          }}
+                        >
+                          <span className="flex items-center gap-1.5 min-w-0">
+                            <StickyNote
+                              className="w-3.5 h-3.5 shrink-0"
+                              style={{
+                                color: active ? 'var(--oc-accent)' : 'var(--oc-text-subtle)',
+                              }}
+                            />
+                            <span className="truncate">{label}</span>
+                          </span>
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      {/* Board Inspector Panels */}
       <nav
-        className="pt-2.5 mt-2 flex flex-col gap-0.5"
+        className="px-3 py-2 flex flex-col gap-0.5 shrink-0"
+        style={{ borderTop: '1px solid var(--oc-border)' }}
+      >
+        {inspectorItems.map((item) => {
+          const Icon = item.icon;
+          const active = rightDrawer === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              data-testid={item.testId}
+              onClick={() => onToggleRightDrawer(item.id)}
+              className="oc-tree-row !px-2.5 text-[12px] cursor-pointer"
+              data-active={active ? 'true' : 'false'}
+              style={{
+                color: active ? 'var(--oc-text)' : 'var(--oc-text-muted)',
+                fontWeight: active ? 600 : 500,
+              }}
+            >
+              <span className="flex items-center gap-2">
+                <Icon className="w-3.5 h-3.5 shrink-0" />
+                <span>{item.label}</span>
+              </span>
+              <span
+                className="oc-font-mono tabular-nums text-[10.5px]"
+                style={{ color: active ? 'var(--oc-accent)' : 'var(--oc-text-subtle)' }}
+              >
+                {item.count}
+              </span>
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Footer: [🔍] Search Orb + Cloud-Orbit & Sweeping Light-Rim Agent Pill */}
+      <div
+        className="px-3 py-2.5 flex items-center gap-2 shrink-0"
         style={{ borderTop: '1px solid var(--oc-border)' }}
       >
         <button
           type="button"
-          data-testid="sidebar-design-system-btn"
-          onClick={() => onToggleRightDrawer('design-system')}
-          className="h-8 px-2 rounded-md flex items-center justify-between text-[12px] cursor-pointer transition-colors"
-          style={{
-            background: rightDrawer === 'design-system' ? 'var(--oc-surface-2)' : 'transparent',
-            color: rightDrawer === 'design-system' ? 'var(--oc-text)' : 'var(--oc-text-muted)',
-            fontWeight: rightDrawer === 'design-system' ? 500 : 400,
-          }}
+          data-testid="sidebar-search-btn"
+          aria-label="Command Palette"
+          title="Command Palette (⌘K)"
+          onClick={onOpenCommandPalette}
+          className="oc-icon-orb !w-[34px] !h-[34px]"
         >
-          <span className="flex items-center gap-2">
-            <Layers className="w-3.5 h-3.5" />
-            <span>Design System</span>
-          </span>
-          <span className="font-mono text-[11px]" style={{ color: 'var(--oc-text-subtle)' }}>
-            {designTokenCount}
-          </span>
+          <Search className="w-3.5 h-3.5" />
         </button>
 
-        <button
-          type="button"
-          data-testid="sidebar-briefs-btn"
-          onClick={() => onToggleRightDrawer('briefs')}
-          className="h-8 px-2 rounded-md flex items-center justify-between text-[12px] cursor-pointer transition-colors"
-          style={{
-            background: rightDrawer === 'briefs' ? 'var(--oc-surface-2)' : 'transparent',
-            color: rightDrawer === 'briefs' ? 'var(--oc-text)' : 'var(--oc-text-muted)',
-            fontWeight: rightDrawer === 'briefs' ? 500 : 400,
-          }}
-        >
-          <span className="flex items-center gap-2">
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>Briefs</span>
-          </span>
-          <span className="font-mono text-[11px]" style={{ color: 'var(--oc-text-subtle)' }}>
-            {pendingBriefCount}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          data-testid="sidebar-comments-btn"
-          onClick={() => onToggleRightDrawer('comments')}
-          className="h-8 px-2 rounded-md flex items-center justify-between text-[12px] cursor-pointer transition-colors"
-          style={{
-            background: rightDrawer === 'comments' ? 'var(--oc-surface-2)' : 'transparent',
-            color: rightDrawer === 'comments' ? 'var(--oc-text)' : 'var(--oc-text-muted)',
-            fontWeight: rightDrawer === 'comments' ? 500 : 400,
-          }}
-        >
-          <span className="flex items-center gap-2">
-            <MessageSquare className="w-3.5 h-3.5" />
-            <span>Comments</span>
-          </span>
-          <span
-            className="font-mono text-[11px]"
+        <div className="oc-agent-rim-wrap" data-creating={isCreating ? 'true' : 'false'}>
+          <button
+            type="button"
+            data-testid="agent-status-pill"
+            data-creating={isCreating ? 'true' : 'false'}
+            aria-label="Connect Agent"
+            title={
+              agentActivity.lastError
+                ? `Agent error: ${agentActivity.lastError}`
+                : 'Live MCP Agent Status — click to connect or inspect'
+            }
+            onClick={onToggleConnectAgent}
+            className="oc-agent-pill px-3 inline-flex items-center justify-between gap-1.5 text-[12px] cursor-pointer"
             style={{
-              color: rightDrawer === 'comments' ? 'var(--oc-text)' : 'var(--oc-text-subtle)',
+              borderColor: agentActivity.lastError
+                ? 'var(--oc-danger)'
+                : rightDrawer === 'connect-agent' && !isCreating
+                  ? 'var(--oc-accent)'
+                  : undefined,
+              color: isCreating ? 'var(--oc-accent)' : 'var(--oc-text)',
             }}
           >
-            {openCommentCount}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          data-testid="sidebar-flows-btn"
-          onClick={() => onToggleRightDrawer('flows')}
-          className="h-8 px-2 rounded-md flex items-center justify-between text-[12px] cursor-pointer transition-colors"
-          style={{
-            background: rightDrawer === 'flows' ? 'var(--oc-surface-2)' : 'transparent',
-            color: rightDrawer === 'flows' ? 'var(--oc-text)' : 'var(--oc-text-muted)',
-            fontWeight: rightDrawer === 'flows' ? 500 : 400,
-          }}
-        >
-          <span className="flex items-center gap-2">
-            <GitBranch className="w-3.5 h-3.5" />
-            <span>Flows</span>
-          </span>
-          <span
-            className="font-mono text-[11px]"
-            style={{
-              color: rightDrawer === 'flows' ? 'var(--oc-text)' : 'var(--oc-text-subtle)',
-            }}
-          >
-            {flowCount}
-          </span>
-        </button>
-      </nav>
+            <span className="flex items-center gap-2 min-w-0">
+              <span className="relative w-[18px] h-[18px] inline-flex items-center justify-center shrink-0">
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 18 18"
+                  fill="none"
+                  aria-hidden="true"
+                  className="oc-agent-orbit absolute inset-0"
+                >
+                  <circle
+                    cx="9"
+                    cy="9"
+                    r="7.5"
+                    stroke={isCreating ? 'var(--oc-sky-blue)' : 'var(--oc-border-strong)'}
+                    strokeWidth="1.4"
+                    strokeDasharray={isCreating ? '16 26' : '3.5 3'}
+                    strokeLinecap="round"
+                  />
+                </svg>
+                <CloudEmblem size={11} />
+              </span>
+              <span
+                className={`truncate ${isCreating ? 'font-bold oc-agent-creating-label' : 'font-medium'}`}
+              >
+                {isCreating ? 'Creating…' : isReady ? 'Ready' : 'Connect Agent'}
+              </span>
+            </span>
+            <span
+              className="oc-font-mono text-[9.5px] font-semibold tracking-[0.04em] shrink-0"
+              style={{ color: isCreating ? 'var(--oc-accent)' : 'var(--oc-text-subtle)' }}
+            >
+              {isCreating ? 'LIVE' : 'MCP'}
+            </span>
+          </button>
+        </div>
+      </div>
     </aside>
   );
 }

@@ -3,6 +3,11 @@ export const MAX_TWEAK_CONTROLS_PER_ARTBOARD = 24;
 export const MAX_DESIGN_MD_BYTES = 256 * 1024;
 export const MAX_BOARD_TEXT_BYTES = 256 * 1024;
 export const MAX_BRIEF_TEXT_BYTES = 16 * 1024;
+export const MAX_NOTE_TEXT_BYTES = 16 * 1024;
+export const MIN_NOTE_WIDTH = 220;
+export const MIN_NOTE_HEIGHT = 140;
+export const DEFAULT_NOTE_WIDTH = 320;
+export const DEFAULT_NOTE_HEIGHT = 210;
 export const MAX_FLOWS_PER_BOARD = 100;
 export const MAX_BINARY_ASSET_BYTES = 10 * 1024 * 1024;
 export const MAX_PDF_PREVIEW_PAGES = 5;
@@ -148,15 +153,32 @@ export interface BoardBrief {
   completedAt: string | null;
 }
 
+export type AgentActivityStatus = 'idle' | 'ready' | 'creating';
+
+export interface AgentActivityEvent {
+  id: string;
+  toolName: string;
+  agentName: string | null;
+  boardId: string | null;
+  artboardId: string | null;
+  summary: string;
+  status: 'running' | 'ok' | 'error';
+  startedAt: string;
+  finishedAt: string | null;
+}
+
 export interface AgentActivitySnapshot {
-  status: 'running' | 'idle';
+  status: AgentActivityStatus;
   activeCount: number;
+  sessionCount: number;
+  sessionStartedAt: string | null;
   agentName: string | null;
   toolName: string | null;
   boardId: string | null;
   artboardId: string | null;
   lastActiveAt: string | null;
   lastError: string | null;
+  recentEvents: AgentActivityEvent[];
 }
 
 export type StoreChangeEventType =
@@ -173,7 +195,10 @@ export type StoreChangeEventType =
   | 'font:changed'
   | 'font:deleted'
   | 'flow:changed'
-  | 'flow:deleted';
+  | 'flow:deleted'
+  | 'note:created'
+  | 'note:updated'
+  | 'note:deleted';
 
 export interface StoreChangeEvent {
   type: StoreChangeEventType;
@@ -502,4 +527,45 @@ export interface ArtboardAuditReport {
   issues: AuditIssue[];
   domMetrics?: DomAuditMetrics;
   fallbackReason?: string;
+}
+
+export type NoteColor = 'paper' | 'cream' | 'sky' | 'mint';
+export type NoteFontSize = 'sm' | 'md' | 'lg';
+
+export interface BoardNote {
+  id: string;
+  boardId: string;
+  title: string;
+  body: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  color: NoteColor;
+  fontSize: NoteFontSize;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateBoardNoteInput {
+  boardId: string;
+  title?: string;
+  body?: string;
+  x: number;
+  y: number;
+  width?: number;
+  height?: number;
+  color?: NoteColor;
+  fontSize?: NoteFontSize;
+}
+
+export interface UpdateBoardNoteInput {
+  title?: string;
+  body?: string;
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  color?: NoteColor;
+  fontSize?: NoteFontSize;
 }

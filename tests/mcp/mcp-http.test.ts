@@ -1196,9 +1196,11 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
       trackedStore.close();
     }
     expect(
-      activitySnapshots.some((s) => s.status === 'running' && s.toolName === 'create_board'),
+      activitySnapshots.some((s) => s.status === 'creating' && s.toolName === 'create_board'),
     ).toBe(true);
-    expect(activitySnapshots.at(-1)?.status).toBe('idle');
+    expect(activitySnapshots.at(-1)?.status).toBe('creating');
+    expect(tracker.getSnapshot().activeCount).toBe(0);
+    tracker.dispose();
 
     const { board } = parseToolJson<{ board: { id: string } }>(
       await client.callTool({ name: 'create_board', arguments: { name: 'Resilient' } }),

@@ -8,6 +8,23 @@ let tempDir = '';
 let server: CanvasServerHandle;
 
 test.beforeEach(async ({ page, context }) => {
+  await page.addInitScript(() => {
+    try {
+      if (window.self !== window.top) return;
+      const raw = window.localStorage.getItem('open-canvas:ui-prefs');
+      const existing = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+      window.localStorage.setItem(
+        'open-canvas:ui-prefs',
+        JSON.stringify({
+          ...existing,
+          hasSeenQuickTour: true,
+          dismissedModeTips: ['flow', 'comment', 'edit'],
+        }),
+      );
+    } catch {
+      // Ignore sandboxed iframe origins
+    }
+  });
   tempDir = mkdtempSync(join(tmpdir(), 'open-canvas-e2e-quality-'));
   server = await startCanvasServer({
     port: 0,

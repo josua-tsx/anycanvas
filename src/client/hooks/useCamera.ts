@@ -22,6 +22,26 @@ export interface CameraSafeInsets {
   bottom: number;
 }
 
+export function computeFocusCamera(
+  worldX: number,
+  worldY: number,
+  minZoom: number,
+  current: CameraState,
+  viewport: { width: number; height: number },
+  insets: CameraSafeInsets,
+): CameraState {
+  const targetZoom = clampZoom(Math.max(current.zoom, minZoom));
+  const availW = Math.max(240, viewport.width - insets.left - insets.right);
+  const availH = Math.max(200, viewport.height - insets.top - insets.bottom);
+  const centerX = insets.left + availW / 2;
+  const centerY = insets.top + availH / 2;
+  return {
+    panX: centerX - worldX * targetZoom,
+    panY: centerY - worldY * targetZoom,
+    zoom: targetZoom,
+  };
+}
+
 /**
  * Manages the canvas camera with direct GPU DOM transforms (`applyCameraToDom`)
  * during active pan/wheel/pinch gestures and commits React state on idle.
@@ -72,7 +92,7 @@ export function useCamera(
   );
 
   const animateCameraTo = useCallback(
-    (target: CameraState, durationMs = 240) => {
+    (target: CameraState, durationMs = 240, onDone?: (completed: boolean) => void) => {
       cancelCameraAnimationRef.current?.();
       if (durationMs <= 0) {
         commitCamera({
@@ -80,6 +100,7 @@ export function useCamera(
           panY: target.panY,
           zoom: clampZoom(target.zoom),
         });
+        onDone?.(true);
         return;
       }
       const start = { ...cameraRef.current };
@@ -100,16 +121,57 @@ export function useCamera(
         } else {
           cancelCameraAnimationRef.current = null;
           setCamera(next);
+          onDone?.(true);
         }
       };
 
       cancelCameraAnimationRef.current = () => {
         window.cancelAnimationFrame(rafId);
         cancelCameraAnimationRef.current = null;
+        setCamera({ ...cameraRef.current });
+        onDone?.(false);
       };
       rafId = window.requestAnimationFrame(step);
     },
     [applyCameraToDom, commitCamera],
+  );
+
+  const focusWorldPoint = useCallback(
+    (
+      worldX: number,
+      worldY: number,
+      minZoom = 1.0,
+      opts?: { forcePan?: boolean },
+    ): Promise<boolean> => {
+      const current = cameraRef.current;
+      const reducedMotion =
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (!opts?.forcePan && (current.zoom >= 0.95 || reducedMotion)) {
+        return Promise.resolve(true);
+      }
+      const insets = safeInsetsRef?.current ?? { left: 48, top: 48, right: 48, bottom: 48 };
+      const vw = canvasViewportRef.current?.clientWidth || viewportSizeRef.current.width || 1280;
+      const vh = canvasViewportRef.current?.clientHeight || viewportSizeRef.current.height || 800;
+      const target = computeFocusCamera(
+        worldX,
+        worldY,
+        minZoom,
+        current,
+        { width: vw, height: vh },
+        insets,
+      );
+      if (reducedMotion) {
+        applyCameraToDom(target);
+        commitCamera(target);
+        return Promise.resolve(true);
+      }
+      return new Promise((resolve) => {
+        animateCameraTo(target, 240, resolve);
+      });
+    },
+    [animateCameraTo, applyCameraToDom, commitCamera, safeInsetsRef, viewportSizeRef],
   );
 
   const fitArtboards = useCallback(
@@ -324,6 +386,7 @@ export function useCamera(
     applyCameraToDom,
     commitCamera,
     animateCameraTo,
+    focusWorldPoint,
     fitArtboards,
     applyZoomAtClientPoint,
     scheduleWheelFlush,

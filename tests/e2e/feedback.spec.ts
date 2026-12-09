@@ -8,6 +8,23 @@ let tempDir = '';
 let server: CanvasServerHandle;
 
 test.beforeEach(async ({ page, context }) => {
+  await page.addInitScript(() => {
+    try {
+      if (window.self !== window.top) return;
+      const raw = window.localStorage.getItem('open-canvas:ui-prefs');
+      const existing = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+      window.localStorage.setItem(
+        'open-canvas:ui-prefs',
+        JSON.stringify({
+          ...existing,
+          hasSeenQuickTour: true,
+          dismissedModeTips: ['flow', 'comment', 'edit'],
+        }),
+      );
+    } catch {
+      // Ignore sandboxed iframe origins
+    }
+  });
   tempDir = mkdtempSync(join(tmpdir(), 'open-canvas-feedback-'));
   server = await startCanvasServer({
     port: 0,
@@ -189,7 +206,7 @@ test('Inline text edit updates static HTML via parse5 and warns on dynamic JS-ge
   });
 
   await page.goto(server.url);
-  await page.getByRole('button', { name: 'Edit Text' }).click();
+  await page.getByRole('button', { name: 'Note' }).click();
 
   const frame = page.frameLocator(`iframe[data-artboard-id="${artboard.id}"]`);
   const headline = frame.locator('#headline');
@@ -241,7 +258,7 @@ test('Single-click inline text edit works on generated screens without IDs, with
   });
 
   await page.goto(server.url);
-  await page.getByRole('button', { name: 'Edit Text' }).click();
+  await page.getByRole('button', { name: 'Note' }).click();
 
   const frame = page.frameLocator(`iframe[data-artboard-id="${artboard.id}"]`);
   const copyEl = frame.getByText('Original generated copy');

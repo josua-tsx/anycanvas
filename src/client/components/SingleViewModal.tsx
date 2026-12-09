@@ -7,6 +7,8 @@ import {
   VIEWPORT_WIDTHS,
   type ViewportPreset,
 } from '../../shared/types.js';
+import { CanvasAtmosphere } from './CanvasAtmosphere.js';
+import { CloudEmblem } from './CloudEmblem.js';
 
 export interface SingleViewModalProps {
   artboards: Artboard[];
@@ -113,30 +115,38 @@ export function SingleViewModal({
   return (
     <div
       data-testid="single-view-modal"
-      className="fixed inset-0 z-50 flex flex-col"
-      style={{ background: 'var(--oc-bg)', color: 'var(--oc-text)' }}
+      className="canvas-grid-bg fixed inset-0 z-50 flex flex-col overflow-hidden"
+      style={{ color: 'var(--oc-text)' }}
     >
-      {/* Single docked top bar */}
+      <CanvasAtmosphere />
+
+      {/* Single docked v4 Liquid Glass top bar */}
       <header
         data-testid="single-view-top-bar"
-        className="h-12 px-4 flex-none flex items-center justify-between gap-3 border-b select-none"
-        style={{ background: 'var(--oc-bg)', borderColor: 'var(--oc-border)' }}
+        className="relative z-10 h-13 px-4 flex-none flex items-center justify-between gap-3 border-b select-none backdrop-blur-xl"
+        style={{ background: 'var(--oc-glass-strong)', borderColor: 'var(--oc-border)' }}
       >
-        <div className="flex items-center gap-2 min-w-0">
-          <div className="flex items-center gap-0.5 shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="oc-cloud-badge !w-7 !h-7 !rounded-[9px]">
+            <CloudEmblem size={15} />
+          </span>
+          <div
+            className="flex items-center gap-0.5 p-0.5 rounded-full border shrink-0"
+            style={{ background: 'var(--oc-orb)', borderColor: 'var(--oc-border)' }}
+          >
             <button
               type="button"
               aria-label="Previous artboard"
               disabled={currentIndex <= 0}
               onClick={() => onSelectArtboard(artboards[currentIndex - 1]!.id)}
-              className="w-7 h-7 rounded-md flex items-center justify-center disabled:opacity-35 cursor-pointer hover:bg-white/10"
+              className="w-7 h-7 rounded-full flex items-center justify-center disabled:opacity-35 cursor-pointer transition-colors"
               style={{ color: 'var(--oc-text-muted)' }}
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
             <span
-              className="text-[11px] font-mono tabular-nums px-1"
-              style={{ color: 'var(--oc-text-muted)' }}
+              className="text-[11px] oc-font-mono tabular-nums px-1.5"
+              style={{ color: 'var(--oc-text)' }}
             >
               {currentIndex + 1} / {artboards.length}
             </span>
@@ -145,18 +155,18 @@ export function SingleViewModal({
               aria-label="Next artboard"
               disabled={currentIndex >= artboards.length - 1}
               onClick={() => onSelectArtboard(artboards[currentIndex + 1]!.id)}
-              className="w-7 h-7 rounded-md flex items-center justify-center disabled:opacity-35 cursor-pointer hover:bg-white/10"
+              className="w-7 h-7 rounded-full flex items-center justify-center disabled:opacity-35 cursor-pointer transition-colors"
               style={{ color: 'var(--oc-text-muted)' }}
             >
               <ChevronRight className="w-4 h-4" />
             </button>
           </div>
           <span className="w-px h-4 shrink-0" style={{ background: 'var(--oc-border)' }} />
-          <h2 className="text-[13px] font-medium truncate">{artboard.title}</h2>
+          <h2 className="text-[13px] font-semibold truncate">{artboard.title}</h2>
           {badge && (
             <span
-              className="text-[11px] font-mono shrink-0 truncate hidden xl:inline"
-              style={{ color: 'var(--oc-text-muted)' }}
+              className="text-[11px] oc-font-mono shrink-0 truncate hidden xl:inline"
+              style={{ color: 'var(--oc-text-subtle)' }}
             >
               {badge}
             </span>
@@ -165,17 +175,17 @@ export function SingleViewModal({
 
         <div className="flex items-center gap-2 shrink-0 overflow-x-auto">
           <div
-            className="flex items-center rounded-lg p-0.5 border"
-            style={{ borderColor: 'var(--oc-border)', background: 'var(--oc-surface)' }}
+            className="flex items-center rounded-full p-0.5 border"
+            style={{ borderColor: 'var(--oc-border)', background: 'var(--oc-orb)' }}
           >
             <button
               type="button"
               data-testid="single-view-mode-single"
               onClick={() => setViewMode('single')}
-              className="h-7 px-2.5 text-xs rounded-md cursor-pointer whitespace-nowrap"
+              className="h-7 px-3 text-[12px] font-medium rounded-full cursor-pointer whitespace-nowrap transition-all"
               style={
                 viewMode === 'single'
-                  ? { background: 'var(--oc-brand)', color: '#ffffff', fontWeight: 500 }
+                  ? { background: 'var(--oc-brand)', color: '#ffffff', fontWeight: 600 }
                   : { color: 'var(--oc-text-muted)' }
               }
             >
@@ -185,10 +195,10 @@ export function SingleViewModal({
               type="button"
               data-testid="single-view-mode-three-up"
               onClick={() => setViewMode('three-up')}
-              className="h-7 px-2.5 text-xs rounded-md cursor-pointer whitespace-nowrap"
+              className="h-7 px-3 text-[12px] font-medium rounded-full cursor-pointer whitespace-nowrap transition-all"
               style={
                 viewMode === 'three-up'
-                  ? { background: 'var(--oc-brand)', color: '#ffffff', fontWeight: 500 }
+                  ? { background: 'var(--oc-brand)', color: '#ffffff', fontWeight: 600 }
                   : { color: 'var(--oc-text-muted)' }
               }
             >
@@ -198,8 +208,8 @@ export function SingleViewModal({
 
           {viewMode === 'single' && (
             <div
-              className="flex items-center rounded-lg p-0.5 border"
-              style={{ borderColor: 'var(--oc-border)', background: 'var(--oc-surface)' }}
+              className="flex items-center rounded-full p-0.5 border"
+              style={{ borderColor: 'var(--oc-border)', background: 'var(--oc-orb)' }}
             >
               {PRESETS.map((preset) => (
                 <button
@@ -207,10 +217,10 @@ export function SingleViewModal({
                   type="button"
                   aria-label={`${preset.label} viewport for ${artboard.title}`}
                   onClick={() => onChangeViewport(artboard.id, preset.id)}
-                  className="h-7 px-2.5 text-xs rounded-md cursor-pointer whitespace-nowrap"
+                  className="h-7 px-3 text-[12px] font-medium rounded-full cursor-pointer whitespace-nowrap transition-all"
                   style={
                     artboard.viewportPreset === preset.id
-                      ? { background: 'var(--oc-brand)', color: '#ffffff', fontWeight: 500 }
+                      ? { background: 'var(--oc-brand)', color: '#ffffff', fontWeight: 600 }
                       : { color: 'var(--oc-text-muted)' }
                   }
                 >
@@ -221,16 +231,21 @@ export function SingleViewModal({
           )}
 
           <div
-            className="flex items-center rounded-lg p-0.5 border font-mono text-[11px]"
-            style={{ borderColor: 'var(--oc-border)', background: 'var(--oc-surface)' }}
+            className="flex items-center rounded-full p-0.5 border oc-font-mono text-[11px]"
+            style={{ borderColor: 'var(--oc-border)', background: 'var(--oc-orb)' }}
           >
             <button
               type="button"
               onClick={() => setZoomMode('fit')}
-              className="h-7 px-2.5 rounded-md cursor-pointer whitespace-nowrap"
+              className="h-7 px-2.5 rounded-full cursor-pointer whitespace-nowrap font-medium transition-all"
               style={
                 zoomMode === 'fit'
-                  ? { background: 'var(--oc-text)', color: 'var(--oc-bg)', fontWeight: 600 }
+                  ? {
+                      background: 'var(--oc-active-row-bg)',
+                      color: 'var(--oc-text)',
+                      boxShadow: 'var(--oc-active-row-shadow)',
+                      fontWeight: 600,
+                    }
                   : { color: 'var(--oc-text-muted)' }
               }
             >
@@ -239,10 +254,15 @@ export function SingleViewModal({
             <button
               type="button"
               onClick={() => setZoomMode('100')}
-              className="h-7 px-2.5 rounded-md cursor-pointer whitespace-nowrap"
+              className="h-7 px-2.5 rounded-full cursor-pointer whitespace-nowrap font-medium transition-all"
               style={
                 zoomMode === '100'
-                  ? { background: 'var(--oc-text)', color: 'var(--oc-bg)', fontWeight: 600 }
+                  ? {
+                      background: 'var(--oc-active-row-bg)',
+                      color: 'var(--oc-text)',
+                      boxShadow: 'var(--oc-active-row-shadow)',
+                      fontWeight: 600,
+                    }
                   : { color: 'var(--oc-text-muted)' }
               }
             >
@@ -255,8 +275,12 @@ export function SingleViewModal({
               type="button"
               aria-label={`Download ${artboard.title} PNG`}
               onClick={() => onExportPng(artboard)}
-              className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs cursor-pointer hover:bg-white/10 whitespace-nowrap"
-              style={{ borderColor: 'var(--oc-border)', color: 'var(--oc-text)' }}
+              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full border text-[12px] font-medium cursor-pointer whitespace-nowrap transition-colors"
+              style={{
+                background: 'var(--oc-orb)',
+                borderColor: 'var(--oc-border)',
+                color: 'var(--oc-text)',
+              }}
             >
               <ImageIcon className="w-3.5 h-3.5" />
               <span>PNG</span>
@@ -267,21 +291,23 @@ export function SingleViewModal({
             href={`/api/artboards/${encodeURIComponent(artboard.id)}/export.html`}
             download
             aria-label={`Download ${artboard.title} HTML`}
-            className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs cursor-pointer hover:bg-white/10 whitespace-nowrap"
-            style={{ borderColor: 'var(--oc-border)', color: 'var(--oc-text)' }}
+            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full border text-[12px] font-medium cursor-pointer whitespace-nowrap transition-colors"
+            style={{
+              background: 'var(--oc-orb)',
+              borderColor: 'var(--oc-border)',
+              color: 'var(--oc-text)',
+            }}
           >
             <Download className="w-3.5 h-3.5" />
             <span>Export HTML</span>
           </a>
 
-          <span className="w-px h-4 shrink-0" style={{ background: 'var(--oc-border)' }} />
-
           <button
             type="button"
             aria-label="Close Single View"
             onClick={onClose}
-            className="h-8 px-2.5 rounded-lg border inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer hover:bg-white/10 whitespace-nowrap"
-            style={{ borderColor: 'var(--oc-border)', color: 'var(--oc-text)' }}
+            className="oc-glass-pill h-8 px-3 rounded-full inline-flex items-center gap-1.5 text-[12px] font-medium cursor-pointer whitespace-nowrap"
+            style={{ color: 'var(--oc-text)' }}
           >
             <X className="w-3.5 h-3.5" />
             <span>Close</span>
@@ -290,7 +316,7 @@ export function SingleViewModal({
       </header>
 
       {/* Overflow-safe stage */}
-      <div ref={stageRef} className="flex-1 overflow-auto flex p-6">
+      <div ref={stageRef} className="relative z-10 flex-1 overflow-auto flex p-6">
         {viewMode === 'single' ? (
           <div
             className="m-auto shrink-0"

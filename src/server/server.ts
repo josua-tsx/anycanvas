@@ -298,6 +298,7 @@ export async function startCanvasServer(
         return;
       }
       closed = true;
+      agentActivity.dispose();
       await wsHandle.close();
       await screenshotRenderer.close().catch(() => {});
       await new Promise<void>((resolveClose, rejectClose) => {

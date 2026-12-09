@@ -206,3 +206,6 @@ For the concise cross-release overview, see [docs/features.md](features.md).
 - [Workspace UI Polish, Accessibility & UI/UX Principles (v3.3a)](specs/workspace-ui-polish/spec.md) — `status: shipped`
 - [Interactive Flows & Prototype Player UX Redesign (v3.3b)](specs/flows-prototype-ux-redesign/spec.md) — `status: shipped`
 - [MCP Token Efficiency & Tool Consolidation (v3.4)](specs/mcp-token-efficiency/spec.md) — `status: shipped`
+- [Studio Chrome, Motion & Polish (v4.0 — Spec A)](specs/studio-chrome-motion-polish/spec.md) — `status: shipped`
+- [Sections, Flows & Prototype Overhaul (v4.1 — Spec B)](specs/sections-flows-prototype-overhaul/spec.md) — `status: shipped`
+- [Persistent Notes, Live Agent Hub & Interactive Quick Tour (v4.2 — Spec C)](specs/notes-agent-hub-quick-tour/spec.md) — `status: shipped`

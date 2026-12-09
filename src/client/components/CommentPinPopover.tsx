@@ -1,6 +1,7 @@
 import { CheckCircle2, ClipboardCopy, Trash2, X } from 'lucide-react';
 import { type FormEvent, useEffect, useState } from 'react';
 import type { Comment, CommentTag } from '../../shared/types.js';
+import { CloudEmblem } from './CloudEmblem.js';
 import type { PendingCommentPick } from './CommentsPanel.js';
 
 const COMMENT_TAGS: ReadonlyArray<CommentTag> = ['spacing', 'contrast', 'copy', 'layout', 'bug'];
@@ -96,15 +97,17 @@ export function CommentPinPopover({
           top: `${top}px`,
           color: 'var(--oc-text)',
         }}
-        className="oc-glass-panel fixed z-40 w-[292px] rounded-[10px] p-2.5 flex flex-col gap-2 select-text"
+        className="oc-glass-panel oc-pop-in fixed z-40 w-[300px] rounded-[20px] p-3 flex flex-col gap-2.5 select-text"
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
             <span
-              className="w-4 h-4 rounded-full text-[10px] font-bold inline-flex items-center justify-center shrink-0"
-              style={{ background: 'var(--oc-accent)', color: '#ffffff' }}
+              className="w-5 h-5 rounded-full inline-flex items-center justify-center shrink-0"
+              style={{
+                background: 'linear-gradient(135deg, var(--oc-sky-bright), var(--oc-brand))',
+              }}
             >
-              +
+              <CloudEmblem size={12} />
             </span>
             <span className="text-[11px] font-medium truncate">
               {hasRegion ? 'Region' : 'Comment'}
@@ -187,8 +190,7 @@ export function CommentPinPopover({
             type="submit"
             data-testid="inline-comment-submit"
             disabled={!body.trim() || submitting}
-            className="h-6 px-2.5 rounded text-[11px] font-semibold disabled:opacity-40 cursor-pointer"
-            style={{ background: 'var(--oc-text)', color: 'var(--oc-bg)' }}
+            className="oc-sky-cta h-7 px-3 rounded-full text-[11.5px] font-semibold disabled:opacity-40 cursor-pointer"
           >
             {submitting ? 'Saving...' : 'Post'}
           </button>
@@ -210,7 +212,7 @@ export function CommentPinPopover({
         top: `${top}px`,
         color: 'var(--oc-text)',
       }}
-      className="oc-glass-panel fixed z-40 w-[290px] rounded-[10px] p-3 space-y-2 select-text"
+      className="oc-glass-panel oc-pop-in fixed z-40 w-[300px] rounded-[20px] p-3.5 space-y-2.5 select-text"
     >
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0 flex items-center gap-1.5">

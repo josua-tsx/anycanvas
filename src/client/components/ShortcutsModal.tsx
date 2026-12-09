@@ -9,34 +9,36 @@ const GROUPS = [
   {
     title: 'Tools',
     items: [
-      ['Select tool', 'V'],
-      ['Hand (pan) tool', 'H'],
-      ['Draw blank artboard', 'A'],
-      ['Draw flow section', 'S'],
-      ['Comment pin tool', 'C'],
-      ['Text (screen copy / board note)', 'T'],
-      ['Live interact mode', 'I'],
+      ['Select', 'V'],
+      ['Hand', 'H'],
+      ['Draw artboard', 'A'],
+      ['Draw section', 'S'],
+      ['Comment', 'C'],
+      ['Note', 'N'],
+      ['Interact', 'I'],
+      ['Flow', 'F'],
     ],
   },
   {
     title: 'Navigation',
     items: [
       ['Hold to pan anywhere', 'Space + Drag'],
-      ['Zoom in / out', '⌘ / Ctrl + Scroll or Pinch'],
-      ['Fit all artboards', '⇧ 1'],
-      ['Zoom to selection', '⇧ 2'],
-      ['Reset zoom to 100%', '⌘ 0'],
-      ['Command Palette', '⌘ K'],
+      ['Zoom in / out', '⌘ / Ctrl + Scroll'],
+      ['Fit to screen', '⇧1'],
+      ['Zoom to selection', '⇧2'],
+      ['Reset zoom to 100%', '⌘0'],
+      ['Command Palette', '⌘K'],
     ],
   },
   {
     title: 'Artboards & Editing',
     items: [
-      ['Undo / Redo', '⌘ Z / ⇧⌘ Z'],
-      ['Cut / Copy / Paste screens or PNG', '⌘ X / ⌘ C / ⌘ V'],
-      ['Duplicate selected', '⌘ D'],
-      ['Lock / Unlock screen', '⌘ L'],
-      ['Copy link to board', '⌥ ⌘ L'],
+      ['View Code', '⇧ C'],
+      ['Undo / Redo', '⌘Z / ⇧⌘Z'],
+      ['Cut / Copy / Paste', '⌘X / ⌘C / ⌘V'],
+      ['Duplicate selected', '⌘D'],
+      ['Lock / Unlock screen', '⌘L'],
+      ['Copy link to board', '⌥⌘L'],
       ['Delete selected', '⌫ / Delete'],
     ],
   },
@@ -81,7 +83,7 @@ export function ShortcutsModal({ onClose }: ShortcutsModalProps) {
         >
           <div className="flex items-center gap-2">
             <Keyboard className="w-4 h-4" style={{ color: 'var(--oc-brand)' }} />
-            <h2 className="text-sm font-semibold">Keyboard Shortcuts</h2>
+            <h2 className="oc-font-serif text-[22px] leading-none">Keyboard Shortcuts</h2>
           </div>
           <button
             type="button"

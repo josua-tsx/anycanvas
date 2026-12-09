@@ -2,35 +2,95 @@
 
 :root,
 :root[data-theme="dark"] {
-  --oc-bg: #101012;
-  --oc-canvas-bg: #101012;
-  --oc-stage-bg: #0b0b0d;
-  --oc-surface: #18181c;
-  --oc-surface-2: #222228;
-  --oc-glass: rgba(24, 24, 28, 0.76);
-  --oc-glass-strong: rgba(24, 24, 28, 0.88);
-  --oc-border: rgba(255, 255, 255, 0.085);
-  --oc-border-strong: rgba(255, 255, 255, 0.14);
-  --oc-text: #ededf0;
-  --oc-text-muted: #b4b4c0;
-  --oc-text-subtle: #9292a0;
-  --oc-brand: #e85d04;
-  --oc-accent: #6ea8ff;
-  --oc-accent-soft: rgba(110, 168, 255, 0.14);
-  --oc-success: #86efac;
-  --oc-success-bg: rgba(34, 197, 94, 0.12);
+  --oc-bg: #0f1014;
+  --oc-canvas-bg: #0f1014;
+  --oc-stage-bg: #0a0b0e;
+  --oc-surface: #16171d;
+  --oc-surface-2: #22242d;
+  --oc-glass: rgba(20, 21, 26, 0.64);
+  --oc-glass-strong: rgba(20, 21, 26, 0.78);
+  --oc-border: rgba(255, 255, 255, 0.09);
+  --oc-border-strong: rgba(255, 255, 255, 0.16);
+  --oc-border-glass: rgba(255, 255, 255, 0.14);
+  --oc-orb: rgba(255, 255, 255, 0.08);
+  --oc-orb-hover: rgba(255, 255, 255, 0.15);
+  --oc-pill-active: rgba(255, 255, 255, 0.13);
+  --oc-text: #f1f3f7;
+  --oc-text-muted: #b8bcc8;
+  --oc-text-subtle: #969ba8;
+  --oc-brand: #0369a1;
+  --oc-sky-blue: #0ea5e9;
+  --oc-sky-bright: #38bdf8;
+  --oc-accent: #38bdf8;
+  --oc-accent-soft: rgba(56, 189, 248, 0.16);
+  --oc-success: #4ade80;
+  --oc-success-bg: rgba(34, 197, 94, 0.14);
   --oc-warning: #fbbf24;
-  --oc-warning-bg: rgba(245, 158, 11, 0.12);
+  --oc-warning-bg: rgba(245, 158, 11, 0.14);
   --oc-danger: #f87171;
-  --oc-danger-bg: rgba(239, 68, 68, 0.12);
-  --oc-fog-solid: #101012;
-  --oc-fog-mid: rgba(16, 16, 18, 0.92);
-  --oc-fog-soft: rgba(16, 16, 18, 0.56);
-  --oc-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
-  --oc-shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.58);
-  --oc-specular: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --oc-danger-bg: rgba(239, 68, 68, 0.14);
+  --oc-fog-solid: #0f1014;
+  --oc-fog-mid: rgba(15, 16, 20, 0.92);
+  --oc-fog-soft: rgba(15, 16, 20, 0.56);
+  --oc-shadow: 0 12px 32px rgba(0, 0, 0, 0.48), 0 1px 3px rgba(0, 0, 0, 0.35);
+  --oc-shadow-lg: 0 22px 56px rgba(0, 0, 0, 0.62), 0 2px 6px rgba(0, 0, 0, 0.4);
+  --oc-specular: inset 0 1px 0 rgba(255, 255, 255, 0.09);
 
-  /* Compatibility aliases mapped strictly to Soft Fog-Edge neutral tokens */
+  /* Atmosphere, dot grid, Cloud Crest & Tree 1 tokens (Dark Twilight) */
+  --oc-sky-clouds: url("./assets/sky-clouds.jpg");
+  --oc-canvas-gradient: linear-gradient(180deg, #0f1014 0%, #0f1014 100%);
+  --oc-dot-grid: radial-gradient(rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+  --oc-whisper-opacity: 0.22;
+  --oc-whisper-filter: blur(28px) brightness(0.6) saturate(1.3);
+  --oc-cloud-tr-opacity: 0.22;
+  --oc-cloud-br-opacity: 0.14;
+  --oc-cloud-tr-filter: blur(12px) brightness(0.55) saturate(1.2);
+  --oc-cloud-br-filter: blur(16px) brightness(0.48) saturate(1.1);
+  --oc-cloud-svg-alpha: 1;
+  --oc-cloud-svg-top: #93c5fd;
+  --oc-cloud-svg-top-op: 0.12;
+  --oc-cloud-svg-mid: #60a5fa;
+  --oc-cloud-svg-mid-op: 0.07;
+  --oc-cloud-svg-bot: #1e293b;
+  --oc-cloud-svg-bot-op: 0.02;
+  --oc-crest-photo-opacity: 0.56;
+  --oc-crest-photo-filter: brightness(0.46) contrast(1.22) saturate(1.2);
+  --oc-crest-scrim: linear-gradient(
+    180deg,
+    rgba(15, 23, 42, 0.16) 0%,
+    rgba(16, 18, 26, 0.8) 76%,
+    rgba(20, 21, 26, 0.96) 100%
+  );
+  --oc-badge-bg: rgba(15, 23, 42, 0.84);
+  --oc-badge-border: rgba(56, 189, 248, 0.28);
+  --oc-badge-shadow: 0 4px 12px rgba(0, 0, 0, 0.42);
+  --oc-switcher-bg: rgba(255, 255, 255, 0.07);
+  --oc-tree-hairline: rgba(255, 255, 255, 0.13);
+  --oc-active-row-bg: rgba(255, 255, 255, 0.11);
+  --oc-active-row-shadow: 0 2px 10px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --oc-sky-cta-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 6px 18px rgba(3, 105, 161, 0.36);
+  --oc-tooltip-bg: rgba(14, 15, 20, 0.94);
+  --oc-tooltip-text: #f1f3f7;
+  --oc-tooltip-kbd-bg: rgba(255, 255, 255, 0.13);
+  --oc-section-tint: rgba(14, 165, 233, 0.08);
+  --oc-section-border: rgba(56, 189, 248, 0.42);
+  --oc-section-halo: 0 0 0 4px rgba(56, 189, 248, 0.1);
+  --oc-agent-pill-inner-bg: rgba(22, 24, 32, 0.95);
+  --oc-tour-scrim: rgba(6, 8, 12, 0.52);
+
+  /* Motion tokens */
+  --oc-ease-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
+  --oc-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --oc-dur-fast: 140ms;
+  --oc-dur-mid: 240ms;
+
+  /* Note card paper surfaces */
+  --oc-note-paper: #1c1e26;
+  --oc-note-cream: #24211b;
+  --oc-note-sky: #16222e;
+  --oc-note-mint: #16241f;
+
+  /* Compatibility aliases */
   --oc-ink: var(--oc-text);
   --oc-mute: var(--oc-text-muted);
   --oc-hair: var(--oc-border);
@@ -44,33 +104,86 @@
 }
 
 :root[data-theme="light"] {
-  --oc-bg: #f5f5f7;
-  --oc-canvas-bg: #f5f5f7;
-  --oc-stage-bg: #eeeef2;
+  --oc-bg: #f7f8fa;
+  --oc-canvas-bg: #f7f8fa;
+  --oc-stage-bg: #f2f4f8;
   --oc-surface: #ffffff;
-  --oc-surface-2: #ececf0;
-  --oc-glass: rgba(255, 255, 255, 0.82);
-  --oc-glass-strong: rgba(255, 255, 255, 0.94);
-  --oc-border: rgba(24, 24, 27, 0.09);
-  --oc-border-strong: rgba(24, 24, 27, 0.15);
-  --oc-text: #18181b;
-  --oc-text-muted: #52525b;
-  --oc-text-subtle: #686873;
-  --oc-brand: #e85d04;
-  --oc-accent: #2563eb;
-  --oc-accent-soft: rgba(37, 99, 235, 0.1);
-  --oc-success: #16a34a;
-  --oc-success-bg: rgba(22, 163, 74, 0.1);
-  --oc-warning: #d97706;
-  --oc-warning-bg: rgba(217, 119, 6, 0.1);
+  --oc-surface-2: #eceef2;
+  --oc-glass: rgba(255, 255, 255, 0.78);
+  --oc-glass-strong: rgba(255, 255, 255, 0.72);
+  --oc-border: rgba(20, 21, 26, 0.08);
+  --oc-border-strong: rgba(20, 21, 26, 0.14);
+  --oc-border-glass: rgba(255, 255, 255, 0.88);
+  --oc-orb: rgba(20, 21, 26, 0.055);
+  --oc-orb-hover: rgba(20, 21, 26, 0.095);
+  --oc-pill-active: #ffffff;
+  --oc-text: #111318;
+  --oc-text-muted: #4b505c;
+  --oc-text-subtle: #606573;
+  --oc-brand: #0369a1;
+  --oc-sky-blue: #0ea5e9;
+  --oc-sky-bright: #38bdf8;
+  --oc-accent: #0369a1;
+  --oc-accent-soft: rgba(14, 165, 233, 0.12);
+  --oc-success: #15803d;
+  --oc-success-bg: rgba(22, 163, 74, 0.11);
+  --oc-warning: #b45309;
+  --oc-warning-bg: rgba(217, 119, 6, 0.11);
   --oc-danger: #dc2626;
   --oc-danger-bg: rgba(220, 38, 38, 0.1);
-  --oc-fog-solid: #f5f5f7;
-  --oc-fog-mid: rgba(245, 245, 247, 0.94);
-  --oc-fog-soft: rgba(245, 245, 247, 0.62);
-  --oc-shadow: 0 10px 28px rgba(24, 24, 27, 0.08);
-  --oc-shadow-lg: 0 22px 54px rgba(24, 24, 27, 0.14);
-  --oc-specular: inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  --oc-fog-solid: #f7f8fa;
+  --oc-fog-mid: rgba(247, 248, 250, 0.94);
+  --oc-fog-soft: rgba(247, 248, 250, 0.62);
+  --oc-shadow: 0 10px 28px rgba(15, 23, 42, 0.08), 0 1px 3px rgba(15, 23, 42, 0.05);
+  --oc-shadow-lg: 0 14px 36px rgba(15, 23, 42, 0.09), 0 1px 3px rgba(15, 23, 42, 0.05);
+  --oc-specular: inset 0 1px 0 rgba(255, 255, 255, 0.96);
+
+  /* Atmosphere, dot grid, Cloud Crest & Tree 1 tokens (Daylight — First v4 Canvas) */
+  --oc-canvas-gradient: linear-gradient(180deg, #f7f8fa 0%, #ffffff 100%);
+  --oc-dot-grid: radial-gradient(rgba(14, 48, 86, 0.08) 1px, transparent 1px);
+  --oc-whisper-opacity: 0.24;
+  --oc-whisper-filter: blur(26px) saturate(1.18);
+  --oc-cloud-tr-opacity: 0.44;
+  --oc-cloud-br-opacity: 0.34;
+  --oc-cloud-tr-filter: blur(10px) brightness(1.04) saturate(1.12);
+  --oc-cloud-br-filter: blur(12px) brightness(1.06) saturate(1.08);
+  --oc-cloud-svg-alpha: 0.92;
+  --oc-cloud-svg-top: #ffffff;
+  --oc-cloud-svg-top-op: 1;
+  --oc-cloud-svg-mid: #ffffff;
+  --oc-cloud-svg-mid-op: 0.9;
+  --oc-cloud-svg-bot: #94a3b8;
+  --oc-cloud-svg-bot-op: 0.36;
+  --oc-crest-photo-opacity: 0.78;
+  --oc-crest-photo-filter: none;
+  --oc-crest-scrim: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.08) 0%,
+    rgba(255, 255, 255, 0.76) 76%,
+    rgba(255, 255, 255, 0.94) 100%
+  );
+  --oc-badge-bg: rgba(255, 255, 255, 0.94);
+  --oc-badge-border: rgba(255, 255, 255, 0.98);
+  --oc-badge-shadow: 0 4px 12px rgba(3, 105, 161, 0.15);
+  --oc-switcher-bg: rgba(255, 255, 255, 0.78);
+  --oc-tree-hairline: rgba(20, 21, 26, 0.12);
+  --oc-active-row-bg: #ffffff;
+  --oc-active-row-shadow: 0 2px 8px rgba(15, 23, 42, 0.065), 0 0 0 1px rgba(15, 23, 42, 0.04);
+  --oc-sky-cta-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 6px 16px rgba(3, 105, 161, 0.28);
+  --oc-tooltip-bg: rgba(20, 21, 26, 0.9);
+  --oc-tooltip-text: #ffffff;
+  --oc-tooltip-kbd-bg: rgba(255, 255, 255, 0.16);
+  --oc-section-tint: rgba(14, 165, 233, 0.045);
+  --oc-section-border: rgba(14, 165, 233, 0.42);
+  --oc-section-halo: 0 0 0 4px rgba(14, 165, 233, 0.07);
+  --oc-agent-pill-inner-bg: rgba(255, 255, 255, 0.94);
+  --oc-tour-scrim: rgba(20, 21, 26, 0.18);
+
+  /* Note card paper surfaces */
+  --oc-note-paper: #ffffff;
+  --oc-note-cream: #fef9ef;
+  --oc-note-sky: #f0f9ff;
+  --oc-note-mint: #f0fdf4;
 
   --oc-ink: var(--oc-text);
   --oc-mute: var(--oc-text-muted);
@@ -82,6 +195,31 @@
   --oc-dock-mute: var(--oc-text-muted);
   --oc-cream: var(--oc-text);
   --oc-panel: var(--oc-surface);
+}
+
+/* Always-dark surface scope for CodeViewerModal and dark JSON wells */
+.oc-surface-dark {
+  --oc-bg: #0f1014;
+  --oc-surface: #16171d;
+  --oc-surface-2: #22242d;
+  --oc-glass: rgba(20, 21, 26, 0.86);
+  --oc-glass-strong: rgba(20, 21, 26, 0.95);
+  --oc-border: rgba(255, 255, 255, 0.1);
+  --oc-border-strong: rgba(255, 255, 255, 0.18);
+  --oc-text: #f1f3f7;
+  --oc-text-muted: #b8bcc8;
+  --oc-text-subtle: #969ba8;
+  --oc-brand: #0369a1;
+  --oc-sky-blue: #0ea5e9;
+  --oc-sky-bright: #38bdf8;
+  --oc-accent: #38bdf8;
+  --oc-accent-soft: rgba(56, 189, 248, 0.16);
+  --oc-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  --oc-shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.72);
+  color-scheme: dark;
+  background-color: var(--oc-bg);
+  border-color: var(--oc-border-strong);
+  color: var(--oc-text);
 }
 
 html,
@@ -97,8 +235,260 @@ body,
   -webkit-font-smoothing: antialiased;
 }
 
+.oc-font-serif {
+  font-family: "Instrument Serif", Georgia, serif;
+}
+
+.oc-font-mono {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* Canvas backdrop (matches first v4 canvas A1-light / A2-dark) */
 .canvas-grid-bg {
   background-color: var(--oc-canvas-bg);
+  background-image: var(--oc-canvas-gradient);
+}
+
+.oc-dots-layer {
+  position: absolute;
+  inset: 0;
+  background-image: var(--oc-dot-grid);
+  background-size: 22px 22px;
+  pointer-events: none;
+}
+
+.oc-corner-whisper {
+  position: absolute;
+  top: -40px;
+  left: -40px;
+  width: 440px;
+  height: 440px;
+  background-image: var(--oc-sky-clouds);
+  background-size: cover;
+  opacity: var(--oc-whisper-opacity);
+  filter: var(--oc-whisper-filter);
+  -webkit-mask-image: radial-gradient(circle at 22% 24%, black 0%, transparent 72%);
+  mask-image: radial-gradient(circle at 22% 24%, black 0%, transparent 72%);
+  pointer-events: none;
+}
+
+/* 2-Cloud Photographic Corner Atmosphere (rendered inside canvas/stage above grid, behind artboards) */
+.oc-corner-cloud-tr {
+  position: absolute;
+  top: -48px;
+  right: -42px;
+  width: 410px;
+  height: 230px;
+  background-image: var(--oc-sky-clouds);
+  background-size: cover;
+  background-position: center 32%;
+  opacity: var(--oc-cloud-tr-opacity);
+  filter: var(--oc-cloud-tr-filter);
+  -webkit-mask-image: radial-gradient(
+    ellipse 75% 75% at 78% 22%,
+    rgba(0, 0, 0, 1) 18%,
+    transparent 72%
+  );
+  mask-image: radial-gradient(ellipse 75% 75% at 78% 22%, rgba(0, 0, 0, 1) 18%, transparent 72%);
+  pointer-events: none;
+  transition: right 200ms var(--oc-ease-out);
+}
+
+.oc-corner-cloud-br {
+  position: absolute;
+  bottom: -64px;
+  right: -30px;
+  width: 390px;
+  height: 220px;
+  background-image: var(--oc-sky-clouds);
+  background-size: cover;
+  background-position: center 74%;
+  opacity: var(--oc-cloud-br-opacity);
+  filter: var(--oc-cloud-br-filter);
+  -webkit-mask-image: radial-gradient(
+    ellipse 64% 64% at 78% 82%,
+    rgba(0, 0, 0, 1) 0%,
+    transparent 64%
+  );
+  mask-image: radial-gradient(ellipse 64% 64% at 78% 82%, rgba(0, 0, 0, 1) 0%, transparent 64%);
+  pointer-events: none;
+  transition: right 200ms var(--oc-ease-out);
+}
+
+/* Photographic Daylight / Twilight Cloud Crest Header (Sidebar & Prototype Player) */
+.oc-cloud-crest {
+  position: relative;
+  overflow: hidden;
+  border-bottom: 1px solid var(--oc-border);
+}
+
+.oc-cloud-crest::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: var(--oc-sky-clouds);
+  background-size: cover;
+  background-position: center 20%;
+  opacity: var(--oc-crest-photo-opacity);
+  filter: var(--oc-crest-photo-filter);
+  pointer-events: none;
+}
+
+.oc-cloud-crest::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--oc-crest-scrim);
+  pointer-events: none;
+}
+
+.oc-cloud-badge {
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  background: var(--oc-badge-bg);
+  border: 1px solid var(--oc-badge-border);
+  box-shadow: var(--oc-badge-shadow);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.oc-icon-orb {
+  width: 30px;
+  height: 30px;
+  border-radius: 9999px;
+  border: 0;
+  background: var(--oc-orb);
+  color: var(--oc-text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    background-color var(--oc-dur-fast) var(--oc-ease-out),
+    color var(--oc-dur-fast) var(--oc-ease-out),
+    transform var(--oc-dur-fast) var(--oc-ease-spring);
+}
+
+.oc-icon-orb:hover {
+  background: var(--oc-orb-hover);
+  color: var(--oc-text);
+}
+
+/* Twilight Cloud Crest Header for CodeViewerModal */
+.oc-code-crest {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(180deg, rgba(28, 36, 52, 0.94) 0%, rgba(20, 21, 26, 0.98) 100%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.oc-code-crest::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: var(--oc-sky-clouds);
+  background-size: cover;
+  background-position: center 32%;
+  opacity: 0.16;
+  filter: saturate(1.15) contrast(1.1);
+  pointer-events: none;
+}
+
+/* Tree 1 Locked Outline: Ghost Section Headers + Curved Hairlines + Single Lifted Active Row */
+.oc-tree-list {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-left: 12px;
+}
+
+.oc-tree-list::before {
+  content: "";
+  position: absolute;
+  left: 11px;
+  top: 4px;
+  bottom: 14px;
+  width: 1px;
+  background: var(--oc-tree-hairline);
+  pointer-events: none;
+}
+
+.oc-tree-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.oc-tree-item::before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: 50%;
+  width: 8px;
+  height: 10px;
+  transform: translateY(-100%);
+  border-left: 1px solid var(--oc-tree-hairline);
+  border-bottom: 1px solid var(--oc-tree-hairline);
+  border-bottom-left-radius: 5px;
+  pointer-events: none;
+}
+
+.oc-tree-row {
+  width: 100%;
+  height: 32px;
+  padding: 0 9px 0 14px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  transition:
+    background-color var(--oc-dur-fast) var(--oc-ease-out),
+    box-shadow var(--oc-dur-fast) var(--oc-ease-out);
+}
+
+.oc-tree-row:hover {
+  background: var(--oc-orb);
+}
+
+.oc-tree-row[data-active="true"] {
+  background: var(--oc-active-row-bg);
+  box-shadow: var(--oc-active-row-shadow);
+}
+
+/* Sunlit Sky Primary CTA */
+.oc-sky-cta {
+  background: var(--oc-brand);
+  color: #ffffff;
+  box-shadow: var(--oc-sky-cta-shadow);
+  transition:
+    filter var(--oc-dur-fast) var(--oc-ease-out),
+    transform var(--oc-dur-fast) var(--oc-ease-spring);
+}
+
+.oc-sky-cta:hover {
+  filter: brightness(1.08);
+}
+
+.oc-sky-cta:active {
+  transform: scale(0.97);
+}
+
+/* Frosted dark hover tooltips for bottom studio dock */
+.oc-dock-tooltip {
+  background: var(--oc-tooltip-bg);
+  color: var(--oc-tooltip-text);
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.22);
+}
+
+.oc-dock-tooltip kbd {
+  background: var(--oc-tooltip-kbd-bg);
+  color: var(--oc-tooltip-text);
 }
 
 .oc-canvas-surface {
@@ -129,91 +519,145 @@ body.oc-space-pan iframe {
   animation: oc-pin-pulse 1.1s ease-in-out infinite;
 }
 
-@keyframes oc-eq-1 {
+/* Cloud-Orbit + Sweeping Light-Rim Agent Pill */
+@keyframes oc-orbit-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes oc-rim-sweep {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes oc-shimmer-text {
   0%,
   100% {
-    height: 3px;
+    opacity: 0.78;
   }
   50% {
-    height: 9px;
+    opacity: 1;
   }
 }
 
-@keyframes oc-eq-2 {
+@keyframes oc-agent-card-glow {
   0%,
   100% {
-    height: 9px;
+    box-shadow:
+      0 0 0 2px var(--oc-sky-blue),
+      0 0 0 5px rgba(14, 165, 233, 0.12),
+      0 18px 42px rgba(3, 105, 161, 0.14);
   }
   50% {
-    height: 4px;
+    box-shadow:
+      0 0 0 2px var(--oc-sky-blue),
+      0 0 0 8px rgba(14, 165, 233, 0.22),
+      0 22px 48px rgba(3, 105, 161, 0.22);
   }
 }
 
-@keyframes oc-eq-3 {
-  0%,
-  100% {
-    height: 5px;
+.oc-agent-halo {
+  animation: oc-agent-card-glow 2.6s ease-in-out infinite;
+}
+
+.oc-agent-rim-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  border-radius: 9999px;
+  padding: 1.5px;
+  overflow: hidden;
+  transition: box-shadow var(--oc-dur-fast) var(--oc-ease-out);
+}
+
+.oc-agent-rim-wrap[data-creating="true"] {
+  box-shadow: 0 4px 18px rgba(14, 165, 233, 0.22);
+}
+
+.oc-agent-rim-wrap[data-creating="true"]::before {
+  content: "";
+  position: absolute;
+  inset: -60%;
+  background: conic-gradient(
+    from 0deg,
+    rgba(14, 165, 233, 0.08) 0deg,
+    rgba(14, 165, 233, 0.14) 235deg,
+    var(--oc-sky-bright) 305deg,
+    var(--oc-brand) 340deg,
+    rgba(14, 165, 233, 0.08) 360deg
+  );
+  pointer-events: none;
+  animation: oc-rim-sweep 3s linear infinite;
+}
+
+.oc-agent-pill {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 33px;
+  border-radius: 9999px;
+  background: var(--oc-orb);
+  border: 1px solid var(--oc-border);
+  transition:
+    background-color var(--oc-dur-fast) var(--oc-ease-out),
+    border-color var(--oc-dur-fast) var(--oc-ease-out);
+}
+
+.oc-agent-pill:hover {
+  background: var(--oc-orb-hover);
+}
+
+.oc-agent-rim-wrap[data-creating="true"] .oc-agent-pill {
+  background: var(--oc-agent-pill-inner-bg);
+  border-color: transparent;
+}
+
+.oc-agent-orbit {
+  transform-origin: center;
+}
+
+.oc-agent-rim-wrap[data-creating="true"] .oc-agent-orbit {
+  animation: oc-orbit-spin 2.2s linear infinite;
+}
+
+.oc-agent-rim-wrap[data-creating="true"] .oc-agent-creating-label {
+  animation: oc-shimmer-text 1.6s ease-in-out infinite;
+}
+
+/* Radial Ring Pill Toast Countdown */
+@keyframes oc-toast-ring-countdown {
+  from {
+    stroke-dashoffset: 0;
   }
-  50% {
-    height: 10px;
+  to {
+    stroke-dashoffset: var(--oc-ring-circ, 56.55);
   }
 }
 
-.oc-eq-bars {
-  display: inline-flex;
-  align-items: flex-end;
-  gap: 1.5px;
-  height: 10px;
-}
-
-.oc-eq-bars i {
-  display: block;
-  width: 2px;
-  border-radius: 1px;
-  background: var(--oc-text-subtle);
-}
-
-.oc-eq-bars i:nth-child(1) {
-  height: 4px;
-}
-
-.oc-eq-bars i:nth-child(2) {
-  height: 8px;
-  background: var(--oc-text-muted);
-}
-
-.oc-eq-bars i:nth-child(3) {
-  height: 5px;
-}
-
-.oc-eq-bars[data-live="true"] i:nth-child(1) {
-  background: var(--oc-brand);
-  animation: oc-eq-1 1.1s ease-in-out infinite;
-}
-
-.oc-eq-bars[data-live="true"] i:nth-child(2) {
-  background: var(--oc-text);
-  animation: oc-eq-2 0.9s ease-in-out infinite;
-}
-
-.oc-eq-bars[data-live="true"] i:nth-child(3) {
-  background: var(--oc-brand);
-  animation: oc-eq-3 1.25s ease-in-out infinite;
+.oc-toast-ring-progress {
+  stroke-dasharray: var(--oc-ring-circ, 56.55);
+  stroke-dashoffset: 0;
+  animation: oc-toast-ring-countdown var(--oc-toast-dur, 4000ms) linear forwards;
 }
 
 .oc-glass-pill {
   background: var(--oc-glass);
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
-  border: 1px solid var(--oc-border);
+  backdrop-filter: blur(24px) saturate(145%);
+  -webkit-backdrop-filter: blur(24px) saturate(145%);
+  border: 1px solid var(--oc-border-glass);
   box-shadow: var(--oc-specular), var(--oc-shadow);
 }
 
 .oc-glass-panel {
   background: var(--oc-glass-strong);
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
-  border: 1px solid var(--oc-border-strong);
+  backdrop-filter: blur(26px) saturate(150%);
+  -webkit-backdrop-filter: blur(26px) saturate(150%);
+  border: 1px solid var(--oc-border-glass);
   box-shadow: var(--oc-specular), var(--oc-shadow-lg);
 }
 
@@ -228,11 +672,11 @@ body.oc-space-pan iframe {
 }
 
 .oc-dock {
-  background: var(--oc-glass-strong);
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
-  border: 1px solid var(--oc-border-strong);
-  border-radius: 10px;
+  background: var(--oc-glass);
+  backdrop-filter: blur(24px) saturate(150%);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
+  border: 1px solid var(--oc-border-glass);
+  border-radius: 9999px;
   box-shadow: var(--oc-specular), var(--oc-shadow-lg);
 }
 
@@ -242,17 +686,22 @@ body.oc-space-pan iframe {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 6px;
+  border-radius: 9999px;
   color: var(--oc-text-muted);
   cursor: pointer;
   transition:
-    background-color 120ms ease,
-    color 120ms ease;
+    background-color var(--oc-dur-fast) var(--oc-ease-out),
+    color var(--oc-dur-fast) var(--oc-ease-out),
+    transform var(--oc-dur-fast) var(--oc-ease-spring);
 }
 
-.oc-dock-btn:hover {
-  background: var(--oc-surface-2);
+.oc-dock-btn:hover:not(:disabled) {
+  background: var(--oc-orb-hover);
   color: var(--oc-text);
+}
+
+.oc-dock-btn:active:not(:disabled) {
+  transform: scale(0.94);
 }
 
 .oc-dock-btn[data-active="true"] {
@@ -261,8 +710,8 @@ body.oc-space-pan iframe {
 }
 
 .oc-dock-btn[data-lit="true"] {
-  background: var(--oc-surface-2);
-  color: var(--oc-brand);
+  background: var(--oc-accent-soft);
+  color: var(--oc-accent);
 }
 
 @keyframes ocProtoFadeIn {
@@ -286,9 +735,316 @@ body.oc-space-pan iframe {
 }
 
 .oc-proto-fade {
-  animation: ocProtoFadeIn 200ms ease-out;
+  animation: ocProtoFadeIn 200ms var(--oc-ease-out);
 }
 
 .oc-proto-slide-left {
-  animation: ocProtoSlideLeftIn 200ms ease-out;
+  animation: ocProtoSlideLeftIn 200ms var(--oc-ease-out);
+}
+
+@keyframes ocPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.oc-pop-in {
+  animation: ocPopIn var(--oc-dur-fast) var(--oc-ease-spring);
+}
+
+/* ===== MOBBIN-STYLE MOTION QUICK TOUR (SPEC C3) ===== */
+.oc-tour-stage {
+  position: relative;
+  width: 100%;
+  height: 318px;
+  border-radius: 20px;
+  background: var(--oc-bg);
+  border: 1px solid var(--oc-border);
+  overflow: hidden;
+}
+
+.oc-tour-crop {
+  position: absolute;
+  top: 18px;
+  left: 18px;
+  right: -16px;
+  bottom: -16px;
+  border-radius: 16px 0 0 0;
+  background-color: var(--oc-canvas-bg);
+  background-image: var(--oc-dot-grid);
+  background-size: 16px 16px;
+  border: 1px solid var(--oc-border);
+  box-shadow: var(--oc-shadow-lg);
+  overflow: hidden;
+}
+
+.oc-tour-crop-cloud {
+  position: absolute;
+  top: -28px;
+  right: 0;
+  width: 220px;
+  height: 110px;
+  background-image: var(--oc-sky-clouds);
+  background-size: cover;
+  background-position: center 30%;
+  opacity: var(--oc-cloud-tr-opacity);
+  filter: blur(8px);
+  -webkit-mask-image: radial-gradient(
+    ellipse 75% 75% at 75% 25%,
+    rgba(0, 0, 0, 1) 18%,
+    transparent 72%
+  );
+  mask-image: radial-gradient(ellipse 75% 75% at 75% 25%, rgba(0, 0, 0, 1) 18%, transparent 72%);
+  pointer-events: none;
+}
+
+.oc-tour-cursor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 30;
+  pointer-events: none;
+  filter: drop-shadow(0 4px 8px rgba(15, 23, 42, 0.25));
+}
+
+/* Tour Slide 0: Three-Island Studio & Radial + */
+@keyframes oc-s0-cur {
+  0%,
+  10% {
+    transform: translate(232px, 210px) scale(1);
+  }
+  24% {
+    transform: translate(316px, 262px) scale(1);
+  }
+  29% {
+    transform: translate(316px, 262px) scale(0.86);
+  }
+  35% {
+    transform: translate(316px, 262px) scale(1);
+  }
+  52% {
+    transform: translate(324px, 212px) scale(1);
+  }
+  58% {
+    transform: translate(324px, 212px) scale(0.86);
+  }
+  66%,
+  100% {
+    transform: translate(378px, 140px) scale(1);
+  }
+}
+
+@keyframes oc-s0-arc-pop {
+  0%,
+  28% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.75);
+  }
+  36%,
+  60% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  68%,
+  100% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.88);
+  }
+}
+
+@keyframes oc-s0-screen-drop {
+  0%,
+  58% {
+    opacity: 0.35;
+    transform: translateY(14px) scale(0.96);
+  }
+  68%,
+  94% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0.35;
+    transform: translateY(14px) scale(0.96);
+  }
+}
+
+.oc-tour-s0-cursor {
+  animation: oc-s0-cur 5.2s ease-in-out infinite;
+}
+
+.oc-tour-s0-arc {
+  animation: oc-s0-arc-pop 5.2s var(--oc-ease-spring) infinite;
+}
+
+.oc-tour-s0-screen2 {
+  animation: oc-s0-screen-drop 5.2s var(--oc-ease-spring) infinite;
+}
+
+/* Tour Slide 1: Flow Card Trigger + Live Wire + Toast */
+@keyframes oc-s1-cur {
+  0%,
+  10% {
+    transform: translate(126px, 198px) scale(1);
+  }
+  24% {
+    transform: translate(186px, 182px) scale(1);
+  }
+  30% {
+    transform: translate(186px, 182px) scale(0.86);
+  }
+  52% {
+    transform: translate(342px, 152px) scale(1);
+  }
+  58% {
+    transform: translate(342px, 152px) scale(0.86);
+  }
+  66%,
+  100% {
+    transform: translate(360px, 210px) scale(1);
+  }
+}
+
+@keyframes oc-s1-wire {
+  0%,
+  30% {
+    stroke-dashoffset: 180;
+    opacity: 0.25;
+  }
+  54%,
+  92% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 180;
+    opacity: 0.25;
+  }
+}
+
+@keyframes oc-s1-toast-pop {
+  0%,
+  56% {
+    opacity: 0;
+    transform: translate(-50%, -8px);
+  }
+  64%,
+  92% {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -8px);
+  }
+}
+
+.oc-tour-s1-cursor {
+  animation: oc-s1-cur 4.8s ease-in-out infinite;
+}
+
+.oc-tour-s1-wire {
+  stroke-dasharray: 180;
+  animation: oc-s1-wire 4.8s var(--oc-ease-out) infinite;
+}
+
+.oc-tour-s1-toast {
+  animation: oc-s1-toast-pop 4.8s ease infinite;
+}
+
+/* Tour Slide 2: Frosted Section + Resizable Note */
+@keyframes oc-s2-resize {
+  0%,
+  20% {
+    width: 174px;
+    height: 146px;
+  }
+  52%,
+  82% {
+    width: 218px;
+    height: 176px;
+  }
+  100% {
+    width: 174px;
+    height: 146px;
+  }
+}
+
+@keyframes oc-s2-cur {
+  0%,
+  20% {
+    transform: translate(398px, 212px);
+  }
+  52%,
+  82% {
+    transform: translate(442px, 242px);
+  }
+  100% {
+    transform: translate(398px, 212px);
+  }
+}
+
+.oc-tour-s2-note {
+  animation: oc-s2-resize 4.8s ease-in-out infinite;
+}
+
+.oc-tour-s2-cursor {
+  animation: oc-s2-cur 4.8s ease-in-out infinite;
+}
+
+/* Tour Slide 3: Live MCP Agent Hub + Cloud-Orbit */
+.oc-tour-s3-orbit {
+  transform-origin: 12px 12px;
+  animation: oc-orbit-spin 2.2s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    /* biome-ignore lint/complexity/noImportantStyles: reduced-motion accessibility override */
+    animation-duration: 0.01ms !important;
+    /* biome-ignore lint/complexity/noImportantStyles: reduced-motion accessibility override */
+    animation-iteration-count: 1 !important;
+    /* biome-ignore lint/complexity/noImportantStyles: reduced-motion accessibility override */
+    transition-duration: 0.01ms !important;
+    /* biome-ignore lint/complexity/noImportantStyles: reduced-motion accessibility override */
+    scroll-behavior: auto !important;
+  }
+
+  .oc-agent-rim-wrap[data-creating="true"]::before,
+  .oc-agent-rim-wrap[data-creating="true"] .oc-agent-orbit,
+  .oc-agent-rim-wrap[data-creating="true"] .oc-agent-creating-label,
+  .oc-agent-halo,
+  .oc-pin-pulse,
+  .oc-tour-s0-cursor,
+  .oc-tour-s0-arc,
+  .oc-tour-s0-screen2,
+  .oc-tour-s1-cursor,
+  .oc-tour-s1-wire,
+  .oc-tour-s1-toast,
+  .oc-tour-s2-note,
+  .oc-tour-s2-cursor,
+  .oc-tour-s3-orbit {
+    /* biome-ignore lint/complexity/noImportantStyles: reduced-motion accessibility override */
+    animation: none !important;
+  }
+
+  .oc-tour-s0-arc,
+  .oc-tour-s0-screen2,
+  .oc-tour-s1-toast,
+  .oc-tour-s1-wire {
+    opacity: 1;
+    stroke-dashoffset: 0;
+  }
+
+  .oc-tour-s2-note {
+    width: 210px;
+    height: 168px;
+  }
 }

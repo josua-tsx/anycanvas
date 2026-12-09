@@ -8,6 +8,23 @@ let tempDir = '';
 let server: CanvasServerHandle;
 
 test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    try {
+      if (window.self !== window.top) return;
+      const raw = window.localStorage.getItem('open-canvas:ui-prefs');
+      const existing = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+      window.localStorage.setItem(
+        'open-canvas:ui-prefs',
+        JSON.stringify({
+          ...existing,
+          hasSeenQuickTour: true,
+          dismissedModeTips: ['flow', 'comment', 'edit'],
+        }),
+      );
+    } catch {
+      // Ignore sandboxed iframe origins
+    }
+  });
   tempDir = mkdtempSync(join(tmpdir(), 'open-canvas-e2e-'));
   server = await startCanvasServer({
     port: 0,
@@ -194,10 +211,11 @@ test('Live WS sync, offline Tailwind/Lucide sandboxed rendering, badges, auto-st
   expect(updatedArt1?.viewportPreset).toBe('mobile');
   expect(updatedArt1?.width).toBe(390);
 
-  // Per-artboard HTML download works via SelectionActionBar
+  // Per-artboard HTML download works via SelectionActionBar "⋯" menu
   const artDownloadPromise = page.waitForEvent('download');
+  await page.getByTestId('selection-more-btn').click();
   await page
-    .getByTestId('selection-action-bar')
+    .getByTestId('selection-more-menu')
     .getByRole('link', { name: 'Download HTML' })
     .click();
   const artDownload = await artDownloadPromise;
@@ -206,7 +224,9 @@ test('Live WS sync, offline Tailwind/Lucide sandboxed rendering, badges, auto-st
   expect(readFileSync(downloadedHtmlPath!, 'utf8')).toContain('Offline Ready');
 
   // Zoom controls & Ctrl+wheel zoom update transform
+  await page.getByTestId('dock-zoom-trigger').click();
   await page.getByRole('button', { name: 'Zoom out' }).click();
+  await page.keyboard.press('Escape');
   await expect(page.getByTestId('zoom-percent')).toHaveText('65%');
   const transform = await page.getByTestId('canvas-surface').evaluate((el) => el.style.transform);
   expect(transform).toContain('scale(0.65)');
@@ -224,10 +244,12 @@ test('Live WS sync, offline Tailwind/Lucide sandboxed rendering, badges, auto-st
 
   // Marquee selection across canvas selects intersecting artboards
   await page.keyboard.press('Escape');
+  await page.getByTestId('dock-zoom-trigger').click();
   await page.getByRole('button', { name: 'Reset zoom' }).click();
-  await page.mouse.move(viewportBox!.x + 250, viewportBox!.y + 52);
+  await expect(page.getByTestId('zoom-percent')).toHaveText('100%');
+  await page.mouse.move(viewportBox!.x + 1000, viewportBox!.y + 200);
   await page.mouse.down();
-  await page.mouse.move(viewportBox!.x + 700, viewportBox!.y + 420, { steps: 6 });
+  await page.mouse.move(viewportBox!.x + 400, viewportBox!.y + 420, { steps: 6 });
   await expect(page.getByTestId('marquee-selection-box')).toBeVisible();
   await page.mouse.up();
   await expect(frame1).toHaveAttribute('data-selected', 'true');
@@ -235,9 +257,9 @@ test('Live WS sync, offline Tailwind/Lucide sandboxed rendering, badges, auto-st
   // Drag art1 handle and verify persisted layout update
   const handleBox = await page.getByTestId(`artboard-drag-handle-${art1.id}`).boundingBox();
   expect(handleBox).not.toBeNull();
-  await page.mouse.move(handleBox!.x + 40, handleBox!.y + 12);
+  await page.mouse.move(handleBox!.x + 12, handleBox!.y + 20);
   await page.mouse.down();
-  await page.mouse.move(handleBox!.x + 130, handleBox!.y + 62, { steps: 5 });
+  await page.mouse.move(handleBox!.x + 102, handleBox!.y + 70, { steps: 5 });
   await page.mouse.up();
 
   await expect
@@ -282,7 +304,7 @@ test('2-up Compare Mode locks both artboards to shared viewport preset (FR-7)', 
   await expect(compareIframeA).toHaveCSS('width', '1280px');
   await expect(compareIframeB).toHaveCSS('width', '1280px');
 
-  await modal.getByRole('button', { name: 'Tablet (768px)' }).click();
+  await modal.getByTestId('compare-preset-tablet').click();
   await expect(compareIframeA).toHaveCSS('width', '768px');
   await expect(compareIframeB).toHaveCSS('width', '768px');
 });
@@ -381,7 +403,7 @@ test('Pro canvas interactions: Undo/Redo move, delete confirmation cancel+confir
 
   await expect.poll(async () => (await server.store.getArtboard(art1.id))?.x).toBeGreaterThan(0);
 
-  await page.getByRole('button', { name: 'Undo' }).click();
+  await page.getByTestId('canvas-bottom-dock').getByRole('button', { name: 'Undo' }).click();
   await expect.poll(async () => (await server.store.getArtboard(art1.id))?.x).toBe(0);
 
   await page.getByRole('button', { name: 'Redo' }).click();
@@ -396,8 +418,9 @@ test('Pro canvas interactions: Undo/Redo move, delete confirmation cancel+confir
 
   // Delete requires confirmation: Cancel preserves artboard, Confirm deletes it
   await page.getByTestId(`artboard-drag-handle-${art1.id}`).click();
+  await page.getByTestId('selection-more-btn').click();
   await page
-    .getByTestId('selection-action-bar')
+    .getByTestId('selection-more-menu')
     .getByRole('button', { name: 'Delete selected' })
     .click();
   await expect(page.getByTestId('confirm-dialog')).toBeVisible();
@@ -405,19 +428,17 @@ test('Pro canvas interactions: Undo/Redo move, delete confirmation cancel+confir
   await expect(page.getByTestId('confirm-dialog')).toBeHidden();
   expect(await server.store.listArtboards(board.id)).toHaveLength(2);
 
+  await page.getByTestId('selection-more-btn').click();
   await page
-    .getByTestId('selection-action-bar')
+    .getByTestId('selection-more-menu')
     .getByRole('button', { name: 'Delete selected' })
     .click();
   await page.getByTestId('confirm-dialog-confirm').click();
   await expect.poll(async () => (await server.store.listArtboards(board.id)).length).toBe(1);
 
-  // Keyboard shortcuts: T -> Edit Text, C -> Comment, V -> Select, ? -> Shortcuts, Cmd/Ctrl+K -> Command Palette
+  // Keyboard shortcuts: T -> Text, C -> Comment, V -> Select, ? -> Shortcuts, Cmd/Ctrl+K -> Command Palette
   await page.keyboard.press('t');
-  await expect(page.getByRole('button', { name: 'Edit Text' })).toHaveAttribute(
-    'data-active',
-    'true',
-  );
+  await expect(page.getByRole('button', { name: 'Note' })).toHaveAttribute('data-active', 'true');
   await page.keyboard.press('c');
   await expect(page.getByRole('button', { name: 'Comment', exact: true })).toHaveAttribute(
     'data-active',
@@ -473,6 +494,7 @@ test('Animations pause by default, Jump toast navigates camera, and board text n
     )
     .toBe('paused');
 
+  await page.getByTestId('dock-help-trigger').click();
   await page.getByRole('button', { name: 'Play animations' }).click();
   await expect
     .poll(async () =>
@@ -481,6 +503,7 @@ test('Animations pause by default, Jump toast navigates camera, and board text n
     .toBe('running');
 
   await page.getByRole('button', { name: 'Pause animations' }).click();
+  await page.keyboard.press('Escape');
   await expect
     .poll(async () =>
       frame.locator('#spin').evaluate((el) => getComputedStyle(el).animationPlayState),
@@ -513,6 +536,7 @@ test('Animations pause by default, Jump toast navigates camera, and board text n
     .not.toBe(beforeJumpTransform);
 
   // Reset zoom to (272, 76, 1) so (760, 200) inside viewport is guaranteed empty canvas
+  await page.getByTestId('dock-zoom-trigger').click();
   await page.getByRole('button', { name: 'Reset zoom' }).click();
   const vpBox = await page.getByTestId('canvas-viewport').boundingBox();
   expect(vpBox).not.toBeNull();
@@ -520,12 +544,12 @@ test('Animations pause by default, Jump toast navigates camera, and board text n
   await page.keyboard.press('t');
   await page.mouse.click(vpBox!.x + 760, vpBox!.y + 200);
 
-  const note = page.locator('[data-text-note-id]').first();
+  const note = page.locator('[data-testid^="board-note-"]').first();
   await expect(note).toBeVisible();
   const noteInput = note.locator('textarea');
   await expect(noteInput).toBeVisible();
   await noteInput.fill('Hero Flow');
-  await noteInput.press('Enter');
+  await noteInput.press('Escape');
   await expect(note).toContainText('Hero Flow');
 
   const origLeft = await note.evaluate((el) => el.style.left);
@@ -542,7 +566,7 @@ test('Animations pause by default, Jump toast navigates camera, and board text n
 
   await expect.poll(async () => note.evaluate((el) => el.style.left)).not.toBe(origLeft);
 
-  await page.getByRole('button', { name: 'Undo' }).click();
+  await page.getByTestId('canvas-bottom-dock').getByRole('button', { name: 'Undo' }).click();
   await expect.poll(async () => note.evaluate((el) => el.style.left)).toBe(origLeft);
 });
 
@@ -587,6 +611,7 @@ test('Zooming out with mid-gesture React state updates stays monotonic without s
   });
 
   await page.goto(server.url);
+  await page.getByTestId('dock-zoom-trigger').click();
   await page.getByRole('button', { name: 'Reset zoom' }).click();
   await expect(page.getByTestId('zoom-percent')).toHaveText('100%');
 

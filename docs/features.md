@@ -1,4 +1,4 @@
-# Open Canvas Feature Map (`v1`–`v3.4`)
+# Open Canvas Feature Map (`v1`–`v4.2`)
 
 One-page living reference of shipped capabilities across releases. For architecture and invariants, see [docs/design.md](design.md).
 
@@ -66,6 +66,12 @@ One-page living reference of shipped capabilities across releases. For architect
 - **15-Tool Consolidated MCP Surface:** Consolidated 28 MCP tools into 15 lean tools (`list_boards`, `create_board`, `update_board`, `design_system`, `list_artboards`, `get_artboard`, `create_artboard`, `update_artboard`, `delete_artboard`, `inspect_artboard`, `get_board_feedback`, `resolve_feedback`, `board_references`, `manage_flows`, `export_handoff`) with flattened `tweakControls` schema, compressed `OPEN_CANVAS_MCP_INSTRUCTIONS` (`<= 8,800` chars combined `listTools` + `instructions` + `listPrompts`), and concise `SKILL.md` (`<= 2,800` chars).
 - **Static-First Writes, Patching & Line Slicing:** `create_artboard` and `update_artboard` default to `includeScreenshot: false` (fast static audit without HTML echo), `update_artboard` supports atomic sequential `edits`, and `get_artboard` supports `search` / `startLine`–`endLine` slicing.
 - **Checkpoint JPEG Vision & Bounded References:** `inspect_artboard` captures `<= 800px` JPEG checkpoints (`fullRes: true` for PNG), `board_references` paginates text (`maxTextChars: 4000`) and PDFs (`maxPages: 2`, `pages`), `resolve_feedback` batches comments and briefs transactionally, and **Copy Feedback Prompt** emits concise tool pointers ([spec](specs/mcp-token-efficiency/spec.md)).
+
+## Studio Chrome, Sections, Prototype & Agent Hub (`v4.0`–`v4.2`)
+
+- **Studio Chrome, Motion & Polish (`v4.0` — Spec A):** 3-Island Liquid Glass workspace (floating Cloud Crest sidebar with Tree 1 & Cloud-Orbit Light-Rim agent pill, top-right `[Design | Prototype | Handoff ▾]` capsule, unified bottom-center Studio Dock with tooltips, radial `+`, Undo/Redo, Zoom/`?` popovers), Sunlit Sky Blue Daylight/Twilight tokens + 2-cloud canvas atmosphere, top-center Radial Ring Pill Undo toast, `.oc-surface-dark` Code Viewer modal (`⇧C`), sculpted Cloud Comment Pins with click-to-zoom focus, and airy single-row `1×N` Mobile Compare ([spec](specs/studio-chrome-motion-polish/spec.md)).
+- **Sections, Flows & Prototype Overhaul (`v4.1` — Spec B):** Interactive frosted sky Section frames with 4 corner resize handles, pill-header rename/ungroup, and smart `SelectionActionBar` `Group ↔ Ungroup` toggling; expanded clickable card/tile Flow detection + `Shift+Click` whole-screen wiring + Liquid Glass `FlowArrowPopover`; and calm **P2** 3-Island Prototype Mode with `Connected | Explore | All` underline filtering, monochrome bottom stepper dock, and actionable `Hotspots (0)` → `Wire elements in Flow (F)` popover ([spec](specs/sections-flows-prototype-overhaul/spec.md)).
+- **Persistent Notes, Live Agent Hub & Interactive Quick Tour (`v4.2` — Spec C):** SQLite-persisted resizable `Note (N)` cards (`board_notes` + REST + WS + `get_board_feedback` `notes` visibility) with 4 paper tints, `S/M/L` typography, and live `W × H px` readout; session-aware `3_500 ms` burst-smoothed `AgentActivityTracker` + 2-tab (`Activity` / `Setup`) `340 px` Agent Hub Drawer; and 4-step animated **Quick Tour Modal** (`? → Quick Tour`) paired with persistent First-Visit Mode Tips ([spec](specs/notes-agent-hub-quick-tour/spec.md)).
 
 ## MCP Integration & Repo Guardrails
 

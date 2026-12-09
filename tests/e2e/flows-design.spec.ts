@@ -9,6 +9,23 @@ let tempDir = '';
 let server: CanvasServerHandle;
 
 test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    try {
+      if (window.self !== window.top) return;
+      const raw = window.localStorage.getItem('open-canvas:ui-prefs');
+      const existing = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+      window.localStorage.setItem(
+        'open-canvas:ui-prefs',
+        JSON.stringify({
+          ...existing,
+          hasSeenQuickTour: true,
+          dismissedModeTips: ['flow', 'comment', 'edit'],
+        }),
+      );
+    } catch {
+      // Ignore sandboxed iframe origins
+    }
+  });
   tempDir = mkdtempSync(join(tmpdir(), 'open-canvas-flows-e2e-'));
   server = await startCanvasServer({
     port: 0,
@@ -114,7 +131,14 @@ test('AC-1 & AC-2: Outer + port drag-to-connect, cancel, inner-button rubber-ban
   // Click non-interactive background inside Screen 1 -> surfaces helpful hint
   const frame1 = page.frameLocator(`iframe[data-artboard-id="${a1.id}"]`);
   await frame1.locator('#bg-1').click({ position: { x: 200, y: 200 } });
-  await expect(page.getByTestId('canvas-toast')).toContainText('drag a + port');
+  await expect(page.getByTestId('canvas-toast')).toContainText('Shift + Click');
+
+  // Shift+Click inside Screen 1 -> starts whole-screen rubber-band wire
+  await frame1.locator('#bg-1').click({ position: { x: 200, y: 200 }, modifiers: ['Shift'] });
+  await expect(page.getByTestId(`flow-target-pick-overlay-${a2.id}`)).toBeVisible();
+  await expect(page.getByTestId('flow-rubber-band-layer')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId(`flow-target-pick-overlay-${a2.id}`)).toHaveCount(0);
 
   // Hover interactive button -> "Click to wire: Go 1" badge, click attaches rubber-band wire
   const cta1 = frame1.locator('[data-flow="cta-1"]');

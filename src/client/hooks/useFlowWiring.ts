@@ -14,6 +14,7 @@ import * as api from '../lib/api.js';
 import { computeRubberBandPath } from '../lib/flow-geometry.js';
 import { type HistoryCommand, snapshotFlow } from '../lib/history.js';
 import type { ToolMode } from '../lib/iframe-bridge.js';
+import { formatFlowToastText } from '../lib/toast-utils.js';
 import type { CameraState } from './useCamera.js';
 
 export interface UseFlowWiringOptions {
@@ -26,8 +27,14 @@ export interface UseFlowWiringOptions {
   setBoards: Dispatch<SetStateAction<Board[]>>;
   setFlows: Dispatch<SetStateAction<Flow[]>>;
   setToolMode: Dispatch<SetStateAction<ToolMode>>;
-  recordHistory: (cmd: HistoryCommand) => void;
-  showToast: (text: string) => void;
+  recordHistory: (cmd: HistoryCommand) => number | undefined;
+  showToast: (
+    text: string,
+    opts?: {
+      actionLabel?: string;
+      undoHistoryEntryId?: number;
+    },
+  ) => void;
 }
 
 export function useFlowWiring({
@@ -356,13 +363,16 @@ export function useFlowWiring({
             transition: 'fade',
           });
           setFlows((prev) => (prev.some((f) => f.id === created.id) ? prev : [...prev, created]));
-          recordHistory({
+          const entryId = recordHistory({
             type: 'flow-create',
             label: `Connect ${artboard.title} → ${toArt.title}`,
             flowId: created.id,
             snapshot: snapshotFlow(created),
           });
-          showToast(`Connected ${artboard.title} → ${toArt.title}`);
+          showToast(formatFlowToastText(artboard.title, toArt.title), {
+            actionLabel: 'Undo',
+            undoHistoryEntryId: entryId,
+          });
         } catch (err) {
           showToast(err instanceof Error ? err.message : 'Could not create flow');
         } finally {
@@ -407,14 +417,17 @@ export function useFlowWiring({
           transition: 'fade',
         });
         setFlows((prev) => (prev.some((f) => f.id === created.id) ? prev : [...prev, created]));
-        recordHistory({
+        const entryId = recordHistory({
           type: 'flow-create',
           label: `Create flow to ${toArt?.title ?? 'screen'}`,
           flowId: created.id,
           snapshot: snapshotFlow(created),
         });
         setSelectedFlowId(created.id);
-        showToast(`Connected ${fromArt?.title ?? 'Screen'} → ${toArt?.title ?? 'Screen'}`);
+        showToast(formatFlowToastText(fromArt?.title ?? 'Screen', toArt?.title ?? 'Screen'), {
+          actionLabel: 'Undo',
+          undoHistoryEntryId: entryId,
+        });
       } catch (err) {
         showToast(err instanceof Error ? err.message : 'Could not create flow');
       } finally {
@@ -449,13 +462,16 @@ export function useFlowWiring({
         setFlows((prev) => (prev.some((f) => f.id === created.id) ? prev : [...prev, created]));
         const fromArt = artboardsRef.current.find((a) => a.id === input.fromArtboardId);
         const toArt = artboardsRef.current.find((a) => a.id === input.toArtboardId);
-        recordHistory({
+        const entryId = recordHistory({
           type: 'flow-create',
           label: `Connect ${fromArt?.title ?? 'Screen'} → ${toArt?.title ?? 'Screen'}`,
           flowId: created.id,
           snapshot: snapshotFlow(created),
         });
-        showToast(`Connected ${fromArt?.title ?? 'Screen'} → ${toArt?.title ?? 'Screen'}`);
+        showToast(formatFlowToastText(fromArt?.title ?? 'Screen', toArt?.title ?? 'Screen'), {
+          actionLabel: 'Undo',
+          undoHistoryEntryId: entryId,
+        });
         return created;
       } finally {
         creatingFlowRef.current = false;
@@ -465,8 +481,24 @@ export function useFlowWiring({
   );
 
   const handleFlowNonInteractiveClick = useCallback(() => {
-    showToast('Click a button or link inside a screen, or drag a + port on the edge');
+    showToast('Click any button, link, or card to wire — or ⇧ Shift + Click for whole-screen link');
   }, [showToast]);
+
+  const handleFlowScreenPicked = useCallback(
+    (pick: { artboardId: string; anchorX: number; anchorY: number }) => {
+      setSelectedFlowId(null);
+      setFlowWiringState({
+        kind: 'picking-target',
+        fromArtboardId: pick.artboardId,
+        triggerSelector: null,
+        triggerSnippet: null,
+        suggestedLabel: '',
+        anchorX: pick.anchorX,
+        anchorY: pick.anchorY,
+      });
+    },
+    [],
+  );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: React state setters are stable
   const handleFlowEscape = useCallback(() => {
@@ -532,11 +564,15 @@ export function useFlowWiring({
         await api.deleteFlow(flowId);
         setFlows((prev) => prev.filter((f) => f.id !== flowId));
         setSelectedFlowId((curr) => (curr === flowId ? null : curr));
-        recordHistory({
+        const entryId = recordHistory({
           type: 'flow-delete',
           label: 'Delete flow',
           flowId: existing.id,
           snapshot: snapshotFlow(existing),
+        });
+        showToast(`Deleted ${existing.label || 'flow'}`, {
+          actionLabel: 'Undo',
+          undoHistoryEntryId: entryId,
         });
       } catch (err) {
         showToast(err instanceof Error ? err.message : 'Could not delete flow');
@@ -557,6 +593,7 @@ export function useFlowWiring({
     resetFlowUiState,
     handleTogglePrototypeStart,
     handleFlowTriggerPicked,
+    handleFlowScreenPicked,
     handleFlowHeaderClick,
     handleFlowPortPointerDown,
     handleFlowTargetPick,

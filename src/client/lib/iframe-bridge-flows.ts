@@ -13,7 +13,7 @@ export function buildFlowBridgeHelpers(): string {
     }
     flowLabelEl = document.createElement('div');
     flowLabelEl.setAttribute('data-open-canvas-overlay', 'flow-label');
-    flowLabelEl.style.cssText = 'position:fixed;pointer-events:none;background:#18181c;color:#ededf0;border:1px solid rgba(110,168,255,0.6);font:500 11px/1.2 system-ui,sans-serif;padding:3px 7px;border-radius:6px;z-index:2147483647;display:none;max-width:240px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 4px 12px rgba(0,0,0,0.35);';
+    flowLabelEl.style.cssText = 'position:fixed;pointer-events:none;background:#0369a1;color:#ffffff;border:1px solid rgba(56,189,248,0.8);font:600 11px/1.2 system-ui,sans-serif;padding:4px 9px;border-radius:9999px;z-index:2147483647;display:none;max-width:240px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 6px 16px rgba(3,105,161,0.35);';
     document.body.appendChild(flowLabelEl);
     return flowLabelEl;
   }
@@ -96,6 +96,14 @@ export function buildFlowBridgeHelpers(): string {
     });
   }
 
+  function isShellTag(node) {
+    if (!node || !node.tagName) {
+      return true;
+    }
+    var tag = node.tagName.toUpperCase();
+    return tag === 'HTML' || tag === 'BODY' || tag === 'MAIN' || tag === 'HEADER' || tag === 'FOOTER';
+  }
+
   function findFlowTriggerTarget(rawTarget) {
     var el = rawTarget instanceof Element
       ? rawTarget
@@ -104,10 +112,31 @@ export function buildFlowBridgeHelpers(): string {
       return null;
     }
     if (el.closest) {
-      var snapped = el.closest('[data-flow], button, a, [role="button"], input[type="button"], input[type="submit"]');
+      var snapped = el.closest('[data-flow], button, a, [role="button"], [role="link"], [role="tab"], [role="menuitem"], summary, label[for], [onclick], [tabindex]:not([tabindex="-1"]), input[type="button"], input[type="submit"]');
       if (snapped && snapped !== document.body && snapped !== document.documentElement && !snapped.hasAttribute('data-open-canvas-overlay')) {
         return snapped;
       }
+    }
+    var vw = window.innerWidth || 1280;
+    var vh = window.innerHeight || 800;
+    var viewportArea = Math.max(1, vw * vh);
+    var cur = el;
+    for (var depth = 0; depth < 4 && cur && cur instanceof Element; depth += 1) {
+      if (isShellTag(cur) || cur.hasAttribute('data-open-canvas-overlay')) {
+        break;
+      }
+      var r = cur.getBoundingClientRect();
+      var areaRatio = (r.width * r.height) / viewportArea;
+      var fullBleed = r.width > vw * 0.85 && r.height > vh * 0.65;
+      if (r.width >= 24 && r.height >= 24 && areaRatio <= 0.65 && !fullBleed) {
+        var cs = window.getComputedStyle(cur);
+        var hasPointer = cs && cs.cursor === 'pointer';
+        var hasCardSurface = cs && cs.borderRadius !== '0px' && (parseFloat(cs.borderTopWidth || '0') > 0 || cs.boxShadow !== 'none') && cur.children.length > 0 && cur.children.length <= 12;
+        if (hasPointer || hasCardSurface) {
+          return cur;
+        }
+      }
+      cur = cur.parentElement;
     }
     return null;
   }
@@ -159,6 +188,17 @@ export function buildFlowBridgeClickBranch(): string {
       return;
     }
     if (mode === 'flow') {
+      if (e.shiftKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        post({
+          type: 'oc:flow-screen-picked',
+          artboardId: artboardId,
+          clientX: e.clientX,
+          clientY: e.clientY
+        });
+        return;
+      }
       var flowTarget = findFlowTriggerTarget(e.target);
       if (!flowTarget) {
         e.preventDefault();

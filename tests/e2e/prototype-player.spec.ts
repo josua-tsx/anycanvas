@@ -9,6 +9,23 @@ let tempDir = '';
 let server: CanvasServerHandle;
 
 test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    try {
+      if (window.self !== window.top) return;
+      const raw = window.localStorage.getItem('open-canvas:ui-prefs');
+      const existing = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+      window.localStorage.setItem(
+        'open-canvas:ui-prefs',
+        JSON.stringify({
+          ...existing,
+          hasSeenQuickTour: true,
+          dismissedModeTips: ['flow', 'comment', 'edit'],
+        }),
+      );
+    } catch {
+      // Ignore sandboxed iframe origins
+    }
+  });
   tempDir = mkdtempSync(join(tmpdir(), 'open-canvas-proto-e2e-'));
   server = await startCanvasServer({
     port: 0,
@@ -162,24 +179,28 @@ test('AC-4: Docked Prototype sub-bar non-overlap, custom Screen picker Escape/di
   await page.getByTestId('mode-prototype-btn').click();
   await expect(page.getByTestId('prototype-player')).toHaveCount(0);
 
-  // Accept discard -> enters Prototype Mode with docked sub-bar above 390x800 frame
+  // Accept discard -> enters Prototype Mode with P2 3-island non-overlapping layout
   page.once('dialog', (d) => d.accept());
   await page.getByTestId('mode-prototype-btn').click();
   await expect(page.getByTestId('prototype-player')).toBeVisible();
   await expect(page.getByTestId('prototype-iframe')).toHaveAttribute('data-artboard-id', a1.id);
+  await expect(page.getByTestId('prototype-player-bar')).toHaveCount(0);
 
-  const subBarBox = await page.getByTestId('prototype-player-bar').boundingBox();
+  const topBarBox = await page.getByTestId('canvas-top-bar').boundingBox();
+  const drawerBox = await page.getByTestId('proto-screens-drawer').boundingBox();
+  const dockBox = await page.getByTestId('prototype-dock').boundingBox();
   const frameBox = await page.getByTestId('prototype-stage-frame').boundingBox();
-  expect(subBarBox).not.toBeNull();
+  expect(topBarBox).not.toBeNull();
+  expect(drawerBox).not.toBeNull();
+  expect(dockBox).not.toBeNull();
   expect(frameBox).not.toBeNull();
-  expect(frameBox!.y).toBeGreaterThanOrEqual(subBarBox!.y + subBarBox!.height);
+  expect(frameBox!.y).toBeGreaterThanOrEqual(topBarBox!.y + topBarBox!.height);
+  expect(frameBox!.x).toBeGreaterThanOrEqual(drawerBox!.x + drawerBox!.width);
+  expect(dockBox!.y).toBeGreaterThanOrEqual(frameBox!.y + frameBox!.height - 1);
 
-  // Custom Screen picker Escape closes picker ONLY (stays in Prototype Mode)
-  await page.getByTestId('proto-screen-picker-btn').click();
-  await expect(page.getByTestId('proto-screen-picker-menu')).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(page.getByTestId('proto-screen-picker-menu')).toHaveCount(0);
-  await expect(page.getByTestId('prototype-player')).toBeVisible();
+  // Underline filter tabs show Connected (3), Explore (0), All (3)
+  await expect(page.getByTestId('proto-tab-connected')).toContainText('Connected3');
+  await expect(page.getByTestId('proto-tab-all')).toContainText('All3');
 
   // Click wired button inside iframe -> transitions to Cart
   const protoFrame = page.frameLocator('[data-testid="prototype-iframe"]');
@@ -195,10 +216,10 @@ test('AC-4: Docked Prototype sub-bar non-overlap, custom Screen picker Escape/di
   expect(afterTransform).toBe(beforeTransform);
 });
 
-test('AC-5, AC-6 & AC-7: 0-flow Wire Flows CTA, disabled Show Clickable Areas (0), Screens & Flows drawer & shortcuts', async ({
+test('AC-5 & AC-6: P2 Hotspots (0) actionable popover -> Wire elements in Flow (F), bottom stepper & shortcuts', async ({
   page,
 }) => {
-  // 0-flow board shows Wire Flows strip
+  // 0-flow board: Hotspots (0) is enabled and opens popover with Wire elements in Flow (F)
   const zeroRes = await page.request.post(`${server.url}/api/boards`, {
     headers: { Origin: server.url },
     data: { name: 'Zero Flow Board' },
@@ -210,11 +231,19 @@ test('AC-5, AC-6 & AC-7: 0-flow Wire Flows CTA, disabled Show Clickable Areas (0
   });
   await page.goto(`${server.url}/#board=${zeroBoard.id}`);
   await page.getByTestId('mode-prototype-btn').click();
-  await expect(page.getByTestId('proto-zero-flow-strip')).toBeVisible();
-  await expect(page.getByTestId('proto-hotspots-btn')).toBeDisabled();
-  await expect(page.getByTestId('proto-hotspots-btn')).toContainText('Show Clickable Areas (0)');
+  await expect(page.getByTestId('proto-tab-all')).toContainText('All1');
+  await expect(page.getByTestId('proto-hotspots-btn')).toBeEnabled();
+  await expect(page.getByTestId('proto-hotspots-btn')).toContainText('Hotspots (0)');
 
-  // 1-click Wire Flows switches to Design + Flow (F)
+  // Click Hotspots (0) -> opens Liquid Glass popover; Esc closes popover ONLY
+  await page.getByTestId('proto-hotspots-btn').click();
+  await expect(page.getByTestId('proto-hotspots-empty-popover')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('proto-hotspots-empty-popover')).toHaveCount(0);
+  await expect(page.getByTestId('prototype-player')).toBeVisible();
+
+  // Re-open and click Wire elements in Flow (F) -> returns to Design + Flow (F)
+  await page.getByTestId('proto-hotspots-btn').click();
   await page.getByTestId('proto-wire-flows-btn').click();
   await expect(page.getByTestId('prototype-player')).toHaveCount(0);
   await expect(page.getByTestId('flow-wiring-hint')).toBeVisible();
@@ -226,11 +255,12 @@ test('AC-5, AC-6 & AC-7: 0-flow Wire Flows CTA, disabled Show Clickable Areas (0
   await page.getByTestId('mode-prototype-btn').click();
   await expect(page.getByTestId('prototype-player')).toBeVisible();
 
-  // Show Clickable Areas (1) on Home
+  // Hotspots (1) on Home & bottom stepper shows 1 / 3
   await expect(page.getByTestId('proto-hotspots-btn')).toBeEnabled();
-  await expect(page.getByTestId('proto-hotspots-btn')).toContainText('Show Clickable Areas (1)');
+  await expect(page.getByTestId('proto-hotspots-btn')).toContainText('Hotspots (1)');
+  await expect(page.getByTestId('proto-step-counter')).toHaveText('1 / 3');
 
-  // Toggle Screens & Flows drawer via CanvasTopBar and verify reload persistence
+  // Toggle Screens drawer via CanvasTopBar
   await expect(page.getByTestId('proto-screens-drawer')).toBeVisible();
   await page.getByRole('button', { name: 'Collapse sidebar' }).click();
   await expect(page.getByTestId('proto-screens-drawer')).toHaveCount(0);
@@ -244,7 +274,7 @@ test('AC-5, AC-6 & AC-7: 0-flow Wire Flows CTA, disabled Show Clickable Areas (0
   await expect(protoFrame.locator('#local-out')).toHaveText('clicked');
   await expect(page.getByTestId('prototype-iframe')).toHaveAttribute('data-artboard-id', a1.id);
 
-  // Navigate to Cart, then click Outgoing Link f23 in Screens & Flows drawer to Confirm
+  // Navigate to Cart via wired button, then click Outgoing Link f23 in drawer to Confirm
   await protoFrame.locator('[data-flow="open-cart"]').click();
   await expect(page.getByTestId('prototype-iframe')).toHaveAttribute('data-artboard-id', a2.id);
   await page.getByTestId(`proto-outgoing-link-${f23.id}`).click();
@@ -257,21 +287,23 @@ test('AC-5, AC-6 & AC-7: 0-flow Wire Flows CTA, disabled Show Clickable Areas (0
   await page.keyboard.press('r');
   await expect(page.getByTestId('prototype-iframe')).toHaveAttribute('data-artboard-id', a3.id);
 
-  // Jump to Home via Screen picker, then Backspace goes Back to Confirm
-  await page.getByTestId('proto-screen-picker-btn').click();
-  await page.getByTestId(`proto-picker-option-${a1.id}`).click();
+  // Step to Home via drawer, then Backspace goes Back to Confirm
+  await page.getByTestId(`proto-drawer-screen-${a1.id}`).click();
   await expect(page.getByTestId('prototype-iframe')).toHaveAttribute('data-artboard-id', a1.id);
   await protoFrame.locator('#local-out').click();
   await page.keyboard.press('Backspace');
   await expect(page.getByTestId('prototype-iframe')).toHaveAttribute('data-artboard-id', a3.id);
+
+  // Bottom stepper next button steps forward
+  await page.getByTestId('proto-step-next-btn').click();
+  await expect(page.getByTestId('prototype-iframe')).toHaveAttribute('data-artboard-id', a1.id);
 
   // Stale selector on Home surfaces f12 as MISSING TRIGGER in Outgoing Links
   await page.request.patch(`${server.url}/api/artboards/${a1.id}`, {
     headers: { Origin: server.url },
     data: { html: '<div>Button removed</div>' },
   });
-  await page.getByTestId('proto-screen-picker-btn').click();
-  await page.getByTestId(`proto-picker-option-${a1.id}`).click();
+  await page.getByTestId(`proto-drawer-screen-${a1.id}`).click();
   await expect(page.getByTestId(`proto-outgoing-link-${f12.id}`)).toContainText('MISSING TRIGGER');
 
   // Exit via Esc from iframe focus

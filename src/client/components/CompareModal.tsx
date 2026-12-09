@@ -1,4 +1,4 @@
-import { Sparkles, X } from 'lucide-react';
+import { ChevronDown, Sparkles, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { renderArtboardDocument } from '../../shared/html-runtime.js';
 import {
@@ -7,6 +7,8 @@ import {
   VIEWPORT_WIDTHS,
   type ViewportPreset,
 } from '../../shared/types.js';
+import { CanvasAtmosphere } from './CanvasAtmosphere.js';
+import { CloudEmblem } from './CloudEmblem.js';
 
 export interface CompareModalProps {
   artboards: Artboard[];
@@ -20,9 +22,9 @@ export interface CompareModalProps {
 }
 
 const PRESETS: Array<{ id: ViewportPreset; label: string }> = [
-  { id: 'desktop', label: 'Desktop (1280px)' },
-  { id: 'tablet', label: 'Tablet (768px)' },
-  { id: 'mobile', label: 'Mobile (390px)' },
+  { id: 'desktop', label: 'Desktop' },
+  { id: 'tablet', label: 'Tablet' },
+  { id: 'mobile', label: 'Mobile' },
 ];
 
 export function CompareModal({
@@ -91,14 +93,21 @@ export function CompareModal({
 
   const lockedWidth = VIEWPORT_WIDTHS[preset];
   const paneHeight = 720;
-  const cols = comparedArtboards.length === 3 ? 3 : 2;
-  const rows = comparedArtboards.length === 4 ? 2 : 1;
-  const fitScale = Math.min(
+  const isMobileRow = preset === 'mobile';
+  const count = Math.max(1, comparedArtboards.length);
+  const cols = isMobileRow ? count : comparedArtboards.length === 3 ? 3 : 2;
+  const rows = isMobileRow ? 1 : comparedArtboards.length === 4 ? 2 : 1;
+
+  const rawFitScale = Math.min(
     1,
-    Math.max(0.2, (stageSize.width - 48 - (cols - 1) * 24) / (cols * lockedWidth)),
-    Math.max(0.2, (stageSize.height - 48 - (rows - 1) * 24 - rows * 44) / (rows * paneHeight)),
+    (stageSize.width - 48 - (cols - 1) * 20) / (cols * lockedWidth),
+    (stageSize.height - 120 - (rows - 1) * 20 - rows * 44) / (rows * paneHeight),
   );
+  const minFitFloor = isMobileRow ? 0.48 : 0.2;
+  const fitScale = Math.min(1, Math.max(minFitFloor, rawFitScale));
   const scale = zoomMode === 'fit' ? fitScale : 1;
+  const scaledWidth = Math.round(lockedWidth * scale);
+  const scaledHeight = Math.round(paneHeight * scale);
 
   const handleToggleDecide = async (artboard: Artboard) => {
     setDecidingId(artboard.id);
@@ -112,99 +121,59 @@ export function CompareModal({
   return (
     <div
       data-testid="compare-modal"
-      className="fixed inset-0 z-50 backdrop-blur-md flex flex-col"
-      style={{ background: 'var(--oc-bg)', color: 'var(--oc-text)' }}
+      className="canvas-grid-bg fixed inset-0 z-50 flex flex-col overflow-hidden"
+      style={{ color: 'var(--oc-text)' }}
     >
-      <div
-        className="px-4 py-3 border-b flex flex-wrap items-center justify-between gap-3"
-        style={{ background: 'var(--oc-surface)', borderColor: 'var(--oc-border)' }}
-      >
-        <div className="flex flex-wrap items-center gap-3">
-          <h2 className="text-sm font-semibold">{comparedArtboards.length}-Up Compare Mode</h2>
-          <div
-            className="flex items-center gap-1 rounded-md p-1 border"
-            style={{ background: 'var(--oc-bg)', borderColor: 'var(--oc-border)' }}
-          >
-            {PRESETS.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setPreset(item.id)}
-                className="px-2.5 py-1 rounded text-xs cursor-pointer"
-                style={{
-                  background: preset === item.id ? 'var(--oc-brand)' : 'transparent',
-                  color: preset === item.id ? '#ffffff' : 'var(--oc-text-muted)',
-                  fontWeight: preset === item.id ? 500 : 400,
-                }}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
+      {/* First-v4 Canvas Atmosphere */}
+      <CanvasAtmosphere />
 
-          <div
-            className="flex items-center rounded-md p-0.5 border font-mono text-[11px]"
-            style={{ background: 'var(--oc-bg)', borderColor: 'var(--oc-border)' }}
-          >
-            <button
-              type="button"
-              data-testid="compare-zoom-fit"
-              onClick={() => setZoomMode('fit')}
-              className="px-2 py-1 rounded cursor-pointer"
-              style={
-                zoomMode === 'fit'
-                  ? { background: 'var(--oc-text)', color: 'var(--oc-bg)', fontWeight: 600 }
-                  : { color: 'var(--oc-text-muted)' }
-              }
-            >
-              Fit
-            </button>
-            <button
-              type="button"
-              data-testid="compare-zoom-100"
-              onClick={() => setZoomMode('100')}
-              className="px-2 py-1 rounded cursor-pointer"
-              style={
-                zoomMode === '100'
-                  ? { background: 'var(--oc-text)', color: 'var(--oc-bg)', fontWeight: 600 }
-                  : { color: 'var(--oc-text-muted)' }
-              }
-            >
-              100%
-            </button>
+      {/* Airy Borderless Header */}
+      <div className="relative z-10 px-6 pt-5 pb-2.5 flex items-center justify-between gap-4 shrink-0">
+        <div className="flex items-center gap-3 min-w-0">
+          <span className="oc-cloud-badge !w-9 !h-9 !rounded-[12px]">
+            <CloudEmblem size={20} />
+          </span>
+          <div className="flex items-baseline gap-2.5 min-w-0">
+            <h2 className="oc-font-serif text-[28px] leading-none tracking-[-0.01em]">Compare</h2>
+            <span className="text-[12px] shrink-0" style={{ color: 'var(--oc-text-muted)' }}>
+              {comparedArtboards.length} screens
+            </span>
           </div>
 
           {comparedArtboards.length < 4 && availableToAdd.length > 0 && (
-            <select
-              aria-label="Add screen to compare"
-              data-testid="compare-add-select"
-              value=""
-              onChange={(e) => {
-                const nextId = e.target.value;
-                if (nextId) {
-                  setSelectedIds((prev) => {
-                    const validIds = new Set(artboards.map((a) => a.id));
-                    const active = prev.filter((id) => validIds.has(id));
-                    return active.includes(nextId) || active.length >= 4
-                      ? active
-                      : [...active, nextId];
-                  });
-                }
-              }}
-              className="rounded-md border px-2.5 py-1.5 text-xs focus:outline-none cursor-pointer"
-              style={{
-                background: 'var(--oc-bg)',
-                borderColor: 'var(--oc-border)',
-                color: 'var(--oc-text)',
-              }}
-            >
-              <option value="">+ Add screen ({4 - selectedIds.length} left)</option>
-              {availableToAdd.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.title}
-                </option>
-              ))}
-            </select>
+            <div className="relative inline-flex items-center shrink-0">
+              <select
+                aria-label="Add screen to compare"
+                data-testid="compare-add-select"
+                value=""
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  if (nextId) {
+                    setSelectedIds((prev) => {
+                      const validIds = new Set(artboards.map((a) => a.id));
+                      const active = prev.filter((id) => validIds.has(id));
+                      return active.includes(nextId) || active.length >= 4
+                        ? active
+                        : [...active, nextId];
+                    });
+                  }
+                }}
+                className="oc-glass-pill appearance-none rounded-full pl-3.5 pr-8 h-8 w-[188px] text-[12px] font-medium truncate focus:outline-none cursor-pointer"
+                style={{ color: 'var(--oc-text)' }}
+              >
+                <option value="">+ Add screen ({4 - selectedIds.length} left)</option>
+                {availableToAdd.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.title}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown
+                aria-hidden="true"
+                className="w-3.5 h-3.5 pointer-events-none absolute right-2.5"
+                style={{ color: 'var(--oc-text-muted)' }}
+              />
+            </div>
           )}
         </div>
 
@@ -212,28 +181,32 @@ export function CompareModal({
           type="button"
           aria-label="Close Compare Mode"
           onClick={onClose}
-          className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs cursor-pointer"
-          style={{
-            background: 'var(--oc-surface-2)',
-            borderColor: 'var(--oc-border)',
-            color: 'var(--oc-text)',
-          }}
+          className="oc-glass-pill h-9 px-3.5 rounded-full inline-flex items-center gap-2 text-[12px] font-medium cursor-pointer shrink-0"
+          style={{ color: 'var(--oc-text)' }}
         >
-          <X className="w-4 h-4" />
-          Close
+          <X className="w-3.5 h-3.5" />
+          <span>Done</span>
+          <kbd className="oc-font-mono text-[10px]" style={{ color: 'var(--oc-text-subtle)' }}>
+            Esc
+          </kbd>
         </button>
       </div>
 
-      <div ref={stageRef} className="flex-1 overflow-auto p-6">
+      {/* Scrollable Stage */}
+      <div ref={stageRef} className="relative z-10 flex-1 overflow-auto px-6 pt-3 pb-24 flex">
         <div
           data-testid="compare-grid"
-          className={`grid gap-6 mx-auto w-fit ${cols === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}
+          className="grid gap-5 m-auto"
+          style={{
+            gridTemplateColumns: `repeat(${cols}, ${scaledWidth}px)`,
+          }}
         >
           {comparedArtboards.map((artboard) => {
             const badge = [artboard.source.agent, artboard.source.model]
               .filter(Boolean)
               .join(' / ');
             const isDecided = decidedArtboardId === artboard.id;
+            const isCompactHeader = scaledWidth < 260;
             const srcdoc = renderArtboardDocument({
               artboard,
               boardTokensCss,
@@ -244,27 +217,31 @@ export function CompareModal({
               <div
                 key={artboard.id}
                 data-testid={`compare-pane-${artboard.id}`}
-                className="rounded-lg border overflow-hidden shadow-2xl w-fit"
+                className="rounded-[24px] overflow-hidden"
                 style={{
+                  width: `${scaledWidth}px`,
                   background: 'var(--oc-surface)',
-                  borderColor: isDecided ? 'var(--oc-success)' : 'var(--oc-border-strong)',
+                  boxShadow: isDecided
+                    ? '0 0 0 2px var(--oc-success), var(--oc-shadow-lg)'
+                    : '0 0 0 1px var(--oc-border-strong), var(--oc-shadow-lg)',
                 }}
               >
                 <div
-                  className="px-3 py-2 border-b flex items-center justify-between gap-2"
+                  className={`px-3.5 py-2.5 flex ${
+                    isCompactHeader ? 'flex-col gap-1.5' : 'items-center justify-between gap-2'
+                  }`}
                   style={{
-                    background: 'var(--oc-surface-2)',
-                    borderColor: 'var(--oc-border)',
+                    background: isDecided ? 'var(--oc-success-bg)' : 'var(--oc-surface)',
+                    borderBottom: '1px solid var(--oc-border)',
                   }}
                 >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-xs font-semibold truncate">{artboard.title}</span>
-                    {badge && (
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="text-[11.5px] font-semibold truncate">{artboard.title}</span>
+                    {!isCompactHeader && badge && (
                       <span
-                        className="rounded border px-1.5 py-0.5 text-[10px] font-mono shrink-0"
+                        className="rounded px-1.5 py-0.5 text-[10px] oc-font-mono shrink-0"
                         style={{
                           background: 'var(--oc-accent-soft)',
-                          borderColor: 'var(--oc-accent)',
                           color: 'var(--oc-accent)',
                         }}
                       >
@@ -272,13 +249,13 @@ export function CompareModal({
                       </span>
                     )}
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex items-center justify-between gap-1.5 shrink-0">
                     <button
                       type="button"
                       data-testid={`compare-decide-${artboard.id}`}
                       disabled={decidingId === artboard.id}
                       onClick={() => void handleToggleDecide(artboard)}
-                      className="inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] font-medium cursor-pointer disabled:opacity-50"
+                      className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-medium cursor-pointer disabled:opacity-50 whitespace-nowrap"
                       style={
                         isDecided
                           ? {
@@ -293,7 +270,7 @@ export function CompareModal({
                             }
                       }
                     >
-                      <Sparkles className="w-3 h-3" />
+                      <Sparkles className="w-3 h-3 shrink-0" />
                       <span>{isDecided ? 'Decided' : 'Set as Decided'}</span>
                     </button>
                     {comparedArtboards.length > 2 && (
@@ -307,7 +284,7 @@ export function CompareModal({
                             prev.filter((id) => validIds.has(id) && id !== artboard.id),
                           );
                         }}
-                        className="p-1 rounded hover:bg-white/10 cursor-pointer"
+                        className="p-1 rounded-full cursor-pointer shrink-0"
                         style={{ color: 'var(--oc-text-muted)' }}
                       >
                         <X className="w-3.5 h-3.5" />
@@ -316,9 +293,10 @@ export function CompareModal({
                   </div>
                 </div>
                 <div
+                  data-testid={`compare-iframe-wrap-${artboard.id}`}
                   style={{
-                    width: `${Math.round(lockedWidth * scale)}px`,
-                    height: `${Math.round(paneHeight * scale)}px`,
+                    width: `${scaledWidth}px`,
+                    height: `${scaledHeight}px`,
                     position: 'relative',
                     overflow: 'hidden',
                   }}
@@ -340,6 +318,68 @@ export function CompareModal({
               </div>
             );
           })}
+        </div>
+      </div>
+
+      {/* Bottom-Center Liquid Glass Compare Dock */}
+      <div
+        data-testid="compare-dock"
+        className="oc-dock fixed bottom-[18px] left-1/2 -translate-x-1/2 z-50 h-[46px] px-2 flex items-center gap-1 select-none"
+      >
+        <div
+          role="group"
+          aria-label="Compare viewport preset"
+          className="flex items-center gap-0.5"
+        >
+          {PRESETS.map((item) => {
+            const active = preset === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                data-testid={`compare-preset-${item.id}`}
+                onClick={() => setPreset(item.id)}
+                className="h-8 px-3 rounded-full text-[12px] font-medium cursor-pointer transition-colors"
+                style={{
+                  background: active ? 'var(--oc-brand)' : 'transparent',
+                  color: active ? '#ffffff' : 'var(--oc-text-muted)',
+                }}
+              >
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <span className="w-px h-4 mx-1" style={{ background: 'var(--oc-border)' }} />
+
+        <div className="flex items-center gap-0.5 oc-font-mono text-[11px]">
+          <button
+            type="button"
+            data-testid="compare-zoom-fit"
+            onClick={() => setZoomMode('fit')}
+            className="h-8 px-2.5 rounded-full cursor-pointer font-medium"
+            style={
+              zoomMode === 'fit'
+                ? { background: 'var(--oc-pill-active)', color: 'var(--oc-text)' }
+                : { color: 'var(--oc-text-muted)' }
+            }
+          >
+            Fit
+          </button>
+          <button
+            type="button"
+            data-testid="compare-zoom-100"
+            onClick={() => setZoomMode('100')}
+            className="h-8 px-2.5 rounded-full cursor-pointer font-medium"
+            style={
+              zoomMode === '100'
+                ? { background: 'var(--oc-pill-active)', color: 'var(--oc-text)' }
+                : { color: 'var(--oc-text-muted)' }
+            }
+          >
+            100%
+          </button>
         </div>
       </div>
     </div>
