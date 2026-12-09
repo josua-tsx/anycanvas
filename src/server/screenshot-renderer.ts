@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import type { Browser, BrowserContext } from 'playwright-core';
+import { validateLoopbackUrl } from '../shared/live-url.js';
 import {
   type DomAuditMetrics,
   MAX_PDF_PREVIEW_PAGES,
@@ -38,18 +39,46 @@ export interface RenderCaptureResult {
   fallbackReason?: string;
 }
 
+export type RenderUrlCaptureErrorCode =
+  | 'FORBIDDEN_TARGET'
+  | 'LIVE_TARGET_UNREACHABLE'
+  | 'CHROMIUM_UNAVAILABLE'
+  | 'CAPTURE_TIMEOUT'
+  | 'CAPTURE_ABORTED';
+
+export interface RenderUrlCaptureInput {
+  url: string;
+  width: number;
+  height: number;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+}
+
+export type RenderUrlCaptureResult =
+  | { ok: true; pngBytes: Uint8Array }
+  | { ok: false; code: RenderUrlCaptureErrorCode; message: string };
+
 export interface ScreenshotRenderer {
   isAvailable(): Promise<boolean>;
   captureHtml(input: RenderCaptureInput): Promise<RenderCaptureResult>;
+  captureUrl?(input: RenderUrlCaptureInput): Promise<RenderUrlCaptureResult>;
   renderPdfPages(pdfBytes: Uint8Array, maxPages?: number): Promise<Uint8Array[]>;
   close(): Promise<void>;
 }
 
 const DEFAULT_CAPTURE_TIMEOUT_MS = 15_000;
+const LIVE_CAPTURE_TIMEOUT_MS = 12_000;
 const IDLE_CLOSE_MS = 300_000;
 const MAX_CONCURRENCY = 4;
 const FONT_GRACE_WINDOW_MS = 2_000;
 const GOOGLE_FONTS_RE = /fonts\.(?:googleapis|gstatic)\.com/i;
+
+class CaptureAbortedError extends Error {
+  constructor(message = 'Live snapshot capture was aborted.') {
+    super(message);
+    this.name = 'CaptureAbortedError';
+  }
+}
 
 // Executed in Playwright's browser context as raw JS strings so bundlers/runners with esbuild keepNames (e.g. tsx)
 // never inject `__name(...)` helpers into serialized page.evaluate callbacks.
@@ -494,7 +523,10 @@ export class LocalChromiumRenderer implements ScreenshotRenderer {
     return this.launchPromise;
   }
 
-  private async acquireSlot(deadlineMs: number): Promise<void> {
+  private async acquireSlot(deadlineMs: number, signal?: AbortSignal): Promise<void> {
+    if (signal?.aborted) {
+      throw new CaptureAbortedError();
+    }
     if (this.activeCount < MAX_CONCURRENCY) {
       this.activeCount += 1;
       if (this.idleTimer) {
@@ -508,24 +540,40 @@ export class LocalChromiumRenderer implements ScreenshotRenderer {
       throw new Error('Render queue wait timed out');
     }
     await new Promise<void>((resolveWait, rejectWait) => {
+      const cleanup = () => {
+        clearTimeout(timer);
+        if (signal && onAbort) {
+          signal.removeEventListener('abort', onAbort);
+        }
+      };
       const entry = {
         resolve: () => {
-          clearTimeout(timer);
+          cleanup();
           resolveWait();
         },
         reject: (err: Error) => {
-          clearTimeout(timer);
+          cleanup();
           rejectWait(err);
         },
+      };
+      const onAbort = () => {
+        const idx = this.waitQueue.indexOf(entry);
+        if (idx >= 0) {
+          this.waitQueue.splice(idx, 1);
+        }
+        entry.reject(new CaptureAbortedError());
       };
       const timer = setTimeout(() => {
         const idx = this.waitQueue.indexOf(entry);
         if (idx >= 0) {
           this.waitQueue.splice(idx, 1);
         }
-        rejectWait(new Error('Render queue wait timed out'));
+        entry.reject(new Error('Render queue wait timed out'));
       }, remaining);
       timer.unref?.();
+      if (signal) {
+        signal.addEventListener('abort', onAbort, { once: true });
+      }
       this.waitQueue.push(entry);
     });
     this.activeCount += 1;
@@ -739,6 +787,253 @@ export class LocalChromiumRenderer implements ScreenshotRenderer {
         fallbackReason: err instanceof Error ? err.message : String(err),
       };
     } finally {
+      if (context) {
+        try {
+          await raceTimeout(context.close(), 600, 'context.close');
+        } catch {
+          shouldResetBrowser = true;
+        }
+      }
+      if (shouldResetBrowser) {
+        await this.closeBrowser();
+      }
+      this.releaseSlot();
+    }
+  }
+
+  async captureUrl(input: RenderUrlCaptureInput): Promise<RenderUrlCaptureResult> {
+    const validated = validateLoopbackUrl(input.url);
+    if (!validated.ok) {
+      return {
+        ok: false,
+        code: 'FORBIDDEN_TARGET',
+        message: validated.message,
+      };
+    }
+
+    if (input.signal?.aborted) {
+      return {
+        ok: false,
+        code: 'CAPTURE_ABORTED',
+        message: 'Live snapshot capture was aborted.',
+      };
+    }
+
+    const timeoutMs = input.timeoutMs ?? LIVE_CAPTURE_TIMEOUT_MS;
+    const deadlineMs = Date.now() + timeoutMs;
+    const width = Math.min(2560, Math.max(240, Math.round(input.width)));
+    const height = Math.min(MAX_SCREENSHOT_HEIGHT_PX, Math.max(240, Math.round(input.height)));
+
+    try {
+      await this.acquireSlot(deadlineMs, input.signal);
+    } catch (err) {
+      if (err instanceof CaptureAbortedError) {
+        return { ok: false, code: 'CAPTURE_ABORTED', message: err.message };
+      }
+      return {
+        ok: false,
+        code: 'CAPTURE_TIMEOUT',
+        message: err instanceof Error ? err.message : 'Live snapshot queue timed out.',
+      };
+    }
+
+    let browser: Browser | null = null;
+    let context: BrowserContext | null = null;
+    let shouldResetBrowser = false;
+    let aborted = Boolean(input.signal?.aborted);
+    let forbiddenTargetMessage: string | null = null;
+    let onAbort: (() => void) | null = null;
+
+    try {
+      browser = await this.getBrowser();
+      if (!browser) {
+        return {
+          ok: false,
+          code: 'CHROMIUM_UNAVAILABLE',
+          message: 'Headless Chromium executable is unavailable.',
+        };
+      }
+
+      if (aborted || input.signal?.aborted) {
+        return {
+          ok: false,
+          code: 'CAPTURE_ABORTED',
+          message: 'Live snapshot capture was aborted.',
+        };
+      }
+
+      context = await raceTimeout(
+        browser.newContext({
+          viewport: { width, height },
+          deviceScaleFactor: 1,
+          serviceWorkers: 'block',
+        }),
+        Math.max(100, deadlineMs - Date.now()),
+        'browser.newContext',
+      );
+
+      if (input.signal) {
+        const activeCtx = context;
+        onAbort = () => {
+          aborted = true;
+          void activeCtx.close().catch(() => {});
+        };
+        if (input.signal.aborted) {
+          aborted = true;
+          return {
+            ok: false,
+            code: 'CAPTURE_ABORTED',
+            message: 'Live snapshot capture was aborted.',
+          };
+        }
+        input.signal.addEventListener('abort', onAbort, { once: true });
+      }
+
+      const page = await context.newPage();
+      const cdp = await context.newCDPSession(page);
+      const frameTree = await cdp.send('Page.getFrameTree');
+      const mainFrameId = frameTree.frameTree.frame.id;
+      const startMs = Date.now();
+
+      cdp.on('Fetch.requestPaused', (event) => {
+        const method = event.request.method.toUpperCase();
+        const reqUrl = event.request.url;
+        const isMainFrame = event.resourceType === 'Document' && event.frameId === mainFrameId;
+
+        if (isMainFrame) {
+          const allowedMain =
+            (method === 'GET' || method === 'HEAD') && validateLoopbackUrl(reqUrl).ok;
+          if (!allowedMain) {
+            forbiddenTargetMessage = 'Blocked non-loopback navigation target.';
+            void cdp
+              .send('Fetch.failRequest', {
+                requestId: event.requestId,
+                errorReason: 'BlockedByClient',
+              })
+              .catch(() => {});
+            return;
+          }
+          void cdp.send('Fetch.continueRequest', { requestId: event.requestId }).catch(() => {});
+          return;
+        }
+
+        if (reqUrl === 'about:blank' || reqUrl.startsWith('data:') || reqUrl.startsWith('blob:')) {
+          void cdp.send('Fetch.continueRequest', { requestId: event.requestId }).catch(() => {});
+          return;
+        }
+
+        if (method !== 'GET' && method !== 'HEAD') {
+          void cdp
+            .send('Fetch.failRequest', {
+              requestId: event.requestId,
+              errorReason: 'BlockedByClient',
+            })
+            .catch(() => {});
+          return;
+        }
+
+        if (validateLoopbackUrl(reqUrl).ok) {
+          void cdp.send('Fetch.continueRequest', { requestId: event.requestId }).catch(() => {});
+          return;
+        }
+
+        try {
+          const parsedSub = new URL(reqUrl);
+          if (
+            method === 'GET' &&
+            (parsedSub.hostname === 'fonts.googleapis.com' ||
+              parsedSub.hostname === 'fonts.gstatic.com') &&
+            Date.now() - startMs <= FONT_GRACE_WINDOW_MS
+          ) {
+            void cdp.send('Fetch.continueRequest', { requestId: event.requestId }).catch(() => {});
+            return;
+          }
+        } catch {
+          // Fall through to block invalid subresource URL
+        }
+
+        void cdp
+          .send('Fetch.failRequest', {
+            requestId: event.requestId,
+            errorReason: 'BlockedByClient',
+          })
+          .catch(() => {});
+      });
+
+      await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*' }] });
+
+      await page.goto(validated.url, {
+        waitUntil: 'load',
+        timeout: Math.max(100, deadlineMs - Date.now()),
+      });
+
+      await raceTimeout(
+        page.evaluate(FONT_SETTLE_LOCAL_SCRIPT),
+        Math.min(1_000, Math.max(100, deadlineMs - Date.now())),
+        'live-settle',
+      ).catch(() => {});
+
+      if (aborted || input.signal?.aborted) {
+        return {
+          ok: false,
+          code: 'CAPTURE_ABORTED',
+          message: 'Live snapshot capture was aborted.',
+        };
+      }
+      if (forbiddenTargetMessage) {
+        return {
+          ok: false,
+          code: 'FORBIDDEN_TARGET',
+          message: forbiddenTargetMessage,
+        };
+      }
+
+      const buf = await raceTimeout(
+        page.screenshot({
+          type: 'png',
+          fullPage: false,
+          clip: { x: 0, y: 0, width, height },
+        }),
+        Math.max(100, deadlineMs - Date.now()),
+        'page.screenshot',
+      );
+
+      return { ok: true, pngBytes: new Uint8Array(buf) };
+    } catch (err) {
+      if (browser && !browser.isConnected()) {
+        shouldResetBrowser = true;
+      }
+      if (aborted || input.signal?.aborted || err instanceof CaptureAbortedError) {
+        return {
+          ok: false,
+          code: 'CAPTURE_ABORTED',
+          message: 'Live snapshot capture was aborted.',
+        };
+      }
+      if (forbiddenTargetMessage) {
+        return {
+          ok: false,
+          code: 'FORBIDDEN_TARGET',
+          message: forbiddenTargetMessage,
+        };
+      }
+      const msg = err instanceof Error ? err.message : String(err);
+      if ((err instanceof Error && err.name === 'TimeoutError') || /timed out|timeout/i.test(msg)) {
+        return {
+          ok: false,
+          code: 'CAPTURE_TIMEOUT',
+          message: msg,
+        };
+      }
+      return {
+        ok: false,
+        code: 'LIVE_TARGET_UNREACHABLE',
+        message: msg,
+      };
+    } finally {
+      if (input.signal && onAbort) {
+        input.signal.removeEventListener('abort', onAbort);
+      }
       if (context) {
         try {
           await raceTimeout(context.close(), 600, 'context.close');
