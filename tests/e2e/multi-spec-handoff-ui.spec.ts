@@ -1,34 +1,22 @@
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { type CanvasServerHandle, startCanvasServer } from '../../src/server/server.js';
+import type { CanvasServerHandle } from '../../src/server/server.js';
 import type { Artboard, Board, BoardSection } from '../../src/shared/types.js';
+import { blockExternalNetwork, startTestCanvasServer, suppressQuickTour } from './helpers.js';
 
-let tempDir = '';
 let server: CanvasServerHandle;
+let cleanupServer: () => Promise<void>;
 
 test.beforeEach(async ({ page, context }) => {
-  tempDir = mkdtempSync(join(tmpdir(), 'open-canvas-handoff-ui-e2e-'));
-  server = await startCanvasServer({
-    port: 0,
-    dbPath: join(tempDir, 'canvas.db'),
-  });
+  const handle = await startTestCanvasServer('open-canvas-handoff-ui-e2e-');
+  server = handle.server;
+  cleanupServer = handle.cleanup;
 
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-
-  await page.route('**/*', (route) => {
-    const url = route.request().url();
-    if (url.startsWith(`${server.url}/`) || url.startsWith('data:') || url.startsWith('blob:')) {
-      return route.continue();
-    }
-    return route.abort('failed');
-  });
+  await blockExternalNetwork(page, server.url);
 });
 
 test.afterEach(async () => {
-  await server.close();
-  rmSync(tempDir, { recursive: true, force: true });
+  await cleanupServer();
 });
 
 test('AC-7: Handoff split button copies Implement Prompt by scope precedence, Section header/sidebar trigger section handoff, Handoff ▾ keeps Feedback & .zip, and SelectionActionBar Prompt stays feedback', async ({
@@ -79,9 +67,7 @@ test('AC-7: Handoff split button copies Implement Prompt by scope precedence, Se
   const b2 = await createArtboard({ title: 'Settings', x: 1700, y: 60, status: 'decided' });
   await createArtboard({ title: 'Feed Alt', x: 2050, y: 60, status: 'draft' });
 
-  await page.addInitScript(() => {
-    window.localStorage.setItem('open-canvas:ui-prefs', JSON.stringify({ hasSeenQuickTour: true }));
-  });
+  await suppressQuickTour(page);
   await page.goto(`${server.url}/#board=${board.id}`);
   await expect(page.getByTestId('active-board-title')).toHaveText('Multi Spec Studio');
   await expect(page.getByTestId(`canvas-section-${secB.id}`)).toBeVisible();

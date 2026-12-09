@@ -156,7 +156,6 @@ export function App() {
 
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [selectedArtboardIds, setSelectedArtboardIds] = useState<string[]>([]);
-  const [selectedSectionId, setSelectedSectionId] = useState<string | null>(null);
   const [singleViewArtboardId, setSingleViewArtboardId] = useState<string | null>(null);
   const [isSpacePressed, setIsSpacePressed] = useState(false);
   const [showCompareModal, setShowCompareModal] = useState(false);
@@ -374,20 +373,25 @@ export function App() {
   const sectionsRef = useRef<BoardSection[]>(sections);
   sectionsRef.current = sections;
 
-  const { createSection, updateSection, deleteSection, moveSectionWithChildren } = useBoardSections(
-    {
-      activeBoardId,
-      loadedBoardId,
-      sections,
-      setSections,
-      setArtboards,
-      boardMeta,
-      updateBoardMeta,
-      recordHistory,
-      markLocalMutation,
-      showToast,
-    },
-  );
+  const {
+    selectedSectionId,
+    setSelectedSectionId,
+    createSection,
+    updateSection,
+    deleteSection,
+    moveSectionWithChildren,
+  } = useBoardSections({
+    activeBoardId,
+    loadedBoardId,
+    sections,
+    setSections,
+    setArtboards,
+    boardMeta,
+    updateBoardMeta,
+    recordHistory,
+    markLocalMutation,
+    showToast,
+  });
 
   const {
     loadBoards,
@@ -450,7 +454,6 @@ export function App() {
       setShowCompareModal(false);
       setCompareIds([]);
       setSelectedArtboardIds([]);
-      setSelectedSectionId(null);
       setSingleViewArtboardId(null);
       setHistoryStack(EMPTY_HISTORY);
       cancelDragRef.current();
@@ -841,14 +844,6 @@ export function App() {
     setEditingSectionId,
   });
 
-  const handleDeleteSectionWithClear = useCallback(
-    (section: Parameters<typeof handleDeleteSection>[0]) => {
-      setSelectedSectionId((curr) => (curr === section.id ? null : curr));
-      return handleDeleteSection(section);
-    },
-    [handleDeleteSection],
-  );
-
   const handleOpenSingleView = useCallback((target: Artboard) => {
     setSingleViewArtboardId(target.id);
   }, []);
@@ -1059,7 +1054,7 @@ export function App() {
               onChangeDraftTitle={setSectionDraftTitle}
               onCommitEdit={(section) => handleCommitSectionEdit(section, sectionDraftTitle)}
               onCancelEdit={() => setEditingSectionId(null)}
-              onDeleteSection={handleDeleteSectionWithClear}
+              onDeleteSection={handleDeleteSection}
               onCopySectionHandoff={(section) =>
                 void handleCopyImplementPrompt({ sectionId: section.id })
               }
@@ -1303,7 +1298,7 @@ export function App() {
           onTidyRow={(items) => void handleTidyRow(items)}
           onGroupSection={handleGroupIntoSection}
           sharedSection={findSharedSectionForSelection(selectedArtboardIds, artboards, sections)}
-          onUngroupSection={handleDeleteSectionWithClear}
+          onUngroupSection={handleDeleteSection}
           onRequestDelete={requestDeleteArtboards}
           onSetComments={setComments}
           onSubmitInlineComment={handleSubmitInlineComment}
@@ -1473,7 +1468,7 @@ export function App() {
           onToggleConnectAgent={() =>
             guardedSetRightDrawer((curr) => (curr === 'connect-agent' ? null : 'connect-agent'))
           }
-          onDeleteSection={handleDeleteSectionWithClear}
+          onDeleteSection={handleDeleteSection}
           onCopySectionHandoff={(section) =>
             void handleCopyImplementPrompt({ sectionId: section.id })
           }

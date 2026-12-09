@@ -1,4 +1,11 @@
-import { type Dispatch, type SetStateAction, useCallback, useEffect, useRef } from 'react';
+import {
+  type Dispatch,
+  type SetStateAction,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import {
   type Artboard,
   type BoardSection,
@@ -54,11 +61,17 @@ export function useBoardSections({
   markLocalMutation,
   showToast,
 }: UseBoardSectionsOptions) {
+  const [selectedSectionId, setSelectedSectionId] = useState<string | null>(null);
   const migratedBoardsRef = useRef<Set<string>>(new Set());
   const sectionsRef = useRef<BoardSection[]>(sections);
   sectionsRef.current = sections;
   const activeBoardIdRef = useRef<string | null>(activeBoardId);
   activeBoardIdRef.current = activeBoardId;
+
+  useEffect(() => {
+    void activeBoardId;
+    setSelectedSectionId(null);
+  }, [activeBoardId]);
 
   // One-time idempotent migration of legacy localStorage BoardMeta.sections -> SQLite board_sections
   useEffect(() => {
@@ -184,6 +197,7 @@ export function useBoardSections({
     async (section: BoardSection) => {
       const snapshot = snapshotBoardSection(section);
       const entryId = allocateHistoryEntryId();
+      setSelectedSectionId((curr) => (curr === section.id ? null : curr));
       setSections((prev) => prev.filter((s) => s.id !== section.id));
       try {
         await api.deleteBoardSection(section.id);
@@ -250,6 +264,8 @@ export function useBoardSections({
   );
 
   return {
+    selectedSectionId,
+    setSelectedSectionId,
     createSection,
     updateSection,
     deleteSection,

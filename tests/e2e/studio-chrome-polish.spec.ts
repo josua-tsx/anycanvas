@@ -225,6 +225,16 @@ test('Spec A AC-2/AC-6 & Spec B AC-1/AC-2: reduced-motion, post-persistence meda
 
   // AC-6: Post-persistence Set as Decided medallion & button stability
   await page.getByTestId(`outline-artboard-${a1.id}`).click();
+  // Wait for animated fitArtboards camera transition to settle before capturing baseline
+  let prevY = -1;
+  await expect
+    .poll(async () => {
+      const box = await page.getByTestId('selection-prompt-btn').boundingBox();
+      const settled = box !== null && prevY >= 0 && Math.abs(box.y - prevY) < 0.5;
+      prevY = box?.y ?? -1;
+      return settled;
+    })
+    .toBe(true);
   const promptBefore = await page.getByTestId('selection-prompt-btn').boundingBox();
   expect(promptBefore).not.toBeNull();
   await expect(page.getByTestId('decided-success-medallion')).toHaveCount(0);
