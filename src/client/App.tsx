@@ -16,12 +16,12 @@ import type {
 import { ArtboardFrame } from './components/ArtboardFrame.js';
 import { BoardNotesLayer } from './components/BoardNotesLayer.js';
 import { CanvasAtmosphere } from './components/CanvasAtmosphere.js';
-import { type ActiveFloatingMenu, CanvasDock } from './components/CanvasDock.js';
+import { CanvasDock } from './components/CanvasDock.js';
 import { CanvasDragOverlays } from './components/CanvasDragOverlays.js';
 import { CanvasModals } from './components/CanvasModals.js';
 import { CanvasRightDrawers } from './components/CanvasRightDrawers.js';
 import { CanvasSectionsLayer } from './components/CanvasSectionsLayer.js';
-import { CanvasToast, type ToastState } from './components/CanvasToast.js';
+import { CanvasToast } from './components/CanvasToast.js';
 import { CanvasTopBar } from './components/CanvasTopBar.js';
 import { CanvasViewportOverlays } from './components/CanvasViewportOverlays.js';
 import { CodeViewerModal, type LiveCodeDraftSnapshot } from './components/CodeViewerModal.js';
@@ -46,10 +46,12 @@ import {
   useCanvasDrag,
 } from './hooks/useCanvasDrag.js';
 import { useCanvasShortcuts } from './hooks/useCanvasShortcuts.js';
+import { useCanvasToast } from './hooks/useCanvasToast.js';
 import { useContextMenus } from './hooks/useContextMenus.js';
 import { useFlowWiring } from './hooks/useFlowWiring.js';
 import { useIframeBridge } from './hooks/useIframeBridge.js';
 import { useInspectDrawerState } from './hooks/useInspectDrawerState.js';
+import { useWorkspaceChrome } from './hooks/useWorkspaceChrome.js';
 import * as api from './lib/api.js';
 import { type BoardMeta, loadBoardMeta, saveBoardMeta } from './lib/board-meta.js';
 import { buildCommandPaletteActions } from './lib/canvas-menus.js';
@@ -64,14 +66,6 @@ import {
 } from './lib/history.js';
 import type { ResolvedPinPosition, ToolMode } from './lib/iframe-bridge.js';
 import { findSharedSectionForSelection } from './lib/section-geometry.js';
-import {
-  applyThemeToDocument,
-  loadUiPrefs,
-  resolveUiTheme,
-  saveUiPrefs,
-  type UiPrefs,
-  type UiThemePreference,
-} from './lib/ui-prefs.js';
 
 const VIRTUALIZATION_THRESHOLD = 12;
 const VIRTUALIZATION_OVERSCAN_PX = 200;
@@ -101,7 +95,6 @@ export function App() {
   const [loadedBoardId, setLoadedBoardId] = useState<string | null>(null);
   const [briefs, setBriefs] = useState<BoardBrief[]>([]);
   const [agentActivity, setAgentActivity] = useState<AgentActivitySnapshot>(INITIAL_AGENT_ACTIVITY);
-  const [uiPrefs, setUiPrefs] = useState<UiPrefs>(() => loadUiPrefs());
   const [viewportSize, setViewportSize] = useState({ width: 1280, height: 800 });
   const viewportSizeRef = useRef(viewportSize);
   viewportSizeRef.current = viewportSize;
@@ -140,15 +133,7 @@ export function App() {
   const [activePinCommentId, setActivePinCommentId] = useState<string | null>(null);
   const [highlightedCommentId, setHighlightedCommentId] = useState<string | null>(null);
   const [inlineEditWarning, setInlineEditWarning] = useState<string | null>(null);
-  const [toastMessage, setToastMessage] = useState<(ToastState & { artboard?: Artboard }) | null>(
-    null,
-  );
-  const toastCounterRef = useRef(0);
-  const [activeFloatingMenu, setActiveFloatingMenu] = useState<ActiveFloatingMenu>('none');
-  const activeFloatingMenuRef = useRef<ActiveFloatingMenu>(activeFloatingMenu);
-  activeFloatingMenuRef.current = activeFloatingMenu;
-  const [rightDrawerWidth, setRightDrawerWidth] = useState(0);
-  const rightDrawerWrapperRef = useRef<HTMLDivElement | null>(null);
+  const { toastMessage, setToastMessage, showToast } = useCanvasToast();
   const [renamingTarget, setRenamingTarget] = useState<{
     artboardId: string;
     surface: 'sidebar' | 'canvas';
@@ -156,11 +141,6 @@ export function App() {
   const [codeModalArtboardId, setCodeModalArtboardId] = useState<string | null>(null);
   const [liveCodeDraft, setLiveCodeDraft] = useState<LiveCodeDraftSnapshot | null>(null);
   const uploadImageInputRef = useRef<HTMLInputElement | null>(null);
-  const [osPrefersDark, setOsPrefersDark] = useState(() =>
-    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-      ? window.matchMedia('(prefers-color-scheme: dark)').matches
-      : true,
-  );
   const [mcpHighlightedArtboardId, setMcpHighlightedArtboardId] = useState<string | null>(null);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
 
@@ -179,7 +159,6 @@ export function App() {
   const [showCompareModal, setShowCompareModal] = useState(false);
   const [showCommandPalette, setShowCommandPalette] = useState(false);
   const [showShortcutsModal, setShowShortcutsModal] = useState(false);
-  const [showQuickTour, setShowQuickTour] = useState(() => !uiPrefs.hasSeenQuickTour);
   const [runtimeErrors, setRuntimeErrors] = useState<Record<string, string>>({});
   const [boardReferences, setBoardReferences] = useState<BoardReference[]>([]);
   const [boardFonts, setBoardFonts] = useState<BoardFont[]>([]);
@@ -234,6 +213,22 @@ export function App() {
     setActiveBoardId,
     setRuntimeErrors,
   });
+  const {
+    uiPrefs,
+    setUiPrefs,
+    resolvedTheme,
+    setThemePreference,
+    toggleSidebar,
+    togglePrototypeSidebar,
+    toggleFlowArrows,
+    showQuickTour,
+    setShowQuickTour,
+    activeFloatingMenu,
+    setActiveFloatingMenu,
+    activeFloatingMenuRef,
+    rightDrawerWidth,
+    rightDrawerWrapperRef,
+  } = useWorkspaceChrome({ workspaceMode, rightDrawer });
   const historyArtboardIdRef = useRef<string | null>(null);
   const autoFittedBoardsRef = useRef<Set<string>>(new Set());
   const recentLocalMutationRef = useRef<Map<string, number>>(new Map());
@@ -241,7 +236,6 @@ export function App() {
   const pendingPngRequestsRef = useRef<
     Map<string, (res: { dataUrl?: string; error?: string }) => void>
   >(new Map());
-  const toastTimerRef = useRef<number | null>(null);
 
   const toolModeRef = useRef<ToolMode>(toolMode);
   const artboardsRef = useRef<Artboard[]>(artboards);
@@ -272,42 +266,6 @@ export function App() {
   globalPlayAnimationsRef.current = globalPlayAnimations;
   playingAnimationIdsRef.current = playingAnimationIds;
 
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
-      return;
-    }
-    const mq = window.matchMedia('(prefers-color-scheme: dark)');
-    const onChange = (e: MediaQueryListEvent) => setOsPrefersDark(e.matches);
-    mq.addEventListener('change', onChange);
-    return () => mq.removeEventListener('change', onChange);
-  }, []);
-
-  const resolvedTheme = useMemo(
-    () => resolveUiTheme(uiPrefs.theme, osPrefersDark),
-    [uiPrefs.theme, osPrefersDark],
-  );
-
-  useEffect(() => {
-    applyThemeToDocument(resolvedTheme);
-    saveUiPrefs(uiPrefs);
-  }, [uiPrefs, resolvedTheme]);
-
-  const setThemePreference = useCallback((theme: UiThemePreference) => {
-    setUiPrefs((prev) => ({ ...prev, theme }));
-  }, []);
-
-  const toggleSidebar = useCallback(() => {
-    setUiPrefs((prev) => ({ ...prev, sidebarCollapsed: !prev.sidebarCollapsed }));
-  }, []);
-
-  const togglePrototypeSidebar = useCallback(() => {
-    setUiPrefs((prev) => ({ ...prev, prototypeSidebarOpen: !prev.prototypeSidebarOpen }));
-  }, []);
-
-  const toggleFlowArrows = useCallback(() => {
-    setUiPrefs((prev) => ({ ...prev, showFlowArrows: !prev.showFlowArrows }));
-  }, []);
-
   const activeBoard = useMemo(
     () => boards.find((b) => b.id === activeBoardId) ?? null,
     [boards, activeBoardId],
@@ -315,50 +273,6 @@ export function App() {
   activeBoardRef.current = activeBoard;
 
   const lockedSet = useMemo(() => new Set(boardMeta.lockedIds), [boardMeta.lockedIds]);
-
-  const showToast = useCallback(
-    (
-      text: string,
-      opts?: {
-        actionLabel?: string;
-        artboardId?: string;
-        artboard?: Artboard;
-        undoHistoryEntryId?: number;
-        durationMs?: number;
-      },
-    ) => {
-      if (toastTimerRef.current !== null) {
-        window.clearTimeout(toastTimerRef.current);
-      }
-      toastCounterRef.current += 1;
-      const id = toastCounterRef.current;
-      const durationMs = opts?.durationMs ?? 4500;
-      setToastMessage({
-        id,
-        text,
-        durationMs,
-        actionLabel:
-          opts?.actionLabel ?? (opts?.undoHistoryEntryId !== undefined ? 'Undo' : undefined),
-        artboardId: opts?.artboardId,
-        artboard: opts?.artboard,
-        undoHistoryEntryId: opts?.undoHistoryEntryId,
-      });
-      toastTimerRef.current = window.setTimeout(() => {
-        setToastMessage(null);
-        toastTimerRef.current = null;
-      }, durationMs);
-    },
-    [],
-  );
-
-  useEffect(() => {
-    return () => {
-      if (toastTimerRef.current !== null) {
-        window.clearTimeout(toastTimerRef.current);
-        toastTimerRef.current = null;
-      }
-    };
-  }, []);
 
   const markLocalMutation = useCallback((artboardId: string) => {
     recentLocalMutationRef.current.set(artboardId, Date.now());
@@ -974,27 +888,6 @@ export function App() {
       y: baseTop + geom.midY * camera.zoom + camera.panY,
     };
   }, [selectedFlow, displayedArtboards, camera, canvasViewportRef]);
-
-  useEffect(() => {
-    if (workspaceMode !== 'design' || rightDrawer === null) {
-      setRightDrawerWidth(0);
-      return;
-    }
-    const el = rightDrawerWrapperRef.current;
-    if (!el) {
-      return;
-    }
-    const updateWidth = () => {
-      setRightDrawerWidth(Math.round(el.getBoundingClientRect().width));
-    };
-    updateWidth();
-    if (typeof ResizeObserver === 'undefined') {
-      return;
-    }
-    const observer = new ResizeObserver(updateWidth);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [rightDrawer, workspaceMode]);
 
   const vendorBaseUrl = window.location.origin;
   safeInsetsRef.current = {

@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
 const SPECS_DIR = join(REPO_ROOT, 'docs', 'specs');
 const DESIGN_MD_PATH = join(REPO_ROOT, 'docs', 'design.md');
+const FEATURES_MD_PATH = join(REPO_ROOT, 'docs', 'features.md');
 
 describe('spec-status guardrail', () => {
   it('keeps docs/design.md spec index status in sync with every docs/specs/*/spec.md frontmatter', () => {
@@ -43,6 +44,30 @@ describe('spec-status guardrail', () => {
     if (mismatches.length > 0) {
       throw new Error(
         `Spec status mismatch between docs/specs/*/spec.md and docs/design.md:\n  - ${mismatches.join('\n  - ')}`,
+      );
+    }
+  });
+
+  it('keeps docs/features.md linked to every shipped docs/specs/*/spec.md', () => {
+    const featuresMd = readFileSync(FEATURES_MD_PATH, 'utf8');
+    const dirs = readdirSync(SPECS_DIR, { withFileTypes: true }).filter((d) => d.isDirectory());
+    const missing: string[] = [];
+
+    for (const dir of dirs) {
+      const content = readFileSync(join(SPECS_DIR, dir.name, 'spec.md'), 'utf8');
+      const statusMatch = /^status:\s*(\S+)/m.exec(content);
+      if (statusMatch?.[1] !== 'shipped') {
+        continue;
+      }
+      const relSpecLink = `specs/${dir.name}/spec.md`;
+      if (!featuresMd.includes(relSpecLink)) {
+        missing.push(relSpecLink);
+      }
+    }
+
+    if (missing.length > 0) {
+      throw new Error(
+        `Shipped specs missing from docs/features.md:\n  - ${missing.join('\n  - ')}\nAdd a concise bullet linking each shipped spec in docs/features.md.`,
       );
     }
   });

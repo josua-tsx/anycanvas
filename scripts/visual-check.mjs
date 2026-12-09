@@ -122,7 +122,9 @@ const MOBILE_HTML = `<!doctype html>
 async function ensureTheme(page, targetTheme) {
   const current = await page.locator(':root').getAttribute('data-theme');
   if (current !== targetTheme) {
-    await page.getByTestId('theme-toggle').click();
+    await page.getByTestId('dock-help-trigger').click();
+    await page.getByTestId(`theme-option-${targetTheme}`).click();
+    await page.keyboard.press('Escape');
     await page.waitForTimeout(150);
   }
 }
@@ -183,6 +185,23 @@ async function run() {
 
     browser = await chromium.launch({ headless: true });
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.addInitScript(() => {
+      try {
+        if (window.self !== window.top) return;
+        const raw = window.localStorage.getItem('open-canvas:ui-prefs');
+        const existing = raw ? JSON.parse(raw) : {};
+        window.localStorage.setItem(
+          'open-canvas:ui-prefs',
+          JSON.stringify({
+            ...existing,
+            hasSeenQuickTour: true,
+            dismissedModeTips: ['flow', 'comment', 'edit'],
+          }),
+        );
+      } catch {
+        // Ignore sandboxed iframe origins
+      }
+    });
     await page.route('**/*', (route) => {
       const url = route.request().url();
       if (url.startsWith(`${server.url}/`) || url.startsWith('data:') || url.startsWith('blob:')) {
@@ -207,8 +226,19 @@ async function run() {
     await page.screenshot({ path: lightCanvasPath });
     saved.push(lightCanvasPath);
 
-    // 2. Light theme Single View (catches dark-on-dark modal chrome regressions)
+    // 2. Light theme Board Switcher open (verifies portal above Cloud Crest)
+    await page.getByTestId('board-switcher-button').click();
+    await page.getByTestId('board-switcher-menu').waitFor({ state: 'visible' });
+    await page.waitForTimeout(150);
+    const lightSwitcherPath = join(outDir, 'light-board-switcher.png');
+    await page.screenshot({ path: lightSwitcherPath });
+    saved.push(lightSwitcherPath);
+    await page.getByTestId('board-switcher-button').click();
+    await page.getByTestId('board-switcher-menu').waitFor({ state: 'hidden' });
+
+    // 3. Light theme Single View (catches dark-on-dark modal chrome regressions)
     await page.getByTestId(`outline-artboard-${lightArtboard.id}`).click();
+    await page.getByTestId('selection-action-bar').waitFor({ state: 'visible' });
     await page.getByLabel('Selection Single View').click();
     await page.getByTestId('single-view-modal').waitFor({ state: 'visible' });
     await page.waitForTimeout(200);
@@ -218,14 +248,32 @@ async function run() {
     await page.keyboard.press('Escape');
     await page.getByTestId('single-view-modal').waitFor({ state: 'hidden' });
 
-    // 3. Dark theme canvas + Comments drawer
+    // 4. Light theme Prototype Mode
+    await page.getByTestId('mode-prototype-btn').click();
+    await page.waitForTimeout(200);
+    const lightProtoPath = join(outDir, 'light-prototype.png');
+    await page.screenshot({ path: lightProtoPath });
+    saved.push(lightProtoPath);
+    await page.getByTestId('mode-design-btn').click();
+    await page.waitForTimeout(150);
+
+    // 5. Dark theme canvas + Comments drawer
     await ensureTheme(page, 'dark');
     await page.waitForTimeout(250);
     const darkCanvasPath = join(outDir, 'dark-canvas.png');
     await page.screenshot({ path: darkCanvasPath });
     saved.push(darkCanvasPath);
 
-    // 4. Dark theme Single View
+    // 6. Dark theme Radial + quick-add arc
+    await page.getByTestId('dock-radial-add-btn').click();
+    await page.waitForTimeout(200);
+    const darkRadialPath = join(outDir, 'dark-radial-plus.png');
+    await page.screenshot({ path: darkRadialPath });
+    saved.push(darkRadialPath);
+    await page.keyboard.press('Escape');
+
+    // 7. Dark theme Single View
+    await page.getByTestId(`outline-artboard-${lightArtboard.id}`).click();
     await page.getByLabel('Selection Single View').click();
     await page.getByTestId('single-view-modal').waitFor({ state: 'visible' });
     await page.waitForTimeout(200);

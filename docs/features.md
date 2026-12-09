@@ -28,19 +28,19 @@ One-page living reference of shipped capabilities across releases. For architect
 - **Multimodal Board References:** Attach images, docs (`.md`, `.txt`, `.css`, `.json`, `.svg`), and `.pdf` files (with text extraction + up to 5 Chromium-rendered preview page PNGs, degrading gracefully if Chromium is unavailable) with role labels (`brand`, `inspiration`, `wireframe`, `spec`, `tokens`).
 - **Design Token Importer:** Parse and merge CSS `:root`, Tailwind v4 `@theme`, and W3C/Figma JSON tokens without executing JS/TS.
 - **Bundled & Custom Brand Fonts:** Serve 3 bundled offline `.woff2` font families plus user-uploaded `.woff2`/`.ttf`/`.otf` fonts injected via `@font-face`.
-- **Advisory Static Anti-Slop Audit & Headless Chromium Vision:** Non-blocking static HTML/CSS audit (`audit_artboard`) plus `screenshot_artboard` returning PNG pixels and computed DOM/WCAG metrics (`static_fallback` when Chromium is unavailable).
+- **Advisory Static Anti-Slop Audit & Headless Chromium Vision:** Non-blocking static HTML/CSS audit (`audit_artboard`) plus `screenshot_artboard` returning PNG pixels and computed DOM/WCAG metrics (`static_fallback` when Chromium is unavailable) ([spec](specs/output-quality-engine/spec.md)).
 
 ## Quality & Auto-Vision Loop (`v2.1a`)
 
 - **Built-in MCP visual-craft instructions:** Delivered automatically on MCP `initialize` over both HTTP `/mcp` and `stdio` bridge.
 - **Auto-vision on artboard writes:** `create_artboard` and `update_artboard` automatically render a headless Chromium PNG + computed DOM audit + critique rubric by default (`includeScreenshot: true`).
-- **Upgraded DOM craft checks & reference comparison:** Gradient-aware WCAG AA contrast checking, content fill ratio and typography scale checks, and the `compare_with_reference` MCP prompt.
+- **Upgraded DOM craft checks & reference comparison:** Gradient-aware WCAG AA contrast checking, content fill ratio and typography scale checks, and the `compare_with_reference` MCP prompt ([spec](specs/quality-auto-vision-loop/spec.md)).
 
 ## Source-First Design System & Output-Type Blueprints (`v2.1b`)
 
 - **Local codebase design scanner:** Read-only scan (`scan_codebase_design_system`) for exact uppercase `DESIGN.md` / `docs/DESIGN.md`, CSS `:root` / `@theme`, `*tokens.json`, and UI stack deps with dry-run preview and Merge vs. Replace apply.
 - **Extract & Promote workflows:** `extract_design_system` MCP prompt for synthesizing a unified system from references/codebases, and 1-click `set_decided_artboard` to lock and promote an approved exploration.
-- **Output-Type Blueprints:** 4 palette-free structural blueprints (`web-app`, `landing-page`, `mobile-app`, `slides`) replacing the legacy 6 aesthetic skins from `v2.0` `AC-1`.
+- **Output-Type Blueprints:** 4 palette-free structural blueprints (`web-app`, `landing-page`, `mobile-app`, `slides`) replacing the legacy 6 aesthetic skins from `v2.0` `AC-1` ([spec](specs/source-first-design-system/spec.md)).
 
 ## Workspace UX/UI & Guided Workflow (`v3.0`)
 
@@ -76,5 +76,5 @@ One-page living reference of shipped capabilities across releases. For architect
 ## MCP Integration & Repo Guardrails
 
 - **MCP Gateway & Onboarding:** Stateless Streamable HTTP `/mcp`, thin `stdio` bridge (`src/mcp/stdio-bridge.ts`), and in-app **Connect Agent** drawer with client configs and `SKILL.md`.
-- **Guardrails & Local Observability:** `@biomejs/biome` lint/format, tracked `.githooks/pre-commit`, directory-scoped test tiers (`test:unit`, `test:integration`, `test:e2e`), `page.evaluate` callback guardrail, route-aware REST JSON/base64 payload caps, `pnpm dev` with `.logs/dev-server.log`, and `/api/health` `startedAt`.
-- **Modular MCP & Client Architecture:** Domain-scoped MCP registration modules (`src/server/mcp/{helpers,tools-boards,tools-artboards,tools-feedback,prompts}.ts`) and focused client interaction hooks/overlays (`src/client/hooks/*`, `src/client/components/Canvas*.tsx`, `src/client/lib/canvas-menus.tsx`).
+- **Guardrails & Local Observability:** `@biomejs/biome` lint/format, tracked `.githooks/pre-commit`, directory-scoped test tiers (`test:unit`, `test:integration`, `test:e2e`), `page.evaluate` callback guardrail, route-aware REST JSON/base64 payload caps, `pnpm dev` with `.logs/dev-server.log`, and `/api/health` `startedAt` ([spec](specs/repo-hardening-and-hygiene/spec.md)).
+- **Modular MCP & Client Architecture:** Domain-scoped MCP registration modules (`src/server/mcp/{helpers,tools-boards,tools-artboards,tools-feedback,prompts}.ts`) and focused client interaction hooks/overlays (`src/client/hooks/*`, `src/client/components/Canvas*.tsx`, `src/client/lib/canvas-menus.tsx`) ([spec](specs/client-mcp-refactor/spec.md)).
