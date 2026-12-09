@@ -11,12 +11,14 @@ import {
 import {
   type Artboard,
   AUTO_STAGGER_GAP_PX,
+  type BoardSection,
+  type UpdateBoardSectionInput,
   VIEWPORT_WIDTHS,
   type ViewportPreset,
 } from '../../shared/types.js';
 import * as api from '../lib/api.js';
 import { type BoardMeta, type CanvasSection, SECTION_COLORS } from '../lib/board-meta.js';
-import type { HistoryCommand } from '../lib/history.js';
+import { type HistoryCommand, type SectionSnapshot, snapshotBoardSection } from '../lib/history.js';
 import type { ToolMode } from '../lib/iframe-bridge.js';
 import {
   computeResizedSectionRect,
@@ -126,6 +128,7 @@ export interface UseCanvasDragOptions {
   artboardsRef: MutableRefObject<Artboard[]>;
   selectedArtboardIdsRef: MutableRefObject<string[]>;
   boardMetaRef: MutableRefObject<BoardMeta>;
+  sectionsRef: MutableRefObject<BoardSection[]>;
   activeBoardIdRef: MutableRefObject<string | null>;
   isSpacePressedRef: MutableRefObject<boolean>;
   toolModeRef: MutableRefObject<ToolMode>;
@@ -134,6 +137,31 @@ export interface UseCanvasDragOptions {
   markLocalMutation: (artboardId: string) => void;
   recordHistory: (cmd: HistoryCommand) => void;
   updateBoardMeta: (updater: (prev: BoardMeta) => BoardMeta) => void;
+  createSection: (
+    input: {
+      title: string;
+      x: number;
+      y: number;
+      width?: number;
+      height?: number;
+      color?: string;
+    },
+    historyLabel?: string,
+    toastText?: string,
+  ) => Promise<BoardSection | null>;
+  updateSection: (
+    sectionId: string,
+    patch: UpdateBoardSectionInput,
+    historyLabel?: string,
+    beforeSnapshot?: SectionSnapshot,
+  ) => Promise<void>;
+  moveSectionWithChildren: (
+    sectionId: string,
+    beforePos: { x: number; y: number },
+    afterPos: { x: number; y: number },
+    childBefore: Record<string, { x: number; y: number }>,
+    childAfter: Record<string, { x: number; y: number }>,
+  ) => Promise<void>;
   createPresetArtboard: (
     preset: ViewportPreset,
     position?: { x: number; y: number; width?: number; height?: number },
@@ -156,6 +184,7 @@ export function useCanvasDrag(options: UseCanvasDragOptions) {
     artboardsRef,
     selectedArtboardIdsRef,
     boardMetaRef,
+    sectionsRef,
     activeBoardIdRef,
     isSpacePressedRef,
     toolModeRef,
@@ -164,6 +193,9 @@ export function useCanvasDrag(options: UseCanvasDragOptions) {
     markLocalMutation,
     recordHistory,
     updateBoardMeta,
+    createSection,
+    updateSection,
+    moveSectionWithChildren,
     createPresetArtboard,
     addTextNoteAt,
     setArtboards,
@@ -386,25 +418,11 @@ export function useCanvasDrag(options: UseCanvasDragOptions) {
           200,
           Math.round(Math.abs(latest.currentWorldY - latest.startWorldY)),
         );
-        const prevSections = boardMetaRef.current.sections;
-        const nextSection: CanvasSection = {
-          id: `sec-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          title: `Section ${prevSections.length + 1}`,
-          x,
-          y,
-          width,
-          height,
-          color: SECTION_COLORS[prevSections.length % SECTION_COLORS.length]!,
-        };
-        const nextSections = [...prevSections, nextSection];
-        recordHistory({
-          type: 'sections',
-          label: `Create section "${nextSection.title}"`,
-          before: prevSections,
-          after: nextSections,
-        });
-        updateBoardMeta((prev) => ({ ...prev, sections: nextSections }));
+        const prevSections = sectionsRef.current;
+        const title = `Section ${prevSections.length + 1}`;
+        const color = SECTION_COLORS[prevSections.length % SECTION_COLORS.length]!;
         setToolMode('select');
+        void createSection({ title, x, y, width, height, color }, `Create section "${title}"`);
       } else if (latest.type === 'drag-section' && (latest.dx !== 0 || latest.dy !== 0)) {
         const {
           sectionId,
@@ -414,34 +432,17 @@ export function useCanvasDrag(options: UseCanvasDragOptions) {
           dx: worldDx,
           dy: worldDy,
         } = latest;
-        const prevSections = boardMetaRef.current.sections;
-        const nextSections = prevSections.map((s) =>
-          s.id === sectionId ? { ...s, x: origSectionX + worldDx, y: origSectionY + worldDy } : s,
-        );
         const afterChildren: Record<string, { x: number; y: number }> = {};
         for (const [id, init] of Object.entries(childOrigPositions)) {
           afterChildren[id] = { x: init.x + worldDx, y: init.y + worldDy };
         }
-        recordHistory({
-          type: 'move',
-          label: 'Move section',
-          before: childOrigPositions,
-          after: afterChildren,
-          sectionsBefore: prevSections,
-          sectionsAfter: nextSections,
-        });
-        updateBoardMeta((prev) => ({ ...prev, sections: nextSections }));
-        if (Object.keys(afterChildren).length > 0) {
-          setArtboards((prev) =>
-            prev.map((a) => (afterChildren[a.id] ? { ...a, ...afterChildren[a.id]! } : a)),
-          );
-          void Promise.all(
-            Object.entries(afterChildren).map(([id, pos]) => {
-              markLocalMutation(id);
-              return api.updateArtboardLayout(id, pos);
-            }),
-          );
-        }
+        void moveSectionWithChildren(
+          sectionId,
+          { x: origSectionX, y: origSectionY },
+          { x: origSectionX + worldDx, y: origSectionY + worldDy },
+          childOrigPositions,
+          afterChildren,
+        );
       } else if (
         latest.type === 'resize-section' &&
         (latest.rect.x !== latest.origRect.x ||
@@ -449,16 +450,12 @@ export function useCanvasDrag(options: UseCanvasDragOptions) {
           latest.rect.width !== latest.origRect.width ||
           latest.rect.height !== latest.origRect.height)
       ) {
-        const prevSections = boardMetaRef.current.sections;
         const { sectionId, rect } = latest;
-        const nextSections = prevSections.map((s) => (s.id === sectionId ? { ...s, ...rect } : s));
-        recordHistory({
-          type: 'sections',
-          label: 'Resize section',
-          before: prevSections,
-          after: nextSections,
-        });
-        updateBoardMeta((prev) => ({ ...prev, sections: nextSections }));
+        const existing = sectionsRef.current.find((s) => s.id === sectionId);
+        const beforeSnap: SectionSnapshot | undefined = existing
+          ? snapshotBoardSection(existing)
+          : undefined;
+        void updateSection(sectionId, rect, 'Resize section', beforeSnap);
       } else if (latest.type === 'drag-text-note' && (latest.dx !== 0 || latest.dy !== 0)) {
         const prevNotes = boardMetaRef.current.textNotes;
         const noteId = latest.noteId;
@@ -841,10 +838,10 @@ export function projectDisplayedArtboards(
   return artboards;
 }
 
-export function projectDisplayedSections(
-  sections: CanvasSection[],
+export function projectDisplayedSections<T extends CanvasSection>(
+  sections: T[],
   dragState: DragState | null,
-): CanvasSection[] {
+): T[] {
   if (dragState?.type === 'drag-section') {
     return sections.map((s) =>
       s.id === dragState.sectionId

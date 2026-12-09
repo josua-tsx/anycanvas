@@ -145,7 +145,7 @@ export function Sidebar({
 
   const renderArtboardRow = (artboard: Artboard) => {
     const isSelected = selectedArtboardIds.includes(artboard.id);
-    const isDecided = activeBoard?.decidedArtboardId === artboard.id;
+    const isDecided = artboard.status === 'decided';
     const isStart = activeBoard?.prototypeStartArtboardId === artboard.id;
     const isLocked = lockedIds.includes(artboard.id);
     const isWorking =

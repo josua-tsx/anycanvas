@@ -56,6 +56,7 @@ export interface CanvasViewportOverlaysProps {
   onInspectArtboard: (artboard: Artboard) => void;
   onOpenSingleView: (artboardId: string) => void;
   onSetBoards: Dispatch<SetStateAction<Board[]>>;
+  onSetArtboards: Dispatch<SetStateAction<Artboard[]>>;
   onSetDecidedPromotePreview: Dispatch<
     SetStateAction<{
       boardId: string;
@@ -112,6 +113,7 @@ export function CanvasViewportOverlays({
   onInspectArtboard,
   onOpenSingleView,
   onSetBoards,
+  onSetArtboards,
   onSetDecidedPromotePreview,
   onDuplicateSnapshots,
   onToggleLock,
@@ -171,11 +173,16 @@ export function CanvasViewportOverlays({
           onRenameArtboard={onRenameArtboard}
           onViewCode={onViewCode}
           onToggleDecided={async (art) => {
-            if (activeBoard.decidedArtboardId === art.id) {
-              const res = await api.setDecidedArtboard(activeBoard.id, {
-                artboardId: null,
-              });
-              onSetBoards((prev) => prev.map((b) => (b.id === res.board.id ? res.board : b)));
+            if (art.status === 'decided') {
+              const updated = await api.updateArtboard(art.id, { status: 'draft' });
+              onSetArtboards((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+              if (activeBoard.decidedArtboardId === art.id) {
+                onSetBoards((prev) =>
+                  prev.map((b) =>
+                    b.id === activeBoard.id ? { ...b, decidedArtboardId: null } : b,
+                  ),
+                );
+              }
               return true;
             }
             const isPopulated =
@@ -200,6 +207,9 @@ export function CanvasViewportOverlays({
               dryRun: false,
             });
             onSetBoards((prev) => prev.map((b) => (b.id === res.board.id ? res.board : b)));
+            onSetArtboards((prev) =>
+              prev.map((a) => (a.id === art.id ? { ...a, status: 'decided' } : a)),
+            );
             return true;
           }}
           onDuplicate={(items) => onDuplicateSnapshots(items.map(snapshotArtboard))}

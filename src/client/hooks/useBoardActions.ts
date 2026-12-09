@@ -6,6 +6,7 @@ import {
   AUTO_STAGGER_GAP_PX,
   type Board,
   type BoardNote,
+  type BoardSection,
   type Comment,
   type Flow,
   VIEWPORT_WIDTHS,
@@ -14,7 +15,6 @@ import {
 import * as api from '../lib/api.js';
 import {
   type BoardMeta,
-  type CanvasSection,
   type CanvasTextNote,
   SECTION_COLORS,
   TEXT_NOTE_COLORS,
@@ -46,6 +46,19 @@ export interface UseBoardActionsOptions {
   commentsRef: MutableRefObject<Comment[]>;
   flowsRef: MutableRefObject<Flow[]>;
   boardMetaRef: MutableRefObject<BoardMeta>;
+  sectionsRef: MutableRefObject<BoardSection[]>;
+  createSection: (
+    input: {
+      title: string;
+      x: number;
+      y: number;
+      width?: number;
+      height?: number;
+      color?: string;
+    },
+    historyLabel?: string,
+    toastText?: string,
+  ) => Promise<BoardSection | null>;
   historyRef: MutableRefObject<HistoryStack>;
   pendingLocalCreateCountRef: MutableRefObject<number>;
   markLocalMutation: (artboardId: string) => void;
@@ -55,6 +68,7 @@ export interface UseBoardActionsOptions {
   loadArtboards: (boardId: string | null) => Promise<void>;
   loadFlows: (boardId: string | null) => Promise<void>;
   loadNotes: (boardId: string | null) => Promise<void>;
+  loadSections: (boardId: string | null) => Promise<void>;
   loadVersions: (artboardId: string) => Promise<void>;
   historyArtboardId: string | null;
   fitArtboards: (list: Artboard[], animate?: boolean) => void;
@@ -63,6 +77,7 @@ export interface UseBoardActionsOptions {
   setArtboards: Dispatch<SetStateAction<Artboard[]>>;
   setFlows: Dispatch<SetStateAction<Flow[]>>;
   setNotes: Dispatch<SetStateAction<BoardNote[]>>;
+  setSections: Dispatch<SetStateAction<BoardSection[]>>;
   setSelectedArtboardIds: Dispatch<SetStateAction<string[]>>;
   setSelectedTextNoteId: Dispatch<SetStateAction<string | null>>;
   setEditingTextNoteId: Dispatch<SetStateAction<string | null>>;
@@ -89,6 +104,8 @@ export function useBoardActions(options: UseBoardActionsOptions) {
     commentsRef,
     flowsRef,
     boardMetaRef,
+    sectionsRef,
+    createSection,
     historyRef,
     pendingLocalCreateCountRef,
     markLocalMutation,
@@ -98,6 +115,7 @@ export function useBoardActions(options: UseBoardActionsOptions) {
     loadArtboards,
     loadFlows,
     loadNotes,
+    loadSections,
     loadVersions,
     historyArtboardId,
     fitArtboards,
@@ -109,6 +127,7 @@ export function useBoardActions(options: UseBoardActionsOptions) {
     setSelectedTextNoteId,
     setEditingTextNoteId,
     setNotes,
+    setSections,
     setHistoryStack,
     setCopiedPrompt,
     setCompareIds,
@@ -478,10 +497,12 @@ export function useBoardActions(options: UseBoardActionsOptions) {
     loadArtboards,
     loadFlows,
     loadNotes,
+    loadSections,
     showToast,
     setBoards,
     setArtboards,
     setFlows,
+    setSections,
     setNotes,
     setSelectedArtboardIds,
     setHistoryStack,
@@ -604,27 +625,23 @@ export function useBoardActions(options: UseBoardActionsOptions) {
         maxX = Math.max(maxX, a.x + a.width);
         maxY = Math.max(maxY, a.y + a.height);
       }
-      const prevSections = boardMetaRef.current.sections;
-      const nextSection: CanvasSection = {
-        id: `sec-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        title: `Section ${prevSections.length + 1}`,
-        x: Math.round(minX - 40),
-        y: Math.round(minY - 64),
-        width: Math.round(maxX - minX + 80),
-        height: Math.round(maxY - minY + 104),
-        color: SECTION_COLORS[prevSections.length % SECTION_COLORS.length]!,
-      };
-      const nextSections = [...prevSections, nextSection];
-      recordHistory({
-        type: 'sections',
-        label: `Group "${nextSection.title}"`,
-        before: prevSections,
-        after: nextSections,
-      });
-      updateBoardMeta((prev) => ({ ...prev, sections: nextSections }));
-      showToast(`Created section "${nextSection.title}"`);
+      const prevSections = sectionsRef.current;
+      const title = `Section ${prevSections.length + 1}`;
+      const color = SECTION_COLORS[prevSections.length % SECTION_COLORS.length]!;
+      void createSection(
+        {
+          title,
+          x: Math.round(minX - 40),
+          y: Math.round(minY - 64),
+          width: Math.round(maxX - minX + 80),
+          height: Math.round(maxY - minY + 104),
+          color,
+        },
+        `Group "${title}"`,
+        `Created section "${title}"`,
+      );
     },
-    [recordHistory, showToast, updateBoardMeta],
+    [createSection],
   );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: artboardsRef and setArtboards are stable

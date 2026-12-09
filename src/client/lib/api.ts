@@ -508,3 +508,46 @@ export async function deleteBoardNote(noteId: string): Promise<void> {
     method: 'DELETE',
   });
 }
+
+export async function listBoardSections(
+  boardId: string,
+): Promise<import('../../shared/types.js').BoardSection[]> {
+  const data = await requestJson<{ sections: import('../../shared/types.js').BoardSection[] }>(
+    `/api/boards/${encodeURIComponent(boardId)}/sections`,
+  );
+  return data.sections;
+}
+
+export async function createBoardSection(
+  boardId: string,
+  input: Omit<import('../../shared/types.js').CreateBoardSectionInput, 'boardId'>,
+): Promise<import('../../shared/types.js').BoardSection> {
+  const data = await requestJson<{ section: import('../../shared/types.js').BoardSection }>(
+    `/api/boards/${encodeURIComponent(boardId)}/sections`,
+    {
+      method: 'POST',
+      body: JSON.stringify(input),
+    },
+  );
+  return data.section;
+}
+
+export async function updateBoardSection(
+  sectionId: string,
+  input: import('../../shared/types.js').UpdateBoardSectionInput,
+): Promise<import('../../shared/types.js').BoardSection> {
+  const data = await requestJson<{ section: import('../../shared/types.js').BoardSection }>(
+    `/api/sections/${encodeURIComponent(sectionId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    },
+  );
+  return data.section;
+}
+
+export async function deleteBoardSection(sectionId: string): Promise<void> {
+  await requestJson<void>(`/api/sections/${encodeURIComponent(sectionId)}`, {
+    method: 'DELETE',
+  });
+}

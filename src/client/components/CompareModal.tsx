@@ -32,7 +32,6 @@ export function CompareModal({
   initialArtboardIds,
   boardTokensCss,
   boardFonts,
-  decidedArtboardId,
   vendorBaseUrl,
   onToggleDecided,
   onClose,
@@ -205,7 +204,7 @@ export function CompareModal({
             const badge = [artboard.source.agent, artboard.source.model]
               .filter(Boolean)
               .join(' / ');
-            const isDecided = decidedArtboardId === artboard.id;
+            const isDecided = artboard.status === 'decided';
             const isCompactHeader = scaledWidth < 260;
             const srcdoc = renderArtboardDocument({
               artboard,

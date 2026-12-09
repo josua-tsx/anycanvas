@@ -49,7 +49,10 @@ export interface CanvasModalsProps {
   onCloseCommandPalette: () => void;
   onCloseShortcuts: () => void;
   onCancelDecidedPromote: () => void;
-  onConfirmDecidedPromote: (target: DecidedPromotePreviewState, mode: 'merge' | 'replace') => void;
+  onConfirmDecidedPromote: (
+    target: DecidedPromotePreviewState,
+    mode: 'decided-only' | 'merge' | 'replace',
+  ) => void;
 }
 
 export function CanvasModals({
