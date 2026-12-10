@@ -857,6 +857,9 @@ export function mountApiRoutes(
       const flowId = c.req.param('flowId');
       await store.assertEntityInWorkspace('flow', flowId, workspaceId);
       const body = await readJsonBody<Record<string, unknown>>(c);
+      if (typeof body.toArtboardId === 'string' && body.toArtboardId.trim().length > 0) {
+        await store.assertEntityInWorkspace('artboard', body.toArtboardId.trim(), workspaceId);
+      }
       const flow = await store.updateFlow(flowId, body as unknown as UpdateFlowInput);
       return c.json({ flow });
     } catch (err) {

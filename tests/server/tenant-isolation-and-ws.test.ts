@@ -389,6 +389,28 @@ describe('Cloud Tenant Isolation & WebSocket Scoping (AC-3, AC-4)', () => {
     expect(artBRes.status).toBe(201);
     const artBId = JSON.parse(artBRes.body).artboard.id as string;
 
+    const artB2Res = await rawRequest(handle.port, {
+      method: 'POST',
+      path: `/api/boards/${boardBId}/artboards`,
+      headers: headersB,
+      body: JSON.stringify({ title: 'Art B2', html: '<main>B2</main>' }),
+    });
+    expect(artB2Res.status).toBe(201);
+    const artB2Id = JSON.parse(artB2Res.body).artboard.id as string;
+
+    const flowBRes = await rawRequest(handle.port, {
+      method: 'POST',
+      path: `/api/boards/${boardBId}/flows`,
+      headers: headersB,
+      body: JSON.stringify({
+        fromArtboardId: artBId,
+        toArtboardId: artB2Id,
+        label: 'B flow',
+      }),
+    });
+    expect(flowBRes.status).toBe(201);
+    const flowBId = JSON.parse(flowBRes.body).flow.id as string;
+
     const secondaryCrossTenant: Array<{ method: string; path: string; body?: string }> = [
       {
         method: 'POST',
@@ -416,6 +438,11 @@ describe('Cloud Tenant Isolation & WebSocket Scoping (AC-3, AC-4)', () => {
           toArtboardId: artBId,
           label: 'Leak',
         }),
+      },
+      {
+        method: 'PATCH',
+        path: `/api/flows/${flowBId}`,
+        body: JSON.stringify({ toArtboardId: artA1.id }),
       },
       {
         method: 'PATCH',
