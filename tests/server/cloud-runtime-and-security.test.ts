@@ -145,6 +145,10 @@ describe('Cloud runtime config, healthcheck, and mode-aware security (AC-1, AC-7
         liveLocalhostSnapshot: true,
         cloudCsp: false,
       },
+      auth: {
+        required: false,
+        providers: [],
+      },
     });
 
     const healthOk = await rawRequest(handle.port, {
@@ -183,6 +187,8 @@ describe('Cloud runtime config, healthcheck, and mode-aware security (AC-1, AC-7
         OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com',
         OPEN_CANVAS_TRUSTED_ORIGINS: 'https://preview.example.com',
         OPEN_CANVAS_ASSET_PUBLIC_URL: 'https://assets.example.com',
+        OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
+        OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
       },
       mountMcp: (app) => {
         app.post('/mcp', (c) => c.json({ ok: true }));
@@ -204,6 +210,10 @@ describe('Cloud runtime config, healthcheck, and mode-aware security (AC-1, AC-7
         chromiumVision: false,
         liveLocalhostSnapshot: false,
         cloudCsp: true,
+      },
+      auth: {
+        required: true,
+        providers: ['github'],
       },
     });
 
@@ -383,6 +393,8 @@ describe('Cloud runtime config, healthcheck, and mode-aware security (AC-1, AC-7
     const cloudConfig = parseRuntimeConfig({
       OPEN_CANVAS_MODE: 'cloud',
       OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com',
+      OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
+      OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
     });
     const cloudStore = new SqliteCanvasStore(join(tempDir, 'nav-cloud.db'));
     try {

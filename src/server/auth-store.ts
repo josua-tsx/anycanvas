@@ -530,13 +530,17 @@ export class SqliteAuthStore {
   }
 
   revokeSessionByToken(token: string): boolean {
+    return this.revokeSessionByTokenReturningId(token) !== null;
+  }
+
+  revokeSessionByTokenReturningId(token: string): string | null {
     if (!token) {
-      return false;
+      return null;
     }
-    const res = this.db
-      .prepare('DELETE FROM sessions WHERE token_hash = ?')
-      .run(hashOpaqueToken(token));
-    return Number(res.changes) > 0;
+    const row = this.db
+      .prepare('DELETE FROM sessions WHERE token_hash = ? RETURNING id')
+      .get(hashOpaqueToken(token)) as { id: string } | undefined;
+    return row?.id ?? null;
   }
 
   createPersonalAccessToken(input: {

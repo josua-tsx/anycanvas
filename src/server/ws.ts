@@ -20,6 +20,7 @@ function rejectUpgrade(socket: Duplex, status: number, statusText: string, body:
 }
 
 export interface WebSocketServerHandle {
+  closeSessionSockets: (sessionId: string) => void;
   close: () => Promise<void>;
 }
 
@@ -93,6 +94,9 @@ export function attachWebSocketServer(
     : () => {};
 
   return {
+    closeSessionSockets: (_sessionId: string) => {
+      // Session-scoped WebSocket tracking is wired in Slice 3 (AC-4).
+    },
     close: async () => {
       unsubscribe();
       unsubscribeActivity();

@@ -133,6 +133,8 @@ describe('Cloud capability gates & scoped gzip compression (AC-2, AC-6)', () => 
       env: {
         OPEN_CANVAS_MODE: 'cloud',
         OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com',
+        OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
+        OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
       },
     });
     handles.push(handle);

@@ -73,6 +73,8 @@ describe('compiled server smoke test (node dist/server/index.js)', () => {
         HOST: '127.0.0.1',
         PORT: '0',
         OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com',
+        OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
+        OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
         OPEN_CANVAS_DB_PATH: dbPath,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -133,6 +135,10 @@ describe('compiled server smoke test (node dist/server/index.js)', () => {
           chromiumVision: false,
           liveLocalhostSnapshot: false,
           cloudCsp: true,
+        },
+        auth: {
+          required: true,
+          providers: ['github'],
         },
       });
 

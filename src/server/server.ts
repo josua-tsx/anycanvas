@@ -8,8 +8,10 @@ import { DEFAULT_HOST, DEFAULT_PORT, type RuntimeMode } from '../shared/types.js
 import { AgentActivityTracker } from './agent-activity.js';
 import type { AssetStore } from './asset-store.js';
 import { mountAssetRoutes } from './assets.js';
+import { SqliteAuthStore } from './auth-store.js';
 import { createCompressionMiddleware } from './compression.js';
 import { mountMcpRoutes } from './mcp.js';
+import { mountAuthRoutes, type OAuthEndpointsConfig } from './oauth.js';
 import { mountApiRoutes } from './routes.js';
 import {
   createDefaultLocalRuntimeConfig,
@@ -74,6 +76,9 @@ export function resolveServerPort(
 
 export interface CreateCanvasAppOptions {
   store: CanvasStore;
+  authStore?: SqliteAuthStore;
+  oauthEndpoints?: OAuthEndpointsConfig;
+  onSessionRevoked?: (sessionId: string) => void;
   assetsDir?: string;
   assetStore?: AssetStore;
   screenshotRenderer?: ScreenshotRenderer;
@@ -119,6 +124,8 @@ function mountStaticClientRoutes(app: Hono): void {
     if (
       reqPath === '/api' ||
       reqPath.startsWith('/api/') ||
+      reqPath === '/auth' ||
+      reqPath.startsWith('/auth/') ||
       reqPath === '/mcp' ||
       reqPath.startsWith('/mcp/') ||
       reqPath === '/vendor' ||
@@ -190,6 +197,12 @@ export function createCanvasApp(options: CreateCanvasAppOptions): Hono {
   app.use('*', createCompressionMiddleware());
   mountVendorRoutes(app, runtimeConfig);
   mountAssetRoutes(app, assetStore);
+  mountAuthRoutes(app, {
+    runtimeConfig,
+    authStore: options.authStore,
+    oauthEndpoints: options.oauthEndpoints,
+    onSessionRevoked: options.onSessionRevoked,
+  });
   mountApiRoutes(
     app,
     options.store,
@@ -222,6 +235,8 @@ export interface StartCanvasServerOptions {
   dbPath?: string;
   assetsDir?: string;
   store?: CanvasStore;
+  authStore?: SqliteAuthStore;
+  oauthEndpoints?: OAuthEndpointsConfig;
   assetStore?: AssetStore;
   screenshotRenderer?: ScreenshotRenderer;
   mountMcp?: (app: Hono) => void;
@@ -236,6 +251,7 @@ export interface CanvasServerHandle {
   mode: RuntimeMode;
   runtimeConfig: ServerRuntimeConfig;
   store: CanvasStore;
+  authStore: SqliteAuthStore;
   close: () => Promise<void>;
 }
 
@@ -256,17 +272,23 @@ export async function startCanvasServer(
   const requestedPort =
     options.port !== undefined ? resolveServerPort(options.port) : runtimeConfig.port;
   const ownsStore = options.store === undefined;
+  const ownsAuthStore = options.authStore === undefined;
   const dbPath = options.dbPath ?? runtimeConfig.dbPath;
   const assetsDir = options.assetsDir ?? join(dirname(dbPath), 'assets');
   const store = options.store ?? new SqliteCanvasStore(dbPath);
+  const authStore = options.authStore ?? new SqliteAuthStore(dbPath);
   const assetStore = options.assetStore ?? createDefaultAssetStore(runtimeConfig, assetsDir);
   const screenshotRenderer =
     options.screenshotRenderer ?? createDefaultScreenshotRenderer(runtimeConfig);
   const agentActivity = new AgentActivityTracker();
 
   let boundPort = requestedPort;
+  let wsHandle: ReturnType<typeof attachWebSocketServer> | null = null;
   const app = createCanvasApp({
     store,
+    authStore,
+    oauthEndpoints: options.oauthEndpoints,
+    onSessionRevoked: (sessionId) => wsHandle?.closeSessionSockets(sessionId),
     assetsDir,
     assetStore,
     screenshotRenderer,
@@ -292,7 +314,7 @@ export async function startCanvasServer(
     }
     return requestListener(req, res);
   });
-  const wsHandle = attachWebSocketServer(httpServer, store, agentActivity, runtimeConfig);
+  wsHandle = attachWebSocketServer(httpServer, store, agentActivity, runtimeConfig);
 
   try {
     await new Promise<void>((resolveListen, rejectListen) => {
@@ -319,6 +341,9 @@ export async function startCanvasServer(
   } catch (err) {
     await wsHandle.close();
     await screenshotRenderer.close().catch(() => {});
+    if (ownsAuthStore) {
+      authStore.close();
+    }
     if (ownsStore) {
       store.close();
     }
@@ -333,6 +358,7 @@ export async function startCanvasServer(
     mode: runtimeConfig.mode,
     runtimeConfig,
     store,
+    authStore,
     close: async () => {
       if (closed) {
         return;
@@ -349,6 +375,9 @@ export async function startCanvasServer(
         // Close lingering HTTP keep-alive sockets (e.g. from test clients) so shutdown never stalls.
         httpServer.closeAllConnections?.();
       });
+      if (ownsAuthStore) {
+        authStore.close();
+      }
       if (ownsStore) {
         store.close();
       }

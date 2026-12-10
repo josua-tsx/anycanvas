@@ -279,6 +279,8 @@ describe('S3AssetStore, SigV4, handoff rewriting, and cloud asset URLs (AC-5)', 
       env: {
         OPEN_CANVAS_MODE: 'cloud',
         OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com',
+        OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
+        OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
         OPEN_CANVAS_ASSET_STORE: 's3',
         OPEN_CANVAS_S3_ENDPOINT: fixture.endpoint,
         OPEN_CANVAS_S3_BUCKET: 'oc-prod',
