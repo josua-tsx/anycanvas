@@ -196,6 +196,20 @@ describe('Cloud runtime config, healthcheck, and mode-aware security (AC-1, AC-7
     });
     handles.push(handle);
 
+    const { user, workspace } = handle.authStore.upsertOAuthUser({
+      provider: 'github',
+      providerUserId: 'cloud-sec-user',
+      email: 'sec@example.com',
+      emailVerified: true,
+      name: 'Sec User',
+      avatarUrl: null,
+    });
+    const { token: sessionToken } = handle.authStore.createSession({
+      userId: user.id,
+      workspaceId: workspace.id,
+    });
+    const sessionCookie = `oc_session=${sessionToken}`;
+
     const runtimeRes = await rawRequest(handle.port, {
       method: 'GET',
       path: '/api/runtime',
@@ -224,7 +238,7 @@ describe('Cloud runtime config, healthcheck, and mode-aware security (AC-1, AC-7
           await rawRequest(handle.port, {
             method: 'GET',
             path: '/api/boards',
-            headers: { Host: host },
+            headers: { Host: host, Cookie: sessionCookie },
           })
         ).status,
       ).toBe(200);
@@ -301,6 +315,7 @@ describe('Cloud runtime config, healthcheck, and mode-aware security (AC-1, AC-7
       headers: {
         Host: 'app.example.com',
         Origin: 'https://app.example.com',
+        Cookie: sessionCookie,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ name: 'Cloud Board' }),
@@ -328,6 +343,7 @@ describe('Cloud runtime config, healthcheck, and mode-aware security (AC-1, AC-7
     const wsOk = await attemptWsConnect(`ws://127.0.0.1:${handle.port}/ws`, {
       Host: 'app.example.com',
       Origin: 'https://app.example.com',
+      Cookie: sessionCookie,
     });
     expect(wsOk.connected).toBe(true);
     if (wsOk.connected) {

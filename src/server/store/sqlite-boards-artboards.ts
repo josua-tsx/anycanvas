@@ -197,13 +197,17 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
 
     async deleteBoard(boardId: string): Promise<void> {
       const ts = nowIso();
-      withTransaction(() => {
-        const res = db.prepare('DELETE FROM boards WHERE id = ?').run(boardId);
-        if (res.changes === 0) {
+      const workspaceId = withTransaction(() => {
+        const existing = db.prepare('SELECT workspace_id FROM boards WHERE id = ?').get(boardId) as
+          | { workspace_id: string }
+          | undefined;
+        if (!existing) {
           throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
         }
+        db.prepare('DELETE FROM boards WHERE id = ?').run(boardId);
+        return existing.workspace_id ?? LOCAL_WORKSPACE_ID;
       });
-      emit('board:deleted', boardId, boardId, ts);
+      emit('board:deleted', boardId, boardId, ts, { workspaceId });
     },
 
     async listArtboards(boardId: string): Promise<Artboard[]> {

@@ -292,9 +292,23 @@ describe('S3AssetStore, SigV4, handoff rewriting, and cloud asset URLs (AC-5)', 
     });
     handles.push(handle);
 
+    const { user, workspace } = handle.authStore.upsertOAuthUser({
+      provider: 'github',
+      providerUserId: 's3-user',
+      email: 's3@example.com',
+      emailVerified: true,
+      name: 'S3 User',
+      avatarUrl: null,
+    });
+    const { token: sessionToken } = handle.authStore.createSession({
+      userId: user.id,
+      workspaceId: workspace.id,
+    });
+
     const cloudHeaders = {
       Host: 'app.example.com',
       Origin: 'https://app.example.com',
+      Cookie: `oc_session=${sessionToken}`,
       'Content-Type': 'application/json',
     };
 
@@ -323,7 +337,10 @@ describe('S3AssetStore, SigV4, handoff rewriting, and cloud asset URLs (AC-5)', 
     expect(proxyRes.body).toEqual(Buffer.from(TINY_PNG_BYTES));
 
     // 2. Artboard referencing both relative /oc-assets/<key> and absolute assetBaseUrl exports cleanly
-    const board = await handle.store.createBoard({ name: 'S3 Handoff' });
+    const board = await handle.store.createBoard({
+      name: 'S3 Handoff',
+      workspaceId: workspace.id,
+    });
     const artboard = await handle.store.createArtboard({
       boardId: board.id,
       title: 'Gallery',
@@ -333,7 +350,7 @@ describe('S3AssetStore, SigV4, handoff rewriting, and cloud asset URLs (AC-5)', 
     const exportRes = await rawRequest(handle.port, {
       method: 'GET',
       path: `/api/artboards/${artboard.id}/export.html`,
-      headers: { Host: 'app.example.com' },
+      headers: cloudHeaders,
     });
     expect(exportRes.status).toBe(200);
     const exportHtml = exportRes.body.toString('utf8');
@@ -346,7 +363,7 @@ describe('S3AssetStore, SigV4, handoff rewriting, and cloud asset URLs (AC-5)', 
     const zipRes = await rawRequest(handle.port, {
       method: 'GET',
       path: `/api/boards/${board.id}/handoff.zip`,
-      headers: { Host: 'app.example.com' },
+      headers: cloudHeaders,
     });
     expect(zipRes.status).toBe(200);
     const files = unzipSync(new Uint8Array(zipRes.body));

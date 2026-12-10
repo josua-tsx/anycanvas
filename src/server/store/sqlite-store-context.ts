@@ -9,7 +9,7 @@ export interface SqliteStoreContext {
     boardId: string,
     entityId: string,
     timestamp?: string,
-    extra?: Pick<StoreChangeEvent, 'layout'>,
+    extra?: Pick<StoreChangeEvent, 'layout' | 'workspaceId'>,
   ): void;
   nowIso(): string;
 }

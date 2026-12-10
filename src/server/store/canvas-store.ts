@@ -35,6 +35,17 @@ import {
 
 export { LOCAL_WORKSPACE_ID };
 
+export type ScopedEntityKind =
+  | 'board'
+  | 'artboard'
+  | 'comment'
+  | 'brief'
+  | 'reference'
+  | 'font'
+  | 'flow'
+  | 'note'
+  | 'section';
+
 export interface ListCommentsOptions {
   artboardId?: string;
   status?: CommentStatus;
@@ -103,6 +114,12 @@ export interface CanvasStore {
   deleteBoardSection(sectionId: string): Promise<void>;
 
   ping(): Promise<void>;
+  getBoardWorkspaceId(boardId: string): Promise<string | null>;
+  assertEntityInWorkspace(
+    kind: ScopedEntityKind,
+    entityId: string,
+    workspaceId: string,
+  ): Promise<void>;
   subscribe(listener: (event: StoreChangeEvent) => void): () => void;
   close(): void;
 }

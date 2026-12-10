@@ -139,13 +139,30 @@ describe('Cloud capability gates & scoped gzip compression (AC-2, AC-6)', () => 
     });
     handles.push(handle);
 
+    const { user, workspace } = handle.authStore.upsertOAuthUser({
+      provider: 'github',
+      providerUserId: 'cloud-cap-user',
+      email: 'cap@example.com',
+      emailVerified: true,
+      name: 'Cap User',
+      avatarUrl: null,
+    });
+    const { token: sessionToken } = handle.authStore.createSession({
+      userId: user.id,
+      workspaceId: workspace.id,
+    });
+
     const cloudHeaders = {
       Host: 'app.example.com',
       Origin: 'https://app.example.com',
+      Cookie: `oc_session=${sessionToken}`,
       'Content-Type': 'application/json',
     };
 
-    const board = await handle.store.createBoard({ name: 'Cloud Board' });
+    const board = await handle.store.createBoard({
+      name: 'Cloud Board',
+      workspaceId: workspace.id,
+    });
     const artboard = await handle.store.createArtboard({
       boardId: board.id,
       title: 'Hero',
@@ -257,7 +274,7 @@ describe('Cloud capability gates & scoped gzip compression (AC-2, AC-6)', () => 
     const exportRes = await rawRequest(handle.port, {
       method: 'GET',
       path: `/api/artboards/${artboard.id}/export.html`,
-      headers: { Host: 'app.example.com' },
+      headers: cloudHeaders,
     });
     expect(exportRes.status).toBe(200);
     const exportHtml = exportRes.body.toString('utf8');

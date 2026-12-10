@@ -1,0 +1,132 @@
+import type { IncomingMessage } from 'node:http';
+import type { Context, MiddlewareHandler } from 'hono';
+import { LOCAL_WORKSPACE_ID, type RuntimeMode } from '../shared/types.js';
+import type { SqliteAuthStore } from './auth-store.js';
+import {
+  buildCookieHeader,
+  parseCookieHeader,
+  SESSION_COOKIE_NAME,
+  SESSION_MAX_AGE_SEC,
+} from './oauth.js';
+import type { ServerRuntimeConfig } from './runtime-config.js';
+
+export type AuthKind = 'local' | 'session' | 'pat';
+
+export interface RequestPrincipal {
+  mode: RuntimeMode;
+  userId: string;
+  workspaceId: string;
+  authKind: AuthKind;
+  sessionId?: string;
+  expiresAt?: string;
+  tokenId?: string;
+}
+
+export const LOCAL_PRINCIPAL: RequestPrincipal = Object.freeze({
+  mode: 'local',
+  userId: LOCAL_WORKSPACE_ID,
+  workspaceId: LOCAL_WORKSPACE_ID,
+  authKind: 'local',
+});
+
+const PRINCIPAL_CONTEXT_KEY = 'openCanvasPrincipal';
+
+export function getRequestPrincipal(c: Context): RequestPrincipal {
+  const principal = c.get(PRINCIPAL_CONTEXT_KEY) as RequestPrincipal | undefined;
+  return principal ?? LOCAL_PRINCIPAL;
+}
+
+const PUBLIC_API_PATHS = new Set([
+  '/api/runtime',
+  '/api/health',
+  '/api/auth/me',
+  '/api/auth/logout',
+]);
+
+export function createApiAuthMiddleware(
+  runtimeConfig: ServerRuntimeConfig,
+  authStore?: SqliteAuthStore,
+): MiddlewareHandler {
+  const secureCookie = runtimeConfig.publicOrigin?.startsWith('https://') ?? false;
+
+  return async (c, next) => {
+    if (runtimeConfig.mode !== 'cloud') {
+      c.set(PRINCIPAL_CONTEXT_KEY, LOCAL_PRINCIPAL);
+      await next();
+      return;
+    }
+
+    if (PUBLIC_API_PATHS.has(c.req.path)) {
+      await next();
+      return;
+    }
+
+    if (!authStore) {
+      return c.json({ error: 'Unauthorized', code: 'UNAUTHORIZED' }, 401);
+    }
+
+    const cookies = parseCookieHeader(c.req.header('cookie'));
+    const sessionToken = cookies[SESSION_COOKIE_NAME] ?? '';
+    const verified = authStore.verifySession(sessionToken);
+    if (!verified) {
+      return c.json({ error: 'Unauthorized', code: 'UNAUTHORIZED' }, 401);
+    }
+
+    if (verified.refreshed) {
+      c.header(
+        'Set-Cookie',
+        buildCookieHeader(SESSION_COOKIE_NAME, sessionToken, {
+          path: '/',
+          maxAgeSec: SESSION_MAX_AGE_SEC,
+          secure: secureCookie,
+        }),
+      );
+    }
+
+    const principal: RequestPrincipal = {
+      mode: 'cloud',
+      userId: verified.user.id,
+      workspaceId: verified.workspace.id,
+      authKind: 'session',
+      sessionId: verified.session.id,
+      expiresAt: verified.session.expiresAt,
+    };
+    c.set(PRINCIPAL_CONTEXT_KEY, principal);
+    await next();
+  };
+}
+
+export type WsAuthResult =
+  | { ok: true; principal: RequestPrincipal }
+  | { ok: false; status: number; message: string };
+
+export function authenticateWsUpgrade(
+  req: IncomingMessage,
+  runtimeConfig: ServerRuntimeConfig,
+  authStore?: SqliteAuthStore,
+): WsAuthResult {
+  if (runtimeConfig.mode !== 'cloud') {
+    return { ok: true, principal: LOCAL_PRINCIPAL };
+  }
+  if (!authStore) {
+    return { ok: false, status: 401, message: 'Unauthorized' };
+  }
+  const rawCookie = typeof req.headers.cookie === 'string' ? req.headers.cookie : undefined;
+  const cookies = parseCookieHeader(rawCookie);
+  const sessionToken = cookies[SESSION_COOKIE_NAME] ?? '';
+  const verified = authStore.verifySession(sessionToken);
+  if (!verified) {
+    return { ok: false, status: 401, message: 'Unauthorized' };
+  }
+  return {
+    ok: true,
+    principal: {
+      mode: 'cloud',
+      userId: verified.user.id,
+      workspaceId: verified.workspace.id,
+      authKind: 'session',
+      sessionId: verified.session.id,
+      expiresAt: verified.session.expiresAt,
+    },
+  };
+}

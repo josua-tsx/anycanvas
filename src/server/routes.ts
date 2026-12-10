@@ -36,6 +36,7 @@ import {
   validateBinaryMagicBytes,
 } from './asset-store.js';
 import { AssetError, decodeBase64DataUrl } from './assets.js';
+import { getRequestPrincipal } from './auth-middleware.js';
 import { CodebaseScanError } from './codebase-scanner.js';
 import { DesignMdFileError, readValidatedDesignMdFile } from './design-md-file.js';
 import { buildHandoffBundle } from './handoff.js';
@@ -237,8 +238,9 @@ export function mountApiRoutes(
   });
 
   app.get('/api/agent-activity', (c) => {
+    const { workspaceId } = getRequestPrincipal(c);
     return c.json({
-      activity: agentActivity?.getSnapshot() ?? {
+      activity: agentActivity?.getSnapshot(workspaceId) ?? {
         status: 'idle',
         activeCount: 0,
         sessionCount: 0,
@@ -288,7 +290,8 @@ export function mountApiRoutes(
 
   app.get('/api/boards', async (c) => {
     try {
-      const boards = await store.listBoards();
+      const { workspaceId } = getRequestPrincipal(c);
+      const boards = await store.listBoards(workspaceId);
       return c.json({ boards });
     } catch (err) {
       return handleError(c, err);
@@ -297,11 +300,15 @@ export function mountApiRoutes(
 
   app.post('/api/boards', async (c) => {
     try {
+      const { workspaceId } = getRequestPrincipal(c);
       const body = await readJsonBody<Record<string, unknown>>(c);
       if (body.linkedDesignMdPath !== undefined && body.linkedDesignMdPath !== null) {
         assertCapability(runtimeConfig, 'localFs', 'Linking a local DESIGN.md path');
       }
-      const board = await store.createBoard(body as unknown as CreateBoardInput);
+      const board = await store.createBoard({
+        ...(body as unknown as CreateBoardInput),
+        workspaceId,
+      });
       return c.json({ board }, 201);
     } catch (err) {
       return handleError(c, err);
@@ -310,9 +317,12 @@ export function mountApiRoutes(
 
   app.get('/api/boards/:boardId', async (c) => {
     try {
-      const board = await store.getBoard(c.req.param('boardId'));
+      const { workspaceId } = getRequestPrincipal(c);
+      const boardId = c.req.param('boardId');
+      await store.assertEntityInWorkspace('board', boardId, workspaceId);
+      const board = await store.getBoard(boardId);
       if (!board) {
-        throw new StoreError('NOT_FOUND', `Board not found: ${c.req.param('boardId')}`);
+        throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
       }
       return c.json({ board });
     } catch (err) {
@@ -322,14 +332,32 @@ export function mountApiRoutes(
 
   app.patch('/api/boards/:boardId', async (c) => {
     try {
+      const { workspaceId } = getRequestPrincipal(c);
+      const boardId = c.req.param('boardId');
+      await store.assertEntityInWorkspace('board', boardId, workspaceId);
       const body = await readJsonBody<Record<string, unknown>>(c);
       if (body.linkedDesignMdPath !== undefined && body.linkedDesignMdPath !== null) {
         assertCapability(runtimeConfig, 'localFs', 'Linking a local DESIGN.md path');
       }
-      const board = await store.updateBoard(
-        c.req.param('boardId'),
-        body as unknown as UpdateBoardInput,
-      );
+      if (
+        runtimeConfig.mode === 'cloud' &&
+        typeof body.decidedArtboardId === 'string' &&
+        body.decidedArtboardId.trim().length > 0
+      ) {
+        await store.assertEntityInWorkspace('artboard', body.decidedArtboardId.trim(), workspaceId);
+      }
+      if (
+        runtimeConfig.mode === 'cloud' &&
+        typeof body.prototypeStartArtboardId === 'string' &&
+        body.prototypeStartArtboardId.trim().length > 0
+      ) {
+        await store.assertEntityInWorkspace(
+          'artboard',
+          body.prototypeStartArtboardId.trim(),
+          workspaceId,
+        );
+      }
+      const board = await store.updateBoard(boardId, body as unknown as UpdateBoardInput);
       return c.json({ board });
     } catch (err) {
       return handleError(c, err);
@@ -338,7 +366,10 @@ export function mountApiRoutes(
 
   app.delete('/api/boards/:boardId', async (c) => {
     try {
-      await store.deleteBoard(c.req.param('boardId'));
+      const { workspaceId } = getRequestPrincipal(c);
+      const boardId = c.req.param('boardId');
+      await store.assertEntityInWorkspace('board', boardId, workspaceId);
+      await store.deleteBoard(boardId);
       return c.json({ deleted: true });
     } catch (err) {
       return handleError(c, err);
@@ -348,7 +379,9 @@ export function mountApiRoutes(
   app.post('/api/boards/:boardId/design-md/refresh', async (c) => {
     try {
       assertCapability(runtimeConfig, 'localFs', 'Refreshing DESIGN.md from disk');
+      const { workspaceId } = getRequestPrincipal(c);
       const boardId = c.req.param('boardId');
+      await store.assertEntityInWorkspace('board', boardId, workspaceId);
       const board = await store.getBoard(boardId);
       if (!board) {
         throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
@@ -385,11 +418,9 @@ export function mountApiRoutes(
 
   app.get('/api/boards/:boardId/artboards', async (c) => {
     try {
+      const { workspaceId } = getRequestPrincipal(c);
       const boardId = c.req.param('boardId');
-      const board = await store.getBoard(boardId);
-      if (!board) {
-        throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
-      }
+      await store.assertEntityInWorkspace('board', boardId, workspaceId);
       const artboards = await store.listArtboards(boardId);
       return c.json({ artboards });
     } catch (err) {
@@ -399,8 +430,13 @@ export function mountApiRoutes(
 
   app.post('/api/boards/:boardId/artboards', async (c) => {
     try {
+      const { workspaceId } = getRequestPrincipal(c);
       const boardId = c.req.param('boardId');
+      await store.assertEntityInWorkspace('board', boardId, workspaceId);
       const body = await readJsonBody<Record<string, unknown>>(c);
+      if (typeof body.sectionId === 'string' && body.sectionId.trim().length > 0) {
+        await store.assertEntityInWorkspace('section', body.sectionId.trim(), workspaceId);
+      }
       const artboard = await store.createArtboard({
         ...(body as unknown as Omit<CreateArtboardInput, 'boardId'>),
         boardId,
@@ -413,9 +449,12 @@ export function mountApiRoutes(
 
   app.get('/api/artboards/:artboardId', async (c) => {
     try {
-      const artboard = await store.getArtboard(c.req.param('artboardId'));
+      const { workspaceId } = getRequestPrincipal(c);
+      const artboardId = c.req.param('artboardId');
+      await store.assertEntityInWorkspace('artboard', artboardId, workspaceId);
+      const artboard = await store.getArtboard(artboardId);
       if (!artboard) {
-        throw new StoreError('NOT_FOUND', `Artboard not found: ${c.req.param('artboardId')}`);
+        throw new StoreError('NOT_FOUND', `Artboard not found: ${artboardId}`);
       }
       return c.json({ artboard });
     } catch (err) {
@@ -425,9 +464,12 @@ export function mountApiRoutes(
 
   app.patch('/api/artboards/:artboardId', async (c) => {
     try {
+      const { workspaceId } = getRequestPrincipal(c);
+      const artboardId = c.req.param('artboardId');
+      await store.assertEntityInWorkspace('artboard', artboardId, workspaceId);
       const body = await readJsonBody<Record<string, unknown>>(c);
       const artboard = await store.updateArtboard(
-        c.req.param('artboardId'),
+        artboardId,
         body as unknown as UpdateArtboardInput,
       );
       return c.json({ artboard });
@@ -438,9 +480,12 @@ export function mountApiRoutes(
 
   app.patch('/api/artboards/:artboardId/layout', async (c) => {
     try {
+      const { workspaceId } = getRequestPrincipal(c);
+      const artboardId = c.req.param('artboardId');
+      await store.assertEntityInWorkspace('artboard', artboardId, workspaceId);
       const body = await readJsonBody<Record<string, unknown>>(c);
       const artboard = await store.updateArtboardLayout(
-        c.req.param('artboardId'),
+        artboardId,
         body as unknown as UpdateArtboardLayoutInput,
       );
       return c.json({ artboard });
@@ -451,7 +496,10 @@ export function mountApiRoutes(
 
   app.delete('/api/artboards/:artboardId', async (c) => {
     try {
-      await store.deleteArtboard(c.req.param('artboardId'));
+      const { workspaceId } = getRequestPrincipal(c);
+      const artboardId = c.req.param('artboardId');
+      await store.assertEntityInWorkspace('artboard', artboardId, workspaceId);
+      await store.deleteArtboard(artboardId);
       return c.json({ deleted: true });
     } catch (err) {
       return handleError(c, err);
@@ -460,11 +508,9 @@ export function mountApiRoutes(
 
   app.get('/api/artboards/:artboardId/versions', async (c) => {
     try {
+      const { workspaceId } = getRequestPrincipal(c);
       const artboardId = c.req.param('artboardId');
-      const artboard = await store.getArtboard(artboardId);
-      if (!artboard) {
-        throw new StoreError('NOT_FOUND', `Artboard not found: ${artboardId}`);
-      }
+      await store.assertEntityInWorkspace('artboard', artboardId, workspaceId);
       const versions = await store.listArtboardVersions(artboardId);
       return c.json({ versions });
     } catch (err) {
@@ -474,7 +520,9 @@ export function mountApiRoutes(
 
   app.post('/api/artboards/:artboardId/revert', async (c) => {
     try {
+      const { workspaceId } = getRequestPrincipal(c);
       const artboardId = c.req.param('artboardId');
+      await store.assertEntityInWorkspace('artboard', artboardId, workspaceId);
       const body = await readJsonBody<{ versionId?: unknown }>(c);
       if (typeof body.versionId !== 'string' || body.versionId.trim().length === 0) {
         throw new StoreError('VALIDATION_ERROR', 'versionId must be a non-empty string');
@@ -488,7 +536,9 @@ export function mountApiRoutes(
 
   app.post('/api/artboards/:artboardId/inline-text-patch', async (c) => {
     try {
+      const { workspaceId } = getRequestPrincipal(c);
       const artboardId = c.req.param('artboardId');
+      await store.assertEntityInWorkspace('artboard', artboardId, workspaceId);
       const existing = await store.getArtboard(artboardId);
       if (!existing) {
         throw new StoreError('NOT_FOUND', `Artboard not found: ${artboardId}`);
@@ -517,7 +567,9 @@ export function mountApiRoutes(
 
   app.get('/api/artboards/:artboardId/export.html', async (c) => {
     try {
+      const { workspaceId } = getRequestPrincipal(c);
       const artboardId = c.req.param('artboardId');
+      await store.assertEntityInWorkspace('artboard', artboardId, workspaceId);
       const artboard = await store.getArtboard(artboardId);
       if (!artboard) {
         throw new StoreError('NOT_FOUND', `Artboard not found: ${artboardId}`);
@@ -549,8 +601,13 @@ export function mountApiRoutes(
 
   app.get('/api/boards/:boardId/handoff.zip', async (c) => {
     try {
+      const { workspaceId } = getRequestPrincipal(c);
       const boardId = c.req.param('boardId');
+      await store.assertEntityInWorkspace('board', boardId, workspaceId);
       const sectionId = c.req.query('sectionId');
+      if (sectionId !== undefined && sectionId.trim().length > 0) {
+        await store.assertEntityInWorkspace('section', sectionId.trim(), workspaceId);
+      }
       const status = c.req.query('status');
       const rawIds = c.req.query('artboardIds');
       const artboardIds =
@@ -560,6 +617,11 @@ export function mountApiRoutes(
               .map((s) => s.trim())
               .filter(Boolean)
           : undefined;
+      if (artboardIds) {
+        for (const id of artboardIds) {
+          await store.assertEntityInWorkspace('artboard', id, workspaceId);
+        }
+      }
       const bundle = await buildHandoffBundle(
         store,
         {
@@ -596,12 +658,13 @@ export function mountApiRoutes(
 
   app.get('/api/boards/:boardId/comments', async (c) => {
     try {
+      const { workspaceId } = getRequestPrincipal(c);
       const boardId = c.req.param('boardId');
-      const board = await store.getBoard(boardId);
-      if (!board) {
-        throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
-      }
+      await store.assertEntityInWorkspace('board', boardId, workspaceId);
       const artboardId = c.req.query('artboardId');
+      if (artboardId !== undefined && artboardId.trim().length > 0) {
+        await store.assertEntityInWorkspace('artboard', artboardId.trim(), workspaceId);
+      }
       const statusParam = c.req.query('status');
       let status: CommentStatus | undefined;
       if (statusParam !== undefined) {
@@ -619,7 +682,9 @@ export function mountApiRoutes(
 
   app.post('/api/artboards/:artboardId/comments', async (c) => {
     try {
+      const { workspaceId } = getRequestPrincipal(c);
       const artboardId = c.req.param('artboardId');
+      await store.assertEntityInWorkspace('artboard', artboardId, workspaceId);
       const body = await readJsonBody<Record<string, unknown>>(c);
       const comment = await store.createComment({
         ...(body as unknown as Omit<CreateCommentInput, 'artboardId'>),
@@ -633,7 +698,10 @@ export function mountApiRoutes(
 
   app.post('/api/comments/:commentId/resolve', async (c) => {
     try {
-      const comment = await store.resolveComment(c.req.param('commentId'));
+      const { workspaceId } = getRequestPrincipal(c);
+      const commentId = c.req.param('commentId');
+      await store.assertEntityInWorkspace('comment', commentId, workspaceId);
+      const comment = await store.resolveComment(commentId);
       return c.json({ comment });
     } catch (err) {
       return handleError(c, err);
@@ -642,7 +710,10 @@ export function mountApiRoutes(
 
   app.delete('/api/comments/:commentId', async (c) => {
     try {
-      await store.deleteComment(c.req.param('commentId'));
+      const { workspaceId } = getRequestPrincipal(c);
+      const commentId = c.req.param('commentId');
+      await store.assertEntityInWorkspace('comment', commentId, workspaceId);
+      await store.deleteComment(commentId);
       return c.json({ deleted: true });
     } catch (err) {
       return handleError(c, err);
@@ -651,7 +722,9 @@ export function mountApiRoutes(
 
   app.get('/api/boards/:boardId/briefs', async (c) => {
     try {
+      const { workspaceId } = getRequestPrincipal(c);
       const boardId = c.req.param('boardId');
+      await store.assertEntityInWorkspace('board', boardId, workspaceId);
       const statusParam = c.req.query('status');
       let status: BriefStatus | undefined;
       if (statusParam !== undefined) {
@@ -669,13 +742,22 @@ export function mountApiRoutes(
 
   app.post('/api/boards/:boardId/briefs', async (c) => {
     try {
+      const { workspaceId } = getRequestPrincipal(c);
       const boardId = c.req.param('boardId');
+      await store.assertEntityInWorkspace('board', boardId, workspaceId);
       const body = await readJsonBody<{
         intent?: unknown;
         fidelity?: unknown;
         prompt?: unknown;
         targetArtboardIds?: unknown;
       }>(c);
+      if (Array.isArray(body.targetArtboardIds)) {
+        for (const id of body.targetArtboardIds) {
+          if (typeof id === 'string' && id.trim().length > 0) {
+            await store.assertEntityInWorkspace('artboard', id.trim(), workspaceId);
+          }
+        }
+      }
       const brief = await store.createBoardBrief({
         boardId,
         intent: body.intent as BriefIntent,
@@ -691,7 +773,9 @@ export function mountApiRoutes(
 
   app.patch('/api/briefs/:briefId', async (c) => {
     try {
+      const { workspaceId } = getRequestPrincipal(c);
       const briefId = c.req.param('briefId');
+      await store.assertEntityInWorkspace('brief', briefId, workspaceId);
       const body = await readJsonBody<{ status?: unknown }>(c);
       const brief = await store.updateBoardBrief(briefId, {
         status: body.status as BriefStatus,
@@ -704,7 +788,10 @@ export function mountApiRoutes(
 
   app.delete('/api/briefs/:briefId', async (c) => {
     try {
-      await store.deleteBoardBrief(c.req.param('briefId'));
+      const { workspaceId } = getRequestPrincipal(c);
+      const briefId = c.req.param('briefId');
+      await store.assertEntityInWorkspace('brief', briefId, workspaceId);
+      await store.deleteBoardBrief(briefId);
       return c.body(null, 204);
     } catch (err) {
       return handleError(c, err);
@@ -713,7 +800,10 @@ export function mountApiRoutes(
 
   app.get('/api/boards/:boardId/flows', async (c) => {
     try {
-      const flows = await store.listFlows(c.req.param('boardId'));
+      const { workspaceId } = getRequestPrincipal(c);
+      const boardId = c.req.param('boardId');
+      await store.assertEntityInWorkspace('board', boardId, workspaceId);
+      const flows = await store.listFlows(boardId);
       return c.json({ flows });
     } catch (err) {
       return handleError(c, err);
@@ -722,8 +812,16 @@ export function mountApiRoutes(
 
   app.post('/api/boards/:boardId/flows', async (c) => {
     try {
+      const { workspaceId } = getRequestPrincipal(c);
       const boardId = c.req.param('boardId');
+      await store.assertEntityInWorkspace('board', boardId, workspaceId);
       const body = await readJsonBody<Omit<CreateFlowInput, 'boardId'>>(c);
+      if (typeof body.fromArtboardId === 'string' && body.fromArtboardId.trim().length > 0) {
+        await store.assertEntityInWorkspace('artboard', body.fromArtboardId.trim(), workspaceId);
+      }
+      if (typeof body.toArtboardId === 'string' && body.toArtboardId.trim().length > 0) {
+        await store.assertEntityInWorkspace('artboard', body.toArtboardId.trim(), workspaceId);
+      }
       const flow = await store.createFlow({
         ...(body as Omit<CreateFlowInput, 'boardId'>),
         boardId,
@@ -736,11 +834,11 @@ export function mountApiRoutes(
 
   app.patch('/api/flows/:flowId', async (c) => {
     try {
+      const { workspaceId } = getRequestPrincipal(c);
+      const flowId = c.req.param('flowId');
+      await store.assertEntityInWorkspace('flow', flowId, workspaceId);
       const body = await readJsonBody<Record<string, unknown>>(c);
-      const flow = await store.updateFlow(
-        c.req.param('flowId'),
-        body as unknown as UpdateFlowInput,
-      );
+      const flow = await store.updateFlow(flowId, body as unknown as UpdateFlowInput);
       return c.json({ flow });
     } catch (err) {
       return handleError(c, err);
@@ -749,7 +847,10 @@ export function mountApiRoutes(
 
   app.delete('/api/flows/:flowId', async (c) => {
     try {
-      await store.deleteFlow(c.req.param('flowId'));
+      const { workspaceId } = getRequestPrincipal(c);
+      const flowId = c.req.param('flowId');
+      await store.assertEntityInWorkspace('flow', flowId, workspaceId);
+      await store.deleteFlow(flowId);
       return c.body(null, 204);
     } catch (err) {
       return handleError(c, err);
@@ -758,7 +859,10 @@ export function mountApiRoutes(
 
   app.get('/api/boards/:boardId/notes', async (c) => {
     try {
-      const notes = await store.listBoardNotes(c.req.param('boardId'));
+      const { workspaceId } = getRequestPrincipal(c);
+      const boardId = c.req.param('boardId');
+      await store.assertEntityInWorkspace('board', boardId, workspaceId);
+      const notes = await store.listBoardNotes(boardId);
       return c.json({ notes });
     } catch (err) {
       return handleError(c, err);
@@ -767,7 +871,9 @@ export function mountApiRoutes(
 
   app.post('/api/boards/:boardId/notes', async (c) => {
     try {
+      const { workspaceId } = getRequestPrincipal(c);
       const boardId = c.req.param('boardId');
+      await store.assertEntityInWorkspace('board', boardId, workspaceId);
       const body = await readJsonBody<Omit<CreateBoardNoteInput, 'boardId'>>(c);
       const note = await store.createBoardNote({
         ...(body as Omit<CreateBoardNoteInput, 'boardId'>),
@@ -781,11 +887,11 @@ export function mountApiRoutes(
 
   app.patch('/api/notes/:noteId', async (c) => {
     try {
+      const { workspaceId } = getRequestPrincipal(c);
+      const noteId = c.req.param('noteId');
+      await store.assertEntityInWorkspace('note', noteId, workspaceId);
       const body = await readJsonBody<Record<string, unknown>>(c);
-      const note = await store.updateBoardNote(
-        c.req.param('noteId'),
-        body as unknown as UpdateBoardNoteInput,
-      );
+      const note = await store.updateBoardNote(noteId, body as unknown as UpdateBoardNoteInput);
       return c.json({ note });
     } catch (err) {
       return handleError(c, err);
@@ -794,7 +900,10 @@ export function mountApiRoutes(
 
   app.delete('/api/notes/:noteId', async (c) => {
     try {
-      await store.deleteBoardNote(c.req.param('noteId'));
+      const { workspaceId } = getRequestPrincipal(c);
+      const noteId = c.req.param('noteId');
+      await store.assertEntityInWorkspace('note', noteId, workspaceId);
+      await store.deleteBoardNote(noteId);
       return c.json({ deleted: true });
     } catch (err) {
       return handleError(c, err);
@@ -803,11 +912,9 @@ export function mountApiRoutes(
 
   app.get('/api/boards/:boardId/sections', async (c) => {
     try {
+      const { workspaceId } = getRequestPrincipal(c);
       const boardId = c.req.param('boardId');
-      const board = await store.getBoard(boardId);
-      if (!board) {
-        throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
-      }
+      await store.assertEntityInWorkspace('board', boardId, workspaceId);
       const sections = await store.listBoardSections(boardId);
       return c.json({ sections });
     } catch (err) {
@@ -817,8 +924,16 @@ export function mountApiRoutes(
 
   app.post('/api/boards/:boardId/sections', async (c) => {
     try {
+      const { workspaceId } = getRequestPrincipal(c);
       const boardId = c.req.param('boardId');
+      await store.assertEntityInWorkspace('board', boardId, workspaceId);
       const body = await readJsonBody<Omit<CreateBoardSectionInput, 'boardId'>>(c);
+      if (typeof body.id === 'string' && body.id.trim().length > 0) {
+        const existingSection = await store.getBoardSection(body.id.trim());
+        if (existingSection) {
+          await store.assertEntityInWorkspace('section', existingSection.id, workspaceId);
+        }
+      }
       const section = await store.createBoardSection({
         ...(body as Omit<CreateBoardSectionInput, 'boardId'>),
         boardId,
@@ -831,9 +946,12 @@ export function mountApiRoutes(
 
   app.patch('/api/sections/:sectionId', async (c) => {
     try {
+      const { workspaceId } = getRequestPrincipal(c);
+      const sectionId = c.req.param('sectionId');
+      await store.assertEntityInWorkspace('section', sectionId, workspaceId);
       const body = await readJsonBody<Record<string, unknown>>(c);
       const section = await store.updateBoardSection(
-        c.req.param('sectionId'),
+        sectionId,
         body as unknown as UpdateBoardSectionInput,
       );
       return c.json({ section });
@@ -844,7 +962,10 @@ export function mountApiRoutes(
 
   app.delete('/api/sections/:sectionId', async (c) => {
     try {
-      await store.deleteBoardSection(c.req.param('sectionId'));
+      const { workspaceId } = getRequestPrincipal(c);
+      const sectionId = c.req.param('sectionId');
+      await store.assertEntityInWorkspace('section', sectionId, workspaceId);
+      await store.deleteBoardSection(sectionId);
       return c.json({ deleted: true });
     } catch (err) {
       return handleError(c, err);
@@ -857,18 +978,16 @@ export function mountApiRoutes(
 
   app.post('/api/boards/:boardId/design-presets/:presetId/apply', async (c) => {
     try {
+      const { workspaceId } = getRequestPrincipal(c);
+      const boardId = c.req.param('boardId');
+      await store.assertEntityInWorkspace('board', boardId, workspaceId);
       const body = await readJsonBody<{ mode?: unknown }>(c, { allowEmpty: true });
       if (body.mode !== undefined && body.mode !== 'merge' && body.mode !== 'replace') {
         throw new StoreError('VALIDATION_ERROR', 'mode must be "merge" or "replace"');
       }
       const mode: DesignSystemApplyMode =
         body.mode === 'merge' || body.mode === 'replace' ? body.mode : 'replace';
-      const board = await applyPresetToBoard(
-        store,
-        c.req.param('boardId'),
-        c.req.param('presetId'),
-        mode,
-      );
+      const board = await applyPresetToBoard(store, boardId, c.req.param('presetId'), mode);
       return c.json({ board });
     } catch (err) {
       return handleError(c, err);
@@ -877,6 +996,9 @@ export function mountApiRoutes(
 
   app.post('/api/boards/:boardId/design-system/scan', async (c) => {
     try {
+      const { workspaceId } = getRequestPrincipal(c);
+      const boardId = c.req.param('boardId');
+      await store.assertEntityInWorkspace('board', boardId, workspaceId);
       const body = await readJsonBody<{
         rootPath?: unknown;
         dryRun?: unknown;
@@ -890,7 +1012,7 @@ export function mountApiRoutes(
       }
       const result = await scanCodebaseIntoBoard(
         store,
-        c.req.param('boardId'),
+        boardId,
         {
           rootPath: body.rootPath,
           dryRun: typeof body.dryRun === 'boolean' ? body.dryRun : true,
@@ -909,6 +1031,9 @@ export function mountApiRoutes(
 
   app.post('/api/boards/:boardId/decided-artboard', async (c) => {
     try {
+      const { workspaceId } = getRequestPrincipal(c);
+      const boardId = c.req.param('boardId');
+      await store.assertEntityInWorkspace('board', boardId, workspaceId);
       const body = await readJsonBody<{
         artboardId?: unknown;
         promoteSystem?: unknown;
@@ -917,6 +1042,13 @@ export function mountApiRoutes(
       }>(c);
       if (body.artboardId !== null && typeof body.artboardId !== 'string') {
         throw new StoreError('VALIDATION_ERROR', 'artboardId must be a string or null');
+      }
+      if (
+        runtimeConfig.mode === 'cloud' &&
+        typeof body.artboardId === 'string' &&
+        body.artboardId.trim().length > 0
+      ) {
+        await store.assertEntityInWorkspace('artboard', body.artboardId.trim(), workspaceId);
       }
       if (body.promoteSystem !== undefined && typeof body.promoteSystem !== 'boolean') {
         throw new StoreError('VALIDATION_ERROR', 'promoteSystem must be a boolean');
@@ -927,7 +1059,7 @@ export function mountApiRoutes(
       if (body.mode !== undefined && body.mode !== 'merge' && body.mode !== 'replace') {
         throw new StoreError('VALIDATION_ERROR', 'mode must be "merge" or "replace"');
       }
-      const result = await setDecidedArtboard(store, c.req.param('boardId'), {
+      const result = await setDecidedArtboard(store, boardId, {
         artboardId: body.artboardId,
         promoteSystem: body.promoteSystem === true,
         dryRun: body.dryRun === true,
@@ -944,17 +1076,15 @@ export function mountApiRoutes(
 
   app.post('/api/boards/:boardId/design-tokens/import', async (c) => {
     try {
+      const { workspaceId } = getRequestPrincipal(c);
+      const boardId = c.req.param('boardId');
+      await store.assertEntityInWorkspace('board', boardId, workspaceId);
       const body = await readJsonBody<{
         content?: unknown;
         format?: unknown;
         localPath?: unknown;
       }>(c);
-      const result = await importTokensIntoBoard(
-        store,
-        c.req.param('boardId'),
-        body,
-        runtimeConfig,
-      );
+      const result = await importTokensIntoBoard(store, boardId, body, runtimeConfig);
       return c.json(result);
     } catch (err) {
       return handleError(c, err);
@@ -963,11 +1093,9 @@ export function mountApiRoutes(
 
   app.get('/api/boards/:boardId/references', async (c) => {
     try {
+      const { workspaceId } = getRequestPrincipal(c);
       const boardId = c.req.param('boardId');
-      const board = await store.getBoard(boardId);
-      if (!board) {
-        throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
-      }
+      await store.assertEntityInWorkspace('board', boardId, workspaceId);
       const references = await store.listBoardReferences(boardId);
       return c.json({ references });
     } catch (err) {
@@ -977,6 +1105,9 @@ export function mountApiRoutes(
 
   app.post('/api/boards/:boardId/references', async (c) => {
     try {
+      const { workspaceId } = getRequestPrincipal(c);
+      const boardId = c.req.param('boardId');
+      await store.assertEntityInWorkspace('board', boardId, workspaceId);
       const body = await readJsonBody<{
         dataUrl?: unknown;
         text?: unknown;
@@ -987,7 +1118,7 @@ export function mountApiRoutes(
         store,
         assetStore,
         resolvedScreenshotRenderer,
-        c.req.param('boardId'),
+        boardId,
         body,
         runtimeConfig,
       );
@@ -999,7 +1130,10 @@ export function mountApiRoutes(
 
   app.delete('/api/references/:referenceId', async (c) => {
     try {
-      await store.deleteBoardReference(c.req.param('referenceId'));
+      const { workspaceId } = getRequestPrincipal(c);
+      const referenceId = c.req.param('referenceId');
+      await store.assertEntityInWorkspace('reference', referenceId, workspaceId);
+      await store.deleteBoardReference(referenceId);
       return c.json({ deleted: true });
     } catch (err) {
       return handleError(c, err);
@@ -1008,11 +1142,9 @@ export function mountApiRoutes(
 
   app.get('/api/boards/:boardId/fonts', async (c) => {
     try {
+      const { workspaceId } = getRequestPrincipal(c);
       const boardId = c.req.param('boardId');
-      const board = await store.getBoard(boardId);
-      if (!board) {
-        throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
-      }
+      await store.assertEntityInWorkspace('board', boardId, workspaceId);
       const fonts = await store.listBoardFonts(boardId);
       return c.json({ fonts });
     } catch (err) {
@@ -1022,6 +1154,9 @@ export function mountApiRoutes(
 
   app.post('/api/boards/:boardId/fonts', async (c) => {
     try {
+      const { workspaceId } = getRequestPrincipal(c);
+      const boardId = c.req.param('boardId');
+      await store.assertEntityInWorkspace('board', boardId, workspaceId);
       const body = await readJsonBody<{
         dataUrl?: unknown;
         filename?: unknown;
@@ -1029,7 +1164,7 @@ export function mountApiRoutes(
         weight?: unknown;
         style?: unknown;
       }>(c, { maxBytes: MAX_UPLOAD_JSON_BYTES });
-      const font = await ingestBoardFont(store, assetStore, c.req.param('boardId'), body);
+      const font = await ingestBoardFont(store, assetStore, boardId, body);
       return c.json({ font }, 201);
     } catch (err) {
       return handleError(c, err);
@@ -1038,7 +1173,10 @@ export function mountApiRoutes(
 
   app.delete('/api/fonts/:fontId', async (c) => {
     try {
-      await store.deleteBoardFont(c.req.param('fontId'));
+      const { workspaceId } = getRequestPrincipal(c);
+      const fontId = c.req.param('fontId');
+      await store.assertEntityInWorkspace('font', fontId, workspaceId);
+      await store.deleteBoardFont(fontId);
       return c.json({ deleted: true });
     } catch (err) {
       return handleError(c, err);
@@ -1047,7 +1185,9 @@ export function mountApiRoutes(
 
   app.get('/api/artboards/:artboardId/audit', async (c) => {
     try {
+      const { workspaceId } = getRequestPrincipal(c);
       const artboardId = c.req.param('artboardId');
+      await store.assertEntityInWorkspace('artboard', artboardId, workspaceId);
       const artboard = await store.getArtboard(artboardId);
       if (!artboard) {
         throw new StoreError('NOT_FOUND', `Artboard not found: ${artboardId}`);

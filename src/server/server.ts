@@ -8,6 +8,7 @@ import { DEFAULT_HOST, DEFAULT_PORT, type RuntimeMode } from '../shared/types.js
 import { AgentActivityTracker } from './agent-activity.js';
 import type { AssetStore } from './asset-store.js';
 import { mountAssetRoutes } from './assets.js';
+import { createApiAuthMiddleware } from './auth-middleware.js';
 import { SqliteAuthStore } from './auth-store.js';
 import { createCompressionMiddleware } from './compression.js';
 import { mountMcpRoutes } from './mcp.js';
@@ -195,6 +196,7 @@ export function createCanvasApp(options: CreateCanvasAppOptions): Hono {
   const agentActivity = options.agentActivity ?? new AgentActivityTracker();
   app.use('*', createSecurityMiddleware(runtimeConfig));
   app.use('*', createCompressionMiddleware());
+  app.use('/api/*', createApiAuthMiddleware(runtimeConfig, options.authStore));
   mountVendorRoutes(app, runtimeConfig);
   mountAssetRoutes(app, assetStore);
   mountAuthRoutes(app, {
@@ -252,6 +254,7 @@ export interface CanvasServerHandle {
   runtimeConfig: ServerRuntimeConfig;
   store: CanvasStore;
   authStore: SqliteAuthStore;
+  agentActivity: AgentActivityTracker;
   close: () => Promise<void>;
 }
 
@@ -314,7 +317,7 @@ export async function startCanvasServer(
     }
     return requestListener(req, res);
   });
-  wsHandle = attachWebSocketServer(httpServer, store, agentActivity, runtimeConfig);
+  wsHandle = attachWebSocketServer(httpServer, store, agentActivity, runtimeConfig, authStore);
 
   try {
     await new Promise<void>((resolveListen, rejectListen) => {
@@ -359,6 +362,7 @@ export async function startCanvasServer(
     runtimeConfig,
     store,
     authStore,
+    agentActivity,
     close: async () => {
       if (closed) {
         return;
