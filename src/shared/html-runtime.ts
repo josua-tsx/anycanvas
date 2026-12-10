@@ -22,6 +22,7 @@ export interface BuildArtboardSrcdocOptions {
   tweakControls?: readonly TweakControl[];
   boardFonts?: BoardFont[];
   vendorBaseUrl: string;
+  assetBaseUrl?: string | null;
   bridgeScript?: string;
   pauseAnimations?: boolean;
 }
@@ -32,6 +33,7 @@ export interface RenderArtboardDocumentOptions {
   boardTokensCss?: string;
   boardFonts?: BoardFont[];
   vendorBaseUrl: string;
+  assetBaseUrl?: string | null;
   bridgeScript?: string;
   pauseAnimations?: boolean;
 }
@@ -256,6 +258,7 @@ export function renderArtboardDocument(options: RenderArtboardDocumentOptions): 
     boardTokensCss,
     boardFonts,
     vendorBaseUrl,
+    assetBaseUrl,
     bridgeScript,
     pauseAnimations,
   } = options;
@@ -267,6 +270,7 @@ export function renderArtboardDocument(options: RenderArtboardDocumentOptions): 
     tweakControls: artboard.tweakControls,
     boardFonts,
     vendorBaseUrl,
+    assetBaseUrl,
     bridgeScript,
     pauseAnimations,
   });
@@ -278,14 +282,15 @@ export function renderArtboardDocument(options: RenderArtboardDocumentOptions): 
  */
 export function buildArtboardSrcdoc(options: BuildArtboardSrcdocOptions): string {
   const baseUrl = options.vendorBaseUrl.replace(/\/+$/, '');
-  const boardTokensCss = rewriteOcAssetUrlsInCss(options.boardTokensCss ?? '', baseUrl);
+  const assetBaseUrl = (options.assetBaseUrl?.trim() || options.vendorBaseUrl).replace(/\/+$/, '');
+  const boardTokensCss = rewriteOcAssetUrlsInCss(options.boardTokensCss ?? '', assetBaseUrl);
   const artboardTweakDefaultsCss = rewriteOcAssetUrlsInCss(
     buildTweakControlCss(options.tweakControls),
-    baseUrl,
+    assetBaseUrl,
   );
-  const artboardTokensCss = rewriteOcAssetUrlsInCss(options.artboardTokensCss ?? '', baseUrl);
+  const artboardTokensCss = rewriteOcAssetUrlsInCss(options.artboardTokensCss ?? '', assetBaseUrl);
   const bundledFontsCss = buildBundledFontsCss(baseUrl);
-  const boardFontsCss = buildBoardFontsCss(options.boardFonts, baseUrl);
+  const boardFontsCss = buildBoardFontsCss(options.boardFonts, assetBaseUrl);
 
   let htmlAttrsList: Array<{ name: string; value: string }> = [{ name: 'lang', value: 'en' }];
   let bodyAttrs = '';
@@ -305,20 +310,22 @@ export function buildArtboardSrcdoc(options: BuildArtboardSrcdocOptions): string
       if (headEl) {
         const extracted = filterAndSerializeHeadNodes(headEl.childNodes);
         headMetaAndLinks = extracted.headMetaAndLinks;
-        artboardStyles = extracted.artboardStyles.map((s) => rewriteOcAssetUrlsInCss(s, baseUrl));
+        artboardStyles = extracted.artboardStyles.map((s) =>
+          rewriteOcAssetUrlsInCss(s, assetBaseUrl),
+        );
         headScripts = extracted.headScripts;
       }
       const bodyEl = findDirectElement(htmlEl, 'body');
       if (bodyEl) {
-        rewriteOcAssetUrlsInElement(bodyEl, baseUrl);
+        rewriteOcAssetUrlsInElement(bodyEl, assetBaseUrl);
         bodyAttrs = serializeAttrs(bodyEl);
-        stripCdnScriptsRecursive(bodyEl, artboardStyles, baseUrl);
+        stripCdnScriptsRecursive(bodyEl, artboardStyles, assetBaseUrl);
         bodyInnerHtml = serialize(bodyEl);
       }
     }
   } else {
     const fragment = parseFragment(options.html);
-    stripCdnScriptsRecursive(fragment, artboardStyles, baseUrl);
+    stripCdnScriptsRecursive(fragment, artboardStyles, assetBaseUrl);
     bodyInnerHtml = serialize(fragment);
   }
 

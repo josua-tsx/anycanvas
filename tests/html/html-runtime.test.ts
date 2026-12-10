@@ -282,4 +282,50 @@ describe(':root CSS token parsing, cascade resolution, and serialization (FR-9)'
     });
     expect(fragSrcdoc).toContain('<html lang="en" data-density="wide&quot;x&lt;&gt;">');
   });
+
+  it('resolves /oc-assets/* and board fonts against assetBaseUrl while keeping /vendor/* on vendorBaseUrl (AC-5)', () => {
+    const html = `
+      <style>.bg { background-image: url('/oc-assets/111111111111111111111111.png'); }</style>
+      <img src="/oc-assets/222222222222222222222222.png" alt="Rel" />
+      <img src="https://assets.example.com/oc-assets/333333333333333333333333.png" alt="Abs" />
+    `;
+    const srcdoc = buildArtboardSrcdoc({
+      artboardId: 'art-cloud-assets',
+      html,
+      vendorBaseUrl: 'https://app.example.com',
+      assetBaseUrl: 'https://assets.example.com/',
+      boardFonts: [
+        {
+          id: 'font-1',
+          boardId: 'board-1',
+          family: 'Cloud Sans',
+          format: 'woff2',
+          weight: '400',
+          style: 'normal',
+          assetKey: '444444444444444444444444.woff2',
+          bytes: 1024,
+          createdAt: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+    });
+
+    expect(srcdoc).toContain('src="https://app.example.com/vendor/tailwindcss-browser.js"');
+    expect(srcdoc).toContain('src="https://app.example.com/vendor/lucide.min.js"');
+    expect(srcdoc).toContain(
+      "url('https://app.example.com/vendor/fonts/plus-jakarta-sans-latin-400-normal.woff2')",
+    );
+    expect(srcdoc).toContain(
+      "url('https://assets.example.com/oc-assets/111111111111111111111111.png')",
+    );
+    expect(srcdoc).toContain(
+      'src="https://assets.example.com/oc-assets/222222222222222222222222.png"',
+    );
+    expect(srcdoc).toContain(
+      'src="https://assets.example.com/oc-assets/333333333333333333333333.png"',
+    );
+    expect(srcdoc).not.toContain('https://assets.example.comhttps://');
+    expect(srcdoc).toContain(
+      "url('https://assets.example.com/oc-assets/444444444444444444444444.woff2')",
+    );
+  });
 });

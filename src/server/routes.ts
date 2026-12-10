@@ -270,10 +270,7 @@ export function mountApiRoutes(
           asset: {
             filename: stored.assetKey,
             url: stored.url,
-            filePath:
-              assetStore instanceof LocalDiskAssetStore
-                ? join(assetStore.assetsDir, stored.assetKey)
-                : stored.url,
+            filePath: assetStore.getFilePath?.(stored.assetKey) ?? stored.url,
             mimeType: imageSpec.mimeType,
             bytes: stored.bytes,
           },
@@ -529,6 +526,7 @@ export function mountApiRoutes(
         boardTokensCss: board?.tokensCss ?? '',
         boardFonts,
         vendorBaseUrl,
+        assetBaseUrl: runtimeConfig.assetBaseUrl,
       });
       const filename = `${slugifyTitle(artboard.title)}.html`;
       return new Response(html, {

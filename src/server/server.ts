@@ -6,7 +6,7 @@ import { getRequestListener } from '@hono/node-server';
 import { Hono } from 'hono';
 import { DEFAULT_HOST, DEFAULT_PORT, type RuntimeMode } from '../shared/types.js';
 import { AgentActivityTracker } from './agent-activity.js';
-import { type AssetStore, LocalDiskAssetStore } from './asset-store.js';
+import type { AssetStore } from './asset-store.js';
 import { mountAssetRoutes } from './assets.js';
 import { createCompressionMiddleware } from './compression.js';
 import { mountMcpRoutes } from './mcp.js';
@@ -16,6 +16,7 @@ import {
   parseRuntimeConfig,
   type ServerRuntimeConfig,
 } from './runtime-config.js';
+import { createDefaultAssetStore } from './s3-asset-store.js';
 import { createDefaultScreenshotRenderer, type ScreenshotRenderer } from './screenshot-renderer.js';
 import {
   createSecurityMiddleware,
@@ -178,10 +179,10 @@ function mountStaticClientRoutes(app: Hono): void {
 export function createCanvasApp(options: CreateCanvasAppOptions): Hono {
   const app = new Hono();
   const assetsDir = options.assetsDir ?? join(homedir(), '.open-canvas', 'assets');
-  const assetStore = options.assetStore ?? new LocalDiskAssetStore(assetsDir);
   const getPort = options.getPort ?? (() => DEFAULT_PORT);
   const runtimeConfig =
     options.runtimeConfig ?? createDefaultLocalRuntimeConfig({ port: options.getPort?.() });
+  const assetStore = options.assetStore ?? createDefaultAssetStore(runtimeConfig, assetsDir);
   const screenshotRenderer =
     options.screenshotRenderer ?? createDefaultScreenshotRenderer(runtimeConfig);
   const agentActivity = options.agentActivity ?? new AgentActivityTracker();
@@ -258,7 +259,7 @@ export async function startCanvasServer(
   const dbPath = options.dbPath ?? runtimeConfig.dbPath;
   const assetsDir = options.assetsDir ?? join(dirname(dbPath), 'assets');
   const store = options.store ?? new SqliteCanvasStore(dbPath);
-  const assetStore = options.assetStore ?? new LocalDiskAssetStore(assetsDir);
+  const assetStore = options.assetStore ?? createDefaultAssetStore(runtimeConfig, assetsDir);
   const screenshotRenderer =
     options.screenshotRenderer ?? createDefaultScreenshotRenderer(runtimeConfig);
   const agentActivity = new AgentActivityTracker();

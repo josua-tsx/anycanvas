@@ -40,7 +40,14 @@ export function assignArtboardFilenames(artboards: HandoffArtboard[]): AssignedA
 function rewriteAssetUrlsForZip(text: string, assets: HandoffAsset[]): string {
   let out = text;
   for (const asset of assets) {
-    out = out.split(asset.url).join(`./assets/${asset.filename}`);
+    const localTarget = `./assets/${asset.filename}`;
+    if (asset.url) {
+      out = out.split(asset.url).join(localTarget);
+    }
+    const relativePath = `/oc-assets/${asset.filename}`;
+    if (asset.url !== relativePath) {
+      out = out.split(relativePath).join(localTarget);
+    }
   }
   return out;
 }

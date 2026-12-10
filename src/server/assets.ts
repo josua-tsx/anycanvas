@@ -9,7 +9,7 @@ import {
 
 export const MAX_IMAGE_ASSET_BYTES = MAX_BINARY_ASSET_BYTES;
 
-export type AssetErrorCode = 'INVALID_ASSET' | 'PAYLOAD_TOO_LARGE';
+export type AssetErrorCode = 'INVALID_ASSET' | 'PAYLOAD_TOO_LARGE' | 'ASSET_STORAGE_ERROR';
 
 export class AssetError extends Error {
   readonly code: AssetErrorCode;
@@ -19,7 +19,7 @@ export class AssetError extends Error {
     super(message);
     this.name = 'AssetError';
     this.code = code;
-    this.status = code === 'PAYLOAD_TOO_LARGE' ? 413 : 400;
+    this.status = code === 'PAYLOAD_TOO_LARGE' ? 413 : code === 'ASSET_STORAGE_ERROR' ? 502 : 400;
   }
 }
 
@@ -141,7 +141,15 @@ export function mountAssetRoutes(app: Hono, assetsDirOrStore: string | AssetStor
       : assetsDirOrStore;
 
   const serve = async (filename: string, isHead: boolean): Promise<Response> => {
-    const asset = await assetStore.get(filename);
+    let asset: { bytes: Uint8Array; mimeType: string } | null;
+    try {
+      asset = await assetStore.get(filename);
+    } catch (err) {
+      if (err instanceof AssetError) {
+        return new Response(err.message, { status: err.status });
+      }
+      throw err;
+    }
     if (!asset) {
       return new Response('Not Found', { status: 404 });
     }

@@ -806,6 +806,7 @@ export async function captureArtboardScreenshot(
     boardTokensCss,
     boardFonts,
     vendorBaseUrl: serverOrigin,
+    assetBaseUrl: runtimeConfig?.assetBaseUrl,
     pauseAnimations: true,
   });
 
