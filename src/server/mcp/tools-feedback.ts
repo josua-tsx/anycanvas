@@ -5,6 +5,7 @@ import { resolveEffectiveTokens, resolveEffectiveTweakValue } from '../../shared
 import { StoreError } from '../../shared/types.js';
 import { buildHandoffBundle } from '../handoff.js';
 import { uploadBinaryAsset } from '../quality-service.js';
+import { createWorkspaceAssetQuotaContext } from '../workspace-quota.js';
 import {
   errorResult,
   okResult,
@@ -216,6 +217,11 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
     async (args) => {
       try {
         if (args.action === 'upload_asset') {
+          const quota = createWorkspaceAssetQuotaContext(
+            deps.runtimeConfig,
+            deps.authStore,
+            workspaceId,
+          );
           const stored = await uploadBinaryAsset(
             assetStore,
             {
@@ -223,6 +229,7 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
               dataUrl: args.dataUrl,
             },
             deps.runtimeConfig,
+            quota,
           );
           return okResult(stored);
         }
@@ -405,6 +412,11 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
             }
           }
         }
+        const quota = createWorkspaceAssetQuotaContext(
+          deps.runtimeConfig,
+          deps.authStore,
+          workspaceId,
+        );
         const bundle = await buildHandoffBundle(
           store,
           {
@@ -419,6 +431,7 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
             screenshotRenderer,
             getBaseUrl,
             previewFormat: 'jpeg',
+            quota,
           },
         );
         const { payload, previewImages } = bundle;

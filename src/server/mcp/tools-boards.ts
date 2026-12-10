@@ -53,7 +53,13 @@ export function registerBoardTools(server: McpServer, deps: ResolvedCanvasMcpDep
         if (args.linkedDesignMdPath !== undefined && args.linkedDesignMdPath !== null) {
           assertCapability(deps.runtimeConfig, 'localFs', 'Linking a local DESIGN.md path');
         }
-        const board = await store.createBoard({ ...args, workspaceId });
+        const board = await store.createBoard({
+          ...args,
+          workspaceId,
+          ...(deps.runtimeConfig.mode === 'cloud'
+            ? { maxBoards: deps.runtimeConfig.quotas.maxBoardsPerWorkspace }
+            : {}),
+        });
         return okResult({ board: projectBoardSummary(board) });
       } catch (err) {
         return errorResult(err);

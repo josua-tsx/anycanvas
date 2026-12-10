@@ -80,6 +80,17 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
       const ts = nowIso();
 
       const board = withTransaction(() => {
+        if (input.maxBoards !== undefined) {
+          const countRow = db
+            .prepare('SELECT COUNT(*) AS cnt FROM boards WHERE workspace_id = ?')
+            .get(workspaceId) as { cnt: number };
+          if (countRow.cnt >= input.maxBoards) {
+            throw new StoreError(
+              'QUOTA_EXCEEDED',
+              `Workspace board limit reached (${input.maxBoards} boards max).`,
+            );
+          }
+        }
         db.prepare(
           `INSERT INTO boards (id, workspace_id, name, design_md, linked_design_md_path, tokens_css, created_at, updated_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -266,6 +277,18 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
             .get(input.boardId, idempotencyKey) as ArtboardRow | undefined;
           if (existing) {
             return { artboard: mapArtboard(existing), created: false, expandedSectionId: null };
+          }
+        }
+
+        if (input.maxArtboards !== undefined) {
+          const countRow = db
+            .prepare('SELECT COUNT(*) AS cnt FROM artboards WHERE board_id = ?')
+            .get(input.boardId) as { cnt: number };
+          if (countRow.cnt >= input.maxArtboards) {
+            throw new StoreError(
+              'QUOTA_EXCEEDED',
+              `Board artboard limit reached (${input.maxArtboards} artboards max).`,
+            );
           }
         }
 

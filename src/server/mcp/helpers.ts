@@ -21,6 +21,7 @@ import { CodebaseScanError } from '../codebase-scanner.js';
 import { DesignMdFileError } from '../design-md-file.js';
 import { PdfError } from '../pdf.js';
 import { captureArtboardScreenshot } from '../quality-service.js';
+import type { SlidingWindowRateLimiter } from '../rate-limit.js';
 import {
   CapabilityDisabledError,
   createDefaultLocalRuntimeConfig,
@@ -35,6 +36,7 @@ import type { CanvasStore } from '../store/canvas-store.js';
 export interface CanvasMcpDeps {
   store: CanvasStore;
   authStore?: SqliteAuthStore;
+  rateLimiter?: SlidingWindowRateLimiter;
   workspaceId?: string;
   assetStore?: AssetStore;
   screenshotRenderer?: ScreenshotRenderer;
@@ -47,6 +49,7 @@ export interface CanvasMcpDeps {
 export interface ResolvedCanvasMcpDeps {
   store: CanvasStore;
   authStore?: SqliteAuthStore;
+  rateLimiter?: SlidingWindowRateLimiter;
   workspaceId: string;
   assetStore: AssetStore;
   screenshotRenderer: ScreenshotRenderer;
@@ -73,6 +76,7 @@ export function resolveMcpDeps(storeOrDeps: CanvasStore | CanvasMcpDeps): Resolv
   return {
     store: deps.store,
     authStore: deps.authStore,
+    rateLimiter: deps.rateLimiter,
     workspaceId: deps.workspaceId ?? LOCAL_WORKSPACE_ID,
     assetStore:
       deps.assetStore ?? new LocalDiskAssetStore(join(homedir(), '.open-canvas', 'assets')),

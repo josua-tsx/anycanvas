@@ -139,4 +139,56 @@ describe('SqliteCanvasStore workspace isolation & event workspaceId', () => {
     expect(deletedEvent).toBeDefined();
     expect(deletedEvent?.workspaceId).toBe('ws-a');
   });
+
+  it('enforces atomic maxBoards and maxArtboards quotas while allowing idempotent artboard retries at cap', async () => {
+    const b1 = await store.createBoard({ name: 'B1', workspaceId: 'ws-q', maxBoards: 2 });
+    await store.createBoard({ name: 'B2', workspaceId: 'ws-q', maxBoards: 2 });
+
+    try {
+      await store.createBoard({ name: 'B3', workspaceId: 'ws-q', maxBoards: 2 });
+      expect.fail('Expected QUOTA_EXCEEDED for 3rd board');
+    } catch (err) {
+      expect(err).toBeInstanceOf(StoreError);
+      expect((err as StoreError).code).toBe('QUOTA_EXCEEDED');
+    }
+    expect(await store.listBoards('ws-q')).toHaveLength(2);
+
+    const a1 = await store.createArtboard({
+      boardId: b1.id,
+      title: 'A1',
+      html: '<p>1</p>',
+      idempotencyKey: 'idem-1',
+      maxArtboards: 2,
+    });
+    await store.createArtboard({
+      boardId: b1.id,
+      title: 'A2',
+      html: '<p>2</p>',
+      maxArtboards: 2,
+    });
+
+    try {
+      await store.createArtboard({
+        boardId: b1.id,
+        title: 'A3',
+        html: '<p>3</p>',
+        maxArtboards: 2,
+      });
+      expect.fail('Expected QUOTA_EXCEEDED for 3rd artboard');
+    } catch (err) {
+      expect(err).toBeInstanceOf(StoreError);
+      expect((err as StoreError).code).toBe('QUOTA_EXCEEDED');
+    }
+
+    // Idempotent retry at cap still succeeds
+    const retried = await store.createArtboard({
+      boardId: b1.id,
+      title: 'A1',
+      html: '<p>1</p>',
+      idempotencyKey: 'idem-1',
+      maxArtboards: 2,
+    });
+    expect(retried.id).toBe(a1.id);
+    expect(await store.listArtboards(b1.id)).toHaveLength(2);
+  });
 });

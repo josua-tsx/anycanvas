@@ -48,6 +48,7 @@ import {
   type ScreenshotRenderer,
 } from './screenshot-renderer.js';
 import type { CanvasStore } from './store/canvas-store.js';
+import { putWorkspaceAsset, type WorkspaceAssetQuotaContext } from './workspace-quota.js';
 
 const IMAGE_EXT_MAP: Record<string, { ext: SupportedBinaryExt; mime: string }> = {
   '.png': { ext: 'png', mime: 'image/png' },
@@ -132,6 +133,7 @@ export async function uploadBinaryAsset(
   assetStore: AssetStore,
   input: { localPath?: unknown; dataUrl?: unknown; filename?: unknown },
   runtimeConfig?: ServerRuntimeConfig,
+  quota?: WorkspaceAssetQuotaContext,
 ): Promise<StoredAsset> {
   if (runtimeConfig && input.localPath !== undefined && input.localPath !== null) {
     assertCapability(runtimeConfig, 'localFs', 'Uploading binary assets from localPath');
@@ -164,7 +166,7 @@ export async function uploadBinaryAsset(
     }
     const bytes = await readValidatedBinaryFile(input.localPath as string);
     validateBinaryMagicBytes(bytes, info.ext);
-    return assetStore.put(bytes, info.mime, info.ext);
+    return putWorkspaceAsset(assetStore, bytes, info.mime, info.ext, quota);
   }
 
   const decoded = decodeBase64DataUrl(input.dataUrl);
@@ -176,7 +178,7 @@ export async function uploadBinaryAsset(
     );
   }
   validateBinaryMagicBytes(decoded.bytes, info.ext);
-  return assetStore.put(decoded.bytes, info.mime, info.ext);
+  return putWorkspaceAsset(assetStore, decoded.bytes, info.mime, info.ext, quota);
 }
 
 const DOC_MIME_MAP: Record<string, string> = {
@@ -526,6 +528,7 @@ export async function ingestBoardReference(
   boardId: string,
   input: { dataUrl?: unknown; text?: unknown; filename?: unknown; role?: unknown },
   runtimeConfig?: ServerRuntimeConfig,
+  quota?: WorkspaceAssetQuotaContext,
 ): Promise<BoardReference> {
   const board = await store.getBoard(boardId);
   if (!board) {
@@ -610,7 +613,13 @@ export async function ingestBoardReference(
   const imageInfo = IMAGE_EXT_MAP[ext];
   if (imageInfo) {
     validateBinaryMagicBytes(decoded.bytes, imageInfo.ext);
-    const stored = await assetStore.put(decoded.bytes, imageInfo.mime, imageInfo.ext);
+    const stored = await putWorkspaceAsset(
+      assetStore,
+      decoded.bytes,
+      imageInfo.mime,
+      imageInfo.ext,
+      quota,
+    );
     return store.createBoardReference({
       boardId,
       filename,
@@ -627,7 +636,13 @@ export async function ingestBoardReference(
 
   if (ext === '.pdf') {
     const extracted = await extractPdfText(decoded.bytes);
-    const storedPdf = await assetStore.put(decoded.bytes, 'application/pdf', 'pdf');
+    const storedPdf = await putWorkspaceAsset(
+      assetStore,
+      decoded.bytes,
+      'application/pdf',
+      'pdf',
+      quota,
+    );
 
     const previewAssetKeys: string[] = [];
     let status: 'ready' | 'degraded' = 'ready';
@@ -649,7 +664,13 @@ export async function ingestBoardReference(
             MAX_PDF_PREVIEW_PAGES,
           );
           for (const jpegBytes of pageJpegs) {
-            const storedPage = await assetStore.put(jpegBytes, 'image/jpeg', 'jpg');
+            const storedPage = await putWorkspaceAsset(
+              assetStore,
+              jpegBytes,
+              'image/jpeg',
+              'jpg',
+              quota,
+            );
             previewAssetKeys.push(storedPage.assetKey);
           }
         }
@@ -694,6 +715,7 @@ export async function ingestBoardFont(
     weight?: unknown;
     style?: unknown;
   },
+  quota?: WorkspaceAssetQuotaContext,
 ): Promise<BoardFont> {
   const board = await store.getBoard(boardId);
   if (!board) {
@@ -720,7 +742,13 @@ export async function ingestBoardFont(
 
   const decoded = decodeBase64DataUrl(input.dataUrl);
   validateBinaryMagicBytes(decoded.bytes, fontInfo.format);
-  const stored = await assetStore.put(decoded.bytes, fontInfo.mime, fontInfo.format);
+  const stored = await putWorkspaceAsset(
+    assetStore,
+    decoded.bytes,
+    fontInfo.mime,
+    fontInfo.format,
+    quota,
+  );
 
   return store.createBoardFont({
     boardId,

@@ -9,6 +9,7 @@ import { registerArtboardTools } from './mcp/tools-artboards.js';
 import { registerBoardTools } from './mcp/tools-boards.js';
 import { registerFeedbackTools } from './mcp/tools-feedback.js';
 import { registerFlowTools } from './mcp/tools-flows.js';
+import { rateLimitExceededResponse } from './rate-limit.js';
 import type { CanvasStore } from './store/canvas-store.js';
 
 export type { CanvasMcpDeps } from './mcp/helpers.js';
@@ -98,6 +99,16 @@ export function mountMcpRoutes(app: Hono, storeOrDeps: CanvasStore | CanvasMcpDe
     const auth = authenticateMcpRequest(c.req.raw, resolved.runtimeConfig, resolved.authStore);
     if (!auth.ok) {
       return c.json({ error: auth.message, code: 'UNAUTHORIZED' }, auth.status);
+    }
+
+    if (resolved.runtimeConfig.mode === 'cloud' && resolved.rateLimiter) {
+      const rl = resolved.rateLimiter.consume(
+        `mcp:${auth.principal.workspaceId}`,
+        resolved.runtimeConfig.rateLimits.writesPerMin,
+      );
+      if (!rl.allowed) {
+        return rateLimitExceededResponse(c, rl.retryAfterSec);
+      }
     }
 
     const clientName = resolved.requestClientName ?? resolveRequestClientName(c.req.raw);

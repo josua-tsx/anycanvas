@@ -144,13 +144,17 @@ export function validateBinaryMagicBytes(bytes: Uint8Array, ext: SupportedBinary
   }
 }
 
+export function computeAssetKey(bytes: Uint8Array, ext: SupportedBinaryExt): string {
+  const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 24);
+  return `${hash}.${ext}`;
+}
+
 export class LocalDiskAssetStore implements AssetStore {
   constructor(readonly assetsDir: string) {}
 
   async put(bytes: Uint8Array, mimeType: string, ext: SupportedBinaryExt): Promise<StoredAsset> {
     validateBinaryMagicBytes(bytes, ext);
-    const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 24);
-    const assetKey = `${hash}.${ext}`;
+    const assetKey = computeAssetKey(bytes, ext);
     const filePath = join(this.assetsDir, assetKey);
     mkdirSync(this.assetsDir, { recursive: true });
     if (!existsSync(filePath)) {

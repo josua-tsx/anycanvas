@@ -37,6 +37,7 @@ import {
 } from './asset-store.js';
 import { AssetError, decodeBase64DataUrl } from './assets.js';
 import { getRequestPrincipal } from './auth-middleware.js';
+import type { SqliteAuthStore } from './auth-store.js';
 import { CodebaseScanError } from './codebase-scanner.js';
 import { DesignMdFileError, readValidatedDesignMdFile } from './design-md-file.js';
 import { buildHandoffBundle } from './handoff.js';
@@ -60,6 +61,7 @@ import {
 } from './runtime-config.js';
 import { createDefaultScreenshotRenderer, type ScreenshotRenderer } from './screenshot-renderer.js';
 import type { CanvasStore } from './store/canvas-store.js';
+import { createWorkspaceAssetQuotaContext, putWorkspaceAsset } from './workspace-quota.js';
 
 const MAX_JSON_BODY_BYTES = 1024 * 1024;
 const MAX_UPLOAD_JSON_BYTES = 16 * 1024 * 1024;
@@ -216,6 +218,7 @@ export function mountApiRoutes(
   screenshotRenderer?: ScreenshotRenderer,
   agentActivity?: AgentActivityTracker,
   runtimeConfig: ServerRuntimeConfig = createDefaultLocalRuntimeConfig(),
+  authStore?: SqliteAuthStore,
 ): void {
   const resolvedScreenshotRenderer =
     screenshotRenderer ?? createDefaultScreenshotRenderer(runtimeConfig);
@@ -270,7 +273,15 @@ export function mountApiRoutes(
         );
       }
       validateBinaryMagicBytes(decoded.bytes, imageSpec.ext);
-      const stored = await assetStore.put(decoded.bytes, imageSpec.mimeType, imageSpec.ext);
+      const { workspaceId } = getRequestPrincipal(c);
+      const quota = createWorkspaceAssetQuotaContext(runtimeConfig, authStore, workspaceId);
+      const stored = await putWorkspaceAsset(
+        assetStore,
+        decoded.bytes,
+        imageSpec.mimeType,
+        imageSpec.ext,
+        quota,
+      );
       return c.json(
         {
           asset: {
@@ -308,6 +319,9 @@ export function mountApiRoutes(
       const board = await store.createBoard({
         ...(body as unknown as CreateBoardInput),
         workspaceId,
+        ...(runtimeConfig.mode === 'cloud'
+          ? { maxBoards: runtimeConfig.quotas.maxBoardsPerWorkspace }
+          : {}),
       });
       return c.json({ board }, 201);
     } catch (err) {
@@ -440,6 +454,9 @@ export function mountApiRoutes(
       const artboard = await store.createArtboard({
         ...(body as unknown as Omit<CreateArtboardInput, 'boardId'>),
         boardId,
+        ...(runtimeConfig.mode === 'cloud'
+          ? { maxArtboards: runtimeConfig.quotas.maxArtboardsPerBoard }
+          : {}),
       });
       return c.json({ artboard }, 201);
     } catch (err) {
@@ -622,6 +639,7 @@ export function mountApiRoutes(
           await store.assertEntityInWorkspace('artboard', id, workspaceId);
         }
       }
+      const quota = createWorkspaceAssetQuotaContext(runtimeConfig, authStore, workspaceId);
       const bundle = await buildHandoffBundle(
         store,
         {
@@ -636,6 +654,7 @@ export function mountApiRoutes(
           screenshotRenderer: resolvedScreenshotRenderer,
           getBaseUrl: () => `http://127.0.0.1:${getPort()}`,
           previewFormat: 'png',
+          quota,
         },
       );
       const zipBytes = buildHandoffZip(bundle.payload, {
@@ -1114,6 +1133,7 @@ export function mountApiRoutes(
         filename?: unknown;
         role?: unknown;
       }>(c, { maxBytes: MAX_UPLOAD_JSON_BYTES });
+      const quota = createWorkspaceAssetQuotaContext(runtimeConfig, authStore, workspaceId);
       const reference = await ingestBoardReference(
         store,
         assetStore,
@@ -1121,6 +1141,7 @@ export function mountApiRoutes(
         boardId,
         body,
         runtimeConfig,
+        quota,
       );
       return c.json({ reference }, 201);
     } catch (err) {
@@ -1164,7 +1185,8 @@ export function mountApiRoutes(
         weight?: unknown;
         style?: unknown;
       }>(c, { maxBytes: MAX_UPLOAD_JSON_BYTES });
-      const font = await ingestBoardFont(store, assetStore, boardId, body);
+      const quota = createWorkspaceAssetQuotaContext(runtimeConfig, authStore, workspaceId);
+      const font = await ingestBoardFont(store, assetStore, boardId, body, quota);
       return c.json({ font }, 201);
     } catch (err) {
       return handleError(c, err);

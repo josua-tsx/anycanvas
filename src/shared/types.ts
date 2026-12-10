@@ -330,6 +330,7 @@ export class StoreError extends Error {
 export interface CreateBoardInput {
   name: string;
   workspaceId?: string;
+  maxBoards?: number;
   designMd?: string;
   linkedDesignMdPath?: string | null;
   tokensCss?: string;
@@ -349,6 +350,7 @@ export interface CreateArtboardInput {
   title: string;
   html: string;
   idempotencyKey?: string | null;
+  maxArtboards?: number;
   tokensCss?: string | null;
   tweakControls?: TweakControl[];
   x?: number;

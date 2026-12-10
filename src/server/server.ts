@@ -13,6 +13,11 @@ import { SqliteAuthStore } from './auth-store.js';
 import { createCompressionMiddleware } from './compression.js';
 import { mountMcpRoutes } from './mcp.js';
 import { mountAuthRoutes, type OAuthEndpointsConfig } from './oauth.js';
+import {
+  createApiWriteRateLimitMiddleware,
+  createAuthRateLimitMiddleware,
+  SlidingWindowRateLimiter,
+} from './rate-limit.js';
 import { mountApiRoutes } from './routes.js';
 import {
   createDefaultLocalRuntimeConfig,
@@ -194,9 +199,12 @@ export function createCanvasApp(options: CreateCanvasAppOptions): Hono {
   const screenshotRenderer =
     options.screenshotRenderer ?? createDefaultScreenshotRenderer(runtimeConfig);
   const agentActivity = options.agentActivity ?? new AgentActivityTracker();
+  const rateLimiter = new SlidingWindowRateLimiter();
   app.use('*', createSecurityMiddleware(runtimeConfig));
   app.use('*', createCompressionMiddleware());
+  app.use('/auth/*', createAuthRateLimitMiddleware(runtimeConfig, rateLimiter));
   app.use('/api/*', createApiAuthMiddleware(runtimeConfig, options.authStore));
+  app.use('/api/*', createApiWriteRateLimitMiddleware(runtimeConfig, rateLimiter));
   mountVendorRoutes(app, runtimeConfig);
   mountAssetRoutes(app, assetStore);
   mountAuthRoutes(app, {
@@ -214,6 +222,7 @@ export function createCanvasApp(options: CreateCanvasAppOptions): Hono {
     screenshotRenderer,
     agentActivity,
     runtimeConfig,
+    options.authStore,
   );
   if (options.mountMcp) {
     options.mountMcp(app);
@@ -221,6 +230,7 @@ export function createCanvasApp(options: CreateCanvasAppOptions): Hono {
     mountMcpRoutes(app, {
       store: options.store,
       authStore: options.authStore,
+      rateLimiter,
       assetStore,
       screenshotRenderer,
       agentActivity,

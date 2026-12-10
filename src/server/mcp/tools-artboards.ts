@@ -240,6 +240,9 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
         const artboard = await store.createArtboard({
           ...args,
           html: resolvedHtml,
+          ...(deps.runtimeConfig.mode === 'cloud'
+            ? { maxArtboards: deps.runtimeConfig.quotas.maxArtboardsPerBoard }
+            : {}),
           ...(resolvedTokensCss !== undefined ? { tokensCss: resolvedTokensCss } : {}),
           ...(resolvedTweakControls !== undefined ? { tweakControls: resolvedTweakControls } : {}),
           ...(resolvedWidth !== undefined ? { width: resolvedWidth } : {}),
