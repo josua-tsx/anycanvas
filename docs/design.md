@@ -191,6 +191,13 @@ None.
 - [x] **Slice 6** `[normal]` — FR-8..FR-11, NFR-Perf-Slider (`pnpm typecheck && pnpm build && pnpm test:e2e:feedback`)
 - [x] **Slice 7** `[normal]` — FR-13, FR-16 (`pnpm typecheck && pnpm build && pnpm test:all`)
 
+## Cloud Tenancy & Route Architecture (Milestone 2A)
+
+- **Domain-split REST routes:** `src/server/routes.ts` is a thin registrar delegating to domain modules under `src/server/routes/` (`context.ts`, `boards.ts`, `artboards.ts`, `feedback.ts`, `flows.ts`, `assets.ts`).
+- **Store-level secondary-ID tenancy:** `SqliteCanvasStore` (`sqlite-boards-artboards.ts`, `sqlite-assets-flows.ts`, `sqlite-feedback.ts`) enforces that cross-workspace secondary IDs (`decidedArtboardId`, `prototypeStartArtboardId`, `sectionId`, `fromArtboardId`, `toArtboardId`, `targetArtboardIds`) throw `StoreError('NOT_FOUND')` at the persistence boundary.
+- **Static route & boundary guardrails:** `tests/unit/route-tenancy-guardrail.test.ts` enforces `getRequestPrincipal(c)` on all non-public `/api/*` routes and line ceilings on `routes.ts` / `routes/*.ts`; `pnpm typecheck` checks both root `tsconfig.json` and `tsconfig.server.json --noEmit`.
+- **Canonical cloud test fixture:** New cloud server, MCP, and E2E tests should reuse `CLOUD_TEST_OAUTH_ENV` and `createCloudTestSession` from `tests/helpers/cloud-auth.ts`.
+
 ## Feature Specs
 
 For the concise cross-release overview, see [docs/features.md](features.md).
