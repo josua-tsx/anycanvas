@@ -1,3 +1,4 @@
+import { ConfigError } from './runtime-config.js';
 import { PortInUseError, startCanvasServer } from './server.js';
 
 async function main(): Promise<void> {
@@ -23,7 +24,7 @@ async function main(): Promise<void> {
 }
 
 main().catch((err) => {
-  if (err instanceof PortInUseError) {
+  if (err instanceof PortInUseError || err instanceof ConfigError) {
     console.error(err.message);
     process.exit(1);
   }

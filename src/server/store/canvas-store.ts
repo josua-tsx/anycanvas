@@ -99,6 +99,7 @@ export interface CanvasStore {
   updateBoardSection(sectionId: string, input: UpdateBoardSectionInput): Promise<BoardSection>;
   deleteBoardSection(sectionId: string): Promise<void>;
 
+  ping(): Promise<void>;
   subscribe(listener: (event: StoreChangeEvent) => void): () => void;
   close(): void;
 }

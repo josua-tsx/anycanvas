@@ -1,5 +1,6 @@
 import type { IncomingMessage } from 'node:http';
 import type { MiddlewareHandler } from 'hono';
+import { createDefaultLocalRuntimeConfig, type ServerRuntimeConfig } from './runtime-config.js';
 
 const LOCALHOST_HOST_RE = /^(127\.0\.0\.1|localhost|\[::1\])(:\d{1,5})?$/i;
 const LOCALHOST_ORIGIN_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
@@ -54,17 +55,99 @@ function isCrossSiteFetch(secFetchSiteHeader: string | undefined): boolean {
   return secFetchSiteHeader?.trim().toLowerCase() === 'cross-site';
 }
 
-/**
- * Route-aware localhost Host and Origin security middleware (NFR-Sec-Server).
- */
-export function createSecurityMiddleware(): MiddlewareHandler {
-  return async (c, next) => {
-    if (!isAllowedLocalhostHost(c.req.header('host'))) {
-      return c.text('Forbidden: non-localhost Host', 403);
-    }
+export function isCloudHealthLoopbackEligible(
+  config: ServerRuntimeConfig,
+  method: string,
+  pathname: string,
+): boolean {
+  return (
+    config.mode === 'cloud' && pathname === '/api/health' && (method === 'GET' || method === 'HEAD')
+  );
+}
 
+export function isAllowedRequestHost(
+  config: ServerRuntimeConfig,
+  hostHeader: string | undefined,
+  options?: { allowLoopback?: boolean },
+): boolean {
+  if (!hostHeader) {
+    return false;
+  }
+  if (config.mode === 'local') {
+    return isAllowedLocalhostHost(hostHeader);
+  }
+  if (options?.allowLoopback && isAllowedLocalhostHost(hostHeader)) {
+    return true;
+  }
+  return config.allowedHosts.has(hostHeader.trim().toLowerCase());
+}
+
+export function isAllowedRequestOrigin(
+  config: ServerRuntimeConfig,
+  originHeader: string | undefined,
+): boolean {
+  if (!originHeader) {
+    return false;
+  }
+  if (config.mode === 'local') {
+    return isAllowedLocalhostOrigin(originHeader);
+  }
+  const trimmed = originHeader.trim();
+  if (trimmed.length === 0 || trimmed.toLowerCase() === 'null') {
+    return false;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return false;
+  }
+  if (parsed.origin !== trimmed) {
+    return false;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return false;
+  }
+  return config.allowedOrigins.has(parsed.origin);
+}
+
+function isAllowedCloudDocumentNavigation(
+  config: ServerRuntimeConfig,
+  method: string,
+  path: string,
+  secFetchMode?: string,
+  secFetchDest?: string,
+): boolean {
+  return (
+    config.mode === 'cloud' &&
+    (method === 'GET' || method === 'HEAD') &&
+    path !== '/api' &&
+    !path.startsWith('/api/') &&
+    path !== '/mcp' &&
+    !path.startsWith('/mcp/') &&
+    path !== '/ws' &&
+    secFetchMode?.trim().toLowerCase() === 'navigate' &&
+    secFetchDest?.trim().toLowerCase() === 'document'
+  );
+}
+
+/**
+ * Route-aware mode-scoped Host and Origin security middleware.
+ */
+export function createSecurityMiddleware(
+  config: ServerRuntimeConfig = createDefaultLocalRuntimeConfig(),
+): MiddlewareHandler {
+  return async (c, next) => {
     const path = c.req.path;
     const method = c.req.method.toUpperCase();
+
+    if (
+      !isAllowedRequestHost(config, c.req.header('host'), {
+        allowLoopback: isCloudHealthLoopbackEligible(config, method, path),
+      })
+    ) {
+      return c.text('Forbidden: disallowed Host', 403);
+    }
 
     if (
       path === '/vendor' ||
@@ -82,8 +165,8 @@ export function createSecurityMiddleware(): MiddlewareHandler {
     const origin = c.req.header('origin');
 
     if (path === '/mcp' || path.startsWith('/mcp/')) {
-      if (origin !== undefined && !isAllowedLocalhostOrigin(origin)) {
-        return c.text('Forbidden: non-localhost or null Origin', 403);
+      if (origin !== undefined && !isAllowedRequestOrigin(config, origin)) {
+        return c.text('Forbidden: disallowed or null Origin', 403);
       }
       c.header('X-Content-Type-Options', 'nosniff');
       await next();
@@ -91,16 +174,25 @@ export function createSecurityMiddleware(): MiddlewareHandler {
       return;
     }
 
-    if (isCrossSiteFetch(c.req.header('sec-fetch-site'))) {
+    if (
+      isCrossSiteFetch(c.req.header('sec-fetch-site')) &&
+      !isAllowedCloudDocumentNavigation(
+        config,
+        method,
+        path,
+        c.req.header('sec-fetch-mode'),
+        c.req.header('sec-fetch-dest'),
+      )
+    ) {
       return c.text('Forbidden: cross-site request', 403);
     }
 
     if (method === 'GET' || method === 'HEAD') {
-      if (origin !== undefined && !isAllowedLocalhostOrigin(origin)) {
-        return c.text('Forbidden: non-localhost or null Origin', 403);
+      if (origin !== undefined && !isAllowedRequestOrigin(config, origin)) {
+        return c.text('Forbidden: disallowed or null Origin', 403);
       }
-    } else if (!isAllowedLocalhostOrigin(origin)) {
-      return c.text('Forbidden: localhost Origin required', 403);
+    } else if (!isAllowedRequestOrigin(config, origin)) {
+      return c.text('Forbidden: allowed Origin required', 403);
     }
 
     c.header('X-Content-Type-Options', 'nosniff');
@@ -116,10 +208,13 @@ export type WsUpgradeValidationResult =
 /**
  * Validates HTTP headers on a WebSocket upgrade request.
  */
-export function validateWsUpgradeRequest(req: IncomingMessage): WsUpgradeValidationResult {
+export function validateWsUpgradeRequest(
+  req: IncomingMessage,
+  config: ServerRuntimeConfig = createDefaultLocalRuntimeConfig(),
+): WsUpgradeValidationResult {
   const host = typeof req.headers.host === 'string' ? req.headers.host : undefined;
-  if (!isAllowedLocalhostHost(host)) {
-    return { ok: false, status: 403, message: 'Forbidden: non-localhost Host' };
+  if (!isAllowedRequestHost(config, host)) {
+    return { ok: false, status: 403, message: 'Forbidden: disallowed Host' };
   }
 
   const rawSecFetchSite = req.headers['sec-fetch-site'];
@@ -129,8 +224,8 @@ export function validateWsUpgradeRequest(req: IncomingMessage): WsUpgradeValidat
   }
 
   const origin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
-  if (!isAllowedLocalhostOrigin(origin)) {
-    return { ok: false, status: 403, message: 'Forbidden: localhost Origin required' };
+  if (!isAllowedRequestOrigin(config, origin)) {
+    return { ok: false, status: 403, message: 'Forbidden: allowed Origin required' };
   }
 
   return { ok: true };

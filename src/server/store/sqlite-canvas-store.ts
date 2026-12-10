@@ -200,6 +200,13 @@ export class SqliteCanvasStore implements CanvasStore {
     }
   }
 
+  async ping(): Promise<void> {
+    if (this.closed) {
+      throw new Error('Database is closed');
+    }
+    this.db.prepare('SELECT 1').get();
+  }
+
   subscribe(listener: (event: StoreChangeEvent) => void): () => void {
     this.listeners.add(listener);
     return () => {

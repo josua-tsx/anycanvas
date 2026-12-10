@@ -50,6 +50,11 @@ import {
   scanCodebaseIntoBoard,
   setDecidedArtboard,
 } from './quality-service.js';
+import {
+  createDefaultLocalRuntimeConfig,
+  type ServerRuntimeConfig,
+  toPublicRuntimeConfig,
+} from './runtime-config.js';
 import { LocalChromiumRenderer, type ScreenshotRenderer } from './screenshot-renderer.js';
 import type { CanvasStore } from './store/canvas-store.js';
 
@@ -200,11 +205,24 @@ export function mountApiRoutes(
   assetStore: AssetStore = new LocalDiskAssetStore(assetsDir),
   screenshotRenderer: ScreenshotRenderer = new LocalChromiumRenderer(),
   agentActivity?: AgentActivityTracker,
+  runtimeConfig: ServerRuntimeConfig = createDefaultLocalRuntimeConfig(),
 ): void {
   const startedAt = new Date().toISOString();
 
-  app.get('/api/health', (c) => {
-    return c.json({ status: 'ok', port: getPort(), startedAt });
+  app.get('/api/runtime', (c) => {
+    return c.json(toPublicRuntimeConfig(runtimeConfig));
+  });
+
+  app.get('/api/health', async (c) => {
+    try {
+      await store.ping();
+      return c.json({ status: 'ok', mode: runtimeConfig.mode, port: getPort(), startedAt });
+    } catch {
+      return c.json(
+        { status: 'error', code: 'DATABASE_UNAVAILABLE', mode: runtimeConfig.mode },
+        503,
+      );
+    }
   });
 
   app.get('/api/agent-activity', (c) => {

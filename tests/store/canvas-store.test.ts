@@ -565,4 +565,10 @@ describe('SqliteCanvasStore contract', () => {
     expect(events.some((e) => e.type === 'font:changed')).toBe(true);
     unsub();
   });
+
+  it('resolves ping() when open and rejects after close() (AC-7)', async () => {
+    await expect(store.ping()).resolves.toBeUndefined();
+    store.close();
+    await expect(store.ping()).rejects.toThrow();
+  });
 });

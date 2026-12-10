@@ -4,14 +4,23 @@ import { homedir } from 'node:os';
 import { dirname, extname, join, resolve, sep } from 'node:path';
 import { getRequestListener } from '@hono/node-server';
 import { Hono } from 'hono';
-import { DEFAULT_HOST, DEFAULT_PORT } from '../shared/types.js';
+import { DEFAULT_HOST, DEFAULT_PORT, type RuntimeMode } from '../shared/types.js';
 import { AgentActivityTracker } from './agent-activity.js';
 import { type AssetStore, LocalDiskAssetStore } from './asset-store.js';
 import { mountAssetRoutes } from './assets.js';
 import { mountMcpRoutes } from './mcp.js';
 import { mountApiRoutes } from './routes.js';
+import {
+  createDefaultLocalRuntimeConfig,
+  parseRuntimeConfig,
+  type ServerRuntimeConfig,
+} from './runtime-config.js';
 import { LocalChromiumRenderer, type ScreenshotRenderer } from './screenshot-renderer.js';
-import { createSecurityMiddleware, isAllowedLocalhostHost } from './security.js';
+import {
+  createSecurityMiddleware,
+  isAllowedRequestHost,
+  isCloudHealthLoopbackEligible,
+} from './security.js';
 import type { CanvasStore } from './store/canvas-store.js';
 import { SqliteCanvasStore } from './store/sqlite-canvas-store.js';
 import { mountVendorRoutes } from './vendor.js';
@@ -70,6 +79,7 @@ export interface CreateCanvasAppOptions {
   getPort?: () => number;
   getBaseUrl?: () => string;
   mountMcp?: (app: Hono) => void;
+  runtimeConfig?: ServerRuntimeConfig;
 }
 
 const STATIC_MIME_TYPES: Record<string, string> = {
@@ -171,8 +181,10 @@ export function createCanvasApp(options: CreateCanvasAppOptions): Hono {
   const screenshotRenderer = options.screenshotRenderer ?? new LocalChromiumRenderer();
   const agentActivity = options.agentActivity ?? new AgentActivityTracker();
   const getPort = options.getPort ?? (() => DEFAULT_PORT);
-  app.use('*', createSecurityMiddleware());
-  mountVendorRoutes(app);
+  const runtimeConfig =
+    options.runtimeConfig ?? createDefaultLocalRuntimeConfig({ port: options.getPort?.() });
+  app.use('*', createSecurityMiddleware(runtimeConfig));
+  mountVendorRoutes(app, runtimeConfig);
   mountAssetRoutes(app, assetStore);
   mountApiRoutes(
     app,
@@ -182,6 +194,7 @@ export function createCanvasApp(options: CreateCanvasAppOptions): Hono {
     assetStore,
     screenshotRenderer,
     agentActivity,
+    runtimeConfig,
   );
   if (options.mountMcp) {
     options.mountMcp(app);
@@ -207,26 +220,38 @@ export interface StartCanvasServerOptions {
   assetStore?: AssetStore;
   screenshotRenderer?: ScreenshotRenderer;
   mountMcp?: (app: Hono) => void;
+  runtimeConfig?: ServerRuntimeConfig;
+  env?: NodeJS.ProcessEnv;
 }
 
 export interface CanvasServerHandle {
   url: string;
   port: number;
   host: string;
+  mode: RuntimeMode;
+  runtimeConfig: ServerRuntimeConfig;
   store: CanvasStore;
   close: () => Promise<void>;
 }
 
 /**
- * Starts the Local Canvas HTTP + WebSocket server bound to localhost (`127.0.0.1`).
+ * Starts the Open Canvas HTTP + WebSocket server in local or cloud mode.
  */
 export async function startCanvasServer(
   options: StartCanvasServerOptions = {},
 ): Promise<CanvasServerHandle> {
-  const host = options.host ?? DEFAULT_HOST;
-  const requestedPort = resolveServerPort(options.port);
+  const runtimeConfig =
+    options.runtimeConfig ??
+    parseRuntimeConfig(options.env ?? process.env, {
+      port: options.port,
+      host: options.host,
+      dbPath: options.dbPath,
+    });
+  const host = options.host ?? runtimeConfig.host;
+  const requestedPort =
+    options.port !== undefined ? resolveServerPort(options.port) : runtimeConfig.port;
   const ownsStore = options.store === undefined;
-  const dbPath = options.dbPath ?? join(homedir(), '.open-canvas', 'canvas.db');
+  const dbPath = options.dbPath ?? runtimeConfig.dbPath;
   const assetsDir = options.assetsDir ?? join(dirname(dbPath), 'assets');
   const store = options.store ?? new SqliteCanvasStore(dbPath);
   const assetStore = options.assetStore ?? new LocalDiskAssetStore(assetsDir);
@@ -241,20 +266,27 @@ export async function startCanvasServer(
     screenshotRenderer,
     agentActivity,
     getPort: () => boundPort,
-    getBaseUrl: () => `http://${host}:${boundPort}`,
+    getBaseUrl: () => runtimeConfig.publicOrigin ?? `http://${host}:${boundPort}`,
     mountMcp: options.mountMcp,
+    runtimeConfig,
   });
 
   const requestListener = getRequestListener(app.fetch);
   const httpServer: Server = createServer((req, res) => {
-    if (!isAllowedLocalhostHost(req.headers.host)) {
+    const method = (req.method ?? 'GET').toUpperCase();
+    const pathname = (req.url ?? '/').split('?')[0] ?? '/';
+    if (
+      !isAllowedRequestHost(runtimeConfig, req.headers.host, {
+        allowLoopback: isCloudHealthLoopbackEligible(runtimeConfig, method, pathname),
+      })
+    ) {
       res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end('Forbidden: non-localhost Host');
+      res.end('Forbidden: disallowed Host');
       return;
     }
     return requestListener(req, res);
   });
-  const wsHandle = attachWebSocketServer(httpServer, store, agentActivity);
+  const wsHandle = attachWebSocketServer(httpServer, store, agentActivity, runtimeConfig);
 
   try {
     await new Promise<void>((resolveListen, rejectListen) => {
@@ -292,6 +324,8 @@ export async function startCanvasServer(
     url: `http://${host}:${boundPort}`,
     port: boundPort,
     host,
+    mode: runtimeConfig.mode,
+    runtimeConfig,
     store,
     close: async () => {
       if (closed) {

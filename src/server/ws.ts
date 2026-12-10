@@ -3,6 +3,7 @@ import type { Duplex } from 'node:stream';
 import { WebSocket, WebSocketServer } from 'ws';
 import type { AgentActivityWsMessage, StoreWsMessage } from '../shared/types.js';
 import type { AgentActivityTracker } from './agent-activity.js';
+import { createDefaultLocalRuntimeConfig, type ServerRuntimeConfig } from './runtime-config.js';
 import { validateWsUpgradeRequest } from './security.js';
 import type { CanvasStore } from './store/canvas-store.js';
 
@@ -30,6 +31,7 @@ export function attachWebSocketServer(
   server: Server,
   store: CanvasStore,
   agentActivity?: AgentActivityTracker,
+  runtimeConfig: ServerRuntimeConfig = createDefaultLocalRuntimeConfig(),
 ): WebSocketServerHandle {
   const wss = new WebSocketServer({ noServer: true });
   const clients = new Map<WebSocket, string | null>();
@@ -41,7 +43,7 @@ export function attachWebSocketServer(
       return;
     }
 
-    const validation = validateWsUpgradeRequest(req);
+    const validation = validateWsUpgradeRequest(req, runtimeConfig);
     if (!validation.ok) {
       rejectUpgrade(socket, validation.status, 'Forbidden', validation.message);
       return;
