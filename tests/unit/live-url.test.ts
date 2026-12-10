@@ -230,6 +230,8 @@ describe('live-url loopback validation and resolution (AC-2)', () => {
         'https://[fd12::1]',
         'https://[fe80::1]',
         'https://[::ffff:127.0.0.1]',
+        'https://localhost./',
+        'https://app.localhost./',
       ];
       for (const raw of blocked) {
         const res = validatePublicHttpsPreviewUrl(raw);

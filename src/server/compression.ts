@@ -107,6 +107,7 @@ export function createCompressionMiddleware(): MiddlewareHandler {
     headers.set('Content-Encoding', 'gzip');
     headers.set('Content-Length', String(compressed.byteLength));
     appendVaryAcceptEncoding(headers);
+    // Hono's c.res setter merges headers from the previous Response; clear old Content-Length so it does not overwrite the compressed length.
     c.res.headers.delete('content-length');
 
     c.res = new Response(new Uint8Array(compressed), {

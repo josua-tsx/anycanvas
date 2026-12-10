@@ -185,6 +185,7 @@ export class S3AssetStore implements AssetStore {
           ...(body ? { body: new Uint8Array(body) } : {}),
         });
         if (res.status >= 500 && res.status < 600 && attempt === 0) {
+          await res.body?.cancel().catch(() => {});
           continue;
         }
         return res;

@@ -1,0 +1,4 @@
+{$OPEN_CANVAS_DOMAIN:app.example.com} {
+	encode zstd gzip
+	reverse_proxy open-canvas:4321
+}

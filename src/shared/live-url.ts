@@ -254,7 +254,7 @@ function isBlockedIpv6(hostname: string): boolean {
 }
 
 function isPrivateOrLoopbackHostname(hostname: string): boolean {
-  const lower = hostname.trim().toLowerCase();
+  const lower = hostname.trim().toLowerCase().replace(/\.+$/, '');
   return (
     isLoopbackHostname(lower) ||
     lower.endsWith('.localhost') ||

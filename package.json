@@ -13,6 +13,7 @@
     "lint": "biome check --error-on-warnings .",
     "format": "biome check --write src tests scripts",
     "build": "vite build",
+    "build:server": "tsc -p tsconfig.server.json",
     "check:local": "pnpm typecheck && pnpm lint && pnpm build && pnpm test:unit",
     "check": "pnpm typecheck && pnpm lint && pnpm build && pnpm test:all",
     "dev": "node scripts/dev.mjs",

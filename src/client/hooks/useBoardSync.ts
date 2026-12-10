@@ -498,11 +498,22 @@ export function useBoardSync(options: UseBoardSyncOptions) {
                 return;
               }
 
-              let mergedForToast: Artboard = fetched;
+              const currentExisting = artboardsRef.current.find((a) => a.id === fetched.id);
+              const mergedForToast: Artboard =
+                currentExisting && currentExisting.updatedAt > fetched.updatedAt
+                  ? {
+                      ...fetched,
+                      x: currentExisting.x,
+                      y: currentExisting.y,
+                      width: currentExisting.width,
+                      height: currentExisting.height,
+                      viewportPreset: currentExisting.viewportPreset,
+                      updatedAt: currentExisting.updatedAt,
+                    }
+                  : fetched;
               setArtboards((prev) => {
                 const idx = prev.findIndex((a) => a.id === fetched.id);
                 if (idx === -1) {
-                  mergedForToast = fetched;
                   return [...prev, fetched];
                 }
                 const existing = prev[idx]!;
@@ -518,7 +529,6 @@ export function useBoardSync(options: UseBoardSyncOptions) {
                         updatedAt: existing.updatedAt,
                       }
                     : fetched;
-                mergedForToast = merged;
                 const next = [...prev];
                 next[idx] = merged;
                 return next;

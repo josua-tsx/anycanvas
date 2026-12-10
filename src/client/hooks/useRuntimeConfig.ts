@@ -13,12 +13,18 @@ export const DEFAULT_LOCAL_RUNTIME_CONFIG: PublicRuntimeConfig = {
   },
 };
 
+export interface RuntimeConfigState {
+  config: PublicRuntimeConfig;
+  ready: boolean;
+}
+
 /**
  * Fetches public runtime capabilities and assetBaseUrl once on boot,
  * falling back safely to local defaults when unavailable.
  */
-export function useRuntimeConfig(): PublicRuntimeConfig {
+export function useRuntimeConfig(): RuntimeConfigState {
   const [config, setConfig] = useState<PublicRuntimeConfig>(DEFAULT_LOCAL_RUNTIME_CONFIG);
+  const [ready, setReady] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -31,11 +37,16 @@ export function useRuntimeConfig(): PublicRuntimeConfig {
       })
       .catch(() => {
         // Keep safe local defaults when /api/runtime is unavailable in isolated component tests.
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setReady(true);
+        }
       });
     return () => {
       cancelled = true;
     };
   }, []);
 
-  return config;
+  return { config, ready };
 }

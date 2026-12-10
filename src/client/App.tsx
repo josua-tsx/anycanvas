@@ -934,7 +934,7 @@ export function App() {
     };
   }, [selectedFlow, displayedArtboards, camera, canvasViewportRef]);
 
-  const runtimeConfig = useRuntimeConfig();
+  const { config: runtimeConfig, ready: runtimeConfigReady } = useRuntimeConfig();
   const vendorBaseUrl = window.location.origin;
   safeInsetsRef.current = {
     left: uiPrefs.sidebarCollapsed ? 48 : 272,
@@ -1084,7 +1084,7 @@ export function App() {
                   zoom={camera.zoom}
                   toolMode={toolMode}
                   flowWiringState={flowWiringState}
-                  isVirtualized={shouldVirtualize && !isVisible}
+                  isVirtualized={(shouldVirtualize && !isVisible) || !runtimeConfigReady}
                   isInteracting={dragState !== null}
                   isSelected={selectedArtboardIds.includes(artboard.id)}
                   isSingleSelected={
@@ -1563,7 +1563,7 @@ export function App() {
         </div>
       )}
 
-      {workspaceMode === 'prototype' && activeBoard && (
+      {workspaceMode === 'prototype' && activeBoard && runtimeConfigReady && (
         <PrototypePlayer
           board={activeBoard}
           artboards={artboards}
@@ -1630,9 +1630,9 @@ export function App() {
         assetBaseUrl={runtimeConfig.assetBaseUrl}
         cloudCsp={runtimeConfig.capabilities.cloudCsp}
         liveLocalhostSnapshotEnabled={runtimeConfig.capabilities.liveLocalhostSnapshot}
-        showCompareModal={showCompareModal}
+        showCompareModal={showCompareModal && runtimeConfigReady}
         compareArtboardIds={compareArtboardIds}
-        singleViewArtboardId={singleViewArtboardId}
+        singleViewArtboardId={runtimeConfigReady ? singleViewArtboardId : null}
         singleViewInitialMode={singleViewInitialMode}
         liveCompare={boardMeta.liveCompare}
         onChangeLiveCompare={(nextLiveCompare) =>

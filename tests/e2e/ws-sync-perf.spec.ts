@@ -175,3 +175,57 @@ test('preserves newer local layout on in-flight artboard:changed and prevents de
   await server.store.updateArtboard(a2.id, { html: '<main><h1>404 trigger</h1></main>' });
   await expect(frame2).toHaveCount(0);
 });
+
+test('performs a full board resync when WebSocket reconnects after a drop (AC-4)', async ({
+  page,
+}) => {
+  const board = await server.store.createBoard({ name: 'WS Reconnect Board' });
+  const a1 = await server.store.createArtboard({
+    boardId: board.id,
+    title: 'Initial Frame',
+    html: '<main><h1>Initial</h1></main>',
+  });
+
+  let wsConnections = 0;
+  let closeFirstSocket: (() => void) | null = null;
+  let fullBoardReloads = 0;
+
+  await page.routeWebSocket(/\/ws/, (ws) => {
+    wsConnections += 1;
+    const serverWs = ws.connectToServer();
+    ws.onMessage((msg) => serverWs.send(msg));
+    serverWs.onMessage((msg) => ws.send(msg));
+    if (wsConnections === 1) {
+      closeFirstSocket = () => {
+        serverWs.close();
+        ws.close();
+      };
+    }
+  });
+
+  page.on('request', (req) => {
+    if (
+      req.method() === 'GET' &&
+      new URL(req.url()).pathname === `/api/boards/${board.id}/artboards`
+    ) {
+      fullBoardReloads += 1;
+    }
+  });
+
+  await page.goto(`${server.url}/#board=${board.id}`);
+  await expect(page.getByTestId(`artboard-frame-${a1.id}`)).toBeVisible();
+  await expect.poll(() => closeFirstSocket).not.toBeNull();
+  const initialReloads = fullBoardReloads;
+
+  // Drop the first WS connection, mutate the store while disconnected, and wait for reconnect resync
+  closeFirstSocket!();
+  const missed = await server.store.createArtboard({
+    boardId: board.id,
+    title: 'Missed While Offline',
+    html: '<main><h1>Resynced</h1></main>',
+  });
+
+  await expect.poll(() => wsConnections).toBeGreaterThanOrEqual(2);
+  await expect.poll(() => fullBoardReloads).toBeGreaterThan(initialReloads);
+  await expect(page.getByTestId(`artboard-frame-${missed.id}`)).toBeVisible();
+});

@@ -671,7 +671,7 @@ export function SingleViewLiveCompare({
                 className="text-[11px] oc-font-mono px-1"
                 style={{ color: 'var(--oc-text-muted)' }}
               >
-                Live · {liveSource === 'iframe' ? 'Iframe' : 'Snapshot'}
+                Live · {effectiveLiveSource === 'iframe' ? 'Iframe' : 'Snapshot'}
               </span>
               {renderLiveSurface()}
             </div>
