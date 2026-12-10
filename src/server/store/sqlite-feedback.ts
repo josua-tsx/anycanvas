@@ -282,16 +282,21 @@ export function createFeedbackOps(ctx: SqliteStoreContext) {
       const ts = nowIso();
 
       const brief = withTransaction(() => {
-        const board = db.prepare('SELECT id FROM boards WHERE id = ?').get(input.boardId) as
-          | { id: string }
-          | undefined;
+        const board = db
+          .prepare('SELECT id, workspace_id FROM boards WHERE id = ?')
+          .get(input.boardId) as { id: string; workspace_id: string } | undefined;
         if (!board) {
           throw new StoreError('NOT_FOUND', `Board not found: ${input.boardId}`);
         }
         for (const artboardId of targetArtboardIds) {
-          const ab = db.prepare('SELECT board_id FROM artboards WHERE id = ?').get(artboardId) as
-            | { board_id: string }
-            | undefined;
+          const ab = db
+            .prepare(
+              'SELECT a.board_id, b.workspace_id FROM artboards a JOIN boards b ON b.id = a.board_id WHERE a.id = ?',
+            )
+            .get(artboardId) as { board_id: string; workspace_id: string } | undefined;
+          if (ab && ab.workspace_id !== board.workspace_id) {
+            throw new StoreError('NOT_FOUND', `Artboard not found: ${artboardId}`);
+          }
           if (!ab || ab.board_id !== input.boardId) {
             throw new StoreError(
               'VALIDATION_ERROR',

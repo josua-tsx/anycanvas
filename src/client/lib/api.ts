@@ -2,6 +2,7 @@ import type {
   Artboard,
   ArtboardAuditReport,
   ArtboardVersion,
+  AuthMeResponse,
   Board,
   BoardFont,
   BoardFontStyle,
@@ -13,10 +14,12 @@ import type {
   CreateBoardInput,
   CreateCommentInput,
   CreateFlowInput,
+  CreatePersonalAccessTokenResponse,
   DesignPreset,
   DesignSystemApplyMode,
   Flow,
   InlineTextPatch,
+  PersonalAccessTokenSummary,
   PromotedSystemPreview,
   PublicRuntimeConfig,
   UpdateArtboardInput,
@@ -24,6 +27,25 @@ import type {
   UpdateBoardInput,
   UpdateFlowInput,
 } from '../../shared/types.js';
+
+const unauthorizedListeners = new Set<() => void>();
+
+export function onUnauthorized(listener: () => void): () => void {
+  unauthorizedListeners.add(listener);
+  return () => {
+    unauthorizedListeners.delete(listener);
+  };
+}
+
+export function notifyUnauthorized(): void {
+  for (const listener of unauthorizedListeners) {
+    try {
+      listener();
+    } catch {
+      // Isolate listener errors.
+    }
+  }
+}
 
 export class ApiError extends Error {
   readonly status: number;
@@ -53,6 +75,9 @@ async function requestJson<T>(url: string, init: RequestInit = {}): Promise<T> {
     }
   }
   if (!res.ok) {
+    if (res.status === 401 && url !== '/api/auth/me' && url !== '/api/runtime') {
+      notifyUnauthorized();
+    }
     if (res.status === 404 && (parsed === null || typeof parsed.code !== 'string')) {
       throw new ApiError(404, 'Local server may be outdated — restart Open Canvas', 'STALE_SERVER');
     }
@@ -71,6 +96,34 @@ async function requestJson<T>(url: string, init: RequestInit = {}): Promise<T> {
 
 export async function getRuntimeConfig(): Promise<PublicRuntimeConfig> {
   return requestJson<PublicRuntimeConfig>('/api/runtime');
+}
+
+export async function getAuthMe(): Promise<AuthMeResponse> {
+  return requestJson<AuthMeResponse>('/api/auth/me');
+}
+
+export async function logoutAuth(): Promise<void> {
+  await requestJson<{ ok: boolean }>('/api/auth/logout', { method: 'POST' });
+}
+
+export async function listPersonalAccessTokens(): Promise<PersonalAccessTokenSummary[]> {
+  const data = await requestJson<{ tokens: PersonalAccessTokenSummary[] }>('/api/auth/tokens');
+  return data.tokens;
+}
+
+export async function createPersonalAccessToken(
+  label: string,
+): Promise<CreatePersonalAccessTokenResponse> {
+  return requestJson<CreatePersonalAccessTokenResponse>('/api/auth/tokens', {
+    method: 'POST',
+    body: JSON.stringify({ label }),
+  });
+}
+
+export async function revokePersonalAccessToken(tokenId: string): Promise<void> {
+  await requestJson<{ revoked: boolean }>(`/api/auth/tokens/${encodeURIComponent(tokenId)}`, {
+    method: 'DELETE',
+  });
 }
 
 export async function listBoards(): Promise<Board[]> {

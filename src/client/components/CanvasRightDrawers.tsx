@@ -59,6 +59,8 @@ export interface CanvasRightDrawersProps {
   agentActivity: AgentActivitySnapshot;
   vendorBaseUrl: string;
   localFsEnabled?: boolean;
+  cloudAuthEnabled?: boolean;
+  onRefreshAuth?: () => Promise<void>;
   markLocalMutation: (artboardId: string) => void;
   recordHistory: (cmd: HistoryCommand) => void;
   loadComments: (boardId: string | null) => Promise<void>;
@@ -136,6 +138,8 @@ export function CanvasRightDrawers({
   agentActivity,
   vendorBaseUrl,
   localFsEnabled = true,
+  cloudAuthEnabled = false,
+  onRefreshAuth,
   markLocalMutation,
   recordHistory,
   loadComments,
@@ -537,6 +541,8 @@ export function CanvasRightDrawers({
           serverOrigin={vendorBaseUrl}
           boardId={activeBoard?.id ?? null}
           agentActivity={agentActivity}
+          cloudAuthEnabled={cloudAuthEnabled}
+          onRefreshAuth={onRefreshAuth}
           onClose={() => setRightDrawer(null)}
         />
       )}

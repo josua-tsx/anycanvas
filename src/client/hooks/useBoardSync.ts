@@ -23,6 +23,20 @@ import * as api from '../lib/api.js';
 import type { RightDrawerKind } from '../lib/canvas-menus.js';
 import { connectCanvasWs } from '../lib/ws.js';
 
+export const INITIAL_AGENT_ACTIVITY: AgentActivitySnapshot = {
+  status: 'idle',
+  activeCount: 0,
+  sessionCount: 0,
+  sessionStartedAt: null,
+  agentName: null,
+  toolName: null,
+  boardId: null,
+  artboardId: null,
+  lastActiveAt: null,
+  lastError: null,
+  recentEvents: [],
+};
+
 function readHashBoardId(): string | null {
   const hash = window.location.hash;
   if (!hash.startsWith('#board=')) {
@@ -72,6 +86,8 @@ export interface UseBoardSyncOptions {
   setRuntimeErrors: Dispatch<SetStateAction<Record<string, string>>>;
   setMcpHighlightedArtboardId: Dispatch<SetStateAction<string | null>>;
   onBoardChanged: (boardId: string | null) => void;
+  cloudMode?: boolean;
+  onUnauthorized?: () => void;
 }
 
 export function useBoardSync(options: UseBoardSyncOptions) {
@@ -112,6 +128,8 @@ export function useBoardSync(options: UseBoardSyncOptions) {
     setRuntimeErrors,
     setMcpHighlightedArtboardId,
     onBoardChanged,
+    cloudMode = false,
+    onUnauthorized,
   } = options;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: React state setters are stable
@@ -442,6 +460,8 @@ export function useBoardSync(options: UseBoardSyncOptions) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: refs and React state setters are stable
   useEffect(() => {
     const disconnect = connectCanvasWs({
+      cloudMode,
+      onUnauthorized,
       onMessage: (message) => {
         if (message.type === 'agent:activity') {
           setAgentActivity(message.activity);
@@ -653,6 +673,8 @@ export function useBoardSync(options: UseBoardSyncOptions) {
     loadBoardFonts,
     markLocalMutation,
     showToast,
+    cloudMode,
+    onUnauthorized,
   ]);
 
   return {

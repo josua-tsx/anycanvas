@@ -14,6 +14,7 @@ import { assignArtboardFilenames } from './handoff-zip.js';
 import { captureArtboardScreenshot } from './quality-service.js';
 import type { ScreenshotRenderer } from './screenshot-renderer.js';
 import type { CanvasStore } from './store/canvas-store.js';
+import type { WorkspaceAssetQuotaContext } from './workspace-quota.js';
 
 export const MAX_HANDOFF_PREVIEWS = 8;
 export const PER_PREVIEW_TIMEOUT_MS = 8_000;
@@ -32,6 +33,7 @@ export interface BuildHandoffDeps {
   screenshotRenderer?: ScreenshotRenderer;
   getBaseUrl?: () => string;
   previewFormat?: 'jpeg' | 'png';
+  quota?: WorkspaceAssetQuotaContext;
 }
 
 export interface HandoffBundleResult {
@@ -201,6 +203,7 @@ export async function buildHandoffBundle(
     artboards: rawHandoffArtboards,
     assetStore: deps.assetStore,
     warnings,
+    quota: deps.quota,
   });
 
   const handoffChecklist = [

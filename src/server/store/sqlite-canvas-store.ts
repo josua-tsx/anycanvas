@@ -6,8 +6,8 @@ import type { DatabaseSync as DatabaseSyncType } from 'node:sqlite';
 const require = createRequire(import.meta.url);
 const { DatabaseSync } = require('node:sqlite') as typeof import('node:sqlite');
 
-import type { StoreChangeEvent } from '../../shared/types.js';
-import type { CanvasStore } from './canvas-store.js';
+import { LOCAL_WORKSPACE_ID, type StoreChangeEvent, StoreError } from '../../shared/types.js';
+import type { CanvasStore, ScopedEntityKind } from './canvas-store.js';
 import { createAssetsFlowsOps } from './sqlite-assets-flows.js';
 import { createBoardsArtboardsOps } from './sqlite-boards-artboards.js';
 import { createFeedbackOps } from './sqlite-feedback.js';
@@ -184,18 +184,31 @@ export class SqliteCanvasStore implements CanvasStore {
     }
   }
 
+  private lookupBoardWorkspaceId(boardId: string): string | undefined {
+    try {
+      const row = this.db.prepare('SELECT workspace_id FROM boards WHERE id = ?').get(boardId) as
+        | { workspace_id: string }
+        | undefined;
+      return row?.workspace_id;
+    } catch {
+      return undefined;
+    }
+  }
+
   private emit(
     type: StoreChangeEvent['type'],
     boardId: string,
     entityId: string,
     timestamp = new Date().toISOString(),
-    extra?: Pick<StoreChangeEvent, 'layout'>,
+    extra?: Pick<StoreChangeEvent, 'layout' | 'workspaceId'>,
   ): void {
+    const workspaceId = extra?.workspaceId ?? this.lookupBoardWorkspaceId(boardId);
     const event: StoreChangeEvent = {
       type,
       boardId,
       entityId,
       timestamp,
+      ...(workspaceId !== undefined ? { workspaceId } : {}),
       ...(extra?.layout ? { layout: extra.layout } : {}),
     };
     for (const listener of this.listeners) {
@@ -204,6 +217,105 @@ export class SqliteCanvasStore implements CanvasStore {
       } catch {
         // Isolate subscriber failures so committed writes still return and other listeners fire.
       }
+    }
+  }
+
+  async getBoardWorkspaceId(boardId: string): Promise<string | null> {
+    const row = this.db.prepare('SELECT workspace_id FROM boards WHERE id = ?').get(boardId) as
+      | { workspace_id: string }
+      | undefined;
+    return row?.workspace_id ?? null;
+  }
+
+  async assertEntityInWorkspace(
+    kind: ScopedEntityKind,
+    entityId: string,
+    workspaceId: string,
+  ): Promise<void> {
+    let row: { workspace_id: string } | undefined;
+    switch (kind) {
+      case 'board':
+        row = this.db.prepare('SELECT workspace_id FROM boards WHERE id = ?').get(entityId) as
+          | { workspace_id: string }
+          | undefined;
+        break;
+      case 'artboard':
+        row = this.db
+          .prepare(
+            `SELECT b.workspace_id AS workspace_id
+             FROM artboards a JOIN boards b ON b.id = a.board_id
+             WHERE a.id = ?`,
+          )
+          .get(entityId) as { workspace_id: string } | undefined;
+        break;
+      case 'comment':
+        row = this.db
+          .prepare(
+            `SELECT b.workspace_id AS workspace_id
+             FROM comments c JOIN boards b ON b.id = c.board_id
+             WHERE c.id = ?`,
+          )
+          .get(entityId) as { workspace_id: string } | undefined;
+        break;
+      case 'brief':
+        row = this.db
+          .prepare(
+            `SELECT b.workspace_id AS workspace_id
+             FROM board_briefs bb JOIN boards b ON b.id = bb.board_id
+             WHERE bb.id = ?`,
+          )
+          .get(entityId) as { workspace_id: string } | undefined;
+        break;
+      case 'reference':
+        row = this.db
+          .prepare(
+            `SELECT b.workspace_id AS workspace_id
+             FROM board_references r JOIN boards b ON b.id = r.board_id
+             WHERE r.id = ?`,
+          )
+          .get(entityId) as { workspace_id: string } | undefined;
+        break;
+      case 'font':
+        row = this.db
+          .prepare(
+            `SELECT b.workspace_id AS workspace_id
+             FROM board_fonts f JOIN boards b ON b.id = f.board_id
+             WHERE f.id = ?`,
+          )
+          .get(entityId) as { workspace_id: string } | undefined;
+        break;
+      case 'flow':
+        row = this.db
+          .prepare(
+            `SELECT b.workspace_id AS workspace_id
+             FROM flows fl JOIN boards b ON b.id = fl.board_id
+             WHERE fl.id = ?`,
+          )
+          .get(entityId) as { workspace_id: string } | undefined;
+        break;
+      case 'note':
+        row = this.db
+          .prepare(
+            `SELECT b.workspace_id AS workspace_id
+             FROM board_notes n JOIN boards b ON b.id = n.board_id
+             WHERE n.id = ?`,
+          )
+          .get(entityId) as { workspace_id: string } | undefined;
+        break;
+      case 'section':
+        row = this.db
+          .prepare(
+            `SELECT b.workspace_id AS workspace_id
+             FROM board_sections s JOIN boards b ON b.id = s.board_id
+             WHERE s.id = ?`,
+          )
+          .get(entityId) as { workspace_id: string } | undefined;
+        break;
+    }
+
+    const ownerWorkspace = row?.workspace_id;
+    if (!ownerWorkspace || (ownerWorkspace ?? LOCAL_WORKSPACE_ID) !== workspaceId) {
+      throw new StoreError('NOT_FOUND', `${kind} not found: ${entityId}`);
     }
   }
 

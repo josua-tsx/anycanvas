@@ -46,8 +46,36 @@ export function resolveBridgeUrl(argv: string[], env: NodeJS.ProcessEnv = proces
   return `http://127.0.0.1:${port}/mcp`;
 }
 
+/**
+ * Resolves the optional Personal Access Token from CLI `--token` or `OPEN_CANVAS_TOKEN`.
+ */
+export function resolveBridgeToken(
+  argv: string[],
+  env: NodeJS.ProcessEnv = process.env,
+): string | undefined {
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--token' && i + 1 < argv.length) {
+      const next = argv[i + 1]?.trim();
+      if (next) {
+        return next;
+      }
+    }
+    if (arg?.startsWith('--token=')) {
+      const value = arg.slice('--token='.length).trim();
+      if (value) {
+        return value;
+      }
+    }
+  }
+
+  const envToken = env.OPEN_CANVAS_TOKEN?.trim();
+  return envToken ? envToken : undefined;
+}
+
 async function withUpstreamClient<T>(
   targetUrl: string,
+  token: string | undefined,
   fn: (client: Client) => Promise<T>,
 ): Promise<T> {
   const client = new Client({
@@ -66,7 +94,11 @@ async function withUpstreamClient<T>(
           upstreamSignal.addEventListener('abort', () => controller.abort(), { once: true });
         }
       }
-      return fetch(input, { ...init, signal: controller.signal }).finally(() => {
+      const headers = new Headers(init?.headers);
+      if (token && !headers.has('Authorization')) {
+        headers.set('Authorization', `Bearer ${token}`);
+      }
+      return fetch(input, { ...init, headers, signal: controller.signal }).finally(() => {
         clearTimeout(timer);
       });
     },
@@ -93,6 +125,7 @@ async function withUpstreamClient<T>(
  */
 export async function runStdioBridge(
   targetUrl = resolveBridgeUrl(process.argv.slice(2)),
+  token = resolveBridgeToken(process.argv.slice(2)),
 ): Promise<void> {
   const server = new Server(
     {
@@ -109,11 +142,11 @@ export async function runStdioBridge(
   );
 
   server.setRequestHandler(ListToolsRequestSchema, async () => {
-    return await withUpstreamClient(targetUrl, (client) => client.listTools());
+    return await withUpstreamClient(targetUrl, token, (client) => client.listTools());
   });
 
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
-    return await withUpstreamClient(targetUrl, (client) =>
+    return await withUpstreamClient(targetUrl, token, (client) =>
       client.callTool({
         name: request.params.name,
         arguments: request.params.arguments,
@@ -122,11 +155,11 @@ export async function runStdioBridge(
   });
 
   server.setRequestHandler(ListPromptsRequestSchema, async () => {
-    return await withUpstreamClient(targetUrl, (client) => client.listPrompts());
+    return await withUpstreamClient(targetUrl, token, (client) => client.listPrompts());
   });
 
   server.setRequestHandler(GetPromptRequestSchema, async (request) => {
-    return await withUpstreamClient(targetUrl, (client) =>
+    return await withUpstreamClient(targetUrl, token, (client) =>
       client.getPrompt({
         name: request.params.name,
         arguments: request.params.arguments,

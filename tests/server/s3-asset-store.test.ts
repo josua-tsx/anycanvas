@@ -8,6 +8,7 @@ import type { AssetStore } from '../../src/server/asset-store.js';
 import { AssetError } from '../../src/server/assets.js';
 import { S3AssetStore } from '../../src/server/s3-asset-store.js';
 import { type CanvasServerHandle, startCanvasServer } from '../../src/server/server.js';
+import { CLOUD_TEST_OAUTH_ENV, createCloudTestSession } from '../helpers/cloud-auth.js';
 
 const TINY_PNG_BYTES = Uint8Array.from(
   Buffer.from(
@@ -279,6 +280,7 @@ describe('S3AssetStore, SigV4, handoff rewriting, and cloud asset URLs (AC-5)', 
       env: {
         OPEN_CANVAS_MODE: 'cloud',
         OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com',
+        ...CLOUD_TEST_OAUTH_ENV,
         OPEN_CANVAS_ASSET_STORE: 's3',
         OPEN_CANVAS_S3_ENDPOINT: fixture.endpoint,
         OPEN_CANVAS_S3_BUCKET: 'oc-prod',
@@ -290,11 +292,13 @@ describe('S3AssetStore, SigV4, handoff rewriting, and cloud asset URLs (AC-5)', 
     });
     handles.push(handle);
 
-    const cloudHeaders = {
-      Host: 'app.example.com',
-      Origin: 'https://app.example.com',
-      'Content-Type': 'application/json',
-    };
+    const { workspace, headers: cloudHeaders } = createCloudTestSession(handle.authStore, {
+      providerUserId: 's3-user',
+      email: 's3@example.com',
+      name: 'S3 User',
+      host: 'app.example.com',
+      origin: 'https://app.example.com',
+    });
 
     // 1. POST /api/assets returns assetBaseUrl and filePath === url; proxy GET /oc-assets/* works
     const uploadRes = await rawRequest(handle.port, {
@@ -321,7 +325,10 @@ describe('S3AssetStore, SigV4, handoff rewriting, and cloud asset URLs (AC-5)', 
     expect(proxyRes.body).toEqual(Buffer.from(TINY_PNG_BYTES));
 
     // 2. Artboard referencing both relative /oc-assets/<key> and absolute assetBaseUrl exports cleanly
-    const board = await handle.store.createBoard({ name: 'S3 Handoff' });
+    const board = await handle.store.createBoard({
+      name: 'S3 Handoff',
+      workspaceId: workspace.id,
+    });
     const artboard = await handle.store.createArtboard({
       boardId: board.id,
       title: 'Gallery',
@@ -331,7 +338,7 @@ describe('S3AssetStore, SigV4, handoff rewriting, and cloud asset URLs (AC-5)', 
     const exportRes = await rawRequest(handle.port, {
       method: 'GET',
       path: `/api/artboards/${artboard.id}/export.html`,
-      headers: { Host: 'app.example.com' },
+      headers: cloudHeaders,
     });
     expect(exportRes.status).toBe(200);
     const exportHtml = exportRes.body.toString('utf8');
@@ -344,7 +351,7 @@ describe('S3AssetStore, SigV4, handoff rewriting, and cloud asset URLs (AC-5)', 
     const zipRes = await rawRequest(handle.port, {
       method: 'GET',
       path: `/api/boards/${board.id}/handoff.zip`,
-      headers: { Host: 'app.example.com' },
+      headers: cloudHeaders,
     });
     expect(zipRes.status).toBe(200);
     const files = unzipSync(new Uint8Array(zipRes.body));

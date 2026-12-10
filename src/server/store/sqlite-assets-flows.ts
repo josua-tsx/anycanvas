@@ -239,16 +239,20 @@ export function createAssetsFlowsOps(ctx: SqliteStoreContext) {
       const ts = nowIso();
 
       const flow = withTransaction(() => {
-        const board = db.prepare('SELECT id FROM boards WHERE id = ?').get(input.boardId) as
-          | { id: string }
-          | undefined;
+        const board = db
+          .prepare('SELECT id, workspace_id FROM boards WHERE id = ?')
+          .get(input.boardId) as { id: string; workspace_id: string } | undefined;
         if (!board) {
           throw new StoreError('NOT_FOUND', `Board not found: ${input.boardId}`);
         }
         const fromArt = db
-          .prepare('SELECT id, board_id FROM artboards WHERE id = ?')
-          .get(fromArtboardId) as { id: string; board_id: string } | undefined;
-        if (!fromArt) {
+          .prepare(
+            'SELECT a.id, a.board_id, b.workspace_id FROM artboards a JOIN boards b ON b.id = a.board_id WHERE a.id = ?',
+          )
+          .get(fromArtboardId) as
+          | { id: string; board_id: string; workspace_id: string }
+          | undefined;
+        if (!fromArt || fromArt.workspace_id !== board.workspace_id) {
           throw new StoreError('NOT_FOUND', `Artboard not found: ${fromArtboardId}`);
         }
         if (fromArt.board_id !== input.boardId) {
@@ -258,9 +262,11 @@ export function createAssetsFlowsOps(ctx: SqliteStoreContext) {
           );
         }
         const toArt = db
-          .prepare('SELECT id, board_id FROM artboards WHERE id = ?')
-          .get(toArtboardId) as { id: string; board_id: string } | undefined;
-        if (!toArt) {
+          .prepare(
+            'SELECT a.id, a.board_id, b.workspace_id FROM artboards a JOIN boards b ON b.id = a.board_id WHERE a.id = ?',
+          )
+          .get(toArtboardId) as { id: string; board_id: string; workspace_id: string } | undefined;
+        if (!toArt || toArt.workspace_id !== board.workspace_id) {
           throw new StoreError('NOT_FOUND', `Artboard not found: ${toArtboardId}`);
         }
         if (toArt.board_id !== input.boardId) {
@@ -334,9 +340,11 @@ export function createAssetsFlowsOps(ctx: SqliteStoreContext) {
     async updateFlow(flowId: string, input: UpdateFlowInput): Promise<Flow> {
       const ts = nowIso();
       const updated = withTransaction(() => {
-        const existing = db.prepare('SELECT * FROM flows WHERE id = ?').get(flowId) as
-          | FlowRow
-          | undefined;
+        const existing = db
+          .prepare(
+            'SELECT f.*, b.workspace_id FROM flows f JOIN boards b ON b.id = f.board_id WHERE f.id = ?',
+          )
+          .get(flowId) as (FlowRow & { workspace_id: string }) | undefined;
         if (!existing) {
           throw new StoreError('NOT_FOUND', `Flow not found: ${flowId}`);
         }
@@ -348,9 +356,11 @@ export function createAssetsFlowsOps(ctx: SqliteStoreContext) {
             throw new StoreError('VALIDATION_ERROR', 'Flow cannot target the same artboard');
           }
           const toArt = db
-            .prepare('SELECT id, board_id FROM artboards WHERE id = ?')
-            .get(candidateId) as { id: string; board_id: string } | undefined;
-          if (!toArt) {
+            .prepare(
+              'SELECT a.id, a.board_id, b.workspace_id FROM artboards a JOIN boards b ON b.id = a.board_id WHERE a.id = ?',
+            )
+            .get(candidateId) as { id: string; board_id: string; workspace_id: string } | undefined;
+          if (!toArt || toArt.workspace_id !== existing.workspace_id) {
             throw new StoreError('NOT_FOUND', `Artboard not found: ${candidateId}`);
           }
           if (toArt.board_id !== existing.board_id) {

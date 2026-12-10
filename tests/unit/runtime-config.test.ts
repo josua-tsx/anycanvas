@@ -1,6 +1,16 @@
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { ConfigError, parseRuntimeConfig } from '../../src/server/runtime-config.js';
+import {
+  ConfigError,
+  DEFAULT_MAX_ARTBOARDS_PER_BOARD,
+  DEFAULT_MAX_ASSET_BYTES_PER_WORKSPACE,
+  DEFAULT_MAX_BOARDS_PER_WORKSPACE,
+  DEFAULT_MAX_PATS_PER_USER,
+  DEFAULT_RATE_LIMIT_AUTH_PER_MIN,
+  DEFAULT_RATE_LIMIT_WRITES_PER_MIN,
+  parseRuntimeConfig,
+  toPublicRuntimeConfig,
+} from '../../src/server/runtime-config.js';
 
 describe('parseRuntimeConfig', () => {
   it('defaults to local mode with expected host, port, dbPath, and capabilities', () => {
@@ -37,6 +47,8 @@ describe('parseRuntimeConfig', () => {
       OPEN_CANVAS_MODE: 'cloud',
       OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com/',
       OPEN_CANVAS_TRUSTED_ORIGINS: 'https://preview.example.com, https://admin.example.com:8443',
+      OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
+      OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
     });
 
     expect(config.mode).toBe('cloud');
@@ -59,6 +71,8 @@ describe('parseRuntimeConfig', () => {
       OPEN_CANVAS_MODE: 'cloud',
       HOST: '127.0.0.1',
       OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com',
+      OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
+      OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
     });
     expect(withHost.host).toBe('127.0.0.1');
   });
@@ -160,6 +174,8 @@ describe('parseRuntimeConfig', () => {
     const config = parseRuntimeConfig({
       OPEN_CANVAS_MODE: 'cloud',
       OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com',
+      OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
+      OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
       OPEN_CANVAS_ASSET_STORE: 's3',
       OPEN_CANVAS_S3_ENDPOINT: 'https://account.r2.cloudflarestorage.com/',
       OPEN_CANVAS_S3_BUCKET: 'open-canvas-assets',
@@ -187,5 +203,137 @@ describe('parseRuntimeConfig', () => {
       OPEN_CANVAS_S3_SECRET_ACCESS_KEY: 'secret',
     });
     expect(explicitRegion.s3?.region).toBe('us-east-1');
+  });
+
+  it('requires at least one OAuth provider in cloud mode and rejects half-configured pairs', () => {
+    const expectConfigError = (env: NodeJS.ProcessEnv) => {
+      expect(() => parseRuntimeConfig(env)).toThrow(ConfigError);
+    };
+
+    // Zero OAuth providers in cloud mode
+    expectConfigError({
+      OPEN_CANVAS_MODE: 'cloud',
+      OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com',
+    });
+
+    // Half-configured GitHub
+    expectConfigError({
+      OPEN_CANVAS_MODE: 'cloud',
+      OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com',
+      OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
+    });
+    expectConfigError({
+      OPEN_CANVAS_MODE: 'cloud',
+      OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com',
+      OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
+    });
+
+    // Half-configured Google (even in local mode)
+    expectConfigError({
+      OPEN_CANVAS_GOOGLE_CLIENT_ID: 'g-id',
+    });
+    expectConfigError({
+      OPEN_CANVAS_GOOGLE_CLIENT_SECRET: 'g-secret',
+    });
+
+    // Local mode boots with zero OAuth config and hides auth in public config
+    const localZero = parseRuntimeConfig({});
+    expect(toPublicRuntimeConfig(localZero).auth).toEqual({ required: false, providers: [] });
+
+    // Local mode with OAuth env vars still sets auth.required=false and providers=[]
+    const localWithOAuth = parseRuntimeConfig({
+      OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
+      OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
+    });
+    expect(toPublicRuntimeConfig(localWithOAuth).auth).toEqual({ required: false, providers: [] });
+
+    // Cloud mode with GitHub only
+    const ghOnly = parseRuntimeConfig({
+      OPEN_CANVAS_MODE: 'cloud',
+      OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com',
+      OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
+      OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
+    });
+    expect(ghOnly.oauth.providers).toEqual(['github']);
+    expect(toPublicRuntimeConfig(ghOnly).auth).toEqual({
+      required: true,
+      providers: ['github'],
+    });
+
+    // Cloud mode with Google only
+    const googleOnly = parseRuntimeConfig({
+      OPEN_CANVAS_MODE: 'cloud',
+      OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com',
+      OPEN_CANVAS_GOOGLE_CLIENT_ID: 'g-id',
+      OPEN_CANVAS_GOOGLE_CLIENT_SECRET: 'g-secret',
+    });
+    expect(googleOnly.oauth.providers).toEqual(['google']);
+    expect(toPublicRuntimeConfig(googleOnly).auth).toEqual({
+      required: true,
+      providers: ['google'],
+    });
+
+    // Cloud mode with both
+    const both = parseRuntimeConfig({
+      OPEN_CANVAS_MODE: 'cloud',
+      OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com',
+      OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
+      OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
+      OPEN_CANVAS_GOOGLE_CLIENT_ID: 'g-id',
+      OPEN_CANVAS_GOOGLE_CLIENT_SECRET: 'g-secret',
+    });
+    expect(both.oauth.providers).toEqual(['github', 'google']);
+    expect(toPublicRuntimeConfig(both).auth).toEqual({
+      required: true,
+      providers: ['github', 'google'],
+    });
+  });
+
+  it('parses OPEN_CANVAS_ALLOWED_EMAILS and quota/rate-limit overrides', () => {
+    const defaults = parseRuntimeConfig({});
+    expect(defaults.oauth.allowedEmails).toBeNull();
+    expect(defaults.quotas).toEqual({
+      maxBoardsPerWorkspace: DEFAULT_MAX_BOARDS_PER_WORKSPACE,
+      maxArtboardsPerBoard: DEFAULT_MAX_ARTBOARDS_PER_BOARD,
+      maxAssetBytesPerWorkspace: DEFAULT_MAX_ASSET_BYTES_PER_WORKSPACE,
+      maxPatsPerUser: DEFAULT_MAX_PATS_PER_USER,
+    });
+    expect(defaults.rateLimits).toEqual({
+      authPerMin: DEFAULT_RATE_LIMIT_AUTH_PER_MIN,
+      writesPerMin: DEFAULT_RATE_LIMIT_WRITES_PER_MIN,
+    });
+
+    const custom = parseRuntimeConfig({
+      OPEN_CANVAS_ALLOWED_EMAILS: ' Alice@Example.com , bob@example.com ',
+      OPEN_CANVAS_MAX_BOARDS_PER_WORKSPACE: '5',
+      OPEN_CANVAS_MAX_ARTBOARDS_PER_BOARD: '10',
+      OPEN_CANVAS_MAX_ASSET_BYTES_PER_WORKSPACE: '1048576',
+      OPEN_CANVAS_MAX_PATS_PER_USER: '3',
+      OPEN_CANVAS_RATE_LIMIT_AUTH_PER_MIN: '30',
+      OPEN_CANVAS_RATE_LIMIT_WRITES_PER_MIN: '240',
+    });
+    expect(custom.oauth.allowedEmails).toEqual(new Set(['alice@example.com', 'bob@example.com']));
+    expect(custom.quotas).toEqual({
+      maxBoardsPerWorkspace: 5,
+      maxArtboardsPerBoard: 10,
+      maxAssetBytesPerWorkspace: 1048576,
+      maxPatsPerUser: 3,
+    });
+    expect(custom.rateLimits).toEqual({
+      authPerMin: 30,
+      writesPerMin: 240,
+    });
+
+    expect(() => parseRuntimeConfig({ OPEN_CANVAS_ALLOWED_EMAILS: ' , , ' })).toThrow(ConfigError);
+    expect(() => parseRuntimeConfig({ OPEN_CANVAS_MAX_BOARDS_PER_WORKSPACE: '0' })).toThrow(
+      ConfigError,
+    );
+    expect(() => parseRuntimeConfig({ OPEN_CANVAS_MAX_ARTBOARDS_PER_BOARD: '-5' })).toThrow(
+      ConfigError,
+    );
+    expect(() => parseRuntimeConfig({ OPEN_CANVAS_MAX_PATS_PER_USER: '1.5' })).toThrow(ConfigError);
+    expect(() => parseRuntimeConfig({ OPEN_CANVAS_RATE_LIMIT_AUTH_PER_MIN: 'abc' })).toThrow(
+      ConfigError,
+    );
   });
 });

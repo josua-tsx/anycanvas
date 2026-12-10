@@ -10,15 +10,18 @@ import {
   type BoardReference,
   DEFAULT_HOST,
   DEFAULT_PORT,
+  LOCAL_WORKSPACE_ID,
   StoreError,
 } from '../../shared/types.js';
 import type { AgentActivityTracker } from '../agent-activity.js';
 import { type AssetStore, LocalDiskAssetStore } from '../asset-store.js';
 import { AssetError } from '../assets.js';
+import type { SqliteAuthStore } from '../auth-store.js';
 import { CodebaseScanError } from '../codebase-scanner.js';
 import { DesignMdFileError } from '../design-md-file.js';
 import { PdfError } from '../pdf.js';
 import { captureArtboardScreenshot } from '../quality-service.js';
+import type { SlidingWindowRateLimiter } from '../rate-limit.js';
 import {
   CapabilityDisabledError,
   createDefaultLocalRuntimeConfig,
@@ -32,6 +35,9 @@ import type { CanvasStore } from '../store/canvas-store.js';
 
 export interface CanvasMcpDeps {
   store: CanvasStore;
+  authStore?: SqliteAuthStore;
+  rateLimiter?: SlidingWindowRateLimiter;
+  workspaceId?: string;
   assetStore?: AssetStore;
   screenshotRenderer?: ScreenshotRenderer;
   getBaseUrl?: () => string;
@@ -42,6 +48,9 @@ export interface CanvasMcpDeps {
 
 export interface ResolvedCanvasMcpDeps {
   store: CanvasStore;
+  authStore?: SqliteAuthStore;
+  rateLimiter?: SlidingWindowRateLimiter;
+  workspaceId: string;
   assetStore: AssetStore;
   screenshotRenderer: ScreenshotRenderer;
   getBaseUrl: () => string;
@@ -66,6 +75,9 @@ export function resolveMcpDeps(storeOrDeps: CanvasStore | CanvasMcpDeps): Resolv
   const runtimeConfig = deps.runtimeConfig ?? createDefaultLocalRuntimeConfig();
   return {
     store: deps.store,
+    authStore: deps.authStore,
+    rateLimiter: deps.rateLimiter,
+    workspaceId: deps.workspaceId ?? LOCAL_WORKSPACE_ID,
     assetStore:
       deps.assetStore ?? new LocalDiskAssetStore(join(homedir(), '.open-canvas', 'assets')),
     screenshotRenderer: deps.screenshotRenderer ?? createDefaultScreenshotRenderer(runtimeConfig),

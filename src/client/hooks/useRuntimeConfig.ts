@@ -11,6 +11,10 @@ export const DEFAULT_LOCAL_RUNTIME_CONFIG: PublicRuntimeConfig = {
     liveLocalhostSnapshot: true,
     cloudCsp: false,
   },
+  auth: {
+    required: false,
+    providers: [],
+  },
 };
 
 export interface RuntimeConfigState {

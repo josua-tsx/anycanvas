@@ -2,12 +2,14 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import type { Hono } from 'hono';
 import { OPEN_CANVAS_MCP_INSTRUCTIONS } from '../shared/mcp-instructions.js';
+import { authenticateMcpRequest } from './auth-middleware.js';
 import { type CanvasMcpDeps, resolveMcpDeps } from './mcp/helpers.js';
 import { registerMcpPrompts } from './mcp/prompts.js';
 import { registerArtboardTools } from './mcp/tools-artboards.js';
 import { registerBoardTools } from './mcp/tools-boards.js';
 import { registerFeedbackTools } from './mcp/tools-feedback.js';
 import { registerFlowTools } from './mcp/tools-flows.js';
+import { rateLimitExceededResponse } from './rate-limit.js';
 import type { CanvasStore } from './store/canvas-store.js';
 
 export type { CanvasMcpDeps } from './mcp/helpers.js';
@@ -42,6 +44,7 @@ function instrumentMcpToolRegistration(
           agentName: sourceAgent ?? deps.requestClientName,
           boardId,
           artboardId,
+          workspaceId: deps.workspaceId,
         },
         () => cb(...cbArgs) as Promise<never>,
       );
@@ -93,11 +96,32 @@ function resolveRequestClientName(req: Request): string | null {
 export function mountMcpRoutes(app: Hono, storeOrDeps: CanvasStore | CanvasMcpDeps): void {
   app.post('/mcp', async (c) => {
     const resolved = resolveMcpDeps(storeOrDeps);
+    const auth = authenticateMcpRequest(c.req.raw, resolved.runtimeConfig, resolved.authStore);
+    if (!auth.ok) {
+      return c.json({ error: auth.message, code: 'UNAUTHORIZED' }, auth.status);
+    }
+
+    if (resolved.runtimeConfig.mode === 'cloud' && resolved.rateLimiter) {
+      const rl = resolved.rateLimiter.consume(
+        `mcp:${auth.principal.workspaceId}`,
+        resolved.runtimeConfig.rateLimits.writesPerMin,
+      );
+      if (!rl.allowed) {
+        return rateLimitExceededResponse(c, rl.retryAfterSec);
+      }
+    }
+
     const clientName = resolved.requestClientName ?? resolveRequestClientName(c.req.raw);
-    const sessionKey = `http:${clientName ?? 'mcp-client'}`;
-    resolved.agentActivity?.touchSessionLease(sessionKey, clientName);
+    const sessionKey = `http:${auth.principal.workspaceId}:${clientName ?? 'mcp-client'}`;
+    resolved.agentActivity?.touchSessionLease(
+      sessionKey,
+      clientName,
+      undefined,
+      auth.principal.workspaceId,
+    );
     const server = createCanvasMcpServer({
       ...resolved,
+      workspaceId: auth.principal.workspaceId,
       requestClientName: clientName,
     });
     const transport = new WebStandardStreamableHTTPServerTransport({

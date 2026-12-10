@@ -1,6 +1,8 @@
 import { Check, ChevronDown, ClipboardCopy, Columns2, Download, PanelLeftOpen } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { Board } from '../../shared/types.js';
+import type { AuthState } from '../hooks/useAuth.js';
+import { AccountMenu } from './AccountMenu.js';
 import { BoardSwitcherMenu } from './BoardSwitcherMenu.js';
 import { CloudEmblem } from './CloudEmblem.js';
 
@@ -22,6 +24,8 @@ export interface CanvasTopBarProps {
   onCopyFeedbackPrompt: () => void;
   onExportHandoffZip: () => void;
   onOpenLiveCompare: () => void;
+  auth?: AuthState;
+  onOpenAgentTokens?: () => void;
 }
 
 export function CanvasTopBar({
@@ -42,6 +46,8 @@ export function CanvasTopBar({
   onCopyFeedbackPrompt,
   onExportHandoffZip,
   onOpenLiveCompare,
+  auth,
+  onOpenAgentTokens,
 }: CanvasTopBarProps) {
   const [handoffMenuOpen, setHandoffMenuOpen] = useState(false);
   const handoffMenuRef = useRef<HTMLDivElement | null>(null);
@@ -241,6 +247,17 @@ export function CanvasTopBar({
                 </div>
               )}
             </div>
+          </>
+        )}
+        {auth?.required && auth.user && onOpenAgentTokens && (
+          <>
+            <span className="w-px h-4 mx-0.5" style={{ background: 'var(--oc-border)' }} />
+            <AccountMenu
+              user={auth.user}
+              usage={auth.usage}
+              onOpenAgentTokens={onOpenAgentTokens}
+              onLogout={auth.logout}
+            />
           </>
         )}
       </header>

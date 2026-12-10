@@ -25,7 +25,7 @@ import {
 const cloneEditsInputSchema = z.array(z.unknown()).optional();
 
 export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcpDeps): void {
-  const { store, screenshotRenderer, getBaseUrl } = deps;
+  const { store, workspaceId, screenshotRenderer, getBaseUrl } = deps;
 
   server.registerTool(
     'list_artboards',
@@ -39,6 +39,7 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
     },
     async ({ boardId, sectionId, status }) => {
       try {
+        await store.assertEntityInWorkspace('board', boardId, workspaceId);
         const board = await store.getBoard(boardId);
         if (!board) {
           throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
@@ -51,6 +52,9 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
         let targetSection = null;
         if (sectionId !== undefined) {
           const trimmedSecId = requireNonEmptyParam(sectionId, 'sectionId');
+          if (deps.runtimeConfig.mode === 'cloud') {
+            await store.assertEntityInWorkspace('section', trimmedSecId, workspaceId);
+          }
           targetSection = await store.getBoardSection(trimmedSecId);
           if (!targetSection) {
             throw new StoreError('NOT_FOUND', `Section not found: ${trimmedSecId}`);
@@ -93,6 +97,7 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
     },
     async ({ artboardId, includeHtml, includeBoardTokens, search, startLine, endLine }) => {
       try {
+        await store.assertEntityInWorkspace('artboard', artboardId, workspaceId);
         const artboard = await store.getArtboard(artboardId);
         if (!artboard) {
           throw new StoreError('NOT_FOUND', `Artboard not found: ${artboardId}`);
@@ -166,6 +171,14 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
       ...args
     }) => {
       try {
+        await store.assertEntityInWorkspace('board', args.boardId, workspaceId);
+        if (
+          deps.runtimeConfig.mode === 'cloud' &&
+          typeof args.sectionId === 'string' &&
+          args.sectionId.trim().length > 0
+        ) {
+          await store.assertEntityInWorkspace('section', args.sectionId.trim(), workspaceId);
+        }
         const validatedStatus = status !== undefined ? validateArtboardStatus(status) : undefined;
         const hasHtml = html !== undefined;
         const hasClone = cloneFromArtboardId !== undefined;
@@ -195,6 +208,7 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
 
         if (hasClone) {
           const sourceId = requireNonEmptyParam(cloneFromArtboardId, 'cloneFromArtboardId');
+          await store.assertEntityInWorkspace('artboard', sourceId, workspaceId);
           const sourceArtboard = await store.getArtboard(sourceId);
           if (!sourceArtboard) {
             throw new StoreError('NOT_FOUND', `Source artboard not found: ${sourceId}`);
@@ -226,6 +240,9 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
         const artboard = await store.createArtboard({
           ...args,
           html: resolvedHtml,
+          ...(deps.runtimeConfig.mode === 'cloud'
+            ? { maxArtboards: deps.runtimeConfig.quotas.maxArtboardsPerBoard }
+            : {}),
           ...(resolvedTokensCss !== undefined ? { tokensCss: resolvedTokensCss } : {}),
           ...(resolvedTweakControls !== undefined ? { tweakControls: resolvedTweakControls } : {}),
           ...(resolvedWidth !== undefined ? { width: resolvedWidth } : {}),
@@ -289,6 +306,7 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
       ...rest
     }) => {
       try {
+        await store.assertEntityInWorkspace('artboard', artboardId, workspaceId);
         if (html !== undefined && edits !== undefined) {
           throw new StoreError('VALIDATION_ERROR', 'Provide either html or edits, not both.');
         }
@@ -333,6 +351,7 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
     },
     async ({ artboardId }) => {
       try {
+        await store.assertEntityInWorkspace('artboard', artboardId, workspaceId);
         await store.deleteArtboard(artboardId);
         return okResult({ deleted: true, artboardId });
       } catch (err) {
@@ -355,6 +374,7 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
     },
     async ({ artboardId, includeScreenshot, domAudit, fullPage, fullRes }) => {
       try {
+        await store.assertEntityInWorkspace('artboard', artboardId, workspaceId);
         const wantScreenshot = includeScreenshot ?? true;
         const wantDomAudit = domAudit ?? true;
 

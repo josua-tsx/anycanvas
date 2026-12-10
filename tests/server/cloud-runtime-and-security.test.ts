@@ -11,6 +11,7 @@ import {
   startCanvasServer,
 } from '../../src/server/server.js';
 import { SqliteCanvasStore } from '../../src/server/store/sqlite-canvas-store.js';
+import { CLOUD_TEST_OAUTH_ENV, createCloudTestSession } from '../helpers/cloud-auth.js';
 
 interface RawResponse {
   status: number;
@@ -145,6 +146,10 @@ describe('Cloud runtime config, healthcheck, and mode-aware security (AC-1, AC-7
         liveLocalhostSnapshot: true,
         cloudCsp: false,
       },
+      auth: {
+        required: false,
+        providers: [],
+      },
     });
 
     const healthOk = await rawRequest(handle.port, {
@@ -183,12 +188,19 @@ describe('Cloud runtime config, healthcheck, and mode-aware security (AC-1, AC-7
         OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com',
         OPEN_CANVAS_TRUSTED_ORIGINS: 'https://preview.example.com',
         OPEN_CANVAS_ASSET_PUBLIC_URL: 'https://assets.example.com',
+        ...CLOUD_TEST_OAUTH_ENV,
       },
       mountMcp: (app) => {
         app.post('/mcp', (c) => c.json({ ok: true }));
       },
     });
     handles.push(handle);
+
+    const { cookieHeader: sessionCookie } = createCloudTestSession(handle.authStore, {
+      providerUserId: 'cloud-sec-user',
+      email: 'sec@example.com',
+      name: 'Sec User',
+    });
 
     const runtimeRes = await rawRequest(handle.port, {
       method: 'GET',
@@ -205,6 +217,10 @@ describe('Cloud runtime config, healthcheck, and mode-aware security (AC-1, AC-7
         liveLocalhostSnapshot: false,
         cloudCsp: true,
       },
+      auth: {
+        required: true,
+        providers: ['github'],
+      },
     });
 
     // Allowed hosts on REST, /vendor/*, /mcp
@@ -214,7 +230,7 @@ describe('Cloud runtime config, healthcheck, and mode-aware security (AC-1, AC-7
           await rawRequest(handle.port, {
             method: 'GET',
             path: '/api/boards',
-            headers: { Host: host },
+            headers: { Host: host, Cookie: sessionCookie },
           })
         ).status,
       ).toBe(200);
@@ -291,6 +307,7 @@ describe('Cloud runtime config, healthcheck, and mode-aware security (AC-1, AC-7
       headers: {
         Host: 'app.example.com',
         Origin: 'https://app.example.com',
+        Cookie: sessionCookie,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ name: 'Cloud Board' }),
@@ -318,6 +335,7 @@ describe('Cloud runtime config, healthcheck, and mode-aware security (AC-1, AC-7
     const wsOk = await attemptWsConnect(`ws://127.0.0.1:${handle.port}/ws`, {
       Host: 'app.example.com',
       Origin: 'https://app.example.com',
+      Cookie: sessionCookie,
     });
     expect(wsOk.connected).toBe(true);
     if (wsOk.connected) {
@@ -383,6 +401,7 @@ describe('Cloud runtime config, healthcheck, and mode-aware security (AC-1, AC-7
     const cloudConfig = parseRuntimeConfig({
       OPEN_CANVAS_MODE: 'cloud',
       OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com',
+      ...CLOUD_TEST_OAUTH_ENV,
     });
     const cloudStore = new SqliteCanvasStore(join(tempDir, 'nav-cloud.db'));
     try {

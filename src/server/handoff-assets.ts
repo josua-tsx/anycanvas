@@ -1,7 +1,17 @@
 import { createHash } from 'node:crypto';
-import type { HandoffArtboard, HandoffAsset, HandoffAssetSourceKind } from '../shared/types.js';
-import type { AssetStore } from './asset-store.js';
+import {
+  type HandoffArtboard,
+  type HandoffAsset,
+  type HandoffAssetSourceKind,
+  StoreError,
+} from '../shared/types.js';
+import type { AssetStore, SupportedBinaryExt } from './asset-store.js';
 import { decodeImageDataUrl } from './assets.js';
+import {
+  assertWorkspaceAssetBatchQuota,
+  putWorkspaceAsset,
+  type WorkspaceAssetQuotaContext,
+} from './workspace-quota.js';
 
 const DATA_IMAGE_URI_RE = /data:image\/[a-z0-9.+-]+(?:;[^"'()\s,>]*)?,[^"'()\s<>]*/gi;
 const OC_ASSET_REF_RE =
@@ -23,10 +33,38 @@ export async function extractHandoffAssets(input: {
   artboards: HandoffArtboard[];
   assetStore?: AssetStore;
   warnings: string[];
+  quota?: WorkspaceAssetQuotaContext;
 }): Promise<ExtractHandoffAssetsResult> {
-  const { assetStore, warnings } = input;
+  const { assetStore, warnings, quota } = input;
   const bySha = new Map<string, { asset: HandoffAsset; refs: Set<string> }>();
   const assetBytes = new Map<string, Uint8Array>();
+
+  if (assetStore && quota) {
+    const texts: string[] = [input.boardTokensCss];
+    for (const artboard of input.artboards) {
+      texts.push(artboard.html);
+      if (artboard.tokensCss !== null) {
+        texts.push(artboard.tokensCss);
+      }
+    }
+    const pendingItems: Array<{ bytes: Uint8Array; ext: SupportedBinaryExt }> = [];
+    const seenUris = new Set<string>();
+    for (const t of texts) {
+      for (const uri of t.match(DATA_IMAGE_URI_RE) ?? []) {
+        if (seenUris.has(uri)) {
+          continue;
+        }
+        seenUris.add(uri);
+        try {
+          const decoded = decodeImageDataUrl(uri);
+          pendingItems.push({ bytes: decoded.bytes, ext: decoded.ext });
+        } catch {
+          // Malformed URIs are handled with warnings in processText below.
+        }
+      }
+    }
+    assertWorkspaceAssetBatchQuota(quota, pendingItems);
+  }
 
   const recordAsset = (params: {
     filename: string;
@@ -72,7 +110,13 @@ export async function extractHandoffAssets(input: {
           existing.refs.add(refId);
           url = existing.asset.url;
         } else if (assetStore) {
-          const stored = await assetStore.put(decoded.bytes, decoded.mime, decoded.ext);
+          const stored = await putWorkspaceAsset(
+            assetStore,
+            decoded.bytes,
+            decoded.mime,
+            decoded.ext,
+            quota,
+          );
           const filePath = assetStore.getFilePath?.(stored.assetKey);
           const asset = recordAsset({
             filename: stored.assetKey,
@@ -100,6 +144,9 @@ export async function extractHandoffAssets(input: {
         }
         nextText = nextText.split(uri).join(url);
       } catch (err) {
+        if (err instanceof StoreError && err.code === 'QUOTA_EXCEEDED') {
+          throw err;
+        }
         const reason = err instanceof Error ? err.message : String(err);
         warnings.push(`Skipped malformed data:image URI in ${refId}: ${reason}`);
       }

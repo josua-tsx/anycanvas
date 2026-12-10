@@ -3,10 +3,42 @@ import { join } from 'node:path';
 import {
   DEFAULT_HOST,
   DEFAULT_PORT,
+  type OAuthProvider,
   type PublicRuntimeConfig,
   type RuntimeCapabilities,
   type RuntimeMode,
 } from '../shared/types.js';
+
+export const DEFAULT_MAX_BOARDS_PER_WORKSPACE = 20;
+export const DEFAULT_MAX_ARTBOARDS_PER_BOARD = 50;
+export const DEFAULT_MAX_ASSET_BYTES_PER_WORKSPACE = 209_715_200; // 200 MiB
+export const DEFAULT_MAX_PATS_PER_USER = 20;
+export const DEFAULT_RATE_LIMIT_AUTH_PER_MIN = 20;
+export const DEFAULT_RATE_LIMIT_WRITES_PER_MIN = 120;
+
+export interface OAuthProviderCredentials {
+  readonly clientId: string;
+  readonly clientSecret: string;
+}
+
+export interface OAuthRuntimeConfig {
+  readonly providers: readonly OAuthProvider[];
+  readonly github?: OAuthProviderCredentials;
+  readonly google?: OAuthProviderCredentials;
+  readonly allowedEmails: ReadonlySet<string> | null;
+}
+
+export interface CloudQuotasConfig {
+  readonly maxBoardsPerWorkspace: number;
+  readonly maxArtboardsPerBoard: number;
+  readonly maxAssetBytesPerWorkspace: number;
+  readonly maxPatsPerUser: number;
+}
+
+export interface CloudRateLimitsConfig {
+  readonly authPerMin: number;
+  readonly writesPerMin: number;
+}
 
 export class ConfigError extends Error {
   readonly code = 'CONFIG_ERROR' as const;
@@ -38,6 +70,9 @@ export interface ServerRuntimeConfig {
   readonly assetStoreKind: AssetStoreKind;
   readonly assetBaseUrl: string | null;
   readonly capabilities: RuntimeCapabilities;
+  readonly oauth: OAuthRuntimeConfig;
+  readonly quotas: CloudQuotasConfig;
+  readonly rateLimits: CloudRateLimitsConfig;
   readonly s3?: S3AssetStoreConfig;
 }
 
@@ -182,6 +217,130 @@ function parseAssetStoreKind(overrideKind?: AssetStoreKind, envKind?: string): A
   throw new ConfigError(`Invalid OPEN_CANVAS_ASSET_STORE: "${envKind}". Expected "local" or "s3".`);
 }
 
+function parsePositiveIntegerEnv(
+  rawValue: string | undefined,
+  envName: string,
+  defaultValue: number,
+): number {
+  if (rawValue === undefined || rawValue.trim().length === 0) {
+    return defaultValue;
+  }
+  const trimmed = rawValue.trim();
+  if (!/^\d+$/.test(trimmed)) {
+    throw new ConfigError(`${envName} must be a positive integer: "${rawValue}".`);
+  }
+  const parsed = Number(trimmed);
+  if (!Number.isSafeInteger(parsed) || parsed <= 0) {
+    throw new ConfigError(`${envName} must be a positive integer: "${rawValue}".`);
+  }
+  return parsed;
+}
+
+function parseOAuthProviderPair(
+  clientIdRaw: string | undefined,
+  clientSecretRaw: string | undefined,
+  prefix: 'OPEN_CANVAS_GITHUB' | 'OPEN_CANVAS_GOOGLE',
+): OAuthProviderCredentials | undefined {
+  const clientId = clientIdRaw?.trim() ?? '';
+  const clientSecret = clientSecretRaw?.trim() ?? '';
+  if (!clientId && !clientSecret) {
+    return undefined;
+  }
+  if (!clientId) {
+    throw new ConfigError(`${prefix}_CLIENT_ID is required when ${prefix}_CLIENT_SECRET is set.`);
+  }
+  if (!clientSecret) {
+    throw new ConfigError(`${prefix}_CLIENT_SECRET is required when ${prefix}_CLIENT_ID is set.`);
+  }
+  return Object.freeze({ clientId, clientSecret });
+}
+
+function parseAllowedEmails(rawValue: string | undefined): ReadonlySet<string> | null {
+  if (rawValue === undefined || rawValue.trim().length === 0) {
+    return null;
+  }
+  const entries = rawValue
+    .split(',')
+    .map((entry) => entry.trim().toLowerCase())
+    .filter((entry) => entry.length > 0);
+  if (entries.length === 0) {
+    throw new ConfigError('OPEN_CANVAS_ALLOWED_EMAILS must contain at least one email when set.');
+  }
+  return new Set(entries);
+}
+
+function parseOAuthConfig(env: NodeJS.ProcessEnv, mode: RuntimeMode): OAuthRuntimeConfig {
+  const github = parseOAuthProviderPair(
+    env.OPEN_CANVAS_GITHUB_CLIENT_ID,
+    env.OPEN_CANVAS_GITHUB_CLIENT_SECRET,
+    'OPEN_CANVAS_GITHUB',
+  );
+  const google = parseOAuthProviderPair(
+    env.OPEN_CANVAS_GOOGLE_CLIENT_ID,
+    env.OPEN_CANVAS_GOOGLE_CLIENT_SECRET,
+    'OPEN_CANVAS_GOOGLE',
+  );
+  const providers: OAuthProvider[] = [];
+  if (github) {
+    providers.push('github');
+  }
+  if (google) {
+    providers.push('google');
+  }
+  if (mode === 'cloud' && providers.length === 0) {
+    throw new ConfigError(
+      'At least one OAuth provider (OPEN_CANVAS_GITHUB_CLIENT_ID/SECRET or OPEN_CANVAS_GOOGLE_CLIENT_ID/SECRET) is required when OPEN_CANVAS_MODE=cloud.',
+    );
+  }
+  const allowedEmails = parseAllowedEmails(env.OPEN_CANVAS_ALLOWED_EMAILS);
+  return Object.freeze({
+    providers: Object.freeze(providers),
+    ...(github ? { github } : {}),
+    ...(google ? { google } : {}),
+    allowedEmails,
+  });
+}
+
+function parseCloudQuotas(env: NodeJS.ProcessEnv): CloudQuotasConfig {
+  return Object.freeze({
+    maxBoardsPerWorkspace: parsePositiveIntegerEnv(
+      env.OPEN_CANVAS_MAX_BOARDS_PER_WORKSPACE,
+      'OPEN_CANVAS_MAX_BOARDS_PER_WORKSPACE',
+      DEFAULT_MAX_BOARDS_PER_WORKSPACE,
+    ),
+    maxArtboardsPerBoard: parsePositiveIntegerEnv(
+      env.OPEN_CANVAS_MAX_ARTBOARDS_PER_BOARD,
+      'OPEN_CANVAS_MAX_ARTBOARDS_PER_BOARD',
+      DEFAULT_MAX_ARTBOARDS_PER_BOARD,
+    ),
+    maxAssetBytesPerWorkspace: parsePositiveIntegerEnv(
+      env.OPEN_CANVAS_MAX_ASSET_BYTES_PER_WORKSPACE,
+      'OPEN_CANVAS_MAX_ASSET_BYTES_PER_WORKSPACE',
+      DEFAULT_MAX_ASSET_BYTES_PER_WORKSPACE,
+    ),
+    maxPatsPerUser: parsePositiveIntegerEnv(
+      env.OPEN_CANVAS_MAX_PATS_PER_USER,
+      'OPEN_CANVAS_MAX_PATS_PER_USER',
+      DEFAULT_MAX_PATS_PER_USER,
+    ),
+  });
+}
+
+function parseCloudRateLimits(env: NodeJS.ProcessEnv): CloudRateLimitsConfig {
+  return Object.freeze({
+    authPerMin: parsePositiveIntegerEnv(
+      env.OPEN_CANVAS_RATE_LIMIT_AUTH_PER_MIN,
+      'OPEN_CANVAS_RATE_LIMIT_AUTH_PER_MIN',
+      DEFAULT_RATE_LIMIT_AUTH_PER_MIN,
+    ),
+    writesPerMin: parsePositiveIntegerEnv(
+      env.OPEN_CANVAS_RATE_LIMIT_WRITES_PER_MIN,
+      'OPEN_CANVAS_RATE_LIMIT_WRITES_PER_MIN',
+      DEFAULT_RATE_LIMIT_WRITES_PER_MIN,
+    ),
+  });
+}
+
 function parseS3Config(env: NodeJS.ProcessEnv): S3AssetStoreConfig {
   const rawEndpoint = env.OPEN_CANVAS_S3_ENDPOINT?.trim() ?? '';
   if (!rawEndpoint) {
@@ -281,6 +440,9 @@ export function parseRuntimeConfig(
 
   const s3 = assetStoreKind === 's3' ? parseS3Config(env) : undefined;
   const capabilities = mode === 'cloud' ? CLOUD_CAPABILITIES : LOCAL_CAPABILITIES;
+  const oauth = parseOAuthConfig(env, mode);
+  const quotas = parseCloudQuotas(env);
+  const rateLimits = parseCloudRateLimits(env);
 
   return Object.freeze({
     mode,
@@ -293,6 +455,9 @@ export function parseRuntimeConfig(
     assetStoreKind,
     assetBaseUrl,
     capabilities,
+    oauth,
+    quotas,
+    rateLimits,
     ...(s3 ? { s3 } : {}),
   });
 }
@@ -308,6 +473,10 @@ export function toPublicRuntimeConfig(config: ServerRuntimeConfig): PublicRuntim
     mode: config.mode,
     assetBaseUrl: config.assetBaseUrl,
     capabilities: { ...config.capabilities },
+    auth: {
+      required: config.mode === 'cloud',
+      providers: config.mode === 'cloud' ? [...config.oauth.providers] : [],
+    },
   };
 }
 

@@ -1,0 +1,206 @@
+import { Check, ClipboardCopy, KeyRound, Plus, Trash2 } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import type { PersonalAccessTokenSummary } from '../../shared/types.js';
+import * as api from '../lib/api.js';
+
+export interface CloudTokensSectionProps {
+  onTokenCreated: (token: string) => void;
+  onTokensChanged?: () => Promise<void>;
+}
+
+export function CloudTokensSection({ onTokenCreated, onTokensChanged }: CloudTokensSectionProps) {
+  const [tokens, setTokens] = useState<PersonalAccessTokenSummary[]>([]);
+  const [label, setLabel] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [creating, setCreating] = useState(false);
+  const [createdToken, setCreatedToken] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadTokens = useCallback(async () => {
+    setLoading(true);
+    try {
+      const list = await api.listPersonalAccessTokens();
+      setTokens(list);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load tokens');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadTokens();
+  }, [loadTokens]);
+
+  const handleCreate = async () => {
+    const trimmed = label.trim();
+    if (!trimmed) {
+      setError('Enter a token label first.');
+      return;
+    }
+    setCreating(true);
+    setError(null);
+    try {
+      const res = await api.createPersonalAccessToken(trimmed);
+      setCreatedToken(res.token);
+      setTokens((prev) => [res.summary, ...prev]);
+      setLabel('');
+      onTokenCreated(res.token);
+      await onTokensChanged?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create token');
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleRevoke = async (tokenId: string) => {
+    setError(null);
+    try {
+      await api.revokePersonalAccessToken(tokenId);
+      setTokens((prev) => prev.filter((t) => t.id !== tokenId));
+      await onTokensChanged?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to revoke token');
+    }
+  };
+
+  const handleCopyToken = async () => {
+    if (!createdToken) return;
+    await navigator.clipboard.writeText(createdToken);
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 2000);
+  };
+
+  return (
+    <section
+      data-testid="cloud-tokens-section"
+      className="rounded-xl p-3 space-y-2.5"
+      style={{
+        background: 'var(--oc-surface-2)',
+        border: '1px solid var(--oc-border)',
+      }}
+    >
+      <div className="flex items-center gap-1.5">
+        <KeyRound className="w-3.5 h-3.5" style={{ color: 'var(--oc-accent)' }} />
+        <h3 className="text-[12px] font-semibold">Personal Access Tokens</h3>
+      </div>
+
+      <p className="text-[11px] leading-relaxed" style={{ color: 'var(--oc-text-muted)' }}>
+        Create a workspace-scoped token to authenticate remote MCP agents. Tokens are shown once.
+      </p>
+
+      <div className="flex items-center gap-1.5">
+        <input
+          type="text"
+          data-testid="pat-label-input"
+          value={label}
+          onChange={(e) => setLabel(e.target.value)}
+          placeholder="e.g. Antigravity, Cursor"
+          maxLength={80}
+          className="flex-1 min-w-0 h-8 px-2.5 rounded-lg text-[11.5px] outline-none"
+          style={{
+            background: 'var(--oc-surface)',
+            border: '1px solid var(--oc-border)',
+            color: 'var(--oc-text)',
+          }}
+        />
+        <button
+          type="button"
+          data-testid="pat-create-btn"
+          disabled={creating}
+          onClick={() => void handleCreate()}
+          className="h-8 px-2.5 rounded-lg text-[11.5px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 shrink-0"
+          style={{
+            background: 'var(--oc-accent)',
+            color: 'var(--oc-accent-fg)',
+          }}
+        >
+          <Plus className="w-3.5 h-3.5" />
+          <span>{creating ? 'Creating...' : 'Create'}</span>
+        </button>
+      </div>
+
+      {error && (
+        <div className="text-[11px]" style={{ color: 'var(--oc-danger)' }}>
+          {error}
+        </div>
+      )}
+
+      {createdToken && (
+        <div
+          data-testid="pat-created-banner"
+          className="rounded-lg p-2.5 space-y-1.5"
+          style={{
+            background: 'var(--oc-surface)',
+            border: '1px solid var(--oc-accent)',
+          }}
+        >
+          <div className="text-[11px] font-semibold" style={{ color: 'var(--oc-accent)' }}>
+            Copy your token now — it will not be shown again
+          </div>
+          <div className="flex items-center gap-1.5">
+            <code
+              data-testid="pat-created-value"
+              className="oc-font-mono text-[10.5px] flex-1 min-w-0 truncate select-all"
+            >
+              {createdToken}
+            </code>
+            <button
+              type="button"
+              data-testid="pat-copy-btn"
+              onClick={() => void handleCopyToken()}
+              className="h-6 px-2 rounded text-[10.5px] inline-flex items-center gap-1 cursor-pointer shrink-0"
+              style={{
+                background: 'var(--oc-surface-2)',
+                color: 'var(--oc-text)',
+                border: '1px solid var(--oc-border)',
+              }}
+            >
+              {copied ? <Check className="w-3 h-3" /> : <ClipboardCopy className="w-3 h-3" />}
+              <span>{copied ? 'Copied' : 'Copy'}</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {!loading && tokens.length > 0 && (
+        <ul data-testid="pat-list" className="space-y-1.5 pt-1">
+          {tokens.map((t) => (
+            <li
+              key={t.id}
+              className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-[11px]"
+              style={{
+                background: 'var(--oc-surface)',
+                border: '1px solid var(--oc-border)',
+              }}
+            >
+              <div className="min-w-0">
+                <div className="font-medium truncate">{t.label}</div>
+                <div className="oc-font-mono text-[10px]" style={{ color: 'var(--oc-text-muted)' }}>
+                  {t.prefix}...
+                </div>
+              </div>
+              <button
+                type="button"
+                data-testid={`pat-revoke-${t.id}`}
+                aria-label={`Revoke ${t.label}`}
+                onClick={() => void handleRevoke(t.id)}
+                className="h-6 px-2 rounded text-[10.5px] inline-flex items-center gap-1 cursor-pointer shrink-0"
+                style={{
+                  color: 'var(--oc-danger)',
+                  border: '1px solid var(--oc-border)',
+                }}
+              >
+                <Trash2 className="w-3 h-3" />
+                <span>Revoke</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}

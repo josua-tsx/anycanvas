@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import type {
-  AgentActivityEvent,
-  AgentActivitySnapshot,
-  AgentActivityStatus,
+import {
+  type AgentActivityEvent,
+  type AgentActivitySnapshot,
+  type AgentActivityStatus,
+  LOCAL_WORKSPACE_ID,
 } from '../shared/types.js';
 
 export const AGENT_ACTIVITY_BURST_GRACE_MS = 3_500;
@@ -14,161 +15,231 @@ export interface AgentActivityTrackMeta {
   agentName?: string | null;
   boardId?: string | null;
   artboardId?: string | null;
+  workspaceId?: string;
+}
+
+interface WorkspaceActivityState {
+  activeCount: number;
+  burstGraceActive: boolean;
+  burstTimer: ReturnType<typeof setTimeout> | null;
+  sessions: Map<string, { agentName: string | null; startedAt: string }>;
+  sessionTimers: Map<string, ReturnType<typeof setTimeout>>;
+  agentName: string | null;
+  toolName: string | null;
+  boardId: string | null;
+  artboardId: string | null;
+  lastActiveAt: string | null;
+  lastError: string | null;
+  recentEvents: AgentActivityEvent[];
+}
+
+function createWorkspaceState(): WorkspaceActivityState {
+  return {
+    activeCount: 0,
+    burstGraceActive: false,
+    burstTimer: null,
+    sessions: new Map(),
+    sessionTimers: new Map(),
+    agentName: null,
+    toolName: null,
+    boardId: null,
+    artboardId: null,
+    lastActiveAt: null,
+    lastError: null,
+    recentEvents: [],
+  };
 }
 
 /**
- * Ephemeral in-memory tracker for live MCP sessions and tool invocations.
- * Never persists telemetry rows to SQLite; broadcasts updates to WebSocket subscribers.
+ * Ephemeral in-memory tracker for live MCP sessions and tool invocations,
+ * partitioned strictly by workspaceId.
  */
 export class AgentActivityTracker {
-  private activeCount = 0;
-  private burstGraceActive = false;
-  private burstTimer: ReturnType<typeof setTimeout> | null = null;
-  private readonly sessions = new Map<string, { agentName: string | null; startedAt: string }>();
-  private readonly sessionTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  private agentName: string | null = null;
-  private toolName: string | null = null;
-  private boardId: string | null = null;
-  private artboardId: string | null = null;
-  private lastActiveAt: string | null = null;
-  private lastError: string | null = null;
-  private recentEvents: AgentActivityEvent[] = [];
-  private readonly listeners = new Set<(snapshot: AgentActivitySnapshot) => void>();
+  private readonly workspaces = new Map<string, WorkspaceActivityState>();
+  private readonly listeners = new Set<
+    (snapshot: AgentActivitySnapshot, workspaceId: string) => void
+  >();
 
-  private resolveStatus(): AgentActivityStatus {
-    if (this.activeCount > 0 || this.burstGraceActive) {
+  private getOrCreateState(workspaceId: string): WorkspaceActivityState {
+    let state = this.workspaces.get(workspaceId);
+    if (!state) {
+      state = createWorkspaceState();
+      this.workspaces.set(workspaceId, state);
+    }
+    return state;
+  }
+
+  private resolveStatus(state: WorkspaceActivityState): AgentActivityStatus {
+    if (state.activeCount > 0 || state.burstGraceActive) {
       return 'creating';
     }
-    if (this.sessions.size > 0) {
+    if (state.sessions.size > 0) {
       return 'ready';
     }
     return 'idle';
   }
 
-  private clearBurstTimer(): void {
-    if (this.burstTimer !== null) {
-      clearTimeout(this.burstTimer);
-      this.burstTimer = null;
+  private clearBurstTimer(state: WorkspaceActivityState): void {
+    if (state.burstTimer !== null) {
+      clearTimeout(state.burstTimer);
+      state.burstTimer = null;
     }
   }
 
-  getSnapshot(): AgentActivitySnapshot {
+  getSnapshot(workspaceId = LOCAL_WORKSPACE_ID): AgentActivitySnapshot {
+    const state = this.workspaces.get(workspaceId);
+    if (!state) {
+      return {
+        status: 'idle',
+        activeCount: 0,
+        sessionCount: 0,
+        sessionStartedAt: null,
+        agentName: null,
+        toolName: null,
+        boardId: null,
+        artboardId: null,
+        lastActiveAt: null,
+        lastError: null,
+        recentEvents: [],
+      };
+    }
+
     let sessionStartedAt: string | null = null;
-    for (const session of this.sessions.values()) {
+    for (const session of state.sessions.values()) {
       if (!sessionStartedAt || session.startedAt < sessionStartedAt) {
         sessionStartedAt = session.startedAt;
       }
     }
     return {
-      status: this.resolveStatus(),
-      activeCount: this.activeCount,
-      sessionCount: this.sessions.size,
+      status: this.resolveStatus(state),
+      activeCount: state.activeCount,
+      sessionCount: state.sessions.size,
       sessionStartedAt,
-      agentName: this.agentName,
-      toolName: this.toolName,
-      boardId: this.boardId,
-      artboardId: this.artboardId,
-      lastActiveAt: this.lastActiveAt,
-      lastError: this.lastError,
-      recentEvents: [...this.recentEvents],
+      agentName: state.agentName,
+      toolName: state.toolName,
+      boardId: state.boardId,
+      artboardId: state.artboardId,
+      lastActiveAt: state.lastActiveAt,
+      lastError: state.lastError,
+      recentEvents: [...state.recentEvents],
     };
   }
 
-  subscribe(listener: (snapshot: AgentActivitySnapshot) => void): () => void {
+  subscribe(listener: (snapshot: AgentActivitySnapshot, workspaceId: string) => void): () => void {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
     };
   }
 
-  private notify(): void {
-    const snapshot = this.getSnapshot();
+  private notify(workspaceId: string): void {
+    const snapshot = this.getSnapshot(workspaceId);
     for (const listener of this.listeners) {
       try {
-        listener(snapshot);
+        listener(snapshot, workspaceId);
       } catch {
         // Isolate subscriber errors so MCP tool calls never fail due to WS broadcast issues.
       }
     }
   }
 
-  registerSession(sessionId: string, agentName?: string | null): void {
+  registerSession(
+    sessionId: string,
+    agentName?: string | null,
+    workspaceId = LOCAL_WORKSPACE_ID,
+  ): void {
+    const state = this.getOrCreateState(workspaceId);
     const startedAt = new Date().toISOString();
     const cleanedName = agentName?.trim() || null;
-    this.sessions.set(sessionId, { agentName: cleanedName, startedAt });
-    if (cleanedName && !this.agentName) {
-      this.agentName = cleanedName;
+    state.sessions.set(sessionId, { agentName: cleanedName, startedAt });
+    if (cleanedName && !state.agentName) {
+      state.agentName = cleanedName;
     }
-    this.notify();
+    this.notify(workspaceId);
   }
 
   touchSessionLease(
     sessionId: string,
     agentName?: string | null,
     ttlMs = AGENT_SESSION_LEASE_MS,
+    workspaceId = LOCAL_WORKSPACE_ID,
   ): void {
-    const existing = this.sessions.get(sessionId);
+    const state = this.getOrCreateState(workspaceId);
+    const existing = state.sessions.get(sessionId);
     const cleanedName = agentName?.trim() || existing?.agentName || null;
     const startedAt = existing?.startedAt ?? new Date().toISOString();
     const changed = !existing || existing.agentName !== cleanedName;
-    this.sessions.set(sessionId, { agentName: cleanedName, startedAt });
-    if (cleanedName && !this.agentName) {
-      this.agentName = cleanedName;
+    state.sessions.set(sessionId, { agentName: cleanedName, startedAt });
+    if (cleanedName && !state.agentName) {
+      state.agentName = cleanedName;
     }
-    const prevTimer = this.sessionTimers.get(sessionId);
+    const prevTimer = state.sessionTimers.get(sessionId);
     if (prevTimer) {
       clearTimeout(prevTimer);
     }
     const timer = setTimeout(() => {
-      this.sessionTimers.delete(sessionId);
-      this.unregisterSession(sessionId);
+      state.sessionTimers.delete(sessionId);
+      this.unregisterSession(sessionId, workspaceId);
     }, ttlMs);
     timer.unref?.();
-    this.sessionTimers.set(sessionId, timer);
+    state.sessionTimers.set(sessionId, timer);
     if (changed) {
-      this.notify();
+      this.notify(workspaceId);
     }
   }
 
-  unregisterSession(sessionId: string): void {
-    const timer = this.sessionTimers.get(sessionId);
-    if (timer) {
-      clearTimeout(timer);
-      this.sessionTimers.delete(sessionId);
-    }
-    if (this.sessions.delete(sessionId)) {
-      this.notify();
+  unregisterSession(sessionId: string, workspaceId?: string): void {
+    const targets = workspaceId !== undefined ? [workspaceId] : Array.from(this.workspaces.keys());
+    for (const wsId of targets) {
+      const state = this.workspaces.get(wsId);
+      if (!state) {
+        continue;
+      }
+      const timer = state.sessionTimers.get(sessionId);
+      if (timer) {
+        clearTimeout(timer);
+        state.sessionTimers.delete(sessionId);
+      }
+      if (state.sessions.delete(sessionId)) {
+        this.notify(wsId);
+      }
     }
   }
 
   dispose(): void {
-    this.clearBurstTimer();
-    this.burstGraceActive = false;
-    for (const timer of this.sessionTimers.values()) {
-      clearTimeout(timer);
+    for (const state of this.workspaces.values()) {
+      this.clearBurstTimer(state);
+      state.burstGraceActive = false;
+      for (const timer of state.sessionTimers.values()) {
+        clearTimeout(timer);
+      }
+      state.sessionTimers.clear();
+      state.sessions.clear();
     }
-    this.sessionTimers.clear();
-    this.sessions.clear();
+    this.workspaces.clear();
   }
 
   async track<T>(meta: AgentActivityTrackMeta, fn: () => Promise<T>): Promise<T> {
-    this.clearBurstTimer();
-    this.burstGraceActive = false;
-    this.activeCount += 1;
-    this.toolName = meta.toolName;
-    this.agentName = meta.agentName?.trim() || this.agentName || 'MCP Agent';
+    const workspaceId = meta.workspaceId ?? LOCAL_WORKSPACE_ID;
+    const state = this.getOrCreateState(workspaceId);
+
+    this.clearBurstTimer(state);
+    state.burstGraceActive = false;
+    state.activeCount += 1;
+    state.toolName = meta.toolName;
+    state.agentName = meta.agentName?.trim() || state.agentName || 'MCP Agent';
     if (meta.boardId !== undefined) {
-      this.boardId = meta.boardId ?? this.boardId;
+      state.boardId = meta.boardId ?? state.boardId;
     }
-    this.artboardId = meta.artboardId ?? null;
+    state.artboardId = meta.artboardId ?? null;
     const startedAt = new Date().toISOString();
-    this.lastActiveAt = startedAt;
+    state.lastActiveAt = startedAt;
 
     const eventId = randomUUID();
     const eventEntry: AgentActivityEvent = {
       id: eventId,
       toolName: meta.toolName,
-      agentName: this.agentName,
+      agentName: state.agentName,
       boardId: meta.boardId ?? null,
       artboardId: meta.artboardId ?? null,
       summary: `Running ${meta.toolName}`,
@@ -176,8 +247,8 @@ export class AgentActivityTracker {
       startedAt,
       finishedAt: null,
     };
-    this.recentEvents = [eventEntry, ...this.recentEvents].slice(0, MAX_AGENT_ACTIVITY_EVENTS);
-    this.notify();
+    state.recentEvents = [eventEntry, ...state.recentEvents].slice(0, MAX_AGENT_ACTIVITY_EVENTS);
+    this.notify(workspaceId);
 
     try {
       const result = await fn();
@@ -189,37 +260,37 @@ export class AgentActivityTracker {
         const errorText = maybeToolResult.content?.find(
           (item) => item?.type === 'text' && typeof item.text === 'string',
         )?.text;
-        this.lastError = errorText || 'MCP tool returned an error';
+        state.lastError = errorText || 'MCP tool returned an error';
         eventEntry.status = 'error';
         eventEntry.summary = `${meta.toolName} error`;
       } else {
-        this.lastError = null;
+        state.lastError = null;
         eventEntry.status = 'ok';
         eventEntry.summary = `Completed ${meta.toolName}`;
       }
       return result;
     } catch (err) {
-      this.lastError = err instanceof Error ? err.message : String(err);
+      state.lastError = err instanceof Error ? err.message : String(err);
       eventEntry.status = 'error';
       eventEntry.summary = `${meta.toolName} failed`;
       throw err;
     } finally {
       const finishedAt = new Date().toISOString();
       eventEntry.finishedAt = finishedAt;
-      this.activeCount = Math.max(0, this.activeCount - 1);
-      if (this.activeCount === 0) {
-        this.artboardId = null;
-        this.burstGraceActive = true;
-        this.clearBurstTimer();
-        this.burstTimer = setTimeout(() => {
-          this.burstTimer = null;
-          this.burstGraceActive = false;
-          this.notify();
+      state.activeCount = Math.max(0, state.activeCount - 1);
+      if (state.activeCount === 0) {
+        state.artboardId = null;
+        state.burstGraceActive = true;
+        this.clearBurstTimer(state);
+        state.burstTimer = setTimeout(() => {
+          state.burstTimer = null;
+          state.burstGraceActive = false;
+          this.notify(workspaceId);
         }, AGENT_ACTIVITY_BURST_GRACE_MS);
-        this.burstTimer.unref?.();
+        state.burstTimer.unref?.();
       }
-      this.lastActiveAt = finishedAt;
-      this.notify();
+      state.lastActiveAt = finishedAt;
+      this.notify(workspaceId);
     }
   }
 }

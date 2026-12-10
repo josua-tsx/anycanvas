@@ -6,6 +6,7 @@ import { gunzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ScreenshotRenderer } from '../../src/server/screenshot-renderer.js';
 import { type CanvasServerHandle, startCanvasServer } from '../../src/server/server.js';
+import { CLOUD_TEST_OAUTH_ENV, createCloudTestSession } from '../helpers/cloud-auth.js';
 
 function buildMinimalPdf(pageTexts: string[]): Uint8Array {
   const objects: string[] = [];
@@ -133,17 +134,23 @@ describe('Cloud capability gates & scoped gzip compression (AC-2, AC-6)', () => 
       env: {
         OPEN_CANVAS_MODE: 'cloud',
         OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com',
+        ...CLOUD_TEST_OAUTH_ENV,
       },
     });
     handles.push(handle);
 
-    const cloudHeaders = {
-      Host: 'app.example.com',
-      Origin: 'https://app.example.com',
-      'Content-Type': 'application/json',
-    };
+    const { workspace, headers: cloudHeaders } = createCloudTestSession(handle.authStore, {
+      providerUserId: 'cloud-cap-user',
+      email: 'cap@example.com',
+      name: 'Cap User',
+      host: 'app.example.com',
+      origin: 'https://app.example.com',
+    });
 
-    const board = await handle.store.createBoard({ name: 'Cloud Board' });
+    const board = await handle.store.createBoard({
+      name: 'Cloud Board',
+      workspaceId: workspace.id,
+    });
     const artboard = await handle.store.createArtboard({
       boardId: board.id,
       title: 'Hero',
@@ -255,7 +262,7 @@ describe('Cloud capability gates & scoped gzip compression (AC-2, AC-6)', () => 
     const exportRes = await rawRequest(handle.port, {
       method: 'GET',
       path: `/api/artboards/${artboard.id}/export.html`,
-      headers: { Host: 'app.example.com' },
+      headers: cloudHeaders,
     });
     expect(exportRes.status).toBe(200);
     const exportHtml = exportRes.body.toString('utf8');

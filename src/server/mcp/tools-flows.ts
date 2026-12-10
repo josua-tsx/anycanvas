@@ -8,7 +8,7 @@ import {
 } from './helpers.js';
 
 export function registerFlowTools(server: McpServer, deps: ResolvedCanvasMcpDeps): void {
-  const { store } = deps;
+  const { store, workspaceId } = deps;
 
   server.registerTool(
     'manage_flows',
@@ -30,6 +30,7 @@ export function registerFlowTools(server: McpServer, deps: ResolvedCanvasMcpDeps
       try {
         if (args.action === 'list') {
           const boardId = requireNonEmptyParam(args.boardId, 'boardId');
+          await store.assertEntityInWorkspace('board', boardId, workspaceId);
           const flows = await store.listFlows(boardId);
           return okResult({ flows });
         }
@@ -38,6 +39,11 @@ export function registerFlowTools(server: McpServer, deps: ResolvedCanvasMcpDeps
           const boardId = requireNonEmptyParam(args.boardId, 'boardId');
           const fromArtboardId = requireNonEmptyParam(args.fromArtboardId, 'fromArtboardId');
           const toArtboardId = requireNonEmptyParam(args.toArtboardId, 'toArtboardId');
+          await store.assertEntityInWorkspace('board', boardId, workspaceId);
+          if (deps.runtimeConfig.mode === 'cloud') {
+            await store.assertEntityInWorkspace('artboard', fromArtboardId, workspaceId);
+            await store.assertEntityInWorkspace('artboard', toArtboardId, workspaceId);
+          }
           const flow = await store.createFlow({
             boardId,
             fromArtboardId,
@@ -52,6 +58,14 @@ export function registerFlowTools(server: McpServer, deps: ResolvedCanvasMcpDeps
 
         if (args.action === 'update') {
           const flowId = requireNonEmptyParam(args.flowId, 'flowId');
+          await store.assertEntityInWorkspace('flow', flowId, workspaceId);
+          if (
+            deps.runtimeConfig.mode === 'cloud' &&
+            typeof args.toArtboardId === 'string' &&
+            args.toArtboardId.trim().length > 0
+          ) {
+            await store.assertEntityInWorkspace('artboard', args.toArtboardId.trim(), workspaceId);
+          }
           const flow = await store.updateFlow(flowId, {
             toArtboardId: args.toArtboardId,
             triggerSelector: args.triggerSelector,
@@ -63,6 +77,7 @@ export function registerFlowTools(server: McpServer, deps: ResolvedCanvasMcpDeps
         }
 
         const flowId = requireNonEmptyParam(args.flowId, 'flowId');
+        await store.assertEntityInWorkspace('flow', flowId, workspaceId);
         await store.deleteFlow(flowId);
         return okResult({ deleted: true, flowId });
       } catch (err) {

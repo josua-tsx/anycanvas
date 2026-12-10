@@ -15,6 +15,7 @@ import {
   type CreateArtboardInput,
   type CreateBoardInput,
   DEFAULT_ARTBOARD_HEIGHT,
+  LOCAL_WORKSPACE_ID,
   MIN_SECTION_HEIGHT,
   MIN_SECTION_WIDTH,
   StoreError,
@@ -51,10 +52,14 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
   const { db, withTransaction, emit, nowIso } = ctx;
 
   return {
-    async listBoards(): Promise<Board[]> {
-      const rows = db
-        .prepare('SELECT * FROM boards ORDER BY created_at ASC, id ASC')
-        .all() as unknown as BoardRow[];
+    async listBoards(workspaceId?: string): Promise<Board[]> {
+      const rows = (workspaceId !== undefined
+        ? db
+            .prepare('SELECT * FROM boards WHERE workspace_id = ? ORDER BY created_at ASC, id ASC')
+            .all(workspaceId)
+        : db
+            .prepare('SELECT * FROM boards ORDER BY created_at ASC, id ASC')
+            .all()) as unknown as BoardRow[];
       return rows.map(mapBoard);
     },
 
@@ -67,6 +72,7 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
 
     async createBoard(input: CreateBoardInput): Promise<Board> {
       const name = validateNonEmpty(input.name, 'name');
+      const workspaceId = input.workspaceId ?? LOCAL_WORKSPACE_ID;
       const designMd = validateBoardTextSize(input.designMd ?? '', 'designMd');
       const tokensCss = validateBoardTextSize(input.tokensCss ?? '', 'tokensCss');
       const linkedDesignMdPath = input.linkedDesignMdPath ?? null;
@@ -74,10 +80,21 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
       const ts = nowIso();
 
       const board = withTransaction(() => {
+        if (input.maxBoards !== undefined) {
+          const countRow = db
+            .prepare('SELECT COUNT(*) AS cnt FROM boards WHERE workspace_id = ?')
+            .get(workspaceId) as { cnt: number };
+          if (countRow.cnt >= input.maxBoards) {
+            throw new StoreError(
+              'QUOTA_EXCEEDED',
+              `Workspace board limit reached (${input.maxBoards} boards max).`,
+            );
+          }
+        }
         db.prepare(
-          `INSERT INTO boards (id, name, design_md, linked_design_md_path, tokens_css, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        ).run(id, name, designMd, linkedDesignMdPath, tokensCss, ts, ts);
+          `INSERT INTO boards (id, workspace_id, name, design_md, linked_design_md_path, tokens_css, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(id, workspaceId, name, designMd, linkedDesignMdPath, tokensCss, ts, ts);
         const row = db.prepare('SELECT * FROM boards WHERE id = ?').get(id) as unknown as BoardRow;
         return mapBoard(row);
       });
@@ -119,8 +136,15 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
           } else {
             const candidateId = validateNonEmpty(input.decidedArtboardId, 'decidedArtboardId');
             const targetArt = db
-              .prepare('SELECT id, board_id FROM artboards WHERE id = ?')
-              .get(candidateId) as { id: string; board_id: string } | undefined;
+              .prepare(
+                'SELECT a.id, a.board_id, b.workspace_id FROM artboards a JOIN boards b ON b.id = a.board_id WHERE a.id = ?',
+              )
+              .get(candidateId) as
+              | { id: string; board_id: string; workspace_id: string }
+              | undefined;
+            if (targetArt && targetArt.workspace_id !== existing.workspace_id) {
+              throw new StoreError('NOT_FOUND', `Artboard not found: ${candidateId}`);
+            }
             if (!targetArt || targetArt.board_id !== boardId) {
               throw new StoreError(
                 'VALIDATION_ERROR',
@@ -149,8 +173,15 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
               'prototypeStartArtboardId',
             );
             const targetArt = db
-              .prepare('SELECT id, board_id FROM artboards WHERE id = ?')
-              .get(candidateId) as { id: string; board_id: string } | undefined;
+              .prepare(
+                'SELECT a.id, a.board_id, b.workspace_id FROM artboards a JOIN boards b ON b.id = a.board_id WHERE a.id = ?',
+              )
+              .get(candidateId) as
+              | { id: string; board_id: string; workspace_id: string }
+              | undefined;
+            if (targetArt && targetArt.workspace_id !== existing.workspace_id) {
+              throw new StoreError('NOT_FOUND', `Artboard not found: ${candidateId}`);
+            }
             if (!targetArt || targetArt.board_id !== boardId) {
               throw new StoreError(
                 'VALIDATION_ERROR',
@@ -191,13 +222,17 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
 
     async deleteBoard(boardId: string): Promise<void> {
       const ts = nowIso();
-      withTransaction(() => {
-        const res = db.prepare('DELETE FROM boards WHERE id = ?').run(boardId);
-        if (res.changes === 0) {
+      const workspaceId = withTransaction(() => {
+        const existing = db.prepare('SELECT workspace_id FROM boards WHERE id = ?').get(boardId) as
+          | { workspace_id: string }
+          | undefined;
+        if (!existing) {
           throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
         }
+        db.prepare('DELETE FROM boards WHERE id = ?').run(boardId);
+        return existing.workspace_id ?? LOCAL_WORKSPACE_ID;
       });
-      emit('board:deleted', boardId, boardId, ts);
+      emit('board:deleted', boardId, boardId, ts, { workspaceId });
     },
 
     async listArtboards(boardId: string): Promise<Artboard[]> {
@@ -243,9 +278,9 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
       const ts = nowIso();
 
       const { artboard, created, expandedSectionId } = withTransaction(() => {
-        const boardExists = db.prepare('SELECT id FROM boards WHERE id = ?').get(input.boardId) as
-          | { id: string }
-          | undefined;
+        const boardExists = db
+          .prepare('SELECT id, workspace_id FROM boards WHERE id = ?')
+          .get(input.boardId) as { id: string; workspace_id: string } | undefined;
         if (!boardExists) {
           throw new StoreError('NOT_FOUND', `Board not found: ${input.boardId}`);
         }
@@ -259,15 +294,29 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
           }
         }
 
+        if (input.maxArtboards !== undefined) {
+          const countRow = db
+            .prepare('SELECT COUNT(*) AS cnt FROM artboards WHERE board_id = ?')
+            .get(input.boardId) as { cnt: number };
+          if (countRow.cnt >= input.maxArtboards) {
+            throw new StoreError(
+              'QUOTA_EXCEEDED',
+              `Board artboard limit reached (${input.maxArtboards} artboards max).`,
+            );
+          }
+        }
+
         let x: number;
         let y: number;
         let expandedSecId: string | null = null;
 
         if (sectionId !== null) {
-          const secRow = db.prepare('SELECT * FROM board_sections WHERE id = ?').get(sectionId) as
-            | BoardSectionRow
-            | undefined;
-          if (!secRow) {
+          const secRow = db
+            .prepare(
+              'SELECT s.*, b.workspace_id AS board_workspace_id FROM board_sections s JOIN boards b ON b.id = s.board_id WHERE s.id = ?',
+            )
+            .get(sectionId) as (BoardSectionRow & { board_workspace_id: string }) | undefined;
+          if (!secRow || secRow.board_workspace_id !== boardExists.workspace_id) {
             throw new StoreError('NOT_FOUND', `Section not found: ${sectionId}`);
           }
           if (secRow.board_id !== input.boardId) {

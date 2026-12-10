@@ -8,7 +8,7 @@ import '@fontsource/plus-jakarta-sans/600.css';
 import '@fontsource/plus-jakarta-sans/700.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { App } from './App.js';
+import { CloudAuthGate } from './components/CloudAuthGate.js';
 import { applyThemeToDocument, loadUiPrefs } from './lib/ui-prefs.js';
 import './styles.css';
 
@@ -16,6 +16,6 @@ applyThemeToDocument(loadUiPrefs().theme);
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
+    <CloudAuthGate />
   </StrictMode>,
 );

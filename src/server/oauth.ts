@@ -1,0 +1,577 @@
+import { createHash, randomBytes } from 'node:crypto';
+import type { Context, Hono } from 'hono';
+import { type OAuthProvider, StoreError } from '../shared/types.js';
+import { getRequestPrincipal } from './auth-middleware.js';
+import type { SqliteAuthStore } from './auth-store.js';
+import type { ServerRuntimeConfig } from './runtime-config.js';
+
+export const OAUTH_STATE_COOKIE_NAME = 'oc_oauth_state';
+export const SESSION_COOKIE_NAME = 'oc_session';
+export const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
+export const SESSION_MAX_AGE_SEC = 30 * 24 * 60 * 60;
+
+export interface GitHubOAuthEndpoints {
+  authorizeUrl: string;
+  tokenUrl: string;
+  userUrl: string;
+  emailsUrl: string;
+}
+
+export interface GoogleOAuthEndpoints {
+  authorizeUrl: string;
+  tokenUrl: string;
+  userinfoUrl: string;
+}
+
+export interface OAuthEndpointsConfig {
+  github?: GitHubOAuthEndpoints;
+  google?: GoogleOAuthEndpoints;
+}
+
+const DEFAULT_GITHUB_ENDPOINTS: GitHubOAuthEndpoints = {
+  authorizeUrl: 'https://github.com/login/oauth/authorize',
+  tokenUrl: 'https://github.com/login/oauth/access_token',
+  userUrl: 'https://api.github.com/user',
+  emailsUrl: 'https://api.github.com/user/emails',
+};
+
+const DEFAULT_GOOGLE_ENDPOINTS: GoogleOAuthEndpoints = {
+  authorizeUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
+  tokenUrl: 'https://oauth2.googleapis.com/token',
+  userinfoUrl: 'https://openidconnect.googleapis.com/v1/userinfo',
+};
+
+export interface PkcePair {
+  codeVerifier: string;
+  codeChallenge: string;
+  codeChallengeMethod: 'S256';
+}
+
+export function computePkceChallenge(codeVerifier: string): string {
+  return createHash('sha256').update(codeVerifier).digest('base64url');
+}
+
+export function generatePkcePair(): PkcePair {
+  // 32 random bytes -> 43 base64url chars (RFC 7636 requires 43-128 chars).
+  const codeVerifier = randomBytes(32).toString('base64url');
+  return {
+    codeVerifier,
+    codeChallenge: computePkceChallenge(codeVerifier),
+    codeChallengeMethod: 'S256',
+  };
+}
+
+export function hashOpaqueToken(raw: string): string {
+  return createHash('sha256').update(raw).digest('hex');
+}
+
+export function normalizeEmail(email: string | null | undefined): string | null {
+  if (typeof email !== 'string') {
+    return null;
+  }
+  const normalized = email.trim().toLowerCase();
+  return normalized.length > 0 ? normalized : null;
+}
+
+export function isNoreplyEmail(email: string): boolean {
+  const normalized = normalizeEmail(email);
+  return normalized?.endsWith('@users.noreply.github.com') ?? false;
+}
+
+export function isLinkableVerifiedEmail(
+  email: string | null | undefined,
+  emailVerified: boolean,
+): boolean {
+  if (!emailVerified) {
+    return false;
+  }
+  const normalized = normalizeEmail(email);
+  if (!normalized) {
+    return false;
+  }
+  return !isNoreplyEmail(normalized);
+}
+
+export function isEmailAllowed(
+  email: string | null | undefined,
+  emailVerified: boolean,
+  allowedEmails: ReadonlySet<string> | null,
+): boolean {
+  if (allowedEmails === null) {
+    return true;
+  }
+  if (!emailVerified) {
+    return false;
+  }
+  const normalized = normalizeEmail(email);
+  if (!normalized) {
+    return false;
+  }
+  return allowedEmails.has(normalized);
+}
+
+export function parseCookieHeader(cookieHeader: string | undefined): Record<string, string> {
+  if (!cookieHeader) {
+    return {};
+  }
+  const cookies: Record<string, string> = {};
+  for (const part of cookieHeader.split(';')) {
+    const eqIdx = part.indexOf('=');
+    if (eqIdx <= 0) {
+      continue;
+    }
+    const name = part.slice(0, eqIdx).trim();
+    const value = part.slice(eqIdx + 1).trim();
+    if (name.length > 0) {
+      cookies[name] = value;
+    }
+  }
+  return cookies;
+}
+
+export function buildCookieHeader(
+  name: string,
+  value: string,
+  options: {
+    path: string;
+    maxAgeSec: number;
+    secure: boolean;
+  },
+): string {
+  const parts = [
+    `${name}=${value}`,
+    `Path=${options.path}`,
+    `Max-Age=${options.maxAgeSec}`,
+    'HttpOnly',
+    'SameSite=Lax',
+  ];
+  if (options.secure) {
+    parts.push('Secure');
+  }
+  return parts.join('; ');
+}
+
+export function clearCookieHeader(
+  name: string,
+  options: { path: string; secure: boolean },
+): string {
+  return buildCookieHeader(name, '', {
+    path: options.path,
+    maxAgeSec: 0,
+    secure: options.secure,
+  });
+}
+
+function isProviderParam(value: string): value is OAuthProvider {
+  return value === 'github' || value === 'google';
+}
+
+function isHttpsPublicOrigin(runtimeConfig: ServerRuntimeConfig): boolean {
+  return runtimeConfig.publicOrigin?.startsWith('https://') ?? false;
+}
+
+function buildRedirectUri(runtimeConfig: ServerRuntimeConfig, provider: OAuthProvider): string {
+  return `${runtimeConfig.publicOrigin ?? ''}/auth/${provider}/callback`;
+}
+
+function authErrorRedirect(
+  c: Context,
+  code: string,
+  secureCookie: boolean,
+  clearStateCookie = false,
+): Response {
+  if (clearStateCookie) {
+    c.header(
+      'Set-Cookie',
+      clearCookieHeader(OAUTH_STATE_COOKIE_NAME, { path: '/auth', secure: secureCookie }),
+      { append: true },
+    );
+  }
+  return c.redirect(`/?authError=${encodeURIComponent(code)}`, 302);
+}
+
+interface NormalizedOAuthProfile {
+  providerUserId: string;
+  email: string | null;
+  emailVerified: boolean;
+  name: string;
+  avatarUrl: string | null;
+}
+
+async function exchangeOAuthCode(options: {
+  tokenUrl: string;
+  clientId: string;
+  clientSecret: string;
+  code: string;
+  redirectUri: string;
+  codeVerifier: string;
+}): Promise<string> {
+  const body = new URLSearchParams({
+    client_id: options.clientId,
+    client_secret: options.clientSecret,
+    code: options.code,
+    redirect_uri: options.redirectUri,
+    code_verifier: options.codeVerifier,
+  });
+
+  const res = await fetch(options.tokenUrl, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    body: body.toString(),
+  });
+  if (!res.ok) {
+    throw new Error(`OAuth token exchange failed with status ${res.status}`);
+  }
+  const payload = (await res.json()) as { access_token?: string; error?: string };
+  if (!payload.access_token) {
+    throw new Error(payload.error ?? 'Missing access_token in OAuth token response');
+  }
+  return payload.access_token;
+}
+
+async function fetchGitHubProfile(
+  accessToken: string,
+  endpoints: GitHubOAuthEndpoints,
+): Promise<NormalizedOAuthProfile> {
+  const headers = {
+    Authorization: `Bearer ${accessToken}`,
+    Accept: 'application/vnd.github+json',
+    'User-Agent': 'open-canvas',
+  };
+  const userRes = await fetch(endpoints.userUrl, { headers });
+  if (!userRes.ok) {
+    throw new Error(`GitHub user fetch failed with status ${userRes.status}`);
+  }
+  const user = (await userRes.json()) as {
+    id: number | string;
+    login?: string;
+    name?: string | null;
+    email?: string | null;
+    avatar_url?: string | null;
+  };
+
+  let email: string | null = null;
+  let emailVerified = false;
+  const emailsRes = await fetch(endpoints.emailsUrl, { headers });
+  if (emailsRes.ok) {
+    const emails = (await emailsRes.json()) as Array<{
+      email?: string;
+      primary?: boolean;
+      verified?: boolean;
+    }>;
+    if (Array.isArray(emails)) {
+      const primaryVerified = emails.find((e) => e.primary && e.verified && e.email);
+      const anyVerified = emails.find((e) => e.verified && e.email);
+      const primaryAny = emails.find((e) => e.primary && e.email);
+      const chosen = primaryVerified ?? anyVerified ?? primaryAny;
+      if (chosen?.email) {
+        email = normalizeEmail(chosen.email);
+        emailVerified = chosen.verified === true;
+      }
+    }
+  }
+  if (!email && user.email) {
+    email = normalizeEmail(user.email);
+  }
+
+  return {
+    providerUserId: String(user.id),
+    email,
+    emailVerified,
+    name: (user.name ?? user.login ?? 'GitHub User').trim() || 'GitHub User',
+    avatarUrl: user.avatar_url ?? null,
+  };
+}
+
+async function fetchGoogleProfile(
+  accessToken: string,
+  endpoints: GoogleOAuthEndpoints,
+): Promise<NormalizedOAuthProfile> {
+  const res = await fetch(endpoints.userinfoUrl, {
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      Accept: 'application/json',
+    },
+  });
+  if (!res.ok) {
+    throw new Error(`Google userinfo fetch failed with status ${res.status}`);
+  }
+  const user = (await res.json()) as {
+    sub: string;
+    email?: string | null;
+    email_verified?: boolean;
+    name?: string | null;
+    picture?: string | null;
+  };
+  return {
+    providerUserId: String(user.sub),
+    email: normalizeEmail(user.email),
+    emailVerified: user.email_verified === true,
+    name: (user.name ?? user.email ?? 'Google User').trim() || 'Google User',
+    avatarUrl: user.picture ?? null,
+  };
+}
+
+export interface MountAuthRoutesDeps {
+  runtimeConfig: ServerRuntimeConfig;
+  authStore?: SqliteAuthStore;
+  oauthEndpoints?: OAuthEndpointsConfig;
+  onSessionRevoked?: (sessionId: string) => void;
+}
+
+export function mountAuthRoutes(app: Hono, deps: MountAuthRoutesDeps): void {
+  const { runtimeConfig, authStore, oauthEndpoints, onSessionRevoked } = deps;
+
+  if (runtimeConfig.mode !== 'cloud' || !authStore) {
+    const notFound = (c: Context) => c.json({ error: 'Not Found', code: 'NOT_FOUND' }, 404);
+    app.all('/auth', notFound);
+    app.all('/auth/*', notFound);
+    app.all('/api/auth', notFound);
+    app.all('/api/auth/*', notFound);
+    return;
+  }
+
+  const secureCookie = isHttpsPublicOrigin(runtimeConfig);
+  const githubEndpoints = oauthEndpoints?.github ?? DEFAULT_GITHUB_ENDPOINTS;
+  const googleEndpoints = oauthEndpoints?.google ?? DEFAULT_GOOGLE_ENDPOINTS;
+
+  app.get('/auth/:provider', (c) => {
+    const rawProvider = c.req.param('provider');
+    if (!isProviderParam(rawProvider)) {
+      return c.json({ error: 'Not Found', code: 'NOT_FOUND' }, 404);
+    }
+    const creds =
+      rawProvider === 'github' ? runtimeConfig.oauth.github : runtimeConfig.oauth.google;
+    if (!creds) {
+      return c.json({ error: 'Not Found', code: 'NOT_FOUND' }, 404);
+    }
+
+    const { codeVerifier, codeChallenge } = generatePkcePair();
+    const state = randomBytes(24).toString('base64url');
+    const nonce = randomBytes(24).toString('base64url');
+
+    authStore.createOAuthState({
+      state,
+      provider: rawProvider,
+      codeVerifier,
+      nonce,
+      ttlMs: OAUTH_STATE_TTL_MS,
+    });
+
+    const redirectUri = buildRedirectUri(runtimeConfig, rawProvider);
+    const authorizeUrl = new URL(
+      rawProvider === 'github' ? githubEndpoints.authorizeUrl : googleEndpoints.authorizeUrl,
+    );
+    authorizeUrl.searchParams.set('client_id', creds.clientId);
+    authorizeUrl.searchParams.set('redirect_uri', redirectUri);
+    authorizeUrl.searchParams.set('response_type', 'code');
+    authorizeUrl.searchParams.set('state', state);
+    authorizeUrl.searchParams.set('code_challenge', codeChallenge);
+    authorizeUrl.searchParams.set('code_challenge_method', 'S256');
+    authorizeUrl.searchParams.set(
+      'scope',
+      rawProvider === 'github' ? 'read:user user:email' : 'openid email profile',
+    );
+
+    c.header(
+      'Set-Cookie',
+      buildCookieHeader(OAUTH_STATE_COOKIE_NAME, nonce, {
+        path: '/auth',
+        maxAgeSec: Math.floor(OAUTH_STATE_TTL_MS / 1000),
+        secure: secureCookie,
+      }),
+    );
+    return c.redirect(authorizeUrl.toString(), 302);
+  });
+
+  app.get('/auth/:provider/callback', async (c) => {
+    const rawProvider = c.req.param('provider');
+    if (!isProviderParam(rawProvider)) {
+      return c.json({ error: 'Not Found', code: 'NOT_FOUND' }, 404);
+    }
+    const creds =
+      rawProvider === 'github' ? runtimeConfig.oauth.github : runtimeConfig.oauth.google;
+    if (!creds) {
+      return c.json({ error: 'Not Found', code: 'NOT_FOUND' }, 404);
+    }
+
+    const oauthError = c.req.query('error');
+    if (oauthError) {
+      return authErrorRedirect(c, 'oauth_denied', secureCookie, true);
+    }
+
+    const code = c.req.query('code') ?? '';
+    const state = c.req.query('state') ?? '';
+    const cookies = parseCookieHeader(c.req.header('cookie'));
+    const nonce = cookies[OAUTH_STATE_COOKIE_NAME] ?? '';
+
+    if (!code || !state || !nonce) {
+      return authErrorRedirect(c, 'invalid_oauth_state', secureCookie, true);
+    }
+
+    const consumed = authStore.consumeOAuthState({
+      state,
+      provider: rawProvider,
+      nonce,
+    });
+    if (!consumed) {
+      return authErrorRedirect(c, 'invalid_oauth_state', secureCookie, true);
+    }
+
+    try {
+      const redirectUri = buildRedirectUri(runtimeConfig, rawProvider);
+      const tokenUrl =
+        rawProvider === 'github' ? githubEndpoints.tokenUrl : googleEndpoints.tokenUrl;
+      const accessToken = await exchangeOAuthCode({
+        tokenUrl,
+        clientId: creds.clientId,
+        clientSecret: creds.clientSecret,
+        code,
+        redirectUri,
+        codeVerifier: consumed.codeVerifier,
+      });
+
+      const profile =
+        rawProvider === 'github'
+          ? await fetchGitHubProfile(accessToken, githubEndpoints)
+          : await fetchGoogleProfile(accessToken, googleEndpoints);
+
+      if (
+        !isEmailAllowed(profile.email, profile.emailVerified, runtimeConfig.oauth.allowedEmails)
+      ) {
+        return authErrorRedirect(c, 'email_not_allowed', secureCookie, true);
+      }
+
+      const { user, workspace } = authStore.upsertOAuthUser({
+        provider: rawProvider,
+        providerUserId: profile.providerUserId,
+        email: profile.email,
+        emailVerified: profile.emailVerified,
+        name: profile.name,
+        avatarUrl: profile.avatarUrl,
+      });
+
+      const { token } = authStore.createSession({
+        userId: user.id,
+        workspaceId: workspace.id,
+      });
+
+      c.header(
+        'Set-Cookie',
+        clearCookieHeader(OAUTH_STATE_COOKIE_NAME, { path: '/auth', secure: secureCookie }),
+        { append: true },
+      );
+      c.header(
+        'Set-Cookie',
+        buildCookieHeader(SESSION_COOKIE_NAME, token, {
+          path: '/',
+          maxAgeSec: SESSION_MAX_AGE_SEC,
+          secure: secureCookie,
+        }),
+        { append: true },
+      );
+      return c.redirect('/', 302);
+    } catch {
+      return authErrorRedirect(c, 'oauth_failed', secureCookie, true);
+    }
+  });
+
+  app.get('/api/auth/me', (c) => {
+    const cookies = parseCookieHeader(c.req.header('cookie'));
+    const token = cookies[SESSION_COOKIE_NAME] ?? '';
+    const verified = authStore.verifySession(token);
+    if (!verified) {
+      return c.json({ error: 'Unauthorized', code: 'UNAUTHORIZED' }, 401);
+    }
+    if (verified.refreshed) {
+      c.header(
+        'Set-Cookie',
+        buildCookieHeader(SESSION_COOKIE_NAME, token, {
+          path: '/',
+          maxAgeSec: SESSION_MAX_AGE_SEC,
+          secure: secureCookie,
+        }),
+      );
+    }
+    const usage = authStore.getWorkspaceUsage(verified.user.id, verified.workspace.id, {
+      maxBoards: runtimeConfig.quotas.maxBoardsPerWorkspace,
+      maxAssetBytes: runtimeConfig.quotas.maxAssetBytesPerWorkspace,
+      maxTokens: runtimeConfig.quotas.maxPatsPerUser,
+    });
+    return c.json({
+      user: verified.user,
+      workspace: verified.workspace,
+      usage,
+    });
+  });
+
+  app.post('/api/auth/logout', (c) => {
+    const cookies = parseCookieHeader(c.req.header('cookie'));
+    const token = cookies[SESSION_COOKIE_NAME] ?? '';
+    const revokedSessionId = authStore.revokeSessionByTokenReturningId(token);
+    if (revokedSessionId && onSessionRevoked) {
+      onSessionRevoked(revokedSessionId);
+    }
+    c.header(
+      'Set-Cookie',
+      clearCookieHeader(SESSION_COOKIE_NAME, { path: '/', secure: secureCookie }),
+    );
+    return c.json({ ok: true });
+  });
+
+  app.get('/api/auth/tokens', (c) => {
+    const principal = getRequestPrincipal(c);
+    return c.json({ tokens: authStore.listPersonalAccessTokens(principal.userId) });
+  });
+
+  app.post('/api/auth/tokens', async (c) => {
+    const principal = getRequestPrincipal(c);
+    let body: { label?: unknown };
+    try {
+      const parsed = (await c.req.json()) as unknown;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return c.json({ error: 'Invalid JSON body', code: 'VALIDATION_ERROR' }, 400);
+      }
+      body = parsed as { label?: unknown };
+    } catch {
+      return c.json({ error: 'Invalid JSON body', code: 'VALIDATION_ERROR' }, 400);
+    }
+
+    if (typeof body.label !== 'string') {
+      return c.json({ error: 'label must be a non-empty string', code: 'VALIDATION_ERROR' }, 400);
+    }
+
+    try {
+      const created = authStore.createPersonalAccessToken({
+        userId: principal.userId,
+        workspaceId: principal.workspaceId,
+        label: body.label,
+        maxTokens: runtimeConfig.quotas.maxPatsPerUser,
+      });
+      return c.json(created, 201);
+    } catch (err) {
+      if (err instanceof StoreError) {
+        const status = err.code === 'QUOTA_EXCEEDED' ? 403 : 400;
+        return c.json({ error: err.message, code: err.code }, status);
+      }
+      throw err;
+    }
+  });
+
+  app.delete('/api/auth/tokens/:tokenId', (c) => {
+    const principal = getRequestPrincipal(c);
+    const tokenId = c.req.param('tokenId');
+    const revoked = authStore.revokePersonalAccessToken(principal.userId, tokenId);
+    if (!revoked) {
+      return c.json({ error: 'Token not found', code: 'NOT_FOUND' }, 404);
+    }
+    return c.json({ revoked: true });
+  });
+
+  const authNotFound = (c: Context) => c.json({ error: 'Not Found', code: 'NOT_FOUND' }, 404);
+  app.all('/auth', authNotFound);
+  app.all('/auth/*', authNotFound);
+}
