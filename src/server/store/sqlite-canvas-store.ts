@@ -100,7 +100,7 @@ export class SqliteCanvasStore implements CanvasStore {
     const ctx: SqliteStoreContext = {
       db: this.db,
       withTransaction: (fn) => this.withTransaction(fn),
-      emit: (type, boardId, entityId, ts) => this.emit(type, boardId, entityId, ts),
+      emit: (type, boardId, entityId, ts, extra) => this.emit(type, boardId, entityId, ts, extra),
       nowIso: () => new Date().toISOString(),
     };
 
@@ -189,8 +189,15 @@ export class SqliteCanvasStore implements CanvasStore {
     boardId: string,
     entityId: string,
     timestamp = new Date().toISOString(),
+    extra?: Pick<StoreChangeEvent, 'layout'>,
   ): void {
-    const event: StoreChangeEvent = { type, boardId, entityId, timestamp };
+    const event: StoreChangeEvent = {
+      type,
+      boardId,
+      entityId,
+      timestamp,
+      ...(extra?.layout ? { layout: extra.layout } : {}),
+    };
     for (const listener of this.listeners) {
       try {
         listener(event);

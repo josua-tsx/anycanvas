@@ -208,6 +208,7 @@ export type StoreChangeEventType =
   | 'board:changed'
   | 'board:deleted'
   | 'artboard:changed'
+  | 'artboard:layout'
   | 'artboard:deleted'
   | 'comment:changed'
   | 'comment:deleted'
@@ -226,11 +227,21 @@ export type StoreChangeEventType =
   | 'section:updated'
   | 'section:deleted';
 
+export interface ArtboardLayoutDelta {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  viewportPreset: ViewportPreset;
+  updatedAt: string;
+}
+
 export interface StoreChangeEvent {
   type: StoreChangeEventType;
   boardId: string;
   entityId: string;
   timestamp: string;
+  layout?: ArtboardLayoutDelta;
 }
 
 export interface StoreWsMessage {

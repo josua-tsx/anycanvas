@@ -558,7 +558,16 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
         return mapArtboard(row);
       });
 
-      emit('artboard:changed', updated.boardId, updated.id, ts);
+      emit('artboard:layout', updated.boardId, updated.id, ts, {
+        layout: {
+          x: updated.x,
+          y: updated.y,
+          width: updated.width,
+          height: updated.height,
+          viewportPreset: updated.viewportPreset,
+          updatedAt: updated.updatedAt,
+        },
+      });
       return updated;
     },
 

@@ -113,6 +113,13 @@ export async function listArtboards(boardId: string): Promise<Artboard[]> {
   return data.artboards;
 }
 
+export async function getArtboard(artboardId: string): Promise<Artboard> {
+  const data = await requestJson<{ artboard: Artboard }>(
+    `/api/artboards/${encodeURIComponent(artboardId)}`,
+  );
+  return data.artboard;
+}
+
 export async function createArtboard(
   boardId: string,
   input: Omit<CreateArtboardInput, 'boardId'>,
