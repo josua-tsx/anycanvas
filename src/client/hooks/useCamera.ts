@@ -94,7 +94,11 @@ export function useCamera(
   const animateCameraTo = useCallback(
     (target: CameraState, durationMs = 240, onDone?: (completed: boolean) => void) => {
       cancelCameraAnimationRef.current?.();
-      if (durationMs <= 0) {
+      const reducedMotion =
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (durationMs <= 0 || reducedMotion) {
         commitCamera({
           panX: target.panX,
           panY: target.panY,

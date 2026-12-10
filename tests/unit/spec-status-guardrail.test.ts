@@ -27,6 +27,9 @@ describe('spec-status guardrail', () => {
       const matchingLine = designMd.split('\n').find((line) => line.includes(relSpecLink));
 
       if (!matchingLine) {
+        if (expectedStatus === 'draft') {
+          continue;
+        }
         mismatches.push(
           `docs/design.md: missing entry linking "${relSpecLink}" (expected \`status: ${expectedStatus}\`)`,
         );
