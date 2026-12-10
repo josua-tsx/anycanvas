@@ -18,6 +18,7 @@ import type {
   Flow,
   InlineTextPatch,
   PromotedSystemPreview,
+  PublicRuntimeConfig,
   UpdateArtboardInput,
   UpdateArtboardLayoutInput,
   UpdateBoardInput,
@@ -66,6 +67,10 @@ async function requestJson<T>(url: string, init: RequestInit = {}): Promise<T> {
     throw new ApiError(res.status, 'Invalid JSON response from server');
   }
   return parsed as T;
+}
+
+export async function getRuntimeConfig(): Promise<PublicRuntimeConfig> {
+  return requestJson<PublicRuntimeConfig>('/api/runtime');
 }
 
 export async function listBoards(): Promise<Board[]> {

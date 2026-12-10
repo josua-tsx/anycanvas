@@ -807,6 +807,7 @@ export async function captureArtboardScreenshot(
     boardFonts,
     vendorBaseUrl: serverOrigin,
     assetBaseUrl: runtimeConfig?.assetBaseUrl,
+    cloudCsp: runtimeConfig?.capabilities.cloudCsp,
     pauseAnimations: true,
   });
 

@@ -52,6 +52,7 @@ import { useContextMenus } from './hooks/useContextMenus.js';
 import { useFlowWiring } from './hooks/useFlowWiring.js';
 import { useIframeBridge } from './hooks/useIframeBridge.js';
 import { useInspectDrawerState } from './hooks/useInspectDrawerState.js';
+import { useRuntimeConfig } from './hooks/useRuntimeConfig.js';
 import { useStudioModals } from './hooks/useStudioModals.js';
 import { useWorkspaceChrome } from './hooks/useWorkspaceChrome.js';
 import * as api from './lib/api.js';
@@ -933,6 +934,7 @@ export function App() {
     };
   }, [selectedFlow, displayedArtboards, camera, canvasViewportRef]);
 
+  const runtimeConfig = useRuntimeConfig();
   const vendorBaseUrl = window.location.origin;
   safeInsetsRef.current = {
     left: uiPrefs.sidebarCollapsed ? 48 : 272,
@@ -1077,6 +1079,8 @@ export function App() {
                     auditArtboardStatic(artboard, activeBoard.tokensCss)
                   }
                   vendorBaseUrl={vendorBaseUrl}
+                  assetBaseUrl={runtimeConfig.assetBaseUrl}
+                  cloudCsp={runtimeConfig.capabilities.cloudCsp}
                   zoom={camera.zoom}
                   toolMode={toolMode}
                   flowWiringState={flowWiringState}
@@ -1508,6 +1512,7 @@ export function App() {
             artboardTitles={artboardTitles}
             activeCommentId={activePinCommentId ?? highlightedCommentId}
             vendorBaseUrl={vendorBaseUrl}
+            localFsEnabled={runtimeConfig.capabilities.localFs}
             markLocalMutation={markLocalMutation}
             recordHistory={recordHistory}
             loadComments={loadComments}
@@ -1567,6 +1572,8 @@ export function App() {
           loadedBoardId={loadedBoardId}
           boardFonts={boardFonts}
           vendorBaseUrl={vendorBaseUrl}
+          assetBaseUrl={runtimeConfig.assetBaseUrl}
+          cloudCsp={runtimeConfig.capabilities.cloudCsp}
           sidebarOpen={uiPrefs.prototypeSidebarOpen}
           onToggleSidebar={togglePrototypeSidebar}
           onTogglePrototypeStart={(artId, nextStart) =>
@@ -1620,6 +1627,9 @@ export function App() {
         artboards={artboards}
         boardFonts={boardFonts}
         vendorBaseUrl={vendorBaseUrl}
+        assetBaseUrl={runtimeConfig.assetBaseUrl}
+        cloudCsp={runtimeConfig.capabilities.cloudCsp}
+        liveLocalhostSnapshotEnabled={runtimeConfig.capabilities.liveLocalhostSnapshot}
         showCompareModal={showCompareModal}
         compareArtboardIds={compareArtboardIds}
         singleViewArtboardId={singleViewArtboardId}

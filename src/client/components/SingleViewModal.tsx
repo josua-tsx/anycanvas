@@ -19,6 +19,9 @@ export interface SingleViewModalProps {
   boardTokensCss: string;
   boardFonts?: BoardFont[];
   vendorBaseUrl: string;
+  assetBaseUrl?: string | null;
+  cloudCsp?: boolean;
+  liveLocalhostSnapshotEnabled?: boolean;
   initialViewMode?: 'single' | 'three-up' | 'live';
   liveCompare?: BoardLiveCompareMeta;
   onChangeLiveCompare?: (next: BoardLiveCompareMeta) => void;
@@ -40,6 +43,9 @@ export function SingleViewModal({
   boardTokensCss,
   boardFonts,
   vendorBaseUrl,
+  assetBaseUrl,
+  cloudCsp,
+  liveLocalhostSnapshotEnabled = true,
   initialViewMode = 'single',
   liveCompare,
   onChangeLiveCompare,
@@ -124,8 +130,10 @@ export function SingleViewModal({
       boardTokensCss,
       boardFonts,
       vendorBaseUrl,
+      assetBaseUrl,
+      cloudCsp,
     });
-  }, [artboard, boardTokensCss, boardFonts, vendorBaseUrl]);
+  }, [artboard, boardTokensCss, boardFonts, vendorBaseUrl, assetBaseUrl, cloudCsp]);
 
   if (!artboard) {
     return null;
@@ -387,6 +395,7 @@ export function SingleViewModal({
             liveViewportPreset={liveViewportPreset}
             zoomMode={zoomMode}
             stageSize={stageSize}
+            liveLocalhostSnapshotEnabled={liveLocalhostSnapshotEnabled}
             liveCompare={liveCompare}
             onChangeLiveCompare={onChangeLiveCompare}
           />

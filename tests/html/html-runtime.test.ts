@@ -327,5 +327,31 @@ describe(':root CSS token parsing, cascade resolution, and serialization (FR-9)'
     expect(srcdoc).toContain(
       "url('https://assets.example.com/oc-assets/444444444444444444444444.woff2')",
     );
+    expect(srcdoc).not.toContain('Content-Security-Policy');
+  });
+
+  it('injects strict cloud CSP meta tag right after charset when cloudCsp is true (AC-6)', () => {
+    const srcdoc = buildArtboardSrcdoc({
+      artboardId: 'art-cloud-csp',
+      html: '<div class="p-4">Cloud</div>',
+      vendorBaseUrl: 'https://app.example.com',
+      assetBaseUrl: 'https://assets.example.com',
+      cloudCsp: true,
+    });
+
+    expect(srcdoc).toContain(
+      '<meta charset="UTF-8" />\n  <meta http-equiv="Content-Security-Policy"',
+    );
+    expect(srcdoc).toContain("default-src 'none'");
+    expect(srcdoc).toContain("script-src 'unsafe-inline' https://app.example.com");
+    expect(srcdoc).toContain(
+      'img-src data: blob: https://assets.example.com https://app.example.com https:',
+    );
+    expect(srcdoc).toContain(
+      'font-src data: https://app.example.com https://assets.example.com https://fonts.gstatic.com',
+    );
+    expect(srcdoc).toContain("connect-src 'none'");
+    expect(srcdoc).toContain("form-action 'none'");
+    expect(srcdoc).toContain("frame-src 'none'");
   });
 });

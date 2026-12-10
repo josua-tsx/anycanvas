@@ -4,6 +4,7 @@ import { DESIGN_PRESETS } from '../../../shared/design-presets.js';
 export interface DesignSystemSourcesTabProps {
   hasScanCodebase: boolean;
   hasApplyPreset: boolean;
+  localFsEnabled?: boolean;
   scanPath: string;
   onScanPathChange: (value: string) => void;
   onScanCodebase: () => void;
@@ -22,6 +23,7 @@ export interface DesignSystemSourcesTabProps {
 export function DesignSystemSourcesTab({
   hasScanCodebase,
   hasApplyPreset,
+  localFsEnabled = true,
   scanPath,
   onScanPathChange,
   onScanCodebase,
@@ -38,7 +40,7 @@ export function DesignSystemSourcesTab({
 }: DesignSystemSourcesTabProps) {
   return (
     <div data-testid="ds-panel-sources" className="space-y-4">
-      {hasScanCodebase && (
+      {hasScanCodebase && localFsEnabled && (
         <div
           data-testid="codebase-scan-section"
           className="space-y-1.5 pb-3.5"
@@ -87,51 +89,53 @@ export function DesignSystemSourcesTab({
         </div>
       )}
 
-      <div className="space-y-1.5 pb-3.5" style={{ borderBottom: '1px solid var(--oc-border)' }}>
-        <label className="block text-xs font-medium" htmlFor="linked-design-md-path">
-          Linked local DESIGN.md path
-        </label>
-        <input
-          id="linked-design-md-path"
-          type="text"
-          value={linkedPath}
-          onChange={(e) => onLinkedPathChange(e.target.value)}
-          placeholder="/path/to/repo/DESIGN.md"
-          className="w-full rounded-md border px-2.5 py-1.5 text-xs outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]"
-          style={{
-            background: 'var(--oc-surface)',
-            borderColor: 'var(--oc-border)',
-            color: 'var(--oc-text)',
-          }}
-        />
-        <div className="flex items-center gap-2 pt-0.5">
-          <button
-            type="button"
-            disabled={refreshing || (!linkedPath.trim() && !boardLinkedDesignMdPath)}
-            onClick={onRefreshFromDisk}
-            className="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium cursor-pointer disabled:opacity-40"
+      {localFsEnabled && (
+        <div className="space-y-1.5 pb-3.5" style={{ borderBottom: '1px solid var(--oc-border)' }}>
+          <label className="block text-xs font-medium" htmlFor="linked-design-md-path">
+            Linked local DESIGN.md path
+          </label>
+          <input
+            id="linked-design-md-path"
+            type="text"
+            value={linkedPath}
+            onChange={(e) => onLinkedPathChange(e.target.value)}
+            placeholder="/path/to/repo/DESIGN.md"
+            className="w-full rounded-md border px-2.5 py-1.5 text-xs outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]"
             style={{
-              background: 'var(--oc-surface-2)',
-              borderColor: 'var(--oc-border-strong)',
+              background: 'var(--oc-surface)',
+              borderColor: 'var(--oc-border)',
               color: 'var(--oc-text)',
             }}
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            Refresh from Disk
-          </button>
-          {boardLinkedDesignMdPath && (
+          />
+          <div className="flex items-center gap-2 pt-0.5">
             <button
               type="button"
-              onClick={onUnlinkPath}
-              className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs cursor-pointer"
-              style={{ borderColor: 'var(--oc-border)', color: 'var(--oc-text-muted)' }}
+              disabled={refreshing || (!linkedPath.trim() && !boardLinkedDesignMdPath)}
+              onClick={onRefreshFromDisk}
+              className="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium cursor-pointer disabled:opacity-40"
+              style={{
+                background: 'var(--oc-surface-2)',
+                borderColor: 'var(--oc-border-strong)',
+                color: 'var(--oc-text)',
+              }}
             >
-              <Unlink className="w-3.5 h-3.5" />
-              Unlink
+              <RefreshCw className="w-3.5 h-3.5" />
+              Refresh from Disk
             </button>
-          )}
+            {boardLinkedDesignMdPath && (
+              <button
+                type="button"
+                onClick={onUnlinkPath}
+                className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs cursor-pointer"
+                style={{ borderColor: 'var(--oc-border)', color: 'var(--oc-text-muted)' }}
+              >
+                <Unlink className="w-3.5 h-3.5" />
+                Unlink
+              </button>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       {hasApplyPreset && (
         <div data-testid="output-blueprints-section" className="space-y-1.5">

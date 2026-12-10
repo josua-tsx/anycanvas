@@ -23,6 +23,7 @@ export interface BuildArtboardSrcdocOptions {
   boardFonts?: BoardFont[];
   vendorBaseUrl: string;
   assetBaseUrl?: string | null;
+  cloudCsp?: boolean;
   bridgeScript?: string;
   pauseAnimations?: boolean;
 }
@@ -34,6 +35,7 @@ export interface RenderArtboardDocumentOptions {
   boardFonts?: BoardFont[];
   vendorBaseUrl: string;
   assetBaseUrl?: string | null;
+  cloudCsp?: boolean;
   bridgeScript?: string;
   pauseAnimations?: boolean;
 }
@@ -259,6 +261,7 @@ export function renderArtboardDocument(options: RenderArtboardDocumentOptions): 
     boardFonts,
     vendorBaseUrl,
     assetBaseUrl,
+    cloudCsp,
     bridgeScript,
     pauseAnimations,
   } = options;
@@ -271,9 +274,41 @@ export function renderArtboardDocument(options: RenderArtboardDocumentOptions): 
     boardFonts,
     vendorBaseUrl,
     assetBaseUrl,
+    cloudCsp,
     bridgeScript,
     pauseAnimations,
   });
+}
+
+function resolveOriginForCsp(rawUrl: string): string {
+  const trimmed = rawUrl.trim().replace(/\/+$/, '');
+  try {
+    return new URL(trimmed).origin;
+  } catch {
+    return trimmed;
+  }
+}
+
+function buildCloudCspMeta(vendorBaseUrl: string, assetBaseUrl: string): string {
+  const vendorOrigin = resolveOriginForCsp(vendorBaseUrl);
+  const assetOrigin = resolveOriginForCsp(assetBaseUrl);
+  const mediaOrigins =
+    assetOrigin === vendorOrigin ? vendorOrigin : `${assetOrigin} ${vendorOrigin}`;
+  const fontOrigins =
+    vendorOrigin === assetOrigin ? vendorOrigin : `${vendorOrigin} ${assetOrigin}`;
+  const policy = [
+    "default-src 'none'",
+    `script-src 'unsafe-inline' ${vendorOrigin}`,
+    "style-src 'unsafe-inline' https://fonts.googleapis.com",
+    `img-src data: blob: ${mediaOrigins} https:`,
+    `font-src data: ${fontOrigins} https://fonts.gstatic.com`,
+    "connect-src 'none'",
+    "form-action 'none'",
+    "frame-src 'none'",
+    "object-src 'none'",
+    "base-uri 'none'",
+  ].join('; ');
+  return `\n  <meta http-equiv="Content-Security-Policy" content="${escapeAttr(policy)}" />`;
 }
 
 /**
@@ -336,11 +371,12 @@ export function buildArtboardSrcdoc(options: BuildArtboardSrcdocOptions): string
   const bridgeTag = options.bridgeScript
     ? `\n  <script data-open-canvas-artboard="${escapeAttr(options.artboardId)}">\n${escapeInlineScript(options.bridgeScript)}\n  </script>`
     : '';
+  const cspMetaTag = options.cloudCsp ? buildCloudCspMeta(baseUrl, assetBaseUrl) : '';
 
   return `<!DOCTYPE html>
 <html${htmlAttrs}>
 <head>
-  <meta charset="UTF-8" />${bridgeTag}
+  <meta charset="UTF-8" />${cspMetaTag}${bridgeTag}
   ${headMetaAndLinks.join('\n  ')}
   <script src="${escapeAttr(baseUrl)}/vendor/tailwindcss-browser.js"></script>
   <script src="${escapeAttr(baseUrl)}/vendor/lucide.min.js"></script>

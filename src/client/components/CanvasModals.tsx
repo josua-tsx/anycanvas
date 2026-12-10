@@ -29,6 +29,9 @@ export interface CanvasModalsProps {
   artboards: Artboard[];
   boardFonts: BoardFont[];
   vendorBaseUrl: string;
+  assetBaseUrl?: string | null;
+  cloudCsp?: boolean;
+  liveLocalhostSnapshotEnabled?: boolean;
   showCompareModal: boolean;
   compareArtboardIds: string[];
   singleViewArtboardId: string | null;
@@ -64,6 +67,9 @@ export function CanvasModals({
   artboards,
   boardFonts,
   vendorBaseUrl,
+  assetBaseUrl,
+  cloudCsp,
+  liveLocalhostSnapshotEnabled = true,
   showCompareModal,
   compareArtboardIds,
   singleViewArtboardId,
@@ -99,6 +105,8 @@ export function CanvasModals({
           boardTokensCss={activeBoard.tokensCss}
           boardFonts={boardFonts}
           vendorBaseUrl={vendorBaseUrl}
+          assetBaseUrl={assetBaseUrl}
+          cloudCsp={cloudCsp}
           onToggleDecided={onToggleCompareDecided}
           onClose={onCloseCompare}
         />
@@ -111,6 +119,9 @@ export function CanvasModals({
           boardTokensCss={activeBoard.tokensCss}
           boardFonts={boardFonts}
           vendorBaseUrl={vendorBaseUrl}
+          assetBaseUrl={assetBaseUrl}
+          cloudCsp={cloudCsp}
+          liveLocalhostSnapshotEnabled={liveLocalhostSnapshotEnabled}
           initialViewMode={singleViewInitialMode}
           liveCompare={liveCompare}
           onChangeLiveCompare={onChangeLiveCompare}

@@ -527,6 +527,7 @@ export function mountApiRoutes(
         boardFonts,
         vendorBaseUrl,
         assetBaseUrl: runtimeConfig.assetBaseUrl,
+        cloudCsp: runtimeConfig.capabilities.cloudCsp,
       });
       const filename = `${slugifyTitle(artboard.title)}.html`;
       return new Response(html, {

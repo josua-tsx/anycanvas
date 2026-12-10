@@ -1,0 +1,41 @@
+import { useEffect, useState } from 'react';
+import type { PublicRuntimeConfig } from '../../shared/types.js';
+import * as api from '../lib/api.js';
+
+export const DEFAULT_LOCAL_RUNTIME_CONFIG: PublicRuntimeConfig = {
+  mode: 'local',
+  assetBaseUrl: null,
+  capabilities: {
+    localFs: true,
+    chromiumVision: true,
+    liveLocalhostSnapshot: true,
+    cloudCsp: false,
+  },
+};
+
+/**
+ * Fetches public runtime capabilities and assetBaseUrl once on boot,
+ * falling back safely to local defaults when unavailable.
+ */
+export function useRuntimeConfig(): PublicRuntimeConfig {
+  const [config, setConfig] = useState<PublicRuntimeConfig>(DEFAULT_LOCAL_RUNTIME_CONFIG);
+
+  useEffect(() => {
+    let cancelled = false;
+    void api
+      .getRuntimeConfig()
+      .then((next) => {
+        if (!cancelled) {
+          setConfig(next);
+        }
+      })
+      .catch(() => {
+        // Keep safe local defaults when /api/runtime is unavailable in isolated component tests.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  return config;
+}

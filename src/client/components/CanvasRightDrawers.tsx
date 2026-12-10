@@ -58,6 +58,7 @@ export interface CanvasRightDrawersProps {
   activeCommentId: string | null;
   agentActivity: AgentActivitySnapshot;
   vendorBaseUrl: string;
+  localFsEnabled?: boolean;
   markLocalMutation: (artboardId: string) => void;
   recordHistory: (cmd: HistoryCommand) => void;
   loadComments: (boardId: string | null) => Promise<void>;
@@ -134,6 +135,7 @@ export function CanvasRightDrawers({
   activeCommentId,
   agentActivity,
   vendorBaseUrl,
+  localFsEnabled = true,
   markLocalMutation,
   recordHistory,
   loadComments,
@@ -186,6 +188,7 @@ export function CanvasRightDrawers({
         <DesignSystemPanel
           board={activeBoard}
           initialTab={designSystemTab}
+          localFsEnabled={localFsEnabled}
           references={boardReferences}
           fonts={boardFonts}
           onSaveDesignSystem={async (input) => {
