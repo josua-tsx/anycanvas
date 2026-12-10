@@ -49,6 +49,8 @@ describe('MCP cloud capability gates and static fallback (AC-2)', () => {
     const cloudConfig = parseRuntimeConfig({
       OPEN_CANVAS_MODE: 'cloud',
       OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com',
+      OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
+      OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
     });
 
     const mcpServer = createCanvasMcpServer({

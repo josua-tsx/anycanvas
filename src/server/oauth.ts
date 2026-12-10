@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { Context, Hono } from 'hono';
-import type { OAuthProvider } from '../shared/types.js';
+import { type OAuthProvider, StoreError } from '../shared/types.js';
+import { getRequestPrincipal } from './auth-middleware.js';
 import type { SqliteAuthStore } from './auth-store.js';
 import type { ServerRuntimeConfig } from './runtime-config.js';
 
@@ -519,6 +520,55 @@ export function mountAuthRoutes(app: Hono, deps: MountAuthRoutesDeps): void {
       clearCookieHeader(SESSION_COOKIE_NAME, { path: '/', secure: secureCookie }),
     );
     return c.json({ ok: true });
+  });
+
+  app.get('/api/auth/tokens', (c) => {
+    const principal = getRequestPrincipal(c);
+    return c.json({ tokens: authStore.listPersonalAccessTokens(principal.userId) });
+  });
+
+  app.post('/api/auth/tokens', async (c) => {
+    const principal = getRequestPrincipal(c);
+    let body: { label?: unknown };
+    try {
+      const parsed = (await c.req.json()) as unknown;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return c.json({ error: 'Invalid JSON body', code: 'VALIDATION_ERROR' }, 400);
+      }
+      body = parsed as { label?: unknown };
+    } catch {
+      return c.json({ error: 'Invalid JSON body', code: 'VALIDATION_ERROR' }, 400);
+    }
+
+    if (typeof body.label !== 'string') {
+      return c.json({ error: 'label must be a non-empty string', code: 'VALIDATION_ERROR' }, 400);
+    }
+
+    try {
+      const created = authStore.createPersonalAccessToken({
+        userId: principal.userId,
+        workspaceId: principal.workspaceId,
+        label: body.label,
+        maxTokens: runtimeConfig.quotas.maxPatsPerUser,
+      });
+      return c.json(created, 201);
+    } catch (err) {
+      if (err instanceof StoreError) {
+        const status = err.code === 'QUOTA_EXCEEDED' ? 403 : 400;
+        return c.json({ error: err.message, code: err.code }, status);
+      }
+      throw err;
+    }
+  });
+
+  app.delete('/api/auth/tokens/:tokenId', (c) => {
+    const principal = getRequestPrincipal(c);
+    const tokenId = c.req.param('tokenId');
+    const revoked = authStore.revokePersonalAccessToken(principal.userId, tokenId);
+    if (!revoked) {
+      return c.json({ error: 'Token not found', code: 'NOT_FOUND' }, 404);
+    }
+    return c.json({ revoked: true });
   });
 
   const authNotFound = (c: Context) => c.json({ error: 'Not Found', code: 'NOT_FOUND' }, 404);

@@ -18,7 +18,7 @@ const DEFAULT_MAX_TEXT_CHARS = 4000;
 const DEFAULT_MAX_PDF_PAGES = 2;
 
 export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcpDeps): void {
-  const { store, assetStore, screenshotRenderer, getBaseUrl } = deps;
+  const { store, workspaceId, assetStore, screenshotRenderer, getBaseUrl } = deps;
 
   server.registerTool(
     'get_board_feedback',
@@ -34,12 +34,16 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
     },
     async ({ boardId, artboardId, includeTokens, includeFlows, briefStatus }) => {
       try {
+        await store.assertEntityInWorkspace('board', boardId, workspaceId);
         const board = await store.getBoard(boardId);
         if (!board) {
           throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
         }
 
         if (artboardId !== undefined) {
+          if (deps.runtimeConfig.mode === 'cloud') {
+            await store.assertEntityInWorkspace('artboard', artboardId, workspaceId);
+          }
           const targetArtboard = await store.getArtboard(artboardId);
           if (!targetArtboard) {
             throw new StoreError('NOT_FOUND', `Artboard not found: ${artboardId}`);
@@ -162,6 +166,28 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
     },
     async ({ commentIds, briefIds }) => {
       try {
+        const hasComments = Array.isArray(commentIds) && commentIds.length > 0;
+        const hasBriefs = Array.isArray(briefIds) && briefIds.length > 0;
+        if (!hasComments && !hasBriefs) {
+          throw new StoreError(
+            'VALIDATION_ERROR',
+            'Provide at least one commentId or briefId to resolve.',
+          );
+        }
+        if (commentIds) {
+          for (const id of commentIds) {
+            if (typeof id === 'string' && id.trim().length > 0) {
+              await store.assertEntityInWorkspace('comment', id.trim(), workspaceId);
+            }
+          }
+        }
+        if (briefIds) {
+          for (const id of briefIds) {
+            if (typeof id === 'string' && id.trim().length > 0) {
+              await store.assertEntityInWorkspace('brief', id.trim(), workspaceId);
+            }
+          }
+        }
         const result = await store.resolveFeedbackBatch({ commentIds, briefIds });
         return okResult(result);
       } catch (err) {
@@ -203,6 +229,7 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
 
         if (args.action === 'list') {
           const boardId = requireNonEmptyParam(args.boardId, 'boardId');
+          await store.assertEntityInWorkspace('board', boardId, workspaceId);
           const board = await store.getBoard(boardId);
           if (!board) {
             throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
@@ -212,6 +239,7 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
         }
 
         const referenceId = requireNonEmptyParam(args.referenceId, 'referenceId');
+        await store.assertEntityInWorkspace('reference', referenceId, workspaceId);
         const ref = await store.getBoardReference(referenceId);
         if (!ref) {
           throw new StoreError('NOT_FOUND', `Reference not found: ${referenceId}`);
@@ -362,6 +390,21 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
     },
     async ({ boardId, sectionId, artboardIds, status, includeHtml, includePreviews }) => {
       try {
+        await store.assertEntityInWorkspace('board', boardId, workspaceId);
+        if (
+          deps.runtimeConfig.mode === 'cloud' &&
+          typeof sectionId === 'string' &&
+          sectionId.trim().length > 0
+        ) {
+          await store.assertEntityInWorkspace('section', sectionId.trim(), workspaceId);
+        }
+        if (deps.runtimeConfig.mode === 'cloud' && Array.isArray(artboardIds)) {
+          for (const id of artboardIds) {
+            if (typeof id === 'string' && id.trim().length > 0) {
+              await store.assertEntityInWorkspace('artboard', id.trim(), workspaceId);
+            }
+          }
+        }
         const bundle = await buildHandoffBundle(
           store,
           {

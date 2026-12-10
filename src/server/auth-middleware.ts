@@ -130,3 +130,39 @@ export function authenticateWsUpgrade(
     },
   };
 }
+
+export type McpAuthResult =
+  | { ok: true; principal: RequestPrincipal }
+  | { ok: false; status: 401; message: string };
+
+export function authenticateMcpRequest(
+  req: Request,
+  runtimeConfig: ServerRuntimeConfig,
+  authStore?: SqliteAuthStore,
+): McpAuthResult {
+  if (runtimeConfig.mode !== 'cloud') {
+    return { ok: true, principal: LOCAL_PRINCIPAL };
+  }
+  if (!authStore) {
+    return { ok: false, status: 401, message: 'Unauthorized' };
+  }
+  const authHeader = req.headers.get('authorization')?.trim() ?? '';
+  const match = /^Bearer\s+(\S+)$/i.exec(authHeader);
+  if (!match?.[1]) {
+    return { ok: false, status: 401, message: 'Bearer token required' };
+  }
+  const verified = authStore.verifyPersonalAccessToken(match[1]);
+  if (!verified) {
+    return { ok: false, status: 401, message: 'Invalid or revoked token' };
+  }
+  return {
+    ok: true,
+    principal: {
+      mode: 'cloud',
+      userId: verified.userId,
+      workspaceId: verified.workspaceId,
+      authKind: 'pat',
+      tokenId: verified.tokenId,
+    },
+  };
+}

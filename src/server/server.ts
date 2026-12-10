@@ -220,6 +220,7 @@ export function createCanvasApp(options: CreateCanvasAppOptions): Hono {
   } else {
     mountMcpRoutes(app, {
       store: options.store,
+      authStore: options.authStore,
       assetStore,
       screenshotRenderer,
       agentActivity,

@@ -2,15 +2,32 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { auditArtboardStatic } from '../../shared/artboard-audit.js';
-import type { BoardReference } from '../../shared/types.js';
+import { type BoardReference, StoreError } from '../../shared/types.js';
 import { CodebaseScanError, scanCodebaseDesignSystem } from '../codebase-scanner.js';
 import { captureArtboardScreenshot } from '../quality-service.js';
 import { assertCapability, CapabilityDisabledError } from '../runtime-config.js';
+import type { ScopedEntityKind } from '../store/canvas-store.js';
 import {
   AUTO_SCREENSHOT_TIMEOUT_MS,
   loadReferenceVisualBinary,
   type ResolvedCanvasMcpDeps,
 } from './helpers.js';
+
+async function assertPromptEntityInWorkspace(
+  deps: ResolvedCanvasMcpDeps,
+  kind: ScopedEntityKind,
+  entityId: string,
+): Promise<void> {
+  try {
+    await deps.store.assertEntityInWorkspace(kind, entityId, deps.workspaceId);
+  } catch (err) {
+    if (err instanceof StoreError && err.code === 'NOT_FOUND') {
+      const label = kind.charAt(0).toUpperCase() + kind.slice(1);
+      throw new McpError(ErrorCode.InvalidParams, `${label} not found: ${entityId}`);
+    }
+    throw err;
+  }
+}
 
 export function registerMcpPrompts(server: McpServer, deps: ResolvedCanvasMcpDeps): void {
   const { store, assetStore, screenshotRenderer, getBaseUrl } = deps;
@@ -26,6 +43,7 @@ export function registerMcpPrompts(server: McpServer, deps: ResolvedCanvasMcpDep
       },
     },
     async ({ boardId, goal, variantCount }) => {
+      await assertPromptEntityInWorkspace(deps, 'board', boardId);
       const board = await store.getBoard(boardId);
       if (!board) {
         throw new McpError(ErrorCode.InvalidParams, `Board not found: ${boardId}`);
@@ -127,6 +145,7 @@ export function registerMcpPrompts(server: McpServer, deps: ResolvedCanvasMcpDep
       },
     },
     async ({ artboardId }) => {
+      await assertPromptEntityInWorkspace(deps, 'artboard', artboardId);
       const artboard = await store.getArtboard(artboardId);
       if (!artboard) {
         throw new McpError(ErrorCode.InvalidParams, `Artboard not found: ${artboardId}`);
@@ -185,6 +204,7 @@ export function registerMcpPrompts(server: McpServer, deps: ResolvedCanvasMcpDep
       },
     },
     async ({ artboardId, referenceId }) => {
+      await assertPromptEntityInWorkspace(deps, 'artboard', artboardId);
       const artboard = await store.getArtboard(artboardId);
       if (!artboard) {
         throw new McpError(ErrorCode.InvalidParams, `Artboard not found: ${artboardId}`);
@@ -347,6 +367,7 @@ export function registerMcpPrompts(server: McpServer, deps: ResolvedCanvasMcpDep
       },
     },
     async ({ boardId, codebasePath }) => {
+      await assertPromptEntityInWorkspace(deps, 'board', boardId);
       const board = await store.getBoard(boardId);
       if (!board) {
         throw new McpError(ErrorCode.InvalidParams, `Board not found: ${boardId}`);

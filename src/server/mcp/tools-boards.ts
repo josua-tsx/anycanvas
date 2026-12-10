@@ -19,7 +19,7 @@ import {
 } from './helpers.js';
 
 export function registerBoardTools(server: McpServer, deps: ResolvedCanvasMcpDeps): void {
-  const { store } = deps;
+  const { store, workspaceId } = deps;
 
   server.registerTool(
     'list_boards',
@@ -29,7 +29,7 @@ export function registerBoardTools(server: McpServer, deps: ResolvedCanvasMcpDep
     },
     async () => {
       try {
-        const boards = await store.listBoards();
+        const boards = await store.listBoards(workspaceId);
         return okResult({ boards: boards.map(projectBoardSummary) });
       } catch (err) {
         return errorResult(err);
@@ -53,7 +53,7 @@ export function registerBoardTools(server: McpServer, deps: ResolvedCanvasMcpDep
         if (args.linkedDesignMdPath !== undefined && args.linkedDesignMdPath !== null) {
           assertCapability(deps.runtimeConfig, 'localFs', 'Linking a local DESIGN.md path');
         }
-        const board = await store.createBoard(args);
+        const board = await store.createBoard({ ...args, workspaceId });
         return okResult({ board: projectBoardSummary(board) });
       } catch (err) {
         return errorResult(err);
@@ -119,6 +119,26 @@ export function registerBoardTools(server: McpServer, deps: ResolvedCanvasMcpDep
           );
         }
 
+        await store.assertEntityInWorkspace('board', boardId, workspaceId);
+        if (
+          deps.runtimeConfig.mode === 'cloud' &&
+          typeof decidedArtboardId === 'string' &&
+          decidedArtboardId.trim().length > 0
+        ) {
+          await store.assertEntityInWorkspace('artboard', decidedArtboardId.trim(), workspaceId);
+        }
+        if (
+          deps.runtimeConfig.mode === 'cloud' &&
+          typeof prototypeStartArtboardId === 'string' &&
+          prototypeStartArtboardId.trim().length > 0
+        ) {
+          await store.assertEntityInWorkspace(
+            'artboard',
+            prototypeStartArtboardId.trim(),
+            workspaceId,
+          );
+        }
+
         let sectionResult: BoardSection | undefined;
         let deletedSectionId: string | undefined;
         if (hasSectionUpdate) {
@@ -128,6 +148,12 @@ export function registerBoardTools(server: McpServer, deps: ResolvedCanvasMcpDep
             throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
           }
           if (parsedSection.action === 'create') {
+            if (parsedSection.id !== undefined) {
+              const existingSection = await store.getBoardSection(parsedSection.id);
+              if (existingSection) {
+                await store.assertEntityInWorkspace('section', existingSection.id, workspaceId);
+              }
+            }
             let x = parsedSection.x;
             if (x === undefined) {
               const [sections, artboards] = await Promise.all([
@@ -275,6 +301,7 @@ export function registerBoardTools(server: McpServer, deps: ResolvedCanvasMcpDep
         }
 
         const boardId = requireNonEmptyParam(args.boardId, 'boardId');
+        await store.assertEntityInWorkspace('board', boardId, workspaceId);
 
         if (args.action === 'get') {
           const board = await store.getBoard(boardId);
