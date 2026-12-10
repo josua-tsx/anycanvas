@@ -8,17 +8,29 @@ export interface AgentConfigs {
   stdio: string;
 }
 
+export interface BuildAgentConfigsOptions {
+  bearerToken?: string | null;
+  requireAuth?: boolean;
+}
+
 /**
  * Generates ready-to-paste MCP client configurations bound to the active server origin/port.
  */
-export function buildAgentConfigs(serverOrigin: string): AgentConfigs {
+export function buildAgentConfigs(
+  serverOrigin: string,
+  options: BuildAgentConfigsOptions = {},
+): AgentConfigs {
   const mcpUrl = `${serverOrigin.replace(/\/+$/, '')}/mcp`;
+  const trimmedToken = options.bearerToken?.trim() ?? '';
+  const includeAuth = Boolean(options.requireAuth || trimmedToken);
+  const tokenValue = trimmedToken || 'YOUR_OPEN_CANVAS_TOKEN';
 
   const antigravity = JSON.stringify(
     {
       mcpServers: {
         'open-canvas': {
           serverUrl: mcpUrl,
+          ...(includeAuth ? { headers: { Authorization: `Bearer ${tokenValue}` } } : {}),
         },
       },
     },
@@ -31,6 +43,7 @@ export function buildAgentConfigs(serverOrigin: string): AgentConfigs {
       mcpServers: {
         'open-canvas': {
           url: mcpUrl,
+          ...(includeAuth ? { headers: { Authorization: `Bearer ${tokenValue}` } } : {}),
         },
       },
     },
@@ -38,14 +51,22 @@ export function buildAgentConfigs(serverOrigin: string): AgentConfigs {
     2,
   );
 
-  const claudeCode = `claude mcp add --transport http open-canvas ${mcpUrl}`;
+  const claudeCode = includeAuth
+    ? `claude mcp add --transport http open-canvas ${mcpUrl} --header "Authorization: Bearer ${tokenValue}"`
+    : `claude mcp add --transport http open-canvas ${mcpUrl}`;
 
   const stdio = JSON.stringify(
     {
       mcpServers: {
         'open-canvas': {
           command: 'npx',
-          args: ['tsx', 'src/mcp/stdio-bridge.ts', '--url', mcpUrl],
+          args: [
+            'tsx',
+            'src/mcp/stdio-bridge.ts',
+            '--url',
+            mcpUrl,
+            ...(includeAuth ? ['--token', tokenValue] : []),
+          ],
         },
       },
     },

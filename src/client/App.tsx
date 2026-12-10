@@ -12,6 +12,7 @@ import type {
   BoardSection,
   Comment,
   Flow,
+  PublicRuntimeConfig,
 } from '../shared/types.js';
 import { ArtboardFrame } from './components/ArtboardFrame.js';
 import { BoardNotesLayer } from './components/BoardNotesLayer.js';
@@ -34,10 +35,11 @@ import { FlowArrowsLayer } from './components/FlowArrowsLayer.js';
 import { PrototypePlayer } from './components/PrototypePlayer.js';
 import { QuickTourModal } from './components/QuickTourModal.js';
 import { Sidebar } from './components/Sidebar.js';
+import type { AuthState } from './hooks/useAuth.js';
 import { useBoardActions } from './hooks/useBoardActions.js';
 import { useBoardNotes } from './hooks/useBoardNotes.js';
 import { useBoardSections } from './hooks/useBoardSections.js';
-import { useBoardSync } from './hooks/useBoardSync.js';
+import { INITIAL_AGENT_ACTIVITY, useBoardSync } from './hooks/useBoardSync.js';
 import { useBoardWorkflow } from './hooks/useBoardWorkflow.js';
 import { type CameraSafeInsets, clampZoom, useCamera } from './hooks/useCamera.js';
 import {
@@ -52,7 +54,7 @@ import { useContextMenus } from './hooks/useContextMenus.js';
 import { useFlowWiring } from './hooks/useFlowWiring.js';
 import { useIframeBridge } from './hooks/useIframeBridge.js';
 import { useInspectDrawerState } from './hooks/useInspectDrawerState.js';
-import { useRuntimeConfig } from './hooks/useRuntimeConfig.js';
+import { DEFAULT_LOCAL_RUNTIME_CONFIG } from './hooks/useRuntimeConfig.js';
 import { useStudioModals } from './hooks/useStudioModals.js';
 import { useWorkspaceChrome } from './hooks/useWorkspaceChrome.js';
 import * as api from './lib/api.js';
@@ -74,21 +76,14 @@ const VIRTUALIZATION_THRESHOLD = 12;
 const VIRTUALIZATION_OVERSCAN_PX = 200;
 const EMPTY_COMMENTS: Comment[] = [];
 const EMPTY_PIN_POSITIONS: ResolvedPinPosition[] = [];
-const INITIAL_AGENT_ACTIVITY: AgentActivitySnapshot = {
-  status: 'idle',
-  activeCount: 0,
-  sessionCount: 0,
-  sessionStartedAt: null,
-  agentName: null,
-  toolName: null,
-  boardId: null,
-  artboardId: null,
-  lastActiveAt: null,
-  lastError: null,
-  recentEvents: [],
-};
 
-export function App() {
+export function App({
+  runtimeConfig = DEFAULT_LOCAL_RUNTIME_CONFIG,
+  auth,
+}: {
+  runtimeConfig?: PublicRuntimeConfig;
+  auth?: AuthState;
+}) {
   const [boards, setBoards] = useState<Board[]>([]);
   const [activeBoardId, setActiveBoardId] = useState<string | null>(null);
   const [artboards, setArtboards] = useState<Artboard[]>([]);
@@ -449,6 +444,8 @@ export function App() {
     setTweakArtboardId: guardedSetTweakArtboardId,
     setRuntimeErrors,
     setMcpHighlightedArtboardId,
+    cloudMode: runtimeConfig.mode === 'cloud',
+    onUnauthorized: auth?.markUnauthenticated,
     onBoardChanged: (boardId) => {
       setBoardMeta(
         boardId ? loadBoardMeta(boardId) : { lockedIds: [], sections: [], textNotes: [] },
@@ -934,7 +931,6 @@ export function App() {
     };
   }, [selectedFlow, displayedArtboards, camera, canvasViewportRef]);
 
-  const { config: runtimeConfig, ready: runtimeConfigReady } = useRuntimeConfig();
   const vendorBaseUrl = window.location.origin;
   safeInsetsRef.current = {
     left: uiPrefs.sidebarCollapsed ? 48 : 272,
@@ -1084,7 +1080,7 @@ export function App() {
                   zoom={camera.zoom}
                   toolMode={toolMode}
                   flowWiringState={flowWiringState}
-                  isVirtualized={(shouldVirtualize && !isVisible) || !runtimeConfigReady}
+                  isVirtualized={shouldVirtualize && !isVisible}
                   isInteracting={dragState !== null}
                   isSelected={selectedArtboardIds.includes(artboard.id)}
                   isSingleSelected={
@@ -1414,6 +1410,8 @@ export function App() {
           );
         }}
         onOpenLiveCompare={() => openLiveCompare(selectedArtboardIds)}
+        auth={auth}
+        onOpenAgentTokens={() => guardedSetRightDrawer('connect-agent')}
       />
 
       {workspaceMode === 'design' && (
@@ -1513,6 +1511,8 @@ export function App() {
             activeCommentId={activePinCommentId ?? highlightedCommentId}
             vendorBaseUrl={vendorBaseUrl}
             localFsEnabled={runtimeConfig.capabilities.localFs}
+            cloudAuthEnabled={auth?.required === true}
+            onRefreshAuth={auth?.refresh}
             markLocalMutation={markLocalMutation}
             recordHistory={recordHistory}
             loadComments={loadComments}
@@ -1563,7 +1563,7 @@ export function App() {
         </div>
       )}
 
-      {workspaceMode === 'prototype' && activeBoard && runtimeConfigReady && (
+      {workspaceMode === 'prototype' && activeBoard && (
         <PrototypePlayer
           board={activeBoard}
           artboards={artboards}
@@ -1630,9 +1630,9 @@ export function App() {
         assetBaseUrl={runtimeConfig.assetBaseUrl}
         cloudCsp={runtimeConfig.capabilities.cloudCsp}
         liveLocalhostSnapshotEnabled={runtimeConfig.capabilities.liveLocalhostSnapshot}
-        showCompareModal={showCompareModal && runtimeConfigReady}
+        showCompareModal={showCompareModal}
         compareArtboardIds={compareArtboardIds}
-        singleViewArtboardId={runtimeConfigReady ? singleViewArtboardId : null}
+        singleViewArtboardId={singleViewArtboardId}
         singleViewInitialMode={singleViewInitialMode}
         liveCompare={boardMeta.liveCompare}
         onChangeLiveCompare={(nextLiveCompare) =>

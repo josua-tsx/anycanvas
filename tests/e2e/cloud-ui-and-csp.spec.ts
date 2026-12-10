@@ -26,6 +26,7 @@ function reserveEphemeralPort(): Promise<number> {
 
 let tempDir = '';
 let server: CanvasServerHandle;
+let cloudWorkspaceId = '';
 
 test.beforeEach(async ({ page }) => {
   await suppressQuickTour(page);
@@ -38,8 +39,32 @@ test.beforeEach(async ({ page }) => {
     env: {
       OPEN_CANVAS_MODE: 'cloud',
       OPEN_CANVAS_PUBLIC_URL: `http://127.0.0.1:${port}`,
+      OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
+      OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
     },
   });
+  const user = server.authStore.upsertOAuthUser({
+    provider: 'github',
+    providerUserId: 'cloud-e2e-user',
+    email: 'e2e@example.com',
+    emailVerified: true,
+    name: 'Cloud E2E',
+    avatarUrl: null,
+  });
+  cloudWorkspaceId = user.workspace.id;
+  const session = server.authStore.createSession({
+    userId: user.user.id,
+    workspaceId: user.workspace.id,
+  });
+  await page.context().addCookies([
+    {
+      name: 'oc_session',
+      value: session.token,
+      url: server.url,
+      httpOnly: true,
+      sameSite: 'Lax',
+    },
+  ]);
   await blockExternalNetwork(page, server.url);
 });
 
@@ -51,7 +76,10 @@ test.afterEach(async () => {
 test('adapts DesignSystemSourcesTab and SingleViewLiveCompare for cloud mode (AC-3)', async ({
   page,
 }) => {
-  const board = await server.store.createBoard({ name: 'Cloud UI Board' });
+  const board = await server.store.createBoard({
+    name: 'Cloud UI Board',
+    workspaceId: cloudWorkspaceId,
+  });
   const artboard = await server.store.createArtboard({
     boardId: board.id,
     title: 'Landing',
@@ -101,7 +129,10 @@ test('adapts DesignSystemSourcesTab and SingleViewLiveCompare for cloud mode (AC
 test('enforces strict cloud CSP on artboard iframes while allowing Tailwind and Lucide (AC-6)', async ({
   page,
 }) => {
-  const board = await server.store.createBoard({ name: 'Cloud CSP Board' });
+  const board = await server.store.createBoard({
+    name: 'Cloud CSP Board',
+    workspaceId: cloudWorkspaceId,
+  });
   const artboard = await server.store.createArtboard({
     boardId: board.id,
     title: 'CSP Screen',
@@ -134,7 +165,10 @@ test('enforces strict cloud CSP on artboard iframes while allowing Tailwind and 
 test('defers mounting artboard srcdoc iframes until /api/runtime resolves in cloud mode (AC-6)', async ({
   page,
 }) => {
-  const board = await server.store.createBoard({ name: 'Runtime Race Board' });
+  const board = await server.store.createBoard({
+    name: 'Runtime Race Board',
+    workspaceId: cloudWorkspaceId,
+  });
   const artboard = await server.store.createArtboard({
     boardId: board.id,
     title: 'Race Screen',
@@ -160,7 +194,7 @@ test('defers mounting artboard srcdoc iframes until /api/runtime resolves in clo
   });
 
   await page.goto(`${server.url}/#board=${board.id}`);
-  await expect(page.getByTestId(`artboard-frame-${artboard.id}`)).toBeVisible();
+  await expect(page.getByTestId('auth-loading')).toBeVisible();
 
   // While /api/runtime is still pending, no un-CSP'd srcdoc iframe may mount.
   const iframeEl = page.locator(`iframe[data-artboard-id="${artboard.id}"]`);
@@ -240,13 +274,27 @@ test('pasting a screenshot in cloud/assetBaseUrl mode omits data-asset-path and 
             liveLocalhostSnapshot: false,
             cloudCsp: true,
           },
+          auth: {
+            required: false,
+            providers: [],
+          },
         }),
       });
     });
 
-    const board = await server.store.createBoard({ name: 'Cloud Screenshot Board' });
+    const board = await server.store.createBoard({
+      name: 'Cloud Screenshot Board',
+      workspaceId: cloudWorkspaceId,
+    });
+    const boardLoadPromise = page.waitForResponse(
+      (res) =>
+        res.url().includes(`/api/boards/${board.id}/artboards`) &&
+        res.request().method() === 'GET' &&
+        res.status() === 200,
+    );
     await page.goto(`${server.url}/#board=${board.id}`);
     await expect(page.getByTestId('canvas-viewport')).toBeVisible();
+    await boardLoadPromise;
 
     await page.evaluate((pngBase64) => {
       const bin = atob(pngBase64);

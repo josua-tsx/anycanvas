@@ -3,6 +3,8 @@ import type { WsServerMessage } from '../../shared/types.js';
 export interface CanvasWsOptions {
   onMessage: (message: WsServerMessage) => void;
   onReconnect?: () => void;
+  cloudMode?: boolean;
+  onUnauthorized?: () => void;
 }
 
 /**
@@ -43,13 +45,39 @@ export function connectCanvasWs(options: CanvasWsOptions): () => void {
       }
     };
 
-    ws.onclose = () => {
+    ws.onclose = (event) => {
       if (closedByCaller) {
         return;
       }
-      const delayMs = Math.min(1000 * 2 ** attempt, 10_000);
-      attempt += 1;
-      retryTimer = window.setTimeout(connect, delayMs);
+      if (event.code === 4401) {
+        closedByCaller = true;
+        options.onUnauthorized?.();
+        return;
+      }
+      const scheduleReconnect = () => {
+        if (closedByCaller) {
+          return;
+        }
+        const delayMs = Math.min(1000 * 2 ** attempt, 10_000);
+        attempt += 1;
+        retryTimer = window.setTimeout(connect, delayMs);
+      };
+      if (options.cloudMode && event.code === 1006) {
+        void fetch('/api/auth/me')
+          .then((res) => {
+            if (res.status === 401) {
+              closedByCaller = true;
+              options.onUnauthorized?.();
+              return;
+            }
+            scheduleReconnect();
+          })
+          .catch(() => {
+            scheduleReconnect();
+          });
+        return;
+      }
+      scheduleReconnect();
     };
   };
 

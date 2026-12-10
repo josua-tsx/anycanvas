@@ -2,11 +2,14 @@ import { Activity, Check, ClipboardCopy, Download, Plug, X } from 'lucide-react'
 import { useMemo, useState } from 'react';
 import type { AgentActivitySnapshot } from '../../shared/types.js';
 import { buildAgentConfigs, buildOpenCanvasSkillMd } from '../lib/agent-snippets.js';
+import { CloudTokensSection } from './CloudTokensSection.js';
 
 export interface ConnectAgentDrawerProps {
   serverOrigin: string;
   boardId: string | null;
   agentActivity: AgentActivitySnapshot;
+  cloudAuthEnabled?: boolean;
+  onRefreshAuth?: () => Promise<void>;
   onClose: () => void;
 }
 
@@ -43,12 +46,22 @@ export function ConnectAgentDrawer({
   serverOrigin,
   boardId,
   agentActivity,
+  cloudAuthEnabled = false,
+  onRefreshAuth,
   onClose,
 }: ConnectAgentDrawerProps) {
-  const configs = useMemo(() => buildAgentConfigs(serverOrigin), [serverOrigin]);
+  const [createdBearerToken, setCreatedBearerToken] = useState<string | null>(null);
+  const configs = useMemo(
+    () =>
+      buildAgentConfigs(serverOrigin, {
+        requireAuth: cloudAuthEnabled,
+        bearerToken: createdBearerToken,
+      }),
+    [serverOrigin, cloudAuthEnabled, createdBearerToken],
+  );
   const skillMd = useMemo(() => buildOpenCanvasSkillMd(configs.mcpUrl), [configs.mcpUrl]);
   const [hubTab, setHubTab] = useState<HubTab>(() =>
-    agentActivity.status === 'idle' && agentActivity.recentEvents.length === 0
+    cloudAuthEnabled || (agentActivity.status === 'idle' && agentActivity.recentEvents.length === 0)
       ? 'setup'
       : 'activity',
   );
@@ -323,6 +336,12 @@ export function ConnectAgentDrawer({
         </div>
       ) : (
         <div className="flex-1 overflow-y-auto p-4 space-y-5">
+          {cloudAuthEnabled && (
+            <CloudTokensSection
+              onTokenCreated={(token) => setCreatedBearerToken(token)}
+              onTokensChanged={onRefreshAuth}
+            />
+          )}
           <div
             className="rounded-xl border p-3 space-y-1"
             style={{ background: 'var(--oc-surface)', borderColor: 'var(--oc-border)' }}
