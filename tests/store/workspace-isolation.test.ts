@@ -125,10 +125,53 @@ describe('SqliteCanvasStore workspace isolation & event workspaceId', () => {
     await expectNotFound(store.assertEntityInWorkspace('section', sectionA.id, 'ws-b'));
     await expectNotFound(store.assertEntityInWorkspace('board', 'missing-id', 'ws-a'));
 
+    // Secondary-ID cross-workspace mutations reject with NOT_FOUND directly inside SqliteCanvasStore
+    const boardB = await store.createBoard({ name: 'Board B', workspaceId: 'ws-b' });
+    const artB1 = await store.createArtboard({
+      boardId: boardB.id,
+      title: 'B1',
+      html: '<p>B1</p>',
+    });
+    const artB2 = await store.createArtboard({
+      boardId: boardB.id,
+      title: 'B2',
+      html: '<p>B2</p>',
+    });
+    const flowB = await store.createFlow({
+      boardId: boardB.id,
+      fromArtboardId: artB1.id,
+      toArtboardId: artB2.id,
+    });
+    await expectNotFound(store.updateBoard(boardB.id, { decidedArtboardId: artA.id }));
+    await expectNotFound(store.updateBoard(boardB.id, { prototypeStartArtboardId: artA.id }));
+    await expectNotFound(
+      store.createArtboard({
+        boardId: boardB.id,
+        title: 'CrossSec',
+        html: '<p>x</p>',
+        sectionId: sectionA.id,
+      }),
+    );
+    await expectNotFound(
+      store.createFlow({ boardId: boardB.id, fromArtboardId: artB1.id, toArtboardId: artA.id }),
+    );
+    await expectNotFound(
+      store.createFlow({ boardId: boardB.id, fromArtboardId: artA.id, toArtboardId: artB1.id }),
+    );
+    await expectNotFound(store.updateFlow(flowB.id, { toArtboardId: artA.id }));
+    await expectNotFound(
+      store.createBoardBrief({
+        boardId: boardB.id,
+        intent: 'polish',
+        prompt: 'Cross brief',
+        targetArtboardIds: [artA.id],
+      }),
+    );
+
     // Every emitted event carries workspaceId, including board:deleted
     expect(events.length).toBeGreaterThan(0);
     for (const ev of events) {
-      expect(ev.workspaceId).toBe('ws-a');
+      expect(ev.workspaceId).toBe(ev.boardId === boardB.id ? 'ws-b' : 'ws-a');
     }
 
     events.length = 0;

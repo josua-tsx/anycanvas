@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { type CanvasServerHandle, startCanvasServer } from '../../src/server/server.js';
 import type { WsServerMessage } from '../../src/shared/types.js';
+import { CLOUD_TEST_OAUTH_ENV } from '../helpers/cloud-auth.js';
 
 interface RawResponse {
   status: number;
@@ -124,8 +125,7 @@ describe('Cloud Tenant Isolation & WebSocket Scoping (AC-3, AC-4)', () => {
       env: {
         OPEN_CANVAS_MODE: 'cloud',
         OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com',
-        OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
-        OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
+        ...CLOUD_TEST_OAUTH_ENV,
       },
     });
     handles.push(handle);

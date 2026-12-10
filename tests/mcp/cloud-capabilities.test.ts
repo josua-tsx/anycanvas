@@ -9,6 +9,7 @@ import { createCanvasMcpServer } from '../../src/server/mcp.js';
 import { parseRuntimeConfig } from '../../src/server/runtime-config.js';
 import type { ScreenshotRenderer } from '../../src/server/screenshot-renderer.js';
 import { SqliteCanvasStore } from '../../src/server/store/sqlite-canvas-store.js';
+import { CLOUD_TEST_OAUTH_ENV } from '../helpers/cloud-auth.js';
 
 function parseToolJson<T>(result: Awaited<ReturnType<Client['callTool']>>): T {
   const content = result.content as Array<{ type: string; text?: string }>;
@@ -49,8 +50,7 @@ describe('MCP cloud capability gates and static fallback (AC-2)', () => {
     const cloudConfig = parseRuntimeConfig({
       OPEN_CANVAS_MODE: 'cloud',
       OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com',
-      OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
-      OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
+      ...CLOUD_TEST_OAUTH_ENV,
     });
 
     const mcpServer = createCanvasMcpServer({

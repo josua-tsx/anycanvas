@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { type CanvasServerHandle, startCanvasServer } from '../../src/server/server.js';
+import { CLOUD_TEST_OAUTH_ENV, createCloudTestSession } from '../helpers/cloud-auth.js';
 import { blockExternalNetwork, suppressQuickTour } from './helpers.js';
 
 function reserveEphemeralPort(): Promise<number> {
@@ -39,27 +40,18 @@ test.beforeEach(async ({ page }) => {
     env: {
       OPEN_CANVAS_MODE: 'cloud',
       OPEN_CANVAS_PUBLIC_URL: `http://127.0.0.1:${port}`,
-      OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
-      OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
+      ...CLOUD_TEST_OAUTH_ENV,
     },
   });
-  const user = server.authStore.upsertOAuthUser({
-    provider: 'github',
+  const session = createCloudTestSession(server.authStore, {
     providerUserId: 'cloud-e2e-user',
     email: 'e2e@example.com',
-    emailVerified: true,
     name: 'Cloud E2E',
-    avatarUrl: null,
   });
-  cloudWorkspaceId = user.workspace.id;
-  const session = server.authStore.createSession({
-    userId: user.user.id,
-    workspaceId: user.workspace.id,
-  });
+  cloudWorkspaceId = session.workspace.id;
   await page.context().addCookies([
     {
-      name: 'oc_session',
-      value: session.token,
+      ...session.cookie,
       url: server.url,
       httpOnly: true,
       sameSite: 'Lax',

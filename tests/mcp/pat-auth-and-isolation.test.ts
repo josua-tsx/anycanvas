@@ -9,6 +9,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { resolveBridgeToken } from '../../src/mcp/stdio-bridge.js';
 import { type CanvasServerHandle, startCanvasServer } from '../../src/server/server.js';
+import { CLOUD_TEST_OAUTH_ENV } from '../helpers/cloud-auth.js';
 
 interface RawResponse {
   status: number;
@@ -175,8 +176,7 @@ describe('PAT Lifecycle, Authenticated /mcp & Cross-Tenant MCP Isolation (AC-5)'
         OPEN_CANVAS_MODE: 'cloud',
         OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com',
         OPEN_CANVAS_TRUSTED_ORIGINS: `http://127.0.0.1:${port}`,
-        OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
-        OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
+        ...CLOUD_TEST_OAUTH_ENV,
       },
     });
     handles.push(handle);
@@ -531,8 +531,7 @@ describe('PAT Lifecycle, Authenticated /mcp & Cross-Tenant MCP Isolation (AC-5)'
       env: {
         OPEN_CANVAS_MODE: 'cloud',
         OPEN_CANVAS_PUBLIC_URL: `http://127.0.0.1:${port}`,
-        OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
-        OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
+        ...CLOUD_TEST_OAUTH_ENV,
       },
     });
     handles.push(handle);

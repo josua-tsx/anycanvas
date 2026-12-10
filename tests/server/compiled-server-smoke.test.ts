@@ -4,6 +4,7 @@ import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { CLOUD_TEST_OAUTH_ENV } from '../helpers/cloud-auth.js';
 
 const REPO_ROOT = resolve(import.meta.dirname, '../..');
 const DIST_SERVER_ENTRY = join(REPO_ROOT, 'dist', 'server', 'index.js');
@@ -73,8 +74,7 @@ describe('compiled server smoke test (node dist/server/index.js)', () => {
         HOST: '127.0.0.1',
         PORT: '0',
         OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com',
-        OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
-        OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
+        ...CLOUD_TEST_OAUTH_ENV,
         OPEN_CANVAS_DB_PATH: dbPath,
       },
       stdio: ['ignore', 'pipe', 'pipe'],

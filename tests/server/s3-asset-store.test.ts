@@ -8,6 +8,7 @@ import type { AssetStore } from '../../src/server/asset-store.js';
 import { AssetError } from '../../src/server/assets.js';
 import { S3AssetStore } from '../../src/server/s3-asset-store.js';
 import { type CanvasServerHandle, startCanvasServer } from '../../src/server/server.js';
+import { CLOUD_TEST_OAUTH_ENV, createCloudTestSession } from '../helpers/cloud-auth.js';
 
 const TINY_PNG_BYTES = Uint8Array.from(
   Buffer.from(
@@ -279,8 +280,7 @@ describe('S3AssetStore, SigV4, handoff rewriting, and cloud asset URLs (AC-5)', 
       env: {
         OPEN_CANVAS_MODE: 'cloud',
         OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com',
-        OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
-        OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
+        ...CLOUD_TEST_OAUTH_ENV,
         OPEN_CANVAS_ASSET_STORE: 's3',
         OPEN_CANVAS_S3_ENDPOINT: fixture.endpoint,
         OPEN_CANVAS_S3_BUCKET: 'oc-prod',
@@ -292,25 +292,13 @@ describe('S3AssetStore, SigV4, handoff rewriting, and cloud asset URLs (AC-5)', 
     });
     handles.push(handle);
 
-    const { user, workspace } = handle.authStore.upsertOAuthUser({
-      provider: 'github',
+    const { workspace, headers: cloudHeaders } = createCloudTestSession(handle.authStore, {
       providerUserId: 's3-user',
       email: 's3@example.com',
-      emailVerified: true,
       name: 'S3 User',
-      avatarUrl: null,
+      host: 'app.example.com',
+      origin: 'https://app.example.com',
     });
-    const { token: sessionToken } = handle.authStore.createSession({
-      userId: user.id,
-      workspaceId: workspace.id,
-    });
-
-    const cloudHeaders = {
-      Host: 'app.example.com',
-      Origin: 'https://app.example.com',
-      Cookie: `oc_session=${sessionToken}`,
-      'Content-Type': 'application/json',
-    };
 
     // 1. POST /api/assets returns assetBaseUrl and filePath === url; proxy GET /oc-assets/* works
     const uploadRes = await rawRequest(handle.port, {

@@ -11,6 +11,7 @@ import {
   startCanvasServer,
 } from '../../src/server/server.js';
 import { SqliteCanvasStore } from '../../src/server/store/sqlite-canvas-store.js';
+import { CLOUD_TEST_OAUTH_ENV, createCloudTestSession } from '../helpers/cloud-auth.js';
 
 interface RawResponse {
   status: number;
@@ -187,8 +188,7 @@ describe('Cloud runtime config, healthcheck, and mode-aware security (AC-1, AC-7
         OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com',
         OPEN_CANVAS_TRUSTED_ORIGINS: 'https://preview.example.com',
         OPEN_CANVAS_ASSET_PUBLIC_URL: 'https://assets.example.com',
-        OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
-        OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
+        ...CLOUD_TEST_OAUTH_ENV,
       },
       mountMcp: (app) => {
         app.post('/mcp', (c) => c.json({ ok: true }));
@@ -196,19 +196,11 @@ describe('Cloud runtime config, healthcheck, and mode-aware security (AC-1, AC-7
     });
     handles.push(handle);
 
-    const { user, workspace } = handle.authStore.upsertOAuthUser({
-      provider: 'github',
+    const { cookieHeader: sessionCookie } = createCloudTestSession(handle.authStore, {
       providerUserId: 'cloud-sec-user',
       email: 'sec@example.com',
-      emailVerified: true,
       name: 'Sec User',
-      avatarUrl: null,
     });
-    const { token: sessionToken } = handle.authStore.createSession({
-      userId: user.id,
-      workspaceId: workspace.id,
-    });
-    const sessionCookie = `oc_session=${sessionToken}`;
 
     const runtimeRes = await rawRequest(handle.port, {
       method: 'GET',
@@ -409,8 +401,7 @@ describe('Cloud runtime config, healthcheck, and mode-aware security (AC-1, AC-7
     const cloudConfig = parseRuntimeConfig({
       OPEN_CANVAS_MODE: 'cloud',
       OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com',
-      OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
-      OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
+      ...CLOUD_TEST_OAUTH_ENV,
     });
     const cloudStore = new SqliteCanvasStore(join(tempDir, 'nav-cloud.db'));
     try {

@@ -1,0 +1,220 @@
+import type { Hono } from 'hono';
+import { auditArtboardStatic } from '../../shared/artboard-audit.js';
+import { renderArtboardDocument } from '../../shared/html-runtime.js';
+import {
+  type CreateArtboardInput,
+  StoreError,
+  type UpdateArtboardInput,
+  type UpdateArtboardLayoutInput,
+} from '../../shared/types.js';
+import { getRequestPrincipal } from '../auth-middleware.js';
+import { slugifyTitle } from '../handoff-zip.js';
+import { applyInlineTextPatch } from '../inline-text-patch.js';
+import { type ApiRouteDeps, handleError, readJsonBody } from './context.js';
+
+export function mountArtboardRoutes(app: Hono, deps: ApiRouteDeps): void {
+  const { store, runtimeConfig } = deps;
+
+  app.get('/api/boards/:boardId/artboards', async (c) => {
+    try {
+      const { workspaceId } = getRequestPrincipal(c);
+      const boardId = c.req.param('boardId');
+      await store.assertEntityInWorkspace('board', boardId, workspaceId);
+      const artboards = await store.listArtboards(boardId);
+      return c.json({ artboards });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.post('/api/boards/:boardId/artboards', async (c) => {
+    try {
+      const { workspaceId } = getRequestPrincipal(c);
+      const boardId = c.req.param('boardId');
+      await store.assertEntityInWorkspace('board', boardId, workspaceId);
+      const body = await readJsonBody<Record<string, unknown>>(c);
+      if (typeof body.sectionId === 'string' && body.sectionId.trim().length > 0) {
+        await store.assertEntityInWorkspace('section', body.sectionId.trim(), workspaceId);
+      }
+      const artboard = await store.createArtboard({
+        ...(body as unknown as Omit<CreateArtboardInput, 'boardId'>),
+        boardId,
+        ...(runtimeConfig.mode === 'cloud'
+          ? { maxArtboards: runtimeConfig.quotas.maxArtboardsPerBoard }
+          : {}),
+      });
+      return c.json({ artboard }, 201);
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.get('/api/artboards/:artboardId', async (c) => {
+    try {
+      const { workspaceId } = getRequestPrincipal(c);
+      const artboardId = c.req.param('artboardId');
+      await store.assertEntityInWorkspace('artboard', artboardId, workspaceId);
+      const artboard = await store.getArtboard(artboardId);
+      if (!artboard) {
+        throw new StoreError('NOT_FOUND', `Artboard not found: ${artboardId}`);
+      }
+      return c.json({ artboard });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.patch('/api/artboards/:artboardId', async (c) => {
+    try {
+      const { workspaceId } = getRequestPrincipal(c);
+      const artboardId = c.req.param('artboardId');
+      await store.assertEntityInWorkspace('artboard', artboardId, workspaceId);
+      const body = await readJsonBody<Record<string, unknown>>(c);
+      const artboard = await store.updateArtboard(
+        artboardId,
+        body as unknown as UpdateArtboardInput,
+      );
+      return c.json({ artboard });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.patch('/api/artboards/:artboardId/layout', async (c) => {
+    try {
+      const { workspaceId } = getRequestPrincipal(c);
+      const artboardId = c.req.param('artboardId');
+      await store.assertEntityInWorkspace('artboard', artboardId, workspaceId);
+      const body = await readJsonBody<Record<string, unknown>>(c);
+      const artboard = await store.updateArtboardLayout(
+        artboardId,
+        body as unknown as UpdateArtboardLayoutInput,
+      );
+      return c.json({ artboard });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.delete('/api/artboards/:artboardId', async (c) => {
+    try {
+      const { workspaceId } = getRequestPrincipal(c);
+      const artboardId = c.req.param('artboardId');
+      await store.assertEntityInWorkspace('artboard', artboardId, workspaceId);
+      await store.deleteArtboard(artboardId);
+      return c.json({ deleted: true });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.get('/api/artboards/:artboardId/versions', async (c) => {
+    try {
+      const { workspaceId } = getRequestPrincipal(c);
+      const artboardId = c.req.param('artboardId');
+      await store.assertEntityInWorkspace('artboard', artboardId, workspaceId);
+      const versions = await store.listArtboardVersions(artboardId);
+      return c.json({ versions });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.post('/api/artboards/:artboardId/revert', async (c) => {
+    try {
+      const { workspaceId } = getRequestPrincipal(c);
+      const artboardId = c.req.param('artboardId');
+      await store.assertEntityInWorkspace('artboard', artboardId, workspaceId);
+      const body = await readJsonBody<{ versionId?: unknown }>(c);
+      if (typeof body.versionId !== 'string' || body.versionId.trim().length === 0) {
+        throw new StoreError('VALIDATION_ERROR', 'versionId must be a non-empty string');
+      }
+      const artboard = await store.revertArtboardVersion(artboardId, body.versionId);
+      return c.json({ artboard });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.post('/api/artboards/:artboardId/inline-text-patch', async (c) => {
+    try {
+      const { workspaceId } = getRequestPrincipal(c);
+      const artboardId = c.req.param('artboardId');
+      await store.assertEntityInWorkspace('artboard', artboardId, workspaceId);
+      const existing = await store.getArtboard(artboardId);
+      if (!existing) {
+        throw new StoreError('NOT_FOUND', `Artboard not found: ${artboardId}`);
+      }
+      const body = await readJsonBody<{
+        selector?: unknown;
+        nodePath?: unknown;
+        oldText?: unknown;
+        newText?: unknown;
+      }>(c);
+      const patchedHtml = applyInlineTextPatch(existing.html, {
+        selector: typeof body.selector === 'string' ? body.selector : undefined,
+        nodePath: Array.isArray(body.nodePath) ? (body.nodePath as number[]) : undefined,
+        oldText: body.oldText as string,
+        newText: body.newText as string,
+      });
+      const artboard = await store.updateArtboard(artboardId, {
+        html: patchedHtml,
+        note: 'Inline text edit',
+      });
+      return c.json({ artboard });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.get('/api/artboards/:artboardId/export.html', async (c) => {
+    try {
+      const { workspaceId } = getRequestPrincipal(c);
+      const artboardId = c.req.param('artboardId');
+      await store.assertEntityInWorkspace('artboard', artboardId, workspaceId);
+      const artboard = await store.getArtboard(artboardId);
+      if (!artboard) {
+        throw new StoreError('NOT_FOUND', `Artboard not found: ${artboardId}`);
+      }
+      const board = await store.getBoard(artboard.boardId);
+      const boardFonts = await store.listBoardFonts(artboard.boardId);
+      const vendorBaseUrl = runtimeConfig.publicOrigin ?? new URL(c.req.url).origin;
+      const html = renderArtboardDocument({
+        artboard,
+        boardTokensCss: board?.tokensCss ?? '',
+        boardFonts,
+        vendorBaseUrl,
+        assetBaseUrl: runtimeConfig.assetBaseUrl,
+        cloudCsp: runtimeConfig.capabilities.cloudCsp,
+      });
+      const filename = `${slugifyTitle(artboard.title)}.html`;
+      return new Response(html, {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Content-Disposition': `attachment; filename="${filename}"`,
+          'X-Content-Type-Options': 'nosniff',
+        },
+      });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.get('/api/artboards/:artboardId/audit', async (c) => {
+    try {
+      const { workspaceId } = getRequestPrincipal(c);
+      const artboardId = c.req.param('artboardId');
+      await store.assertEntityInWorkspace('artboard', artboardId, workspaceId);
+      const artboard = await store.getArtboard(artboardId);
+      if (!artboard) {
+        throw new StoreError('NOT_FOUND', `Artboard not found: ${artboardId}`);
+      }
+      const board = await store.getBoard(artboard.boardId);
+      const audit = auditArtboardStatic(artboard, board?.tokensCss ?? '');
+      return c.json({ audit });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+}

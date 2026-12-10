@@ -136,8 +136,15 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
           } else {
             const candidateId = validateNonEmpty(input.decidedArtboardId, 'decidedArtboardId');
             const targetArt = db
-              .prepare('SELECT id, board_id FROM artboards WHERE id = ?')
-              .get(candidateId) as { id: string; board_id: string } | undefined;
+              .prepare(
+                'SELECT a.id, a.board_id, b.workspace_id FROM artboards a JOIN boards b ON b.id = a.board_id WHERE a.id = ?',
+              )
+              .get(candidateId) as
+              | { id: string; board_id: string; workspace_id: string }
+              | undefined;
+            if (targetArt && targetArt.workspace_id !== existing.workspace_id) {
+              throw new StoreError('NOT_FOUND', `Artboard not found: ${candidateId}`);
+            }
             if (!targetArt || targetArt.board_id !== boardId) {
               throw new StoreError(
                 'VALIDATION_ERROR',
@@ -166,8 +173,15 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
               'prototypeStartArtboardId',
             );
             const targetArt = db
-              .prepare('SELECT id, board_id FROM artboards WHERE id = ?')
-              .get(candidateId) as { id: string; board_id: string } | undefined;
+              .prepare(
+                'SELECT a.id, a.board_id, b.workspace_id FROM artboards a JOIN boards b ON b.id = a.board_id WHERE a.id = ?',
+              )
+              .get(candidateId) as
+              | { id: string; board_id: string; workspace_id: string }
+              | undefined;
+            if (targetArt && targetArt.workspace_id !== existing.workspace_id) {
+              throw new StoreError('NOT_FOUND', `Artboard not found: ${candidateId}`);
+            }
             if (!targetArt || targetArt.board_id !== boardId) {
               throw new StoreError(
                 'VALIDATION_ERROR',
@@ -264,9 +278,9 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
       const ts = nowIso();
 
       const { artboard, created, expandedSectionId } = withTransaction(() => {
-        const boardExists = db.prepare('SELECT id FROM boards WHERE id = ?').get(input.boardId) as
-          | { id: string }
-          | undefined;
+        const boardExists = db
+          .prepare('SELECT id, workspace_id FROM boards WHERE id = ?')
+          .get(input.boardId) as { id: string; workspace_id: string } | undefined;
         if (!boardExists) {
           throw new StoreError('NOT_FOUND', `Board not found: ${input.boardId}`);
         }
@@ -297,10 +311,12 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
         let expandedSecId: string | null = null;
 
         if (sectionId !== null) {
-          const secRow = db.prepare('SELECT * FROM board_sections WHERE id = ?').get(sectionId) as
-            | BoardSectionRow
-            | undefined;
-          if (!secRow) {
+          const secRow = db
+            .prepare(
+              'SELECT s.*, b.workspace_id AS board_workspace_id FROM board_sections s JOIN boards b ON b.id = s.board_id WHERE s.id = ?',
+            )
+            .get(sectionId) as (BoardSectionRow & { board_workspace_id: string }) | undefined;
+          if (!secRow || secRow.board_workspace_id !== boardExists.workspace_id) {
             throw new StoreError('NOT_FOUND', `Section not found: ${sectionId}`);
           }
           if (secRow.board_id !== input.boardId) {

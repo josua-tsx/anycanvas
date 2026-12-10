@@ -6,6 +6,7 @@ import { gunzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ScreenshotRenderer } from '../../src/server/screenshot-renderer.js';
 import { type CanvasServerHandle, startCanvasServer } from '../../src/server/server.js';
+import { CLOUD_TEST_OAUTH_ENV, createCloudTestSession } from '../helpers/cloud-auth.js';
 
 function buildMinimalPdf(pageTexts: string[]): Uint8Array {
   const objects: string[] = [];
@@ -133,31 +134,18 @@ describe('Cloud capability gates & scoped gzip compression (AC-2, AC-6)', () => 
       env: {
         OPEN_CANVAS_MODE: 'cloud',
         OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com',
-        OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
-        OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
+        ...CLOUD_TEST_OAUTH_ENV,
       },
     });
     handles.push(handle);
 
-    const { user, workspace } = handle.authStore.upsertOAuthUser({
-      provider: 'github',
+    const { workspace, headers: cloudHeaders } = createCloudTestSession(handle.authStore, {
       providerUserId: 'cloud-cap-user',
       email: 'cap@example.com',
-      emailVerified: true,
       name: 'Cap User',
-      avatarUrl: null,
+      host: 'app.example.com',
+      origin: 'https://app.example.com',
     });
-    const { token: sessionToken } = handle.authStore.createSession({
-      userId: user.id,
-      workspaceId: workspace.id,
-    });
-
-    const cloudHeaders = {
-      Host: 'app.example.com',
-      Origin: 'https://app.example.com',
-      Cookie: `oc_session=${sessionToken}`,
-      'Content-Type': 'application/json',
-    };
 
     const board = await handle.store.createBoard({
       name: 'Cloud Board',

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { type CanvasServerHandle, startCanvasServer } from '../../src/server/server.js';
+import { CLOUD_TEST_OAUTH_ENV } from '../helpers/cloud-auth.js';
 
 interface RawResponse {
   status: number;
@@ -105,8 +106,7 @@ describe('Cloud Quotas, 5-Path Asset Accounting & Rate Limits (AC-6)', () => {
       env: {
         OPEN_CANVAS_MODE: 'cloud',
         OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com',
-        OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
-        OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
+        ...CLOUD_TEST_OAUTH_ENV,
         OPEN_CANVAS_MAX_BOARDS_PER_WORKSPACE: '2',
         OPEN_CANVAS_MAX_ARTBOARDS_PER_BOARD: '2',
         OPEN_CANVAS_MAX_ASSET_BYTES_PER_WORKSPACE: '110',
@@ -332,8 +332,7 @@ describe('Cloud Quotas, 5-Path Asset Accounting & Rate Limits (AC-6)', () => {
       env: {
         OPEN_CANVAS_MODE: 'cloud',
         OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com',
-        OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
-        OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
+        ...CLOUD_TEST_OAUTH_ENV,
         OPEN_CANVAS_RATE_LIMIT_AUTH_PER_MIN: '3',
         OPEN_CANVAS_RATE_LIMIT_WRITES_PER_MIN: '3',
       },
