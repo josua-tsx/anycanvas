@@ -16,6 +16,8 @@ export interface CompareModalProps {
   boardTokensCss: string;
   boardFonts?: BoardFont[];
   vendorBaseUrl: string;
+  assetBaseUrl?: string | null;
+  cloudCsp?: boolean;
   onToggleDecided: (artboard: Artboard) => Promise<void>;
   onClose: () => void;
 }
@@ -32,6 +34,8 @@ export function CompareModal({
   boardTokensCss,
   boardFonts,
   vendorBaseUrl,
+  assetBaseUrl,
+  cloudCsp,
   onToggleDecided,
   onClose,
 }: CompareModalProps) {
@@ -210,6 +214,8 @@ export function CompareModal({
               boardTokensCss,
               boardFonts,
               vendorBaseUrl,
+              assetBaseUrl,
+              cloudCsp,
             });
             return (
               <div

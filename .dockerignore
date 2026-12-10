@@ -1,0 +1,13 @@
+.git
+node_modules
+dist
+*.db
+*.db-wal
+*.db-shm
+playwright-report
+test-results
+.scratch
+.logs
+.env
+.env.cloud
+.DS_Store

@@ -228,4 +228,48 @@ describe('WebSocket live sync & port handling (FR-5, NFR-Perf-WS, NFR-Port)', ()
       conn.ws.close();
     }
   });
+
+  it('broadcasts artboard:layout WS delta with exact layout coordinates (AC-4)', async () => {
+    const server = await startCanvasServer({
+      port: 0,
+      dbPath: join(tempDir, 'layout-ws.db'),
+    });
+    handles.push(server);
+
+    const board = await server.store.createBoard({ name: 'WS Layout' });
+    const artboard = await server.store.createArtboard({
+      boardId: board.id,
+      title: 'Frame',
+      html: '<div>Frame</div>',
+    });
+
+    const conn = await connectWs(server.port, board.id);
+    try {
+      const moved = await server.store.updateArtboardLayout(artboard.id, {
+        x: 500,
+        y: 250,
+        width: 390,
+        height: 844,
+        viewportPreset: 'mobile',
+      });
+      await waitForCount(conn.messages, 1);
+      const msg = conn.messages[0] as StoreWsMessage;
+      expect(msg.type).toBe('store:event');
+      expect(msg.event).toMatchObject({
+        type: 'artboard:layout',
+        boardId: board.id,
+        entityId: artboard.id,
+        layout: {
+          x: 500,
+          y: 250,
+          width: 390,
+          height: 844,
+          viewportPreset: 'mobile',
+          updatedAt: moved.updatedAt,
+        },
+      });
+    } finally {
+      conn.ws.close();
+    }
+  });
 });

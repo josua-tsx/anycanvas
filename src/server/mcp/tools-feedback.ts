@@ -190,10 +190,14 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
     async (args) => {
       try {
         if (args.action === 'upload_asset') {
-          const stored = await uploadBinaryAsset(assetStore, {
-            localPath: args.localPath,
-            dataUrl: args.dataUrl,
-          });
+          const stored = await uploadBinaryAsset(
+            assetStore,
+            {
+              localPath: args.localPath,
+              dataUrl: args.dataUrl,
+            },
+            deps.runtimeConfig,
+          );
           return okResult(stored);
         }
 

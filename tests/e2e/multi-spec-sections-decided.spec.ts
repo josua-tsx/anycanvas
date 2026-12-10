@@ -122,7 +122,12 @@ test('AC-1: migrates legacy localStorage sections idempotently, syncs across tab
   const titleInput = page.getByTestId('section-title-input-legacy-sec-e2e');
   await expect(titleInput).toBeVisible();
   await titleInput.fill('Spec A');
+  const patchDone = page.waitForResponse(
+    (res) =>
+      res.url().includes('/api/sections/legacy-sec-e2e') && res.request().method() === 'PATCH',
+  );
   await titleInput.press('Enter');
+  await patchDone;
 
   await expect(page.getByTestId('canvas-section-legacy-sec-e2e')).toContainText('Spec A');
   await expect(page2.getByTestId('canvas-section-legacy-sec-e2e')).toContainText('Spec A');

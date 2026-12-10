@@ -565,4 +565,45 @@ describe('SqliteCanvasStore contract', () => {
     expect(events.some((e) => e.type === 'font:changed')).toBe(true);
     unsub();
   });
+
+  it('resolves ping() when open and rejects after close() (AC-7)', async () => {
+    await expect(store.ping()).resolves.toBeUndefined();
+    store.close();
+    await expect(store.ping()).rejects.toThrow();
+  });
+
+  it('emits post-commit artboard:layout event with layout delta on updateArtboardLayout (AC-4)', async () => {
+    const board = await store.createBoard({ name: 'Layout Delta Board' });
+    const artboard = await store.createArtboard({
+      boardId: board.id,
+      title: 'Frame',
+      html: '<div>Layout</div>',
+    });
+
+    const events: StoreChangeEvent[] = [];
+    const unsub = store.subscribe((ev) => events.push(ev));
+    const moved = await store.updateArtboardLayout(artboard.id, {
+      x: 310,
+      y: 420,
+      width: 768,
+      height: 900,
+      viewportPreset: 'tablet',
+    });
+    unsub();
+
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      type: 'artboard:layout',
+      boardId: board.id,
+      entityId: artboard.id,
+      layout: {
+        x: 310,
+        y: 420,
+        width: 768,
+        height: 900,
+        viewportPreset: 'tablet',
+        updatedAt: moved.updatedAt,
+      },
+    });
+  });
 });

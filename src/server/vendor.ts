@@ -2,7 +2,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { Hono } from 'hono';
 import { BUNDLED_FONT_FACES } from '../shared/bundled-fonts.js';
-import { isAllowedLocalhostHost } from './security.js';
+import { createDefaultLocalRuntimeConfig, type ServerRuntimeConfig } from './runtime-config.js';
+import { isAllowedLocalhostHost, isAllowedRequestHost } from './security.js';
 
 export { isAllowedLocalhostHost };
 
@@ -69,12 +70,14 @@ function loadVendorFontAsset(filename: string): Uint8Array<ArrayBuffer> | null {
  * Exempts `GET`/`HEAD` requests from `Origin: null` and `Sec-Fetch-Site: cross-site`
  * rejection so opaque-origin sandboxed artboard iframes can load offline scripts.
  */
-export function createVendorRoutes(): Hono {
+export function createVendorRoutes(
+  config: ServerRuntimeConfig = createDefaultLocalRuntimeConfig(),
+): Hono {
   const vendor = new Hono();
 
   vendor.use('*', async (c, next) => {
-    if (!isAllowedLocalhostHost(c.req.header('host'))) {
-      return c.text('Forbidden: non-localhost Host', 403);
+    if (!isAllowedRequestHost(config, c.req.header('host'))) {
+      return c.text('Forbidden: disallowed Host', 403);
     }
 
     const method = c.req.method.toUpperCase();
@@ -129,6 +132,9 @@ export function createVendorRoutes(): Hono {
   return vendor;
 }
 
-export function mountVendorRoutes(app: Hono): void {
-  app.route('/vendor', createVendorRoutes());
+export function mountVendorRoutes(
+  app: Hono,
+  config: ServerRuntimeConfig = createDefaultLocalRuntimeConfig(),
+): void {
+  app.route('/vendor', createVendorRoutes(config));
 }

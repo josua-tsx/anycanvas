@@ -1,6 +1,6 @@
 import { AlertTriangle, Columns2, Layers, RefreshCw, SplitSquareHorizontal } from 'lucide-react';
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react';
-import { resolveLoopbackUrl } from '../../shared/live-url.js';
+import { resolveLoopbackUrl, resolvePublicHttpsPreviewUrl } from '../../shared/live-url.js';
 import {
   type Artboard,
   MAX_SCREENSHOT_HEIGHT_PX,
@@ -20,6 +20,7 @@ export interface SingleViewLiveCompareProps {
   stageSize: { width: number; height: number };
   liveCompare?: BoardLiveCompareMeta;
   onChangeLiveCompare?: (next: BoardLiveCompareMeta) => void;
+  liveLocalhostSnapshotEnabled?: boolean;
 }
 
 export function SingleViewLiveCompare({
@@ -30,9 +31,16 @@ export function SingleViewLiveCompare({
   stageSize,
   liveCompare,
   onChangeLiveCompare,
+  liveLocalhostSnapshotEnabled = true,
 }: SingleViewLiveCompareProps) {
+  const resolveUrl = liveLocalhostSnapshotEnabled
+    ? resolveLoopbackUrl
+    : resolvePublicHttpsPreviewUrl;
   const [compareLayout, setCompareLayout] = useState<LiveCompareLayout>('side-by-side');
   const [liveSource, setLiveSource] = useState<LiveCompareSource>('iframe');
+  const effectiveLiveSource: LiveCompareSource = liveLocalhostSnapshotEnabled
+    ? liveSource
+    : 'iframe';
   const [opacity, setOpacity] = useState(50);
   const [splitPct, setSplitPct] = useState(50);
   const [iframeReloadKey, setIframeReloadKey] = useState(0);
@@ -48,7 +56,7 @@ export function SingleViewLiveCompare({
     if (!savedBaseUrl.trim()) {
       return null;
     }
-    const res = resolveLoopbackUrl(savedBaseUrl, savedRoute);
+    const res = resolveUrl(savedBaseUrl, savedRoute);
     return res.ok ? res.url : null;
   });
 
@@ -72,7 +80,7 @@ export function SingleViewLiveCompare({
       setUrlError(null);
       return;
     }
-    const resolved = resolveLoopbackUrl(savedBaseUrl, savedRoute);
+    const resolved = resolveUrl(savedBaseUrl, savedRoute);
     if (resolved.ok) {
       setActiveUrl(resolved.url);
       setUrlError(null);
@@ -80,7 +88,7 @@ export function SingleViewLiveCompare({
       setActiveUrl(null);
       setUrlError(resolved.message);
     }
-  }, [artboard.id, savedBaseUrl, savedRoute]);
+  }, [artboard.id, savedBaseUrl, savedRoute, resolveUrl]);
 
   const liveWidth = Math.min(2560, Math.max(240, VIEWPORT_WIDTHS[liveViewportPreset]));
   const liveHeight = Math.min(MAX_SCREENSHOT_HEIGHT_PX, Math.max(240, Math.round(artboard.height)));
@@ -112,7 +120,7 @@ export function SingleViewLiveCompare({
 
   useEffect(() => {
     void snapshotRefreshKey;
-    if (liveSource !== 'snapshot' || !activeUrl) {
+    if (effectiveLiveSource !== 'snapshot' || !activeUrl) {
       return;
     }
 
@@ -186,11 +194,11 @@ export function SingleViewLiveCompare({
     return () => {
       controller.abort();
     };
-  }, [activeUrl, liveHeight, liveSource, liveWidth, snapshotRefreshKey]);
+  }, [activeUrl, liveHeight, effectiveLiveSource, liveWidth, snapshotRefreshKey]);
 
   const handleApplyUrl = (e: FormEvent) => {
     e.preventDefault();
-    const resolved = resolveLoopbackUrl(draftBaseUrl, draftRoute);
+    const resolved = resolveUrl(draftBaseUrl, draftRoute);
     if (!resolved.ok) {
       setUrlError(resolved.message);
       setActiveUrl(null);
@@ -206,7 +214,7 @@ export function SingleViewLiveCompare({
         [artboard.id]: draftRoute.trim(),
       },
     });
-    if (liveSource === 'snapshot') {
+    if (effectiveLiveSource === 'snapshot') {
       setSnapshotRefreshKey((k) => k + 1);
     }
   };
@@ -274,17 +282,24 @@ export function SingleViewLiveCompare({
           }}
         >
           <p className="text-[13px] font-medium" style={{ color: 'var(--oc-text)' }}>
-            Enter a localhost dev server URL above
+            {liveLocalhostSnapshotEnabled
+              ? 'Enter a localhost dev server URL above'
+              : 'Enter a public https:// preview URL above'}
           </p>
           <p className="text-[12px] max-w-xs">
-            Example: <code>http://localhost:3000</code> with an optional relative route like{' '}
-            <code>/pricing</code>.
+            Example:{' '}
+            <code>
+              {liveLocalhostSnapshotEnabled
+                ? 'http://localhost:3000'
+                : 'https://staging.example.com'}
+            </code>{' '}
+            with an optional relative route like <code>/pricing</code>.
           </p>
         </div>
       );
     }
 
-    if (liveSource === 'iframe') {
+    if (effectiveLiveSource === 'iframe') {
       return (
         <div
           data-testid="live-app-surface"
@@ -394,7 +409,9 @@ export function SingleViewLiveCompare({
             type="text"
             data-testid="live-compare-base-url"
             aria-label="Live app base URL"
-            placeholder="http://localhost:3000"
+            placeholder={
+              liveLocalhostSnapshotEnabled ? 'http://localhost:3000' : 'https://staging.example.com'
+            }
             value={draftBaseUrl}
             onChange={(e) => setDraftBaseUrl(e.target.value)}
             className="h-7 px-2.5 rounded-full border text-[12px] oc-font-mono w-52 outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]"
@@ -519,7 +536,7 @@ export function SingleViewLiveCompare({
               onClick={() => setLiveSource('iframe')}
               className="h-6 px-2.5 rounded-full text-[11.5px] font-medium cursor-pointer whitespace-nowrap transition-all"
               style={
-                liveSource === 'iframe'
+                effectiveLiveSource === 'iframe'
                   ? {
                       background: 'var(--oc-active-row-bg)',
                       color: 'var(--oc-text)',
@@ -531,27 +548,29 @@ export function SingleViewLiveCompare({
             >
               Live
             </button>
-            <button
-              type="button"
-              data-testid="live-source-snapshot"
-              onClick={() => setLiveSource('snapshot')}
-              className="h-6 px-2.5 rounded-full text-[11.5px] font-medium cursor-pointer whitespace-nowrap transition-all"
-              style={
-                liveSource === 'snapshot'
-                  ? {
-                      background: 'var(--oc-active-row-bg)',
-                      color: 'var(--oc-text)',
-                      boxShadow: 'var(--oc-active-row-shadow)',
-                      fontWeight: 600,
-                    }
-                  : { color: 'var(--oc-text-muted)' }
-              }
-            >
-              Snapshot
-            </button>
+            {liveLocalhostSnapshotEnabled && (
+              <button
+                type="button"
+                data-testid="live-source-snapshot"
+                onClick={() => setLiveSource('snapshot')}
+                className="h-6 px-2.5 rounded-full text-[11.5px] font-medium cursor-pointer whitespace-nowrap transition-all"
+                style={
+                  effectiveLiveSource === 'snapshot'
+                    ? {
+                        background: 'var(--oc-active-row-bg)',
+                        color: 'var(--oc-text)',
+                        boxShadow: 'var(--oc-active-row-shadow)',
+                        fontWeight: 600,
+                      }
+                    : { color: 'var(--oc-text-muted)' }
+                }
+              >
+                Snapshot
+              </button>
+            )}
           </div>
 
-          {liveSource === 'iframe' ? (
+          {effectiveLiveSource === 'iframe' ? (
             <button
               type="button"
               data-testid="live-reload-btn"
@@ -603,30 +622,33 @@ export function SingleViewLiveCompare({
         </div>
       )}
 
-      {liveSource === 'iframe' && activeUrl && !urlError && (
-        <div
-          data-testid="live-iframe-snapshot-hint"
-          className="flex-none px-4 py-1 border-b text-[11px] flex items-center justify-between"
-          style={{
-            background: 'var(--oc-surface)',
-            borderColor: 'var(--oc-border)',
-            color: 'var(--oc-text-muted)',
-          }}
-        >
-          <span>
-            Blank frame? Some dev servers block framing (X-Frame-Options) — switch to{' '}
-            <button
-              type="button"
-              onClick={() => setLiveSource('snapshot')}
-              className="underline font-medium cursor-pointer"
-              style={{ color: 'var(--oc-text)' }}
-            >
-              Snapshot
-            </button>
-            .
-          </span>
-        </div>
-      )}
+      {liveLocalhostSnapshotEnabled &&
+        effectiveLiveSource === 'iframe' &&
+        activeUrl &&
+        !urlError && (
+          <div
+            data-testid="live-iframe-snapshot-hint"
+            className="flex-none px-4 py-1 border-b text-[11px] flex items-center justify-between"
+            style={{
+              background: 'var(--oc-surface)',
+              borderColor: 'var(--oc-border)',
+              color: 'var(--oc-text-muted)',
+            }}
+          >
+            <span>
+              Blank frame? Some dev servers block framing (X-Frame-Options) — switch to{' '}
+              <button
+                type="button"
+                onClick={() => setLiveSource('snapshot')}
+                className="underline font-medium cursor-pointer"
+                style={{ color: 'var(--oc-text)' }}
+              >
+                Snapshot
+              </button>
+              .
+            </span>
+          </div>
+        )}
 
       {/* Overflow-safe stage */}
       <div className="flex-1 overflow-auto flex p-6">
@@ -649,7 +671,7 @@ export function SingleViewLiveCompare({
                 className="text-[11px] oc-font-mono px-1"
                 style={{ color: 'var(--oc-text-muted)' }}
               >
-                Live · {liveSource === 'iframe' ? 'Iframe' : 'Snapshot'}
+                Live · {effectiveLiveSource === 'iframe' ? 'Iframe' : 'Snapshot'}
               </span>
               {renderLiveSurface()}
             </div>

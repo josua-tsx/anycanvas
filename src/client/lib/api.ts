@@ -18,6 +18,7 @@ import type {
   Flow,
   InlineTextPatch,
   PromotedSystemPreview,
+  PublicRuntimeConfig,
   UpdateArtboardInput,
   UpdateArtboardLayoutInput,
   UpdateBoardInput,
@@ -68,6 +69,10 @@ async function requestJson<T>(url: string, init: RequestInit = {}): Promise<T> {
   return parsed as T;
 }
 
+export async function getRuntimeConfig(): Promise<PublicRuntimeConfig> {
+  return requestJson<PublicRuntimeConfig>('/api/runtime');
+}
+
 export async function listBoards(): Promise<Board[]> {
   const data = await requestJson<{ boards: Board[] }>('/api/boards');
   return data.boards;
@@ -111,6 +116,13 @@ export async function listArtboards(boardId: string): Promise<Artboard[]> {
     `/api/boards/${encodeURIComponent(boardId)}/artboards`,
   );
   return data.artboards;
+}
+
+export async function getArtboard(artboardId: string): Promise<Artboard> {
+  const data = await requestJson<{ artboard: Artboard }>(
+    `/api/artboards/${encodeURIComponent(artboardId)}`,
+  );
+  return data.artboard;
 }
 
 export async function createArtboard(

@@ -41,6 +41,7 @@ import { AssetError, decodeBase64DataUrl } from './assets.js';
 import { scanCodebaseDesignSystem } from './codebase-scanner.js';
 import { readValidatedUtf8TextFile } from './design-md-file.js';
 import { extractPdfText } from './pdf.js';
+import { assertCapability, type ServerRuntimeConfig } from './runtime-config.js';
 import {
   DEFAULT_CHECKPOINT_MAX_WIDTH,
   DEFAULT_JPEG_QUALITY,
@@ -130,7 +131,11 @@ async function readValidatedBinaryFile(filePath: string): Promise<Uint8Array> {
 export async function uploadBinaryAsset(
   assetStore: AssetStore,
   input: { localPath?: unknown; dataUrl?: unknown; filename?: unknown },
+  runtimeConfig?: ServerRuntimeConfig,
 ): Promise<StoredAsset> {
+  if (runtimeConfig && input.localPath !== undefined && input.localPath !== null) {
+    assertCapability(runtimeConfig, 'localFs', 'Uploading binary assets from localPath');
+  }
   const hasLocalPath = typeof input.localPath === 'string' && input.localPath.trim().length > 0;
   const hasDataUrl = typeof input.dataUrl === 'string' && input.dataUrl.trim().length > 0;
 
@@ -332,7 +337,11 @@ export async function scanCodebaseIntoBoard(
   store: CanvasStore,
   boardId: string,
   input: { rootPath: unknown; dryRun?: boolean; mode?: DesignSystemApplyMode },
+  runtimeConfig?: ServerRuntimeConfig,
 ): Promise<{ scan: CodebaseScanResult; board: Board }> {
+  if (runtimeConfig) {
+    assertCapability(runtimeConfig, 'localFs', 'Scanning a local codebase');
+  }
   const board = await store.getBoard(boardId);
   if (!board) {
     throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
@@ -470,7 +479,11 @@ export async function importTokensIntoBoard(
   store: CanvasStore,
   boardId: string,
   input: { content?: unknown; format?: unknown; localPath?: unknown },
+  runtimeConfig?: ServerRuntimeConfig,
 ): Promise<{ board: Board; importedCount: number; tokens: Record<string, string> }> {
+  if (runtimeConfig && input.localPath !== undefined && input.localPath !== null) {
+    assertCapability(runtimeConfig, 'localFs', 'Importing design tokens from localPath');
+  }
   const board = await store.getBoard(boardId);
   if (!board) {
     throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
@@ -512,6 +525,7 @@ export async function ingestBoardReference(
   screenshotRenderer: ScreenshotRenderer,
   boardId: string,
   input: { dataUrl?: unknown; text?: unknown; filename?: unknown; role?: unknown },
+  runtimeConfig?: ServerRuntimeConfig,
 ): Promise<BoardReference> {
   const board = await store.getBoard(boardId);
   if (!board) {
@@ -620,18 +634,24 @@ export async function ingestBoardReference(
     let statusNote: string | null = null;
 
     try {
-      const available = await screenshotRenderer.isAvailable();
-      if (!available) {
+      if (runtimeConfig && !runtimeConfig.capabilities.chromiumVision) {
         status = 'degraded';
-        statusNote = 'Headless Chromium unavailable; stored extracted PDF text only.';
+        statusNote =
+          'Headless Chromium vision is disabled in cloud mode; stored extracted PDF text only.';
       } else {
-        const pageJpegs = await screenshotRenderer.renderPdfPages(
-          decoded.bytes,
-          MAX_PDF_PREVIEW_PAGES,
-        );
-        for (const jpegBytes of pageJpegs) {
-          const storedPage = await assetStore.put(jpegBytes, 'image/jpeg', 'jpg');
-          previewAssetKeys.push(storedPage.assetKey);
+        const available = await screenshotRenderer.isAvailable();
+        if (!available) {
+          status = 'degraded';
+          statusNote = 'Headless Chromium unavailable; stored extracted PDF text only.';
+        } else {
+          const pageJpegs = await screenshotRenderer.renderPdfPages(
+            decoded.bytes,
+            MAX_PDF_PREVIEW_PAGES,
+          );
+          for (const jpegBytes of pageJpegs) {
+            const storedPage = await assetStore.put(jpegBytes, 'image/jpeg', 'jpg');
+            previewAssetKeys.push(storedPage.assetKey);
+          }
         }
       }
     } catch (err) {
@@ -738,6 +758,7 @@ export async function captureArtboardScreenshot(
   artboardId: string,
   optionsOrFullPage: boolean | CaptureArtboardOptions = true,
   timeoutMs?: number,
+  runtimeConfig?: ServerRuntimeConfig,
 ): Promise<CaptureArtboardResult> {
   const artboard = await store.getArtboard(artboardId);
   if (!artboard) {
@@ -769,12 +790,24 @@ export async function captureArtboardScreenshot(
     return { report: staticReport };
   }
 
+  if (runtimeConfig && !runtimeConfig.capabilities.chromiumVision) {
+    return {
+      report: {
+        ...staticReport,
+        mode: 'static_fallback',
+        fallbackReason: 'Headless Chromium vision is disabled in cloud mode.',
+      },
+    };
+  }
+
   const serverOrigin = getBaseUrl();
   const srcdoc = renderArtboardDocument({
     artboard,
     boardTokensCss,
     boardFonts,
     vendorBaseUrl: serverOrigin,
+    assetBaseUrl: runtimeConfig?.assetBaseUrl,
+    cloudCsp: runtimeConfig?.capabilities.cloudCsp,
     pauseAnimations: true,
   });
 

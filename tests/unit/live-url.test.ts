@@ -3,7 +3,9 @@ import {
   isLoopbackHostname,
   LOOPBACK_HOSTS,
   resolveLoopbackUrl,
+  resolvePublicHttpsPreviewUrl,
   validateLoopbackUrl,
+  validatePublicHttpsPreviewUrl,
 } from '../../src/shared/live-url.js';
 
 describe('live-url loopback validation and resolution (AC-2)', () => {
@@ -176,6 +178,78 @@ describe('live-url loopback validation and resolution (AC-2)', () => {
         code: 'FORBIDDEN_TARGET',
       });
       expect(resolveLoopbackUrl('', '/pricing')).toMatchObject({
+        ok: false,
+        code: 'INVALID_URL',
+      });
+    });
+  });
+
+  describe('validatePublicHttpsPreviewUrl & resolvePublicHttpsPreviewUrl (AC-3)', () => {
+    it('accepts public https:// URLs and relative routes', () => {
+      const ok = resolvePublicHttpsPreviewUrl('https://staging.example.com', '/pricing?plan=pro');
+      expect(ok.ok).toBe(true);
+      if (ok.ok) {
+        expect(ok.url).toBe('https://staging.example.com/pricing?plan=pro');
+      }
+
+      const withPort = validatePublicHttpsPreviewUrl('https://app.vercel.app:8443/dashboard');
+      expect(withPort.ok).toBe(true);
+    });
+
+    it('rejects http://, credentials, and invalid ports as INVALID_URL', () => {
+      const invalid = [
+        '',
+        'http://example.com',
+        'http://localhost:3000',
+        'https://user:pass@example.com',
+        'https://example.com:0',
+      ];
+      for (const raw of invalid) {
+        const res = validatePublicHttpsPreviewUrl(raw);
+        expect(res.ok).toBe(false);
+        if (!res.ok) {
+          expect(res.code).toBe('INVALID_URL');
+        }
+      }
+    });
+
+    it('rejects loopback, private, CGNAT, and link-local IPv4/IPv6 targets as FORBIDDEN_TARGET', () => {
+      const blocked = [
+        'https://localhost:3000',
+        'https://sub.localhost',
+        'https://127.0.0.1',
+        'https://[::1]',
+        'https://0.0.0.0',
+        'https://10.0.0.5',
+        'https://172.16.0.1',
+        'https://172.31.255.254',
+        'https://192.168.1.1',
+        'https://169.254.169.254',
+        'https://100.64.0.1',
+        'https://[fc00::1]',
+        'https://[fd12::1]',
+        'https://[fe80::1]',
+        'https://[::ffff:127.0.0.1]',
+        'https://localhost./',
+        'https://app.localhost./',
+      ];
+      for (const raw of blocked) {
+        const res = validatePublicHttpsPreviewUrl(raw);
+        expect(res.ok).toBe(false);
+        if (!res.ok) {
+          expect(res.code).toBe('FORBIDDEN_TARGET');
+        }
+      }
+    });
+
+    it('rejects cross-origin or protocol-relative route overrides', () => {
+      expect(resolvePublicHttpsPreviewUrl('https://example.com', '//evil.com')).toMatchObject({
+        ok: false,
+        code: 'INVALID_URL',
+      });
+      expect(
+        resolvePublicHttpsPreviewUrl('https://example.com', 'https://other.com/x'),
+      ).toMatchObject({
         ok: false,
         code: 'INVALID_URL',
       });

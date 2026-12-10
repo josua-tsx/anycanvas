@@ -20,6 +20,21 @@ export const MAX_PDF_PREVIEW_PAGES = 5;
 export const MAX_SCREENSHOT_HEIGHT_PX = 4096;
 export const DEFAULT_PORT = 4321;
 export const DEFAULT_HOST = '127.0.0.1';
+
+export type RuntimeMode = 'local' | 'cloud';
+
+export interface RuntimeCapabilities {
+  localFs: boolean;
+  chromiumVision: boolean;
+  liveLocalhostSnapshot: boolean;
+  cloudCsp: boolean;
+}
+
+export interface PublicRuntimeConfig {
+  mode: RuntimeMode;
+  assetBaseUrl: string | null;
+  capabilities: RuntimeCapabilities;
+}
 export const AUTO_STAGGER_GAP_PX = 64;
 export const DEFAULT_ARTBOARD_HEIGHT = 800;
 
@@ -193,6 +208,7 @@ export type StoreChangeEventType =
   | 'board:changed'
   | 'board:deleted'
   | 'artboard:changed'
+  | 'artboard:layout'
   | 'artboard:deleted'
   | 'comment:changed'
   | 'comment:deleted'
@@ -211,11 +227,21 @@ export type StoreChangeEventType =
   | 'section:updated'
   | 'section:deleted';
 
+export interface ArtboardLayoutDelta {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  viewportPreset: ViewportPreset;
+  updatedAt: string;
+}
+
 export interface StoreChangeEvent {
   type: StoreChangeEventType;
   boardId: string;
   entityId: string;
   timestamp: string;
+  layout?: ArtboardLayoutDelta;
 }
 
 export interface StoreWsMessage {

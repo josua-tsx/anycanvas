@@ -32,6 +32,8 @@ export interface PrototypePlayerProps {
   loadedBoardId: string | null;
   boardFonts: BoardFont[];
   vendorBaseUrl: string;
+  assetBaseUrl?: string | null;
+  cloudCsp?: boolean;
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
   onTogglePrototypeStart: (artboardId: string, nextStart: boolean) => void;
@@ -47,6 +49,8 @@ export function PrototypePlayer({
   loadedBoardId,
   boardFonts,
   vendorBaseUrl,
+  assetBaseUrl,
+  cloudCsp,
   sidebarOpen,
   onToggleSidebar,
   onTogglePrototypeStart,
@@ -420,10 +424,12 @@ export function PrototypePlayer({
       boardTokensCss: board.tokensCss,
       boardFonts,
       vendorBaseUrl,
+      assetBaseUrl,
+      cloudCsp,
       bridgeScript: buildIframeBridgeScript(currentArtboard.id, { initialMode: 'prototype' }),
       pauseAnimations: false,
     });
-  }, [currentArtboard, board.tokensCss, boardFonts, vendorBaseUrl]);
+  }, [currentArtboard, board.tokensCss, boardFonts, vendorBaseUrl, assetBaseUrl, cloudCsp]);
 
   const connectedIdSet = useMemo(
     () => new Set(classified.connected.map((a) => a.id)),

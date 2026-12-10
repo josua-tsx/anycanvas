@@ -21,6 +21,7 @@ export type DesignSystemTab = 'sources' | 'tokens' | 'guidelines' | 'assets';
 export interface DesignSystemPanelProps {
   board: Board;
   initialTab?: DesignSystemTab;
+  localFsEnabled?: boolean;
   references?: BoardReference[];
   fonts?: BoardFont[];
   onSaveDesignSystem: (input: { designMd: string; tokensCss: string }) => Promise<void>;
@@ -80,6 +81,7 @@ function readFileAsDataUrl(file: File): Promise<string> {
 export function DesignSystemPanel({
   board,
   initialTab = 'sources',
+  localFsEnabled = true,
   references = [],
   fonts = [],
   onSaveDesignSystem,
@@ -483,6 +485,7 @@ export function DesignSystemPanel({
           <DesignSystemSourcesTab
             hasScanCodebase={Boolean(onScanCodebase)}
             hasApplyPreset={Boolean(onApplyPreset)}
+            localFsEnabled={localFsEnabled}
             scanPath={scanPath}
             onScanPathChange={setScanPath}
             onScanCodebase={() => void handleScanCodebase()}

@@ -4,6 +4,12 @@ import type { StoreChangeEvent } from '../../shared/types.js';
 export interface SqliteStoreContext {
   readonly db: DatabaseSyncType;
   withTransaction<T>(fn: () => T): T;
-  emit(type: StoreChangeEvent['type'], boardId: string, entityId: string, timestamp?: string): void;
+  emit(
+    type: StoreChangeEvent['type'],
+    boardId: string,
+    entityId: string,
+    timestamp?: string,
+    extra?: Pick<StoreChangeEvent, 'layout'>,
+  ): void;
   nowIso(): string;
 }

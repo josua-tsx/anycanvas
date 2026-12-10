@@ -46,6 +46,8 @@ export interface ArtboardFrameProps {
   boardFonts?: BoardFont[];
   auditReport?: ArtboardAuditReport;
   vendorBaseUrl: string;
+  assetBaseUrl?: string | null;
+  cloudCsp?: boolean;
   zoom: number;
   toolMode: ToolMode;
   flowWiringState?: FlowWiringState;
@@ -97,6 +99,8 @@ export const ArtboardFrame = memo(function ArtboardFrame({
   boardFonts,
   auditReport,
   vendorBaseUrl,
+  assetBaseUrl,
+  cloudCsp,
   zoom,
   toolMode,
   flowWiringState = { kind: 'idle' },
@@ -156,10 +160,21 @@ export const ArtboardFrame = memo(function ArtboardFrame({
       boardTokensCss,
       boardFonts,
       vendorBaseUrl,
+      assetBaseUrl,
+      cloudCsp,
       bridgeScript: buildIframeBridgeScript(artboard.id),
       pauseAnimations: true,
     });
-  }, [isVirtualized, artboard, previewHtml, boardTokensCss, boardFonts, vendorBaseUrl]);
+  }, [
+    isVirtualized,
+    artboard,
+    previewHtml,
+    boardTokensCss,
+    boardFonts,
+    vendorBaseUrl,
+    assetBaseUrl,
+    cloudCsp,
+  ]);
 
   const badgeText = [artboard.source.agent, artboard.source.model].filter(Boolean).join(' / ');
   const invScale = 1 / Math.max(zoom, 0.1);

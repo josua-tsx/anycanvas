@@ -50,7 +50,14 @@ import {
   scanCodebaseIntoBoard,
   setDecidedArtboard,
 } from './quality-service.js';
-import { LocalChromiumRenderer, type ScreenshotRenderer } from './screenshot-renderer.js';
+import {
+  assertCapability,
+  CapabilityDisabledError,
+  createDefaultLocalRuntimeConfig,
+  type ServerRuntimeConfig,
+  toPublicRuntimeConfig,
+} from './runtime-config.js';
+import { createDefaultScreenshotRenderer, type ScreenshotRenderer } from './screenshot-renderer.js';
 import type { CanvasStore } from './store/canvas-store.js';
 
 const MAX_JSON_BODY_BYTES = 1024 * 1024;
@@ -164,6 +171,9 @@ function handleError(c: Context, err: unknown): Response {
   if (err instanceof PayloadTooLargeError) {
     return c.json({ error: err.message, code: err.code }, 413);
   }
+  if (err instanceof CapabilityDisabledError) {
+    return c.json({ error: err.message, code: err.code }, err.status as ContentfulStatusCode);
+  }
   if (err instanceof StoreError) {
     return c.json({ error: err.message, code: err.code }, storeErrorStatus(err.code));
   }
@@ -198,13 +208,28 @@ export function mountApiRoutes(
   getPort: () => number,
   assetsDir: string = join(homedir(), '.open-canvas', 'assets'),
   assetStore: AssetStore = new LocalDiskAssetStore(assetsDir),
-  screenshotRenderer: ScreenshotRenderer = new LocalChromiumRenderer(),
+  screenshotRenderer?: ScreenshotRenderer,
   agentActivity?: AgentActivityTracker,
+  runtimeConfig: ServerRuntimeConfig = createDefaultLocalRuntimeConfig(),
 ): void {
+  const resolvedScreenshotRenderer =
+    screenshotRenderer ?? createDefaultScreenshotRenderer(runtimeConfig);
   const startedAt = new Date().toISOString();
 
-  app.get('/api/health', (c) => {
-    return c.json({ status: 'ok', port: getPort(), startedAt });
+  app.get('/api/runtime', (c) => {
+    return c.json(toPublicRuntimeConfig(runtimeConfig));
+  });
+
+  app.get('/api/health', async (c) => {
+    try {
+      await store.ping();
+      return c.json({ status: 'ok', mode: runtimeConfig.mode, port: getPort(), startedAt });
+    } catch {
+      return c.json(
+        { status: 'error', code: 'DATABASE_UNAVAILABLE', mode: runtimeConfig.mode },
+        503,
+      );
+    }
   });
 
   app.get('/api/agent-activity', (c) => {
@@ -245,10 +270,7 @@ export function mountApiRoutes(
           asset: {
             filename: stored.assetKey,
             url: stored.url,
-            filePath:
-              assetStore instanceof LocalDiskAssetStore
-                ? join(assetStore.assetsDir, stored.assetKey)
-                : stored.url,
+            filePath: assetStore.getFilePath?.(stored.assetKey) ?? stored.url,
             mimeType: imageSpec.mimeType,
             bytes: stored.bytes,
           },
@@ -272,6 +294,9 @@ export function mountApiRoutes(
   app.post('/api/boards', async (c) => {
     try {
       const body = await readJsonBody<Record<string, unknown>>(c);
+      if (body.linkedDesignMdPath !== undefined && body.linkedDesignMdPath !== null) {
+        assertCapability(runtimeConfig, 'localFs', 'Linking a local DESIGN.md path');
+      }
       const board = await store.createBoard(body as unknown as CreateBoardInput);
       return c.json({ board }, 201);
     } catch (err) {
@@ -294,6 +319,9 @@ export function mountApiRoutes(
   app.patch('/api/boards/:boardId', async (c) => {
     try {
       const body = await readJsonBody<Record<string, unknown>>(c);
+      if (body.linkedDesignMdPath !== undefined && body.linkedDesignMdPath !== null) {
+        assertCapability(runtimeConfig, 'localFs', 'Linking a local DESIGN.md path');
+      }
       const board = await store.updateBoard(
         c.req.param('boardId'),
         body as unknown as UpdateBoardInput,
@@ -315,6 +343,7 @@ export function mountApiRoutes(
 
   app.post('/api/boards/:boardId/design-md/refresh', async (c) => {
     try {
+      assertCapability(runtimeConfig, 'localFs', 'Refreshing DESIGN.md from disk');
       const boardId = c.req.param('boardId');
       const board = await store.getBoard(boardId);
       if (!board) {
@@ -491,12 +520,14 @@ export function mountApiRoutes(
       }
       const board = await store.getBoard(artboard.boardId);
       const boardFonts = await store.listBoardFonts(artboard.boardId);
-      const vendorBaseUrl = new URL(c.req.url).origin;
+      const vendorBaseUrl = runtimeConfig.publicOrigin ?? new URL(c.req.url).origin;
       const html = renderArtboardDocument({
         artboard,
         boardTokensCss: board?.tokensCss ?? '',
         boardFonts,
         vendorBaseUrl,
+        assetBaseUrl: runtimeConfig.assetBaseUrl,
+        cloudCsp: runtimeConfig.capabilities.cloudCsp,
       });
       const filename = `${slugifyTitle(artboard.title)}.html`;
       return new Response(html, {
@@ -536,7 +567,7 @@ export function mountApiRoutes(
         },
         {
           assetStore,
-          screenshotRenderer,
+          screenshotRenderer: resolvedScreenshotRenderer,
           getBaseUrl: () => `http://127.0.0.1:${getPort()}`,
           previewFormat: 'png',
         },
@@ -853,14 +884,19 @@ export function mountApiRoutes(
       if (body.dryRun !== undefined && typeof body.dryRun !== 'boolean') {
         throw new StoreError('VALIDATION_ERROR', 'dryRun must be a boolean');
       }
-      const result = await scanCodebaseIntoBoard(store, c.req.param('boardId'), {
-        rootPath: body.rootPath,
-        dryRun: typeof body.dryRun === 'boolean' ? body.dryRun : true,
-        mode:
-          body.mode === 'merge' || body.mode === 'replace'
-            ? (body.mode as DesignSystemApplyMode)
-            : undefined,
-      });
+      const result = await scanCodebaseIntoBoard(
+        store,
+        c.req.param('boardId'),
+        {
+          rootPath: body.rootPath,
+          dryRun: typeof body.dryRun === 'boolean' ? body.dryRun : true,
+          mode:
+            body.mode === 'merge' || body.mode === 'replace'
+              ? (body.mode as DesignSystemApplyMode)
+              : undefined,
+        },
+        runtimeConfig,
+      );
       return c.json(result);
     } catch (err) {
       return handleError(c, err);
@@ -909,7 +945,12 @@ export function mountApiRoutes(
         format?: unknown;
         localPath?: unknown;
       }>(c);
-      const result = await importTokensIntoBoard(store, c.req.param('boardId'), body);
+      const result = await importTokensIntoBoard(
+        store,
+        c.req.param('boardId'),
+        body,
+        runtimeConfig,
+      );
       return c.json(result);
     } catch (err) {
       return handleError(c, err);
@@ -941,9 +982,10 @@ export function mountApiRoutes(
       const reference = await ingestBoardReference(
         store,
         assetStore,
-        screenshotRenderer,
+        resolvedScreenshotRenderer,
         c.req.param('boardId'),
         body,
+        runtimeConfig,
       );
       return c.json({ reference }, 201);
     } catch (err) {
@@ -1016,6 +1058,7 @@ export function mountApiRoutes(
 
   app.post('/api/live-snapshot', async (c) => {
     try {
+      assertCapability(runtimeConfig, 'liveLocalhostSnapshot', 'Live localhost snapshot');
       const body = await readJsonBody<{
         url?: unknown;
         width?: unknown;
@@ -1064,7 +1107,7 @@ export function mountApiRoutes(
         );
       }
 
-      if (!screenshotRenderer.captureUrl) {
+      if (!resolvedScreenshotRenderer.captureUrl) {
         return c.json(
           {
             error: 'Headless Chromium live snapshot capture is unavailable.',
@@ -1074,7 +1117,7 @@ export function mountApiRoutes(
         );
       }
 
-      const result = await screenshotRenderer.captureUrl({
+      const result = await resolvedScreenshotRenderer.captureUrl({
         url: urlCheck.url,
         width: Math.round(body.width),
         height: Math.round(body.height),

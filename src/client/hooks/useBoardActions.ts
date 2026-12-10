@@ -430,8 +430,15 @@ export function useBoardActions(options: UseBoardActionsOptions) {
         displayW <= 460 ? 'mobile' : displayW <= 900 ? 'tablet' : 'desktop';
       const num = artboardsRef.current.length + 1;
       const title = `Screenshot ${num}`;
-      const absUrl = `${window.location.origin}${asset.url}`;
-      const html = `<div class="w-full h-full bg-[#100e0c] flex items-center justify-center"><img src="${absUrl}" crossorigin="anonymous" data-asset-path="${asset.filePath}" alt="${title}" class="w-full h-full object-contain block" /></div>`;
+      const assetSrc = `/oc-assets/${asset.filename}`;
+      const isLocalFilePath =
+        typeof asset.filePath === 'string' &&
+        asset.filePath.trim().length > 0 &&
+        asset.filePath !== asset.url &&
+        !/^https?:\/\//i.test(asset.filePath) &&
+        !asset.filePath.startsWith('/oc-assets/');
+      const dataAssetAttr = isLocalFilePath ? ` data-asset-path="${asset.filePath}"` : '';
+      const html = `<div class="w-full h-full bg-[#100e0c] flex items-center justify-center"><img src="${assetSrc}" crossorigin="anonymous"${dataAssetAttr} alt="${title}" class="w-full h-full object-contain block" /></div>`;
 
       pendingLocalCreateCountRef.current += 1;
       let created: Artboard;

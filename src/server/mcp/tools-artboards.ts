@@ -380,6 +380,8 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
             fullRes: fullRes ?? false,
             timeoutMs: INSPECT_SCREENSHOT_TIMEOUT_MS,
           },
+          undefined,
+          deps.runtimeConfig,
         );
         const content: Array<
           { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }

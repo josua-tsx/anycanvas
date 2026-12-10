@@ -5,6 +5,7 @@ import { auditArtboardStatic } from '../../shared/artboard-audit.js';
 import type { BoardReference } from '../../shared/types.js';
 import { CodebaseScanError, scanCodebaseDesignSystem } from '../codebase-scanner.js';
 import { captureArtboardScreenshot } from '../quality-service.js';
+import { assertCapability, CapabilityDisabledError } from '../runtime-config.js';
 import {
   AUTO_SCREENSHOT_TIMEOUT_MS,
   loadReferenceVisualBinary,
@@ -251,6 +252,8 @@ export function registerMcpPrompts(server: McpServer, deps: ResolvedCanvasMcpDep
           fullRes: false,
           timeoutMs: AUTO_SCREENSHOT_TIMEOUT_MS,
         },
+        undefined,
+        deps.runtimeConfig,
       );
 
       const messages: Array<{
@@ -352,8 +355,16 @@ export function registerMcpPrompts(server: McpServer, deps: ResolvedCanvasMcpDep
       let codebaseScan = null;
       if (codebasePath !== undefined && codebasePath.trim().length > 0) {
         try {
+          assertCapability(
+            deps.runtimeConfig,
+            'localFs',
+            'Scanning local codebase via codebasePath',
+          );
           codebaseScan = await scanCodebaseDesignSystem(codebasePath.trim());
         } catch (err) {
+          if (err instanceof CapabilityDisabledError) {
+            throw new McpError(ErrorCode.InvalidParams, `${err.code}: ${err.message}`);
+          }
           if (err instanceof CodebaseScanError) {
             throw new McpError(ErrorCode.InvalidParams, err.message);
           }

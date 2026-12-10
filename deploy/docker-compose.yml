@@ -1,0 +1,48 @@
+services:
+  open-canvas:
+    build: ..
+    restart: unless-stopped
+    env_file:
+      - path: ../.env.cloud
+        required: false
+    volumes:
+      - open_canvas_data:/data
+    expose:
+      - "4321"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      - OPEN_CANVAS_DOMAIN=${OPEN_CANVAS_DOMAIN:-app.example.com}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      open-canvas:
+        condition: service_healthy
+
+  litestream:
+    image: litestream/litestream:0.3
+    user: "1000:1000"
+    restart: unless-stopped
+    command: replicate -config /etc/litestream.yml
+    env_file:
+      - path: ../.env.cloud
+        required: false
+    volumes:
+      - open_canvas_data:/data
+      - ./litestream.yml:/etc/litestream.yml:ro
+    depends_on:
+      open-canvas:
+        condition: service_healthy
+
+volumes:
+  open_canvas_data:
+  caddy_data:
+  caddy_config:
