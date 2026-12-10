@@ -19,7 +19,15 @@ import { CodebaseScanError } from '../codebase-scanner.js';
 import { DesignMdFileError } from '../design-md-file.js';
 import { PdfError } from '../pdf.js';
 import { captureArtboardScreenshot } from '../quality-service.js';
-import { LocalChromiumRenderer, type ScreenshotRenderer } from '../screenshot-renderer.js';
+import {
+  CapabilityDisabledError,
+  createDefaultLocalRuntimeConfig,
+  type ServerRuntimeConfig,
+} from '../runtime-config.js';
+import {
+  createDefaultScreenshotRenderer,
+  type ScreenshotRenderer,
+} from '../screenshot-renderer.js';
 import type { CanvasStore } from '../store/canvas-store.js';
 
 export interface CanvasMcpDeps {
@@ -29,6 +37,7 @@ export interface CanvasMcpDeps {
   getBaseUrl?: () => string;
   agentActivity?: AgentActivityTracker;
   requestClientName?: string | null;
+  runtimeConfig?: ServerRuntimeConfig;
 }
 
 export interface ResolvedCanvasMcpDeps {
@@ -38,6 +47,7 @@ export interface ResolvedCanvasMcpDeps {
   getBaseUrl: () => string;
   agentActivity?: AgentActivityTracker;
   requestClientName: string | null;
+  runtimeConfig: ServerRuntimeConfig;
 }
 
 export const AUTO_SCREENSHOT_TIMEOUT_MS = 10_000;
@@ -53,14 +63,16 @@ function isCanvasMcpDeps(input: CanvasStore | CanvasMcpDeps): input is CanvasMcp
 
 export function resolveMcpDeps(storeOrDeps: CanvasStore | CanvasMcpDeps): ResolvedCanvasMcpDeps {
   const deps = isCanvasMcpDeps(storeOrDeps) ? storeOrDeps : { store: storeOrDeps };
+  const runtimeConfig = deps.runtimeConfig ?? createDefaultLocalRuntimeConfig();
   return {
     store: deps.store,
     assetStore:
       deps.assetStore ?? new LocalDiskAssetStore(join(homedir(), '.open-canvas', 'assets')),
-    screenshotRenderer: deps.screenshotRenderer ?? new LocalChromiumRenderer(),
+    screenshotRenderer: deps.screenshotRenderer ?? createDefaultScreenshotRenderer(runtimeConfig),
     getBaseUrl: deps.getBaseUrl ?? (() => `http://${DEFAULT_HOST}:${DEFAULT_PORT}`),
     agentActivity: deps.agentActivity,
     requestClientName: deps.requestClientName ?? null,
+    runtimeConfig,
   };
 }
 
@@ -79,6 +91,7 @@ export function okResult(data: unknown) {
 
 export function errorResult(err: unknown) {
   if (
+    err instanceof CapabilityDisabledError ||
     err instanceof StoreError ||
     err instanceof AssetError ||
     err instanceof TokenImportError ||
@@ -210,6 +223,8 @@ export async function buildArtboardWriteResponse(
         fullRes,
         timeoutMs: AUTO_SCREENSHOT_TIMEOUT_MS,
       },
+      undefined,
+      deps.runtimeConfig,
     );
     audit = captured.report;
     imageBytes = captured.imageBytes;

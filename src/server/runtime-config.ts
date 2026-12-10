@@ -310,3 +310,31 @@ export function toPublicRuntimeConfig(config: ServerRuntimeConfig): PublicRuntim
     capabilities: { ...config.capabilities },
   };
 }
+
+export type RuntimeCapabilityKey = keyof RuntimeCapabilities;
+
+export class CapabilityDisabledError extends Error {
+  readonly code = 'CLOUD_CAPABILITY_DISABLED' as const;
+  readonly status = 403 as const;
+  readonly capability: RuntimeCapabilityKey;
+
+  constructor(capability: RuntimeCapabilityKey, message: string) {
+    super(message);
+    this.name = 'CapabilityDisabledError';
+    this.capability = capability;
+  }
+}
+
+export function assertCapability(
+  config: ServerRuntimeConfig,
+  capability: RuntimeCapabilityKey,
+  operation?: string,
+): void {
+  if (!config.capabilities[capability]) {
+    const label = operation ?? capability;
+    throw new CapabilityDisabledError(
+      capability,
+      `${label} is disabled in ${config.mode} mode (${capability} capability is unavailable).`,
+    );
+  }
+}

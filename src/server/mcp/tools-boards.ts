@@ -8,6 +8,7 @@ import {
   scanCodebaseIntoBoard,
   setDecidedArtboard,
 } from '../quality-service.js';
+import { assertCapability } from '../runtime-config.js';
 import { validateBoardSectionPatch } from '../store/store-validators.js';
 import {
   errorResult,
@@ -49,6 +50,9 @@ export function registerBoardTools(server: McpServer, deps: ResolvedCanvasMcpDep
     },
     async (args) => {
       try {
+        if (args.linkedDesignMdPath !== undefined && args.linkedDesignMdPath !== null) {
+          assertCapability(deps.runtimeConfig, 'localFs', 'Linking a local DESIGN.md path');
+        }
         const board = await store.createBoard(args);
         return okResult({ board: projectBoardSummary(board) });
       } catch (err) {
@@ -326,11 +330,16 @@ export function registerBoardTools(server: McpServer, deps: ResolvedCanvasMcpDep
         if (args.action === 'scan_codebase') {
           const rootPath = requireNonEmptyParam(args.rootPath, 'rootPath');
           const dryRun = args.dryRun ?? false;
-          const result = await scanCodebaseIntoBoard(store, boardId, {
-            rootPath,
-            dryRun,
-            mode: args.mode,
-          });
+          const result = await scanCodebaseIntoBoard(
+            store,
+            boardId,
+            {
+              rootPath,
+              dryRun,
+              mode: args.mode,
+            },
+            deps.runtimeConfig,
+          );
           return okResult({
             boardId: result.board.id,
             updated: !dryRun,
@@ -351,11 +360,16 @@ export function registerBoardTools(server: McpServer, deps: ResolvedCanvasMcpDep
           });
         }
 
-        const result = await importTokensIntoBoard(store, boardId, {
-          content: args.content,
-          format: args.format,
-          localPath: args.localPath,
-        });
+        const result = await importTokensIntoBoard(
+          store,
+          boardId,
+          {
+            content: args.content,
+            format: args.format,
+            localPath: args.localPath,
+          },
+          deps.runtimeConfig,
+        );
         return okResult({
           boardId: result.board.id,
           updated: true,

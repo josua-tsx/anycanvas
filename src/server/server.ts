@@ -8,6 +8,7 @@ import { DEFAULT_HOST, DEFAULT_PORT, type RuntimeMode } from '../shared/types.js
 import { AgentActivityTracker } from './agent-activity.js';
 import { type AssetStore, LocalDiskAssetStore } from './asset-store.js';
 import { mountAssetRoutes } from './assets.js';
+import { createCompressionMiddleware } from './compression.js';
 import { mountMcpRoutes } from './mcp.js';
 import { mountApiRoutes } from './routes.js';
 import {
@@ -15,7 +16,7 @@ import {
   parseRuntimeConfig,
   type ServerRuntimeConfig,
 } from './runtime-config.js';
-import { LocalChromiumRenderer, type ScreenshotRenderer } from './screenshot-renderer.js';
+import { createDefaultScreenshotRenderer, type ScreenshotRenderer } from './screenshot-renderer.js';
 import {
   createSecurityMiddleware,
   isAllowedRequestHost,
@@ -178,12 +179,14 @@ export function createCanvasApp(options: CreateCanvasAppOptions): Hono {
   const app = new Hono();
   const assetsDir = options.assetsDir ?? join(homedir(), '.open-canvas', 'assets');
   const assetStore = options.assetStore ?? new LocalDiskAssetStore(assetsDir);
-  const screenshotRenderer = options.screenshotRenderer ?? new LocalChromiumRenderer();
-  const agentActivity = options.agentActivity ?? new AgentActivityTracker();
   const getPort = options.getPort ?? (() => DEFAULT_PORT);
   const runtimeConfig =
     options.runtimeConfig ?? createDefaultLocalRuntimeConfig({ port: options.getPort?.() });
+  const screenshotRenderer =
+    options.screenshotRenderer ?? createDefaultScreenshotRenderer(runtimeConfig);
+  const agentActivity = options.agentActivity ?? new AgentActivityTracker();
   app.use('*', createSecurityMiddleware(runtimeConfig));
+  app.use('*', createCompressionMiddleware());
   mountVendorRoutes(app, runtimeConfig);
   mountAssetRoutes(app, assetStore);
   mountApiRoutes(
@@ -205,6 +208,7 @@ export function createCanvasApp(options: CreateCanvasAppOptions): Hono {
       screenshotRenderer,
       agentActivity,
       getBaseUrl: options.getBaseUrl ?? (() => `http://${DEFAULT_HOST}:${getPort()}`),
+      runtimeConfig,
     });
   }
   mountStaticClientRoutes(app);
@@ -255,7 +259,8 @@ export async function startCanvasServer(
   const assetsDir = options.assetsDir ?? join(dirname(dbPath), 'assets');
   const store = options.store ?? new SqliteCanvasStore(dbPath);
   const assetStore = options.assetStore ?? new LocalDiskAssetStore(assetsDir);
-  const screenshotRenderer = options.screenshotRenderer ?? new LocalChromiumRenderer();
+  const screenshotRenderer =
+    options.screenshotRenderer ?? createDefaultScreenshotRenderer(runtimeConfig);
   const agentActivity = new AgentActivityTracker();
 
   let boundPort = requestedPort;

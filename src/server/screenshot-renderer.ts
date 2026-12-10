@@ -7,6 +7,7 @@ import {
   MAX_PDF_PREVIEW_PAGES,
   MAX_SCREENSHOT_HEIGHT_PX,
 } from '../shared/types.js';
+import type { ServerRuntimeConfig } from './runtime-config.js';
 import { isAllowedCanvasAssetRequest, isAllowedLiveRequest } from './screenshot-network-guard.js';
 
 export type CaptureImageFormat = 'jpeg' | 'png';
@@ -1120,4 +1121,41 @@ export class LocalChromiumRenderer implements ScreenshotRenderer {
     }
     await this.closeBrowser();
   }
+}
+
+/**
+ * No-op ScreenshotRenderer used in cloud mode when headless Chromium vision is disabled.
+ */
+export class DisabledScreenshotRenderer implements ScreenshotRenderer {
+  async isAvailable(): Promise<boolean> {
+    return false;
+  }
+
+  async captureHtml(): Promise<RenderCaptureResult> {
+    return {
+      mode: 'static_fallback',
+      fallbackReason: 'Headless Chromium vision is disabled in cloud mode.',
+    };
+  }
+
+  async renderPdfPages(): Promise<Uint8Array[]> {
+    return [];
+  }
+
+  async captureUrl(): Promise<RenderUrlCaptureResult> {
+    return {
+      ok: false,
+      code: 'CHROMIUM_UNAVAILABLE',
+      message: 'Live localhost snapshot is disabled in cloud mode.',
+    };
+  }
+
+  async close(): Promise<void> {}
+}
+
+export function createDefaultScreenshotRenderer(config?: ServerRuntimeConfig): ScreenshotRenderer {
+  if (config && !config.capabilities.chromiumVision) {
+    return new DisabledScreenshotRenderer();
+  }
+  return new LocalChromiumRenderer();
 }
