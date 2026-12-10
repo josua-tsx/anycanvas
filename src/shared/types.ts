@@ -20,8 +20,15 @@ export const MAX_PDF_PREVIEW_PAGES = 5;
 export const MAX_SCREENSHOT_HEIGHT_PX = 4096;
 export const DEFAULT_PORT = 4321;
 export const DEFAULT_HOST = '127.0.0.1';
+export const LOCAL_WORKSPACE_ID = 'local';
 
 export type RuntimeMode = 'local' | 'cloud';
+export type OAuthProvider = 'github' | 'google';
+
+export interface PublicRuntimeAuthConfig {
+  required: boolean;
+  providers: OAuthProvider[];
+}
 
 export interface RuntimeCapabilities {
   localFs: boolean;
@@ -34,6 +41,51 @@ export interface PublicRuntimeConfig {
   mode: RuntimeMode;
   assetBaseUrl: string | null;
   capabilities: RuntimeCapabilities;
+  auth: PublicRuntimeAuthConfig;
+}
+
+export interface AuthUser {
+  id: string;
+  email: string | null;
+  emailVerified: boolean;
+  name: string;
+  avatarUrl: string | null;
+}
+
+export interface AuthWorkspace {
+  id: string;
+  ownerUserId: string;
+  name: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WorkspaceUsage {
+  boards: number;
+  maxBoards: number;
+  assetBytes: number;
+  maxAssetBytes: number;
+  activeTokens: number;
+  maxTokens: number;
+}
+
+export interface AuthMeResponse {
+  user: AuthUser;
+  workspace: AuthWorkspace;
+  usage: WorkspaceUsage;
+}
+
+export interface PersonalAccessTokenSummary {
+  id: string;
+  label: string;
+  prefix: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+
+export interface CreatePersonalAccessTokenResponse {
+  token: string;
+  summary: PersonalAccessTokenSummary;
 }
 export const AUTO_STAGGER_GAP_PX = 64;
 export const DEFAULT_ARTBOARD_HEIGHT = 800;
@@ -65,6 +117,7 @@ export interface ArtboardSource {
 
 export interface Board {
   id: string;
+  workspaceId?: string;
   name: string;
   designMd: string;
   linkedDesignMdPath: string | null;
@@ -241,6 +294,7 @@ export interface StoreChangeEvent {
   boardId: string;
   entityId: string;
   timestamp: string;
+  workspaceId?: string;
   layout?: ArtboardLayoutDelta;
 }
 
@@ -256,7 +310,12 @@ export interface AgentActivityWsMessage {
 
 export type WsServerMessage = StoreWsMessage | AgentActivityWsMessage;
 
-export type StoreErrorCode = 'VALIDATION_ERROR' | 'NOT_FOUND' | 'PAYLOAD_TOO_LARGE';
+export type StoreErrorCode =
+  | 'VALIDATION_ERROR'
+  | 'NOT_FOUND'
+  | 'PAYLOAD_TOO_LARGE'
+  | 'QUOTA_EXCEEDED'
+  | 'RATE_LIMITED';
 
 export class StoreError extends Error {
   readonly code: StoreErrorCode;
@@ -270,6 +329,7 @@ export class StoreError extends Error {
 
 export interface CreateBoardInput {
   name: string;
+  workspaceId?: string;
   designMd?: string;
   linkedDesignMdPath?: string | null;
   tokensCss?: string;

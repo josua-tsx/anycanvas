@@ -1,36 +1,39 @@
-import type {
-  Artboard,
-  ArtboardVersion,
-  Board,
-  BoardBrief,
-  BoardFont,
-  BoardNote,
-  BoardReference,
-  BoardSection,
-  BriefStatus,
-  Comment,
-  CommentStatus,
-  CreateArtboardInput,
-  CreateBoardBriefInput,
-  CreateBoardFontInput,
-  CreateBoardInput,
-  CreateBoardNoteInput,
-  CreateBoardReferenceInput,
-  CreateBoardSectionInput,
-  CreateCommentInput,
-  CreateFlowInput,
-  Flow,
-  ResolveFeedbackBatchInput,
-  ResolveFeedbackBatchResult,
-  StoreChangeEvent,
-  UpdateArtboardInput,
-  UpdateArtboardLayoutInput,
-  UpdateBoardBriefInput,
-  UpdateBoardInput,
-  UpdateBoardNoteInput,
-  UpdateBoardSectionInput,
-  UpdateFlowInput,
+import {
+  type Artboard,
+  type ArtboardVersion,
+  type Board,
+  type BoardBrief,
+  type BoardFont,
+  type BoardNote,
+  type BoardReference,
+  type BoardSection,
+  type BriefStatus,
+  type Comment,
+  type CommentStatus,
+  type CreateArtboardInput,
+  type CreateBoardBriefInput,
+  type CreateBoardFontInput,
+  type CreateBoardInput,
+  type CreateBoardNoteInput,
+  type CreateBoardReferenceInput,
+  type CreateBoardSectionInput,
+  type CreateCommentInput,
+  type CreateFlowInput,
+  type Flow,
+  LOCAL_WORKSPACE_ID,
+  type ResolveFeedbackBatchInput,
+  type ResolveFeedbackBatchResult,
+  type StoreChangeEvent,
+  type UpdateArtboardInput,
+  type UpdateArtboardLayoutInput,
+  type UpdateBoardBriefInput,
+  type UpdateBoardInput,
+  type UpdateBoardNoteInput,
+  type UpdateBoardSectionInput,
+  type UpdateFlowInput,
 } from '../../shared/types.js';
+
+export { LOCAL_WORKSPACE_ID };
 
 export interface ListCommentsOptions {
   artboardId?: string;
@@ -42,7 +45,7 @@ export interface ListCommentsOptions {
  * All durable state reads, atomic writes, and change subscriptions flow through this contract.
  */
 export interface CanvasStore {
-  listBoards(): Promise<Board[]>;
+  listBoards(workspaceId?: string): Promise<Board[]>;
   getBoard(boardId: string): Promise<Board | null>;
   createBoard(input: CreateBoardInput): Promise<Board>;
   updateBoard(boardId: string, input: UpdateBoardInput): Promise<Board>;

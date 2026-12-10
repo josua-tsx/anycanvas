@@ -161,6 +161,10 @@ function storeErrorStatus(code: StoreError['code']): ContentfulStatusCode {
       return 404;
     case 'PAYLOAD_TOO_LARGE':
       return 413;
+    case 'QUOTA_EXCEEDED':
+      return 403;
+    case 'RATE_LIMITED':
+      return 429;
   }
 }
 

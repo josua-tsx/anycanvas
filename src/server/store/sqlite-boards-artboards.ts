@@ -15,6 +15,7 @@ import {
   type CreateArtboardInput,
   type CreateBoardInput,
   DEFAULT_ARTBOARD_HEIGHT,
+  LOCAL_WORKSPACE_ID,
   MIN_SECTION_HEIGHT,
   MIN_SECTION_WIDTH,
   StoreError,
@@ -51,10 +52,14 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
   const { db, withTransaction, emit, nowIso } = ctx;
 
   return {
-    async listBoards(): Promise<Board[]> {
-      const rows = db
-        .prepare('SELECT * FROM boards ORDER BY created_at ASC, id ASC')
-        .all() as unknown as BoardRow[];
+    async listBoards(workspaceId?: string): Promise<Board[]> {
+      const rows = (workspaceId !== undefined
+        ? db
+            .prepare('SELECT * FROM boards WHERE workspace_id = ? ORDER BY created_at ASC, id ASC')
+            .all(workspaceId)
+        : db
+            .prepare('SELECT * FROM boards ORDER BY created_at ASC, id ASC')
+            .all()) as unknown as BoardRow[];
       return rows.map(mapBoard);
     },
 
@@ -67,6 +72,7 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
 
     async createBoard(input: CreateBoardInput): Promise<Board> {
       const name = validateNonEmpty(input.name, 'name');
+      const workspaceId = input.workspaceId ?? LOCAL_WORKSPACE_ID;
       const designMd = validateBoardTextSize(input.designMd ?? '', 'designMd');
       const tokensCss = validateBoardTextSize(input.tokensCss ?? '', 'tokensCss');
       const linkedDesignMdPath = input.linkedDesignMdPath ?? null;
@@ -75,9 +81,9 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
 
       const board = withTransaction(() => {
         db.prepare(
-          `INSERT INTO boards (id, name, design_md, linked_design_md_path, tokens_css, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        ).run(id, name, designMd, linkedDesignMdPath, tokensCss, ts, ts);
+          `INSERT INTO boards (id, workspace_id, name, design_md, linked_design_md_path, tokens_css, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(id, workspaceId, name, designMd, linkedDesignMdPath, tokensCss, ts, ts);
         const row = db.prepare('SELECT * FROM boards WHERE id = ?').get(id) as unknown as BoardRow;
         return mapBoard(row);
       });

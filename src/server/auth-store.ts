@@ -1,0 +1,723 @@
+import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname } from 'node:path';
+import type { DatabaseSync as DatabaseSyncType } from 'node:sqlite';
+import {
+  type AuthUser,
+  type AuthWorkspace,
+  type OAuthProvider,
+  type PersonalAccessTokenSummary,
+  StoreError,
+  type WorkspaceUsage,
+} from '../shared/types.js';
+import { hashOpaqueToken, isLinkableVerifiedEmail, normalizeEmail } from './oauth.js';
+import { initializeSqliteSchema } from './store/sqlite-schema.js';
+
+const require = createRequire(import.meta.url);
+const { DatabaseSync } = require('node:sqlite') as typeof import('node:sqlite');
+
+export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+export const SESSION_REFRESH_INTERVAL_MS = 24 * 60 * 60 * 1000;
+export const PAT_LAST_USED_THROTTLE_MS = 60 * 1000;
+export const MAX_PAT_LABEL_LENGTH = 80;
+
+interface UserRow {
+  id: string;
+  email: string | null;
+  email_verified: number;
+  name: string;
+  avatar_url: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+interface WorkspaceRow {
+  id: string;
+  owner_user_id: string;
+  name: string;
+  created_at: string;
+  updated_at: string;
+}
+
+interface SessionRow {
+  id: string;
+  user_id: string;
+  workspace_id: string;
+  token_hash: string;
+  expires_at: string;
+  last_refreshed_at: string;
+  created_at: string;
+}
+
+interface PatRow {
+  id: string;
+  user_id: string;
+  workspace_id: string;
+  label: string;
+  token_prefix: string;
+  token_hash: string;
+  last_used_at: string | null;
+  expires_at: string | null;
+  revoked_at: string | null;
+  created_at: string;
+}
+
+export interface SessionRecord {
+  id: string;
+  userId: string;
+  workspaceId: string;
+  expiresAt: string;
+  lastRefreshedAt: string;
+  createdAt: string;
+}
+
+export interface CreateOAuthStateInput {
+  state: string;
+  provider: OAuthProvider;
+  codeVerifier: string;
+  nonce: string;
+  ttlMs: number;
+}
+
+export interface ConsumeOAuthStateInput {
+  state: string;
+  provider: OAuthProvider;
+  nonce: string;
+}
+
+export interface UpsertOAuthUserInput {
+  provider: OAuthProvider;
+  providerUserId: string;
+  email: string | null;
+  emailVerified: boolean;
+  name: string;
+  avatarUrl: string | null;
+}
+
+export interface UpsertOAuthUserResult {
+  user: AuthUser;
+  workspace: AuthWorkspace;
+  createdUser: boolean;
+  linkedExistingUser: boolean;
+}
+
+export interface VerifiedSessionResult {
+  session: SessionRecord;
+  user: AuthUser;
+  workspace: AuthWorkspace;
+  refreshed: boolean;
+}
+
+export interface VerifiedPatResult {
+  tokenId: string;
+  userId: string;
+  workspaceId: string;
+}
+
+function mapUser(row: UserRow): AuthUser {
+  return {
+    id: row.id,
+    email: row.email,
+    emailVerified: row.email_verified === 1,
+    name: row.name,
+    avatarUrl: row.avatar_url,
+  };
+}
+
+function mapWorkspace(row: WorkspaceRow): AuthWorkspace {
+  return {
+    id: row.id,
+    ownerUserId: row.owner_user_id,
+    name: row.name,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function mapSession(row: SessionRow): SessionRecord {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    workspaceId: row.workspace_id,
+    expiresAt: row.expires_at,
+    lastRefreshedAt: row.last_refreshed_at,
+    createdAt: row.created_at,
+  };
+}
+
+function mapPatSummary(row: PatRow): PersonalAccessTokenSummary {
+  return {
+    id: row.id,
+    label: row.label,
+    prefix: row.token_prefix,
+    createdAt: row.created_at,
+    lastUsedAt: row.last_used_at,
+  };
+}
+
+function safeHashMatch(expectedHex: string, actualHex: string): boolean {
+  const a = Buffer.from(expectedHex, 'hex');
+  const b = Buffer.from(actualHex, 'hex');
+  if (a.length === 0 || a.length !== b.length) {
+    return false;
+  }
+  return timingSafeEqual(a, b);
+}
+
+/**
+ * SQLite-backed store for OAuth states, users, personal workspaces, sliding sessions,
+ * Personal Access Tokens, and deduplicated workspace asset accounting.
+ */
+export class SqliteAuthStore {
+  private readonly db: DatabaseSyncType;
+  private readonly ownsDb: boolean;
+  private readonly now: () => Date;
+  private closed = false;
+
+  constructor(dbOrPath: string | DatabaseSyncType, options: { now?: () => Date } = {}) {
+    this.now = options.now ?? (() => new Date());
+    if (typeof dbOrPath === 'string') {
+      mkdirSync(dirname(dbOrPath), { recursive: true });
+      this.db = new DatabaseSync(dbOrPath);
+      this.ownsDb = true;
+      try {
+        initializeSqliteSchema(this.db);
+      } catch (err) {
+        this.db.close();
+        throw err;
+      }
+    } else {
+      this.db = dbOrPath;
+      this.ownsDb = false;
+      initializeSqliteSchema(this.db);
+    }
+  }
+
+  private withTransaction<T>(fn: () => T): T {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const result = fn();
+      this.db.exec('COMMIT');
+      return result;
+    } catch (err) {
+      try {
+        this.db.exec('ROLLBACK');
+      } catch {
+        // Ignore rollback errors if already aborted.
+      }
+      throw err;
+    }
+  }
+
+  createOAuthState(input: CreateOAuthStateInput): void {
+    const nowDate = this.now();
+    const nowIso = nowDate.toISOString();
+    const expiresAt = new Date(nowDate.getTime() + input.ttlMs).toISOString();
+    const stateHash = hashOpaqueToken(input.state);
+    const nonceHash = hashOpaqueToken(input.nonce);
+
+    this.withTransaction(() => {
+      this.db.prepare('DELETE FROM oauth_states WHERE expires_at <= ?').run(nowIso);
+      this.db
+        .prepare(
+          `INSERT INTO oauth_states (state_hash, provider, code_verifier, nonce_hash, expires_at)
+           VALUES (?, ?, ?, ?, ?)`,
+        )
+        .run(stateHash, input.provider, input.codeVerifier, nonceHash, expiresAt);
+    });
+  }
+
+  consumeOAuthState(input: ConsumeOAuthStateInput): { codeVerifier: string } | null {
+    const nowIso = this.now().toISOString();
+    const stateHash = hashOpaqueToken(input.state);
+    const expectedNonceHash = hashOpaqueToken(input.nonce);
+
+    const row = this.db
+      .prepare(
+        `DELETE FROM oauth_states
+         WHERE state_hash = ?
+         RETURNING provider, code_verifier, nonce_hash, expires_at`,
+      )
+      .get(stateHash) as
+      | {
+          provider: string;
+          code_verifier: string;
+          nonce_hash: string;
+          expires_at: string;
+        }
+      | undefined;
+
+    if (!row) {
+      return null;
+    }
+    if (row.provider !== input.provider) {
+      return null;
+    }
+    if (row.expires_at <= nowIso) {
+      return null;
+    }
+    if (!safeHashMatch(row.nonce_hash, expectedNonceHash)) {
+      return null;
+    }
+    return { codeVerifier: row.code_verifier };
+  }
+
+  upsertOAuthUser(input: UpsertOAuthUserInput): UpsertOAuthUserResult {
+    const ts = this.now().toISOString();
+    const normalizedEmail = normalizeEmail(input.email);
+    const emailVerifiedInt = input.emailVerified ? 1 : 0;
+    const displayName = input.name.trim() || normalizedEmail || 'Open Canvas User';
+
+    return this.withTransaction(() => {
+      const existingOAuth = this.db
+        .prepare(
+          `SELECT id, user_id FROM oauth_accounts
+           WHERE provider = ? AND provider_user_id = ?`,
+        )
+        .get(input.provider, input.providerUserId) as { id: string; user_id: string } | undefined;
+
+      if (existingOAuth) {
+        this.db
+          .prepare(
+            `UPDATE oauth_accounts
+             SET email = ?, email_verified = ?
+             WHERE id = ?`,
+          )
+          .run(normalizedEmail, emailVerifiedInt, existingOAuth.id);
+
+        this.db
+          .prepare(
+            `UPDATE users
+             SET name = ?, avatar_url = ?, updated_at = ?
+             WHERE id = ?`,
+          )
+          .run(displayName, input.avatarUrl, ts, existingOAuth.user_id);
+
+        const userRow = this.db
+          .prepare('SELECT * FROM users WHERE id = ?')
+          .get(existingOAuth.user_id) as unknown as UserRow;
+        const workspaceRow = this.getOrCreatePersonalWorkspaceTx(userRow.id, displayName, ts);
+
+        return {
+          user: mapUser(userRow),
+          workspace: mapWorkspace(workspaceRow),
+          createdUser: false,
+          linkedExistingUser: false,
+        };
+      }
+
+      if (isLinkableVerifiedEmail(normalizedEmail, input.emailVerified) && normalizedEmail) {
+        const matchedAccount = this.db
+          .prepare(
+            `SELECT oa.user_id AS user_id
+             FROM oauth_accounts oa
+             WHERE oa.email = ? AND oa.email_verified = 1
+             ORDER BY oa.created_at ASC
+             LIMIT 1`,
+          )
+          .get(normalizedEmail) as { user_id: string } | undefined;
+
+        const matchedUserId =
+          matchedAccount?.user_id ??
+          (
+            this.db
+              .prepare(
+                `SELECT id FROM users
+                 WHERE email = ? AND email_verified = 1
+                 ORDER BY created_at ASC
+                 LIMIT 1`,
+              )
+              .get(normalizedEmail) as { id: string } | undefined
+          )?.id;
+
+        if (matchedUserId) {
+          this.db
+            .prepare(
+              `INSERT INTO oauth_accounts (id, user_id, provider, provider_user_id, email, email_verified, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            )
+            .run(
+              randomUUID(),
+              matchedUserId,
+              input.provider,
+              input.providerUserId,
+              normalizedEmail,
+              emailVerifiedInt,
+              ts,
+            );
+
+          const userRow = this.db
+            .prepare('SELECT * FROM users WHERE id = ?')
+            .get(matchedUserId) as unknown as UserRow;
+          const workspaceRow = this.getOrCreatePersonalWorkspaceTx(userRow.id, userRow.name, ts);
+
+          return {
+            user: mapUser(userRow),
+            workspace: mapWorkspace(workspaceRow),
+            createdUser: false,
+            linkedExistingUser: true,
+          };
+        }
+      }
+
+      const userId = randomUUID();
+      const workspaceId = randomUUID();
+
+      this.db
+        .prepare(
+          `INSERT INTO users (id, email, email_verified, name, avatar_url, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(userId, normalizedEmail, emailVerifiedInt, displayName, input.avatarUrl, ts, ts);
+
+      this.db
+        .prepare(
+          `INSERT INTO oauth_accounts (id, user_id, provider, provider_user_id, email, email_verified, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          randomUUID(),
+          userId,
+          input.provider,
+          input.providerUserId,
+          normalizedEmail,
+          emailVerifiedInt,
+          ts,
+        );
+
+      this.db
+        .prepare(
+          `INSERT INTO workspaces (id, owner_user_id, name, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?)`,
+        )
+        .run(workspaceId, userId, `${displayName}'s Workspace`, ts, ts);
+
+      const userRow = this.db
+        .prepare('SELECT * FROM users WHERE id = ?')
+        .get(userId) as unknown as UserRow;
+      const workspaceRow = this.db
+        .prepare('SELECT * FROM workspaces WHERE id = ?')
+        .get(workspaceId) as unknown as WorkspaceRow;
+
+      return {
+        user: mapUser(userRow),
+        workspace: mapWorkspace(workspaceRow),
+        createdUser: true,
+        linkedExistingUser: false,
+      };
+    });
+  }
+
+  private getOrCreatePersonalWorkspaceTx(
+    userId: string,
+    ownerName: string,
+    ts: string,
+  ): WorkspaceRow {
+    const existing = this.db
+      .prepare('SELECT * FROM workspaces WHERE owner_user_id = ? ORDER BY created_at ASC LIMIT 1')
+      .get(userId) as unknown as WorkspaceRow | undefined;
+    if (existing) {
+      return existing;
+    }
+    const workspaceId = randomUUID();
+    this.db
+      .prepare(
+        `INSERT INTO workspaces (id, owner_user_id, name, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?)`,
+      )
+      .run(workspaceId, userId, `${ownerName}'s Workspace`, ts, ts);
+    return this.db
+      .prepare('SELECT * FROM workspaces WHERE id = ?')
+      .get(workspaceId) as unknown as WorkspaceRow;
+  }
+
+  createSession(input: { userId: string; workspaceId: string }): {
+    token: string;
+    session: SessionRecord;
+  } {
+    const nowDate = this.now();
+    const nowIso = nowDate.toISOString();
+    const expiresAt = new Date(nowDate.getTime() + SESSION_TTL_MS).toISOString();
+    const token = randomBytes(32).toString('base64url');
+    const tokenHash = hashOpaqueToken(token);
+    const id = randomUUID();
+
+    this.db
+      .prepare(
+        `INSERT INTO sessions (id, user_id, workspace_id, token_hash, expires_at, last_refreshed_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(id, input.userId, input.workspaceId, tokenHash, expiresAt, nowIso, nowIso);
+
+    const row = this.db
+      .prepare('SELECT * FROM sessions WHERE id = ?')
+      .get(id) as unknown as SessionRow;
+    return { token, session: mapSession(row) };
+  }
+
+  verifySession(token: string): VerifiedSessionResult | null {
+    if (!token) {
+      return null;
+    }
+    const nowDate = this.now();
+    const nowMs = nowDate.getTime();
+    const nowIso = nowDate.toISOString();
+    const tokenHash = hashOpaqueToken(token);
+
+    const row = this.db
+      .prepare('SELECT * FROM sessions WHERE token_hash = ?')
+      .get(tokenHash) as unknown as SessionRow | undefined;
+
+    if (!row) {
+      return null;
+    }
+
+    if (Date.parse(row.expires_at) <= nowMs) {
+      this.db.prepare('DELETE FROM sessions WHERE id = ?').run(row.id);
+      return null;
+    }
+
+    const userRow = this.db
+      .prepare('SELECT * FROM users WHERE id = ?')
+      .get(row.user_id) as unknown as UserRow | undefined;
+    const workspaceRow = this.db
+      .prepare('SELECT * FROM workspaces WHERE id = ?')
+      .get(row.workspace_id) as unknown as WorkspaceRow | undefined;
+
+    if (!userRow || !workspaceRow) {
+      return null;
+    }
+
+    let activeRow = row;
+    let refreshed = false;
+    const lastRefreshedMs = Date.parse(row.last_refreshed_at);
+    if (nowMs - lastRefreshedMs > SESSION_REFRESH_INTERVAL_MS) {
+      const nextExpiresAt = new Date(nowMs + SESSION_TTL_MS).toISOString();
+      this.db
+        .prepare(
+          `UPDATE sessions
+           SET expires_at = ?, last_refreshed_at = ?
+           WHERE id = ?`,
+        )
+        .run(nextExpiresAt, nowIso, row.id);
+      activeRow = {
+        ...row,
+        expires_at: nextExpiresAt,
+        last_refreshed_at: nowIso,
+      };
+      refreshed = true;
+    }
+
+    return {
+      session: mapSession(activeRow),
+      user: mapUser(userRow),
+      workspace: mapWorkspace(workspaceRow),
+      refreshed,
+    };
+  }
+
+  getSessionById(sessionId: string): SessionRecord | null {
+    const row = this.db.prepare('SELECT * FROM sessions WHERE id = ?').get(sessionId) as unknown as
+      | SessionRow
+      | undefined;
+    return row ? mapSession(row) : null;
+  }
+
+  revokeSession(sessionId: string): boolean {
+    const res = this.db.prepare('DELETE FROM sessions WHERE id = ?').run(sessionId);
+    return Number(res.changes) > 0;
+  }
+
+  revokeSessionByToken(token: string): boolean {
+    if (!token) {
+      return false;
+    }
+    const res = this.db
+      .prepare('DELETE FROM sessions WHERE token_hash = ?')
+      .run(hashOpaqueToken(token));
+    return Number(res.changes) > 0;
+  }
+
+  createPersonalAccessToken(input: {
+    userId: string;
+    workspaceId: string;
+    label: string;
+    maxTokens: number;
+  }): { token: string; summary: PersonalAccessTokenSummary } {
+    const label = input.label.trim();
+    if (label.length === 0) {
+      throw new StoreError('VALIDATION_ERROR', 'Token label must not be empty.');
+    }
+    if (label.length > MAX_PAT_LABEL_LENGTH) {
+      throw new StoreError(
+        'VALIDATION_ERROR',
+        `Token label must be ${MAX_PAT_LABEL_LENGTH} characters or fewer.`,
+      );
+    }
+
+    const ts = this.now().toISOString();
+    const token = `oc_pat_${randomBytes(24).toString('base64url')}`;
+    const prefix = token.slice(0, 14);
+    const tokenHash = hashOpaqueToken(token);
+    const id = randomUUID();
+
+    const row = this.withTransaction(() => {
+      const countRow = this.db
+        .prepare(
+          `SELECT COUNT(*) AS cnt FROM personal_access_tokens
+           WHERE user_id = ? AND revoked_at IS NULL`,
+        )
+        .get(input.userId) as { cnt: number };
+      if (countRow.cnt >= input.maxTokens) {
+        throw new StoreError(
+          'QUOTA_EXCEEDED',
+          `Personal Access Token limit reached (${input.maxTokens} active tokens max).`,
+        );
+      }
+
+      this.db
+        .prepare(
+          `INSERT INTO personal_access_tokens (
+             id, user_id, workspace_id, label, token_prefix, token_hash, created_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(id, input.userId, input.workspaceId, label, prefix, tokenHash, ts);
+
+      return this.db
+        .prepare('SELECT * FROM personal_access_tokens WHERE id = ?')
+        .get(id) as unknown as PatRow;
+    });
+
+    return {
+      token,
+      summary: mapPatSummary(row),
+    };
+  }
+
+  listPersonalAccessTokens(userId: string): PersonalAccessTokenSummary[] {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM personal_access_tokens
+         WHERE user_id = ? AND revoked_at IS NULL
+         ORDER BY created_at DESC, rowid DESC`,
+      )
+      .all(userId) as unknown as PatRow[];
+    return rows.map(mapPatSummary);
+  }
+
+  verifyPersonalAccessToken(token: string): VerifiedPatResult | null {
+    if (!token?.startsWith('oc_pat_')) {
+      return null;
+    }
+    const nowDate = this.now();
+    const nowMs = nowDate.getTime();
+    const nowIso = nowDate.toISOString();
+    const tokenHash = hashOpaqueToken(token);
+
+    const row = this.db
+      .prepare(
+        `SELECT * FROM personal_access_tokens
+         WHERE token_hash = ? AND revoked_at IS NULL`,
+      )
+      .get(tokenHash) as unknown as PatRow | undefined;
+
+    if (!row) {
+      return null;
+    }
+
+    if (row.expires_at !== null && Date.parse(row.expires_at) <= nowMs) {
+      return null;
+    }
+
+    const lastUsedMs = row.last_used_at ? Date.parse(row.last_used_at) : null;
+    if (lastUsedMs === null || nowMs - lastUsedMs >= PAT_LAST_USED_THROTTLE_MS) {
+      this.db
+        .prepare('UPDATE personal_access_tokens SET last_used_at = ? WHERE id = ?')
+        .run(nowIso, row.id);
+    }
+
+    return {
+      tokenId: row.id,
+      userId: row.user_id,
+      workspaceId: row.workspace_id,
+    };
+  }
+
+  revokePersonalAccessToken(userId: string, tokenId: string): boolean {
+    const ts = this.now().toISOString();
+    const res = this.db
+      .prepare(
+        `UPDATE personal_access_tokens
+         SET revoked_at = ?
+         WHERE id = ? AND user_id = ? AND revoked_at IS NULL`,
+      )
+      .run(ts, tokenId, userId);
+    return Number(res.changes) > 0;
+  }
+
+  countActivePersonalAccessTokens(userId: string): number {
+    const row = this.db
+      .prepare(
+        `SELECT COUNT(*) AS cnt FROM personal_access_tokens
+         WHERE user_id = ? AND revoked_at IS NULL`,
+      )
+      .get(userId) as { cnt: number };
+    return row.cnt;
+  }
+
+  hasWorkspaceAsset(workspaceId: string, assetKey: string): boolean {
+    const row = this.db
+      .prepare('SELECT 1 FROM workspace_assets WHERE workspace_id = ? AND asset_key = ?')
+      .get(workspaceId, assetKey);
+    return row !== undefined;
+  }
+
+  getWorkspaceAssetBytes(workspaceId: string): number {
+    const row = this.db
+      .prepare(
+        'SELECT COALESCE(SUM(bytes), 0) AS total FROM workspace_assets WHERE workspace_id = ?',
+      )
+      .get(workspaceId) as { total: number };
+    return row.total;
+  }
+
+  recordWorkspaceAsset(workspaceId: string, assetKey: string, bytes: number): boolean {
+    const ts = this.now().toISOString();
+    const res = this.db
+      .prepare(
+        `INSERT OR IGNORE INTO workspace_assets (workspace_id, asset_key, bytes, created_at)
+         VALUES (?, ?, ?, ?)`,
+      )
+      .run(workspaceId, assetKey, bytes, ts);
+    return Number(res.changes) > 0;
+  }
+
+  getWorkspaceUsage(
+    userId: string,
+    workspaceId: string,
+    limits: { maxBoards: number; maxAssetBytes: number; maxTokens: number },
+  ): WorkspaceUsage {
+    const boardRow = this.db
+      .prepare('SELECT COUNT(*) AS cnt FROM boards WHERE workspace_id = ?')
+      .get(workspaceId) as { cnt: number };
+
+    return {
+      boards: boardRow.cnt,
+      maxBoards: limits.maxBoards,
+      assetBytes: this.getWorkspaceAssetBytes(workspaceId),
+      maxAssetBytes: limits.maxAssetBytes,
+      activeTokens: this.countActivePersonalAccessTokens(userId),
+      maxTokens: limits.maxTokens,
+    };
+  }
+
+  close(): void {
+    if (!this.closed) {
+      this.closed = true;
+      if (this.ownsDb) {
+        this.db.close();
+      }
+    }
+  }
+}

@@ -1,36 +1,38 @@
 import type { DatabaseSync as DatabaseSyncType } from 'node:sqlite';
-import type {
-  Artboard,
-  ArtboardSource,
-  ArtboardStatus,
-  ArtboardVersion,
-  Board,
-  BoardBrief,
-  BoardFont,
-  BoardFontFormat,
-  BoardFontStyle,
-  BoardNote,
-  BoardReference,
-  BoardReferenceKind,
-  BoardReferenceRole,
-  BoardReferenceStatus,
-  BoardSection,
-  BriefFidelity,
-  BriefIntent,
-  BriefStatus,
-  Comment,
-  CommentStatus,
-  CommentTag,
-  Flow,
-  FlowTransition,
-  NoteColor,
-  NoteFontSize,
-  TweakControl,
-  ViewportPreset,
+import {
+  type Artboard,
+  type ArtboardSource,
+  type ArtboardStatus,
+  type ArtboardVersion,
+  type Board,
+  type BoardBrief,
+  type BoardFont,
+  type BoardFontFormat,
+  type BoardFontStyle,
+  type BoardNote,
+  type BoardReference,
+  type BoardReferenceKind,
+  type BoardReferenceRole,
+  type BoardReferenceStatus,
+  type BoardSection,
+  type BriefFidelity,
+  type BriefIntent,
+  type BriefStatus,
+  type Comment,
+  type CommentStatus,
+  type CommentTag,
+  type Flow,
+  type FlowTransition,
+  LOCAL_WORKSPACE_ID,
+  type NoteColor,
+  type NoteFontSize,
+  type TweakControl,
+  type ViewportPreset,
 } from '../../shared/types.js';
 
 export interface BoardRow {
   id: string;
+  workspace_id?: string;
   name: string;
   design_md: string;
   linked_design_md_path: string | null;
@@ -165,6 +167,7 @@ function parseTweakControls(json: string | null | undefined): TweakControl[] {
 export function mapBoard(row: BoardRow): Board {
   return {
     id: row.id,
+    workspaceId: row.workspace_id ?? LOCAL_WORKSPACE_ID,
     name: row.name,
     designMd: row.design_md,
     linkedDesignMdPath: row.linked_design_md_path,
@@ -367,6 +370,7 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
 
     CREATE TABLE IF NOT EXISTS boards (
       id TEXT PRIMARY KEY,
+      workspace_id TEXT NOT NULL DEFAULT 'local',
       name TEXT NOT NULL,
       design_md TEXT NOT NULL,
       linked_design_md_path TEXT,
@@ -510,9 +514,87 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
     CREATE INDEX IF NOT EXISTS idx_flows_board ON flows(board_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_board_notes_board_id ON board_notes(board_id);
     CREATE INDEX IF NOT EXISTS idx_board_sections_board_id ON board_sections(board_id);
+
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      email TEXT,
+      email_verified INTEGER NOT NULL DEFAULT 0,
+      name TEXT NOT NULL,
+      avatar_url TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS oauth_accounts (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      provider TEXT NOT NULL,
+      provider_user_id TEXT NOT NULL,
+      email TEXT,
+      email_verified INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      UNIQUE(provider, provider_user_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS oauth_states (
+      state_hash TEXT PRIMARY KEY,
+      provider TEXT NOT NULL,
+      code_verifier TEXT NOT NULL,
+      nonce_hash TEXT NOT NULL,
+      expires_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS workspaces (
+      id TEXT PRIMARY KEY,
+      owner_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS sessions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+      token_hash TEXT NOT NULL UNIQUE,
+      expires_at TEXT NOT NULL,
+      last_refreshed_at TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS personal_access_tokens (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+      label TEXT NOT NULL,
+      token_prefix TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      last_used_at TEXT,
+      expires_at TEXT,
+      revoked_at TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS workspace_assets (
+      workspace_id TEXT NOT NULL,
+      asset_key TEXT NOT NULL,
+      bytes INTEGER NOT NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY(workspace_id, asset_key)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_oauth_accounts_email ON oauth_accounts(email, email_verified);
+    CREATE INDEX IF NOT EXISTS idx_oauth_states_expires ON oauth_states(expires_at);
+    CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+    CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
+    CREATE INDEX IF NOT EXISTS idx_pats_user ON personal_access_tokens(user_id, revoked_at);
   `);
 
   const boardCols = db.prepare('PRAGMA table_info(boards)').all() as Array<{ name: string }>;
+  if (!boardCols.some((c) => c.name === 'workspace_id')) {
+    db.exec("ALTER TABLE boards ADD COLUMN workspace_id TEXT NOT NULL DEFAULT 'local';");
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS idx_boards_workspace ON boards(workspace_id, created_at);');
   if (!boardCols.some((c) => c.name === 'decided_artboard_id')) {
     db.exec('ALTER TABLE boards ADD COLUMN decided_artboard_id TEXT;');
   }
