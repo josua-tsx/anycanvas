@@ -212,4 +212,4 @@ For the concise cross-release overview, see [docs/features.md](features.md).
 - [Multi-Spec Boards & Authoritative Code Handoff (v4.3)](specs/multi-spec-handoff/spec.md) — `status: shipped`
 - [Live App Compare Viewer](specs/live-compare-viewer/spec.md) — `status: shipped`
 - [Cloud Foundations & Performance Prep (Milestone 1)](specs/cloud-foundations-prep/spec.md) — `status: shipped`
-- [Cloud Auth, Tenant Isolation & MCP Tokens (Milestone 2A)](specs/cloud-auth-tenancy/spec.md) — `status: ready`
+- [Cloud Auth, Tenant Isolation & MCP Tokens (Milestone 2A)](specs/cloud-auth-tenancy/spec.md) — `status: shipped`
