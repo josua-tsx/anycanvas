@@ -216,6 +216,11 @@ test('team switcher, invite, viewer chrome, tokens, presence, and removal', asyn
     await expect(bob.getByTestId('dock-radial-add-btn')).toBeVisible();
 
     const created = await page.evaluate(async () => {
+      const meRes = await fetch('/api/auth/me');
+      const me = (await meRes.json()) as { workspace?: { kind?: string } };
+      if (me.workspace?.kind !== 'team') {
+        throw new Error(`Alice is in ${me.workspace?.kind ?? 'no'} workspace, not the team.`);
+      }
       const boardRes = await fetch('/api/boards', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -237,6 +242,15 @@ test('team switcher, invite, viewer chrome, tokens, presence, and removal', asyn
       const artJson = (await artRes.json()) as { artboard: { id: string } };
       return { boardId: boardJson.board.id, artboardId: artJson.artboard.id };
     });
+    await expect
+      .poll(async () =>
+        bob.evaluate(async (boardId) => {
+          const response = await fetch('/api/boards');
+          const json = (await response.json()) as { boards?: Array<{ id: string }> };
+          return (json.boards ?? []).some((board) => board.id === boardId);
+        }, created.boardId),
+      )
+      .toBe(true);
     await page.goto(`${server.url}/#board=${created.boardId}`);
     await bob.goto(`${server.url}/#board=${created.boardId}`);
     await expect(page.getByTestId(`artboard-frame-${created.artboardId}`)).toBeVisible({
