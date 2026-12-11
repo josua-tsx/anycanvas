@@ -141,6 +141,9 @@ describe('compiled server smoke test (node dist/server/index.js)', () => {
           providers: ['github'],
           guestEnabled: true,
         },
+        plans: {
+          proUpgradeUrl: null,
+        },
       });
 
       const vendorRes = await sendHttpRequest(port, '/vendor/tailwindcss-browser.js', {

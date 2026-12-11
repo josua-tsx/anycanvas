@@ -12,6 +12,7 @@ import {
   DEFAULT_PORT,
   LOCAL_WORKSPACE_ID,
   StoreError,
+  type WorkspacePlan,
 } from '../../shared/types.js';
 import type { AgentActivityTracker } from '../agent-activity.js';
 import { type AssetStore, LocalDiskAssetStore } from '../asset-store.js';
@@ -40,6 +41,7 @@ export interface CanvasMcpDeps {
   rateLimiter?: SlidingWindowRateLimiter;
   workspaceId?: string;
   workspaceKind?: RuntimeWorkspaceKind;
+  workspacePlan?: WorkspacePlan;
   assetStore?: AssetStore;
   screenshotRenderer?: ScreenshotRenderer;
   getBaseUrl?: () => string;
@@ -54,6 +56,7 @@ export interface ResolvedCanvasMcpDeps {
   rateLimiter?: SlidingWindowRateLimiter;
   workspaceId: string;
   workspaceKind: RuntimeWorkspaceKind;
+  workspacePlan: WorkspacePlan;
   assetStore: AssetStore;
   screenshotRenderer: ScreenshotRenderer;
   getBaseUrl: () => string;
@@ -82,6 +85,7 @@ export function resolveMcpDeps(storeOrDeps: CanvasStore | CanvasMcpDeps): Resolv
     rateLimiter: deps.rateLimiter,
     workspaceId: deps.workspaceId ?? LOCAL_WORKSPACE_ID,
     workspaceKind: deps.workspaceKind ?? (runtimeConfig.mode === 'cloud' ? 'personal' : 'local'),
+    workspacePlan: deps.workspacePlan ?? 'free',
     assetStore:
       deps.assetStore ?? new LocalDiskAssetStore(join(homedir(), '.open-canvas', 'assets')),
     screenshotRenderer: deps.screenshotRenderer ?? createDefaultScreenshotRenderer(runtimeConfig),

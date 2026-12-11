@@ -7,6 +7,7 @@ const require = createRequire(import.meta.url);
 const { DatabaseSync } = require('node:sqlite') as typeof import('node:sqlite');
 
 import { LOCAL_WORKSPACE_ID, type StoreChangeEvent, StoreError } from '../../shared/types.js';
+import { extractOcAssetKeysFromText } from '../asset-gc.js';
 import type { CanvasStore, ScopedEntityKind } from './canvas-store.js';
 import { createAssetsFlowsOps } from './sqlite-assets-flows.js';
 import { createBoardsArtboardsOps } from './sqlite-boards-artboards.js';
@@ -14,6 +15,7 @@ import { createFeedbackOps } from './sqlite-feedback.js';
 import { createNotesOps } from './sqlite-notes.js';
 import { initializeSqliteSchema } from './sqlite-schema.js';
 import { createSectionsOps } from './sqlite-sections.js';
+import { createShareOps } from './sqlite-shares.js';
 import type { SqliteStoreContext } from './sqlite-store-context.js';
 
 /**
@@ -29,6 +31,7 @@ export class SqliteCanvasStore implements CanvasStore {
   private readonly assetsFlows: ReturnType<typeof createAssetsFlowsOps>;
   private readonly notes: ReturnType<typeof createNotesOps>;
   private readonly sections: ReturnType<typeof createSectionsOps>;
+  private readonly shares: ReturnType<typeof createShareOps>;
 
   listBoards: CanvasStore['listBoards'];
   getBoard: CanvasStore['getBoard'];
@@ -87,6 +90,12 @@ export class SqliteCanvasStore implements CanvasStore {
   updateBoardSection: CanvasStore['updateBoardSection'];
   deleteBoardSection: CanvasStore['deleteBoardSection'];
 
+  getBoardShare: CanvasStore['getBoardShare'];
+  getBoardShareByToken: CanvasStore['getBoardShareByToken'];
+  upsertBoardShare: CanvasStore['upsertBoardShare'];
+  rotateBoardShareToken: CanvasStore['rotateBoardShareToken'];
+  deleteBoardShare: CanvasStore['deleteBoardShare'];
+
   constructor(dbPath: string) {
     mkdirSync(dirname(dbPath), { recursive: true });
     this.db = new DatabaseSync(dbPath);
@@ -109,6 +118,7 @@ export class SqliteCanvasStore implements CanvasStore {
     this.assetsFlows = createAssetsFlowsOps(ctx);
     this.notes = createNotesOps(ctx);
     this.sections = createSectionsOps(ctx);
+    this.shares = createShareOps(ctx);
 
     this.listBoards = this.boardsArtboards.listBoards;
     this.getBoard = this.boardsArtboards.getBoard;
@@ -166,6 +176,12 @@ export class SqliteCanvasStore implements CanvasStore {
     this.createBoardSection = this.sections.createBoardSection;
     this.updateBoardSection = this.sections.updateBoardSection;
     this.deleteBoardSection = this.sections.deleteBoardSection;
+
+    this.getBoardShare = this.shares.getBoardShare;
+    this.getBoardShareByToken = this.shares.getBoardShareByToken;
+    this.upsertBoardShare = this.shares.upsertBoardShare;
+    this.rotateBoardShareToken = this.shares.rotateBoardShareToken;
+    this.deleteBoardShare = this.shares.deleteBoardShare;
   }
 
   private withTransaction<T>(fn: () => T): T {
@@ -317,6 +333,90 @@ export class SqliteCanvasStore implements CanvasStore {
     if (!ownerWorkspace || (ownerWorkspace ?? LOCAL_WORKSPACE_ID) !== workspaceId) {
       throw new StoreError('NOT_FOUND', `${kind} not found: ${entityId}`);
     }
+  }
+
+  async collectBoardAssetKeys(boardId: string): Promise<string[]> {
+    const keys = new Set<string>();
+    const refRows = this.db
+      .prepare('SELECT asset_key, preview_asset_keys_json FROM board_references WHERE board_id = ?')
+      .all(boardId) as Array<{ asset_key: string | null; preview_asset_keys_json: string }>;
+    for (const r of refRows) {
+      if (r.asset_key) {
+        keys.add(r.asset_key);
+      }
+      try {
+        const previews = JSON.parse(r.preview_asset_keys_json) as unknown;
+        if (Array.isArray(previews)) {
+          for (const p of previews) {
+            if (typeof p === 'string' && p.length > 0) {
+              keys.add(p);
+            }
+          }
+        }
+      } catch {
+        // Ignore malformed preview JSON
+      }
+    }
+    const fontRows = this.db
+      .prepare('SELECT asset_key FROM board_fonts WHERE board_id = ?')
+      .all(boardId) as Array<{ asset_key: string }>;
+    for (const f of fontRows) {
+      if (f.asset_key) {
+        keys.add(f.asset_key);
+      }
+    }
+    const boardRow = this.db.prepare('SELECT tokens_css FROM boards WHERE id = ?').get(boardId) as
+      | { tokens_css: string }
+      | undefined;
+    for (const k of extractOcAssetKeysFromText(boardRow?.tokens_css)) {
+      keys.add(k);
+    }
+    const artboardRows = this.db
+      .prepare('SELECT html, tokens_css FROM artboards WHERE board_id = ?')
+      .all(boardId) as Array<{ html: string; tokens_css: string | null }>;
+    for (const a of artboardRows) {
+      for (const k of extractOcAssetKeysFromText(a.html)) {
+        keys.add(k);
+      }
+      for (const k of extractOcAssetKeysFromText(a.tokens_css)) {
+        keys.add(k);
+      }
+    }
+    const versionRows = this.db
+      .prepare(
+        `SELECT av.html FROM artboard_versions av
+         INNER JOIN artboards a ON a.id = av.artboard_id
+         WHERE a.board_id = ?`,
+      )
+      .all(boardId) as Array<{ html: string }>;
+    for (const v of versionRows) {
+      for (const k of extractOcAssetKeysFromText(v.html)) {
+        keys.add(k);
+      }
+    }
+    return Array.from(keys);
+  }
+
+  async collectArtboardAssetKeys(artboardId: string): Promise<string[]> {
+    const keys = new Set<string>();
+    const row = this.db
+      .prepare('SELECT html, tokens_css FROM artboards WHERE id = ?')
+      .get(artboardId) as { html: string; tokens_css: string | null } | undefined;
+    for (const k of extractOcAssetKeysFromText(row?.html)) {
+      keys.add(k);
+    }
+    for (const k of extractOcAssetKeysFromText(row?.tokens_css)) {
+      keys.add(k);
+    }
+    const versionRows = this.db
+      .prepare('SELECT html FROM artboard_versions WHERE artboard_id = ?')
+      .all(artboardId) as Array<{ html: string }>;
+    for (const v of versionRows) {
+      for (const k of extractOcAssetKeysFromText(v.html)) {
+        keys.add(k);
+      }
+    }
+    return Array.from(keys);
   }
 
   async ping(): Promise<void> {

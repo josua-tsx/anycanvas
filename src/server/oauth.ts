@@ -12,7 +12,7 @@ import {
 } from './rate-limit.js';
 import type { ServerRuntimeConfig } from './runtime-config.js';
 import type { CanvasStore } from './store/canvas-store.js';
-import { resolveWorkspaceLimits } from './workspace-quota.js';
+import { formatFreeQuotaUpgradeMessage, resolveWorkspaceLimits } from './workspace-quota.js';
 
 export const OAUTH_STATE_COOKIE_NAME = 'oc_oauth_state';
 export const SESSION_COOKIE_NAME = 'oc_session';
@@ -474,6 +474,8 @@ export function mountAuthRoutes(app: Hono, deps: MountAuthRoutesDeps): void {
         onSessionRevoked(replacedGuestSessionId);
       }
 
+      authStore.reconcileWorkspacePlan(workspace.id, runtimeConfig.plans.proEmails);
+
       const { token } = authStore.createSession({
         userId: user.id,
         workspaceId: workspace.id,
@@ -508,7 +510,11 @@ export function mountAuthRoutes(app: Hono, deps: MountAuthRoutesDeps): void {
     const existingToken = cookies[SESSION_COOKIE_NAME] ?? '';
     const existingVerified = authStore.verifySession(existingToken);
     if (existingVerified) {
-      const limits = resolveWorkspaceLimits(runtimeConfig, existingVerified.workspace.kind);
+      const limits = resolveWorkspaceLimits(
+        runtimeConfig,
+        existingVerified.workspace.kind,
+        existingVerified.workspace.plan,
+      );
       const usage = authStore.getWorkspaceUsage(
         existingVerified.user.id,
         existingVerified.workspace.id,
@@ -589,7 +595,11 @@ export function mountAuthRoutes(app: Hono, deps: MountAuthRoutesDeps): void {
         }),
       );
     }
-    const limits = resolveWorkspaceLimits(runtimeConfig, verified.workspace.kind);
+    const limits = resolveWorkspaceLimits(
+      runtimeConfig,
+      verified.workspace.kind,
+      verified.workspace.plan,
+    );
     const usage = authStore.getWorkspaceUsage(verified.user.id, verified.workspace.id, {
       maxBoards: limits.maxBoards,
       maxArtboards: limits.maxArtboards,
@@ -640,7 +650,11 @@ export function mountAuthRoutes(app: Hono, deps: MountAuthRoutesDeps): void {
     }
 
     try {
-      const { maxPats } = resolveWorkspaceLimits(runtimeConfig, principal.workspaceKind);
+      const { maxPats } = resolveWorkspaceLimits(
+        runtimeConfig,
+        principal.workspaceKind,
+        principal.workspacePlan,
+      );
       const created = authStore.createPersonalAccessToken({
         userId: principal.userId,
         workspaceId: principal.workspaceId,
@@ -651,7 +665,11 @@ export function mountAuthRoutes(app: Hono, deps: MountAuthRoutesDeps): void {
     } catch (err) {
       if (err instanceof StoreError) {
         const status = err.code === 'QUOTA_EXCEEDED' ? 403 : 400;
-        return c.json({ error: err.message, code: err.code }, status);
+        const message =
+          err.code === 'QUOTA_EXCEEDED'
+            ? formatFreeQuotaUpgradeMessage(err.message, principal)
+            : err.message;
+        return c.json({ error: message, code: err.code }, status);
       }
       throw err;
     }

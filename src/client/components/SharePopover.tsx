@@ -1,0 +1,316 @@
+import { Check, Copy, RefreshCw, Share2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import type { BoardShare, OAuthProvider, ShareDefaultMode } from '../../shared/types.js';
+import * as api from '../lib/api.js';
+
+export interface SharePopoverProps {
+  boardId: string;
+  isGuest: boolean;
+  providers: OAuthProvider[];
+}
+
+export function SharePopover({ boardId, isGuest, providers }: SharePopoverProps) {
+  const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [share, setShare] = useState<BoardShare | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [optimisticEnabled, setOptimisticEnabled] = useState<boolean | null>(null);
+  const [optimisticAllowComments, setOptimisticAllowComments] = useState<boolean | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    const handlePointerDown = (e: PointerEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open || isGuest) {
+      return;
+    }
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    void api
+      .getBoardShare(boardId)
+      .then((next) => {
+        if (!cancelled) {
+          setShare(next);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : 'Failed to load share settings');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, isGuest, boardId]);
+
+  const shareUrl =
+    share && typeof window !== 'undefined' ? `${window.location.origin}/s/${share.token}` : '';
+
+  const handleUpdate = async (patch: {
+    enabled?: boolean;
+    defaultMode?: ShareDefaultMode;
+    allowComments?: boolean;
+  }) => {
+    if (patch.enabled !== undefined) {
+      setOptimisticEnabled(patch.enabled);
+    }
+    if (patch.allowComments !== undefined) {
+      setOptimisticAllowComments(patch.allowComments);
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      const next = await api.updateBoardShare(boardId, patch);
+      setShare(next);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update share link');
+    } finally {
+      setOptimisticEnabled(null);
+      setOptimisticAllowComments(null);
+      setSaving(false);
+    }
+  };
+
+  const handleRotate = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      const next = await api.rotateBoardShare(boardId);
+      setShare(next);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to rotate share link');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleCopy = async () => {
+    if (!shareUrl) {
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // Fallback ignored in headless browsers
+    }
+  };
+
+  return (
+    <div ref={containerRef} className="relative">
+      <button
+        type="button"
+        data-testid="share-popover-btn"
+        onClick={() => setOpen((prev) => !prev)}
+        className="h-8 px-3 rounded-full text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+        style={{
+          background: 'var(--oc-surface-2)',
+          color: 'var(--oc-text)',
+          border: '1px solid var(--oc-border)',
+        }}
+      >
+        <Share2 className="w-3.5 h-3.5" />
+        <span>Share</span>
+      </button>
+
+      {open && (
+        <div
+          data-testid="share-popover"
+          className="oc-glass-panel oc-pop-in absolute right-0 top-10 w-80 rounded-2xl p-3.5 z-50 space-y-3"
+          style={{
+            background: 'var(--oc-surface)',
+            border: '1px solid var(--oc-border)',
+            color: 'var(--oc-text)',
+          }}
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-[13px] font-semibold">Share Board</span>
+            {share?.enabled && (
+              <span
+                className="text-[10.5px] font-medium px-2 py-0.5 rounded-full"
+                style={{ background: 'var(--oc-accent-soft)', color: 'var(--oc-accent)' }}
+              >
+                Public link active
+              </span>
+            )}
+          </div>
+
+          {isGuest ? (
+            <div data-testid="share-guest-prompt" className="space-y-2.5">
+              <p className="text-[12px] leading-relaxed" style={{ color: 'var(--oc-text-muted)' }}>
+                Sign in with GitHub or Google to share boards publicly and collect stakeholder
+                comments.
+              </p>
+              <div className="flex flex-col gap-1.5">
+                {providers.map((provider) => (
+                  <a
+                    key={provider}
+                    href={`/auth/${provider}`}
+                    className="oc-sky-cta h-8 px-3 rounded-xl text-[12px] font-semibold text-white flex items-center justify-center"
+                  >
+                    Continue with {provider === 'github' ? 'GitHub' : 'Google'}
+                  </a>
+                ))}
+              </div>
+            </div>
+          ) : loading ? (
+            <p className="text-[12px]" style={{ color: 'var(--oc-text-muted)' }}>
+              Loading share settings...
+            </p>
+          ) : (
+            <div className="space-y-3">
+              <label className="flex items-center justify-between gap-2 cursor-pointer">
+                <span className="text-[12px] font-medium">Public link enabled</span>
+                <input
+                  type="checkbox"
+                  data-testid="share-enabled-toggle"
+                  checked={optimisticEnabled ?? share?.enabled ?? false}
+                  disabled={saving}
+                  onChange={(e) => void handleUpdate({ enabled: e.target.checked })}
+                  className="accent-[var(--oc-accent)] w-4 h-4 cursor-pointer"
+                />
+              </label>
+
+              {share?.enabled && (
+                <>
+                  <div className="space-y-1.5">
+                    <div
+                      className="text-[11px] font-medium"
+                      style={{ color: 'var(--oc-text-muted)' }}
+                    >
+                      Default view
+                    </div>
+                    <div
+                      className="grid grid-cols-2 gap-1 p-1 rounded-xl"
+                      style={{
+                        background: 'var(--oc-surface-2)',
+                        border: '1px solid var(--oc-border)',
+                      }}
+                    >
+                      {(['canvas', 'prototype'] as const).map((mode) => {
+                        const active = share.defaultMode === mode;
+                        return (
+                          <button
+                            key={mode}
+                            type="button"
+                            data-testid={`share-mode-${mode}`}
+                            disabled={saving}
+                            onClick={() => void handleUpdate({ defaultMode: mode })}
+                            className="h-7 rounded-lg text-[11.5px] font-medium capitalize cursor-pointer transition-colors"
+                            style={{
+                              background: active ? 'var(--oc-active-row-bg)' : 'transparent',
+                              color: active ? 'var(--oc-text)' : 'var(--oc-text-muted)',
+                            }}
+                          >
+                            {mode}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <label className="flex items-center justify-between gap-2 cursor-pointer">
+                    <span className="text-[12px] font-medium">Allow stakeholder comments</span>
+                    <input
+                      type="checkbox"
+                      data-testid="share-comments-toggle"
+                      checked={optimisticAllowComments ?? share.allowComments}
+                      disabled={saving}
+                      onChange={(e) => void handleUpdate({ allowComments: e.target.checked })}
+                      className="accent-[var(--oc-accent)] w-4 h-4 cursor-pointer"
+                    />
+                  </label>
+
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      readOnly
+                      data-testid="share-url-input"
+                      value={shareUrl}
+                      onClick={(e) => (e.target as HTMLInputElement).select()}
+                      className="flex-1 min-w-0 h-8 px-2.5 rounded-xl text-[11px] font-mono outline-none"
+                      style={{
+                        background: 'var(--oc-surface-2)',
+                        border: '1px solid var(--oc-border)',
+                        color: 'var(--oc-text)',
+                      }}
+                    />
+                    <button
+                      type="button"
+                      data-testid="share-copy-url-btn"
+                      onClick={() => void handleCopy()}
+                      className="h-8 px-2.5 rounded-xl text-[11.5px] font-medium inline-flex items-center gap-1 cursor-pointer shrink-0"
+                      style={{
+                        background: 'var(--oc-surface-2)',
+                        border: '1px solid var(--oc-border)',
+                        color: 'var(--oc-text)',
+                      }}
+                    >
+                      {copied ? (
+                        <Check className="w-3.5 h-3.5" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
+                      <span>{copied ? 'Copied' : 'Copy'}</span>
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    data-testid="share-rotate-btn"
+                    disabled={saving}
+                    onClick={() => void handleRotate()}
+                    className="w-full h-8 px-2.5 rounded-xl text-[11.5px] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    style={{
+                      background: 'var(--oc-surface-2)',
+                      border: '1px solid var(--oc-border)',
+                      color: 'var(--oc-text-muted)',
+                    }}
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                    <span>Rotate Link</span>
+                  </button>
+                </>
+              )}
+
+              {error && (
+                <p className="text-[11px]" style={{ color: 'var(--oc-danger)' }}>
+                  {error}
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

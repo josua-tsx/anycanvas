@@ -25,11 +25,18 @@ export const LOCAL_WORKSPACE_ID = 'local';
 export type RuntimeMode = 'local' | 'cloud';
 export type OAuthProvider = 'github' | 'google';
 export type WorkspaceKind = 'personal' | 'guest';
+export type WorkspacePlan = 'free' | 'pro';
+export type ShareDefaultMode = 'canvas' | 'prototype';
+export type CommentAuthorType = 'owner' | 'stakeholder';
 
 export interface PublicRuntimeAuthConfig {
   required: boolean;
   providers: OAuthProvider[];
   guestEnabled: boolean;
+}
+
+export interface PublicRuntimePlansConfig {
+  proUpgradeUrl: string | null;
 }
 
 export interface RuntimeCapabilities {
@@ -44,6 +51,7 @@ export interface PublicRuntimeConfig {
   assetBaseUrl: string | null;
   capabilities: RuntimeCapabilities;
   auth: PublicRuntimeAuthConfig;
+  plans: PublicRuntimePlansConfig;
 }
 
 export interface AuthUser {
@@ -59,6 +67,7 @@ export interface AuthWorkspace {
   ownerUserId: string;
   name: string;
   kind: WorkspaceKind;
+  plan: WorkspacePlan;
   expiresAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -219,6 +228,8 @@ export interface Comment {
   wPct: number | null;
   hPct: number | null;
   body: string;
+  authorName: string | null;
+  authorType: CommentAuthorType;
   status: CommentStatus;
   createdAt: string;
   resolvedAt: string | null;
@@ -403,6 +414,9 @@ export interface CreateCommentInput {
   wPct?: number | null;
   hPct?: number | null;
   body: string;
+  authorName?: string | null;
+  authorType?: CommentAuthorType;
+  maxOpenComments?: number;
 }
 
 export interface CreateBoardBriefInput {
@@ -749,4 +763,53 @@ export interface UpdateBoardSectionInput {
   width?: number;
   height?: number;
   color?: string;
+}
+
+export interface BoardShare {
+  id: string;
+  boardId: string;
+  token: string;
+  enabled: boolean;
+  defaultMode: ShareDefaultMode;
+  allowComments: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UpdateBoardShareInput {
+  enabled?: boolean;
+  defaultMode?: ShareDefaultMode;
+  allowComments?: boolean;
+}
+
+export interface SharedBoardPayload {
+  share: {
+    defaultMode: ShareDefaultMode;
+    allowComments: boolean;
+  };
+  board: {
+    id: string;
+    name: string;
+    tokensCss: string;
+    prototypeStartArtboardId: string | null;
+  };
+  artboards: Artboard[];
+  flows: Flow[];
+  sections: BoardSection[];
+  fonts: BoardFont[];
+  comments: Comment[];
+  viewerName: string | null;
+}
+
+export interface CreateSharedCommentInput {
+  artboardId: string;
+  authorName: string;
+  selector: string;
+  elementSnippet: string;
+  xPct: number;
+  yPct: number;
+  tag?: CommentTag | null;
+  wPct?: number | null;
+  hPct?: number | null;
+  body: string;
 }

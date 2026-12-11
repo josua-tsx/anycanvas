@@ -1,4 +1,5 @@
-import { StoreError, type WorkspaceKind } from '../shared/types.js';
+import { StoreError, type WorkspaceKind, type WorkspacePlan } from '../shared/types.js';
+import { withAssetKeyLock } from './asset-gc.js';
 import {
   type AssetStore,
   computeAssetKey,
@@ -21,6 +22,7 @@ export interface ResolvedWorkspaceLimits {
 export function resolveWorkspaceLimits(
   runtimeConfig: ServerRuntimeConfig,
   workspaceKind: RuntimeWorkspaceKind,
+  workspacePlan: WorkspacePlan = 'free',
 ): ResolvedWorkspaceLimits {
   if (workspaceKind === 'guest') {
     return {
@@ -29,6 +31,15 @@ export function resolveWorkspaceLimits(
       maxAssetBytes: 0,
       maxPats: runtimeConfig.guest.maxPats,
       writesPerMin: runtimeConfig.guest.writesPerMin,
+    };
+  }
+  if (workspaceKind === 'personal' && workspacePlan === 'pro') {
+    return {
+      maxBoards: runtimeConfig.proQuotas.maxBoardsPerWorkspace,
+      maxArtboards: runtimeConfig.proQuotas.maxArtboardsPerBoard,
+      maxAssetBytes: runtimeConfig.proQuotas.maxAssetBytesPerWorkspace,
+      maxPats: runtimeConfig.proQuotas.maxPatsPerUser,
+      writesPerMin: runtimeConfig.proQuotas.writesPerMin,
     };
   }
   return {
@@ -51,13 +62,15 @@ export function createWorkspaceAssetQuotaContext(
   authStore: SqliteAuthStore | undefined,
   workspaceId: string,
   workspaceKind: RuntimeWorkspaceKind = 'personal',
+  workspacePlan: WorkspacePlan = 'free',
 ): WorkspaceAssetQuotaContext | undefined {
   if (runtimeConfig.mode !== 'cloud' || !authStore) {
     return undefined;
   }
   return {
     workspaceId,
-    maxAssetBytes: resolveWorkspaceLimits(runtimeConfig, workspaceKind).maxAssetBytes,
+    maxAssetBytes: resolveWorkspaceLimits(runtimeConfig, workspaceKind, workspacePlan)
+      .maxAssetBytes,
     authStore,
   };
 }
@@ -112,12 +125,29 @@ export async function putWorkspaceAsset(
   ext: SupportedBinaryExt,
   quota?: WorkspaceAssetQuotaContext,
 ): Promise<StoredAsset> {
-  if (quota) {
-    assertWorkspaceAssetBatchQuota(quota, [{ bytes, ext }]);
+  const assetKey = computeAssetKey(bytes, ext);
+  return withAssetKeyLock(assetKey, async () => {
+    if (quota) {
+      assertWorkspaceAssetBatchQuota(quota, [{ bytes, ext }]);
+    }
+    const stored = await assetStore.put(bytes, mimeType, ext);
+    if (quota) {
+      quota.authStore.recordWorkspaceAsset(quota.workspaceId, stored.assetKey, stored.bytes);
+    }
+    return stored;
+  });
+}
+
+export function formatFreeQuotaUpgradeMessage(
+  message: string,
+  principal?: { workspaceKind?: string; workspacePlan?: string },
+): string {
+  if (
+    principal?.workspaceKind === 'personal' &&
+    principal.workspacePlan === 'free' &&
+    !message.includes('Upgrade to Pro')
+  ) {
+    return `${message} Upgrade to Pro for higher limits.`;
   }
-  const stored = await assetStore.put(bytes, mimeType, ext);
-  if (quota) {
-    quota.authStore.recordWorkspaceAsset(quota.workspaceId, stored.assetKey, stored.bytes);
-  }
-  return stored;
+  return message;
 }

@@ -9,7 +9,13 @@ const ROUTES_DIR = join(REPO_ROOT, 'src', 'server', 'routes');
 const MAX_REGISTRAR_LINES = 150;
 const MAX_DOMAIN_ROUTE_LINES = 450;
 
-const PUBLIC_API_ROUTES = new Set(['/api/runtime', '/api/health', '/api/design-presets']);
+const PUBLIC_API_ROUTES = new Set([
+  '/api/runtime',
+  '/api/health',
+  '/api/design-presets',
+  '/api/shares/:token',
+  '/api/shares/:token/comments',
+]);
 
 const ROUTE_PATTERN = /\bapp\.(get|post|patch|put|delete)\(\s*['"`]([^'"`]+)['"`]/g;
 

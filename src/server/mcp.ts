@@ -106,6 +106,7 @@ export function mountMcpRoutes(app: Hono, storeOrDeps: CanvasStore | CanvasMcpDe
       const { writesPerMin } = resolveWorkspaceLimits(
         resolved.runtimeConfig,
         auth.principal.workspaceKind,
+        auth.principal.workspacePlan,
       );
       const rl = resolved.rateLimiter.consume(`mcp:${auth.principal.workspaceId}`, writesPerMin);
       if (!rl.allowed) {
@@ -125,6 +126,7 @@ export function mountMcpRoutes(app: Hono, storeOrDeps: CanvasStore | CanvasMcpDe
       ...resolved,
       workspaceId: auth.principal.workspaceId,
       workspaceKind: auth.principal.workspaceKind,
+      workspacePlan: auth.principal.workspacePlan,
       requestClientName: clientName,
     });
     const transport = new WebStandardStreamableHTTPServerTransport({

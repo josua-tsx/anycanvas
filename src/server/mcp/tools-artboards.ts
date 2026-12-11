@@ -8,6 +8,7 @@ import {
 } from '../../shared/artboard-html-patch.js';
 import { isArtboardInSection } from '../../shared/section-geometry.js';
 import { StoreError, type TweakControl } from '../../shared/types.js';
+import { reconcileWorkspaceAssets } from '../asset-gc.js';
 import { captureArtboardScreenshot } from '../quality-service.js';
 import { validateArtboardStatus } from '../store/store-validators.js';
 import { resolveWorkspaceLimits } from '../workspace-quota.js';
@@ -243,8 +244,11 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
           html: resolvedHtml,
           ...(deps.runtimeConfig.mode === 'cloud'
             ? {
-                maxArtboards: resolveWorkspaceLimits(deps.runtimeConfig, deps.workspaceKind)
-                  .maxArtboards,
+                maxArtboards: resolveWorkspaceLimits(
+                  deps.runtimeConfig,
+                  deps.workspaceKind,
+                  deps.workspacePlan,
+                ).maxArtboards,
               }
             : {}),
           ...(resolvedTokensCss !== undefined ? { tokensCss: resolvedTokensCss } : {}),
@@ -356,7 +360,24 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
     async ({ artboardId }) => {
       try {
         await store.assertEntityInWorkspace('artboard', artboardId, workspaceId);
+        const shouldReconcile = deps.runtimeConfig.mode === 'cloud' && deps.authStore !== undefined;
+        const cutoffIso = shouldReconcile ? deps.authStore?.nowIso() : undefined;
+        const candidateKeys = shouldReconcile
+          ? await store.collectArtboardAssetKeys(artboardId)
+          : [];
         await store.deleteArtboard(artboardId);
+        if (shouldReconcile && deps.authStore && candidateKeys.length > 0) {
+          await reconcileWorkspaceAssets(
+            {
+              authStore: deps.authStore,
+              assetStore: deps.assetStore,
+              orphanGraceMs: deps.runtimeConfig.assetGc.orphanGraceMs,
+            },
+            workspaceId,
+            candidateKeys,
+            cutoffIso,
+          );
+        }
         return okResult({ deleted: true, artboardId });
       } catch (err) {
         return errorResult(err);

@@ -2,6 +2,7 @@ import type { Hono } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { validateLoopbackUrl } from '../../shared/live-url.js';
 import { MAX_SCREENSHOT_HEIGHT_PX } from '../../shared/types.js';
+import { reconcileWorkspaceAssets } from '../asset-gc.js';
 import { validateBinaryMagicBytes } from '../asset-store.js';
 import { AssetError, decodeBase64DataUrl } from '../assets.js';
 import { getRequestPrincipal } from '../auth-middleware.js';
@@ -33,12 +34,13 @@ export function mountAssetRoutes(app: Hono, deps: ApiRouteDeps): void {
         );
       }
       validateBinaryMagicBytes(decoded.bytes, imageSpec.ext);
-      const { workspaceId, workspaceKind } = getRequestPrincipal(c);
+      const { workspaceId, workspaceKind, workspacePlan } = getRequestPrincipal(c);
       const quota = createWorkspaceAssetQuotaContext(
         runtimeConfig,
         authStore,
         workspaceId,
         workspaceKind,
+        workspacePlan,
       );
       const stored = await putWorkspaceAsset(
         assetStore,
@@ -78,7 +80,7 @@ export function mountAssetRoutes(app: Hono, deps: ApiRouteDeps): void {
 
   app.post('/api/boards/:boardId/references', async (c) => {
     try {
-      const { workspaceId, workspaceKind } = getRequestPrincipal(c);
+      const { workspaceId, workspaceKind, workspacePlan } = getRequestPrincipal(c);
       const boardId = c.req.param('boardId');
       await store.assertEntityInWorkspace('board', boardId, workspaceId);
       const body = await readJsonBody<{
@@ -92,6 +94,7 @@ export function mountAssetRoutes(app: Hono, deps: ApiRouteDeps): void {
         authStore,
         workspaceId,
         workspaceKind,
+        workspacePlan,
       );
       const reference = await ingestBoardReference(
         store,
@@ -113,7 +116,21 @@ export function mountAssetRoutes(app: Hono, deps: ApiRouteDeps): void {
       const { workspaceId } = getRequestPrincipal(c);
       const referenceId = c.req.param('referenceId');
       await store.assertEntityInWorkspace('reference', referenceId, workspaceId);
+      const shouldReconcile = runtimeConfig.mode === 'cloud' && authStore !== undefined;
+      const cutoffIso = shouldReconcile ? authStore.nowIso() : undefined;
+      const ref = shouldReconcile ? await store.getBoardReference(referenceId) : null;
+      const candidateKeys = ref
+        ? [ref.assetKey, ...ref.previewAssetKeys].filter((k): k is string => Boolean(k))
+        : [];
       await store.deleteBoardReference(referenceId);
+      if (shouldReconcile && authStore && candidateKeys.length > 0) {
+        await reconcileWorkspaceAssets(
+          { authStore, assetStore, orphanGraceMs: runtimeConfig.assetGc.orphanGraceMs },
+          workspaceId,
+          candidateKeys,
+          cutoffIso,
+        );
+      }
       return c.json({ deleted: true });
     } catch (err) {
       return handleError(c, err);
@@ -134,7 +151,7 @@ export function mountAssetRoutes(app: Hono, deps: ApiRouteDeps): void {
 
   app.post('/api/boards/:boardId/fonts', async (c) => {
     try {
-      const { workspaceId, workspaceKind } = getRequestPrincipal(c);
+      const { workspaceId, workspaceKind, workspacePlan } = getRequestPrincipal(c);
       const boardId = c.req.param('boardId');
       await store.assertEntityInWorkspace('board', boardId, workspaceId);
       const body = await readJsonBody<{
@@ -149,6 +166,7 @@ export function mountAssetRoutes(app: Hono, deps: ApiRouteDeps): void {
         authStore,
         workspaceId,
         workspaceKind,
+        workspacePlan,
       );
       const font = await ingestBoardFont(store, assetStore, boardId, body, quota);
       return c.json({ font }, 201);
@@ -162,7 +180,19 @@ export function mountAssetRoutes(app: Hono, deps: ApiRouteDeps): void {
       const { workspaceId } = getRequestPrincipal(c);
       const fontId = c.req.param('fontId');
       await store.assertEntityInWorkspace('font', fontId, workspaceId);
+      const shouldReconcile = runtimeConfig.mode === 'cloud' && authStore !== undefined;
+      const cutoffIso = shouldReconcile ? authStore.nowIso() : undefined;
+      const font = shouldReconcile ? await store.getBoardFont(fontId) : null;
+      const candidateKeys = font?.assetKey ? [font.assetKey] : [];
       await store.deleteBoardFont(fontId);
+      if (shouldReconcile && authStore && candidateKeys.length > 0) {
+        await reconcileWorkspaceAssets(
+          { authStore, assetStore, orphanGraceMs: runtimeConfig.assetGc.orphanGraceMs },
+          workspaceId,
+          candidateKeys,
+          cutoffIso,
+        );
+      }
       return c.json({ deleted: true });
     } catch (err) {
       return handleError(c, err);

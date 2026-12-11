@@ -537,6 +537,7 @@ describe('SqliteAuthStore & workspace migration', () => {
       userId: guest.user.id,
       workspaceId: guest.workspace.id,
       workspaceKind: 'guest',
+      workspacePlan: 'free',
     });
 
     const usage1 = authStore.getWorkspaceUsage(guest.user.id, guest.workspace.id, {
@@ -644,6 +645,7 @@ describe('SqliteAuthStore & workspace migration', () => {
       userId: upgraded.user.id,
       workspaceId: upgraded.workspace.id,
       workspaceKind: 'personal',
+      workspacePlan: 'free',
     });
 
     // Idempotent second call for same OAuth user
@@ -800,5 +802,59 @@ describe('SqliteAuthStore & workspace migration', () => {
     expect(await canvasStore.getBoard(activeBoard.id)).not.toBeNull();
     expect(authStore.verifySession(activeGuest.sessionToken)).not.toBeNull();
     expect(await canvasStore.getBoard(personalBoard.id)).not.toBeNull();
+  });
+
+  it('persists workspace plan, reconciles returning/linked verified emails, and supports readOnly verifySession (AC-1)', () => {
+    // 1. Returning user initially signs in with GitHub noreply email -> free
+    const initial = authStore.upsertOAuthUser({
+      provider: 'github',
+      providerUserId: 'gh-plan-1',
+      email: '12345+dev@users.noreply.github.com',
+      emailVerified: true,
+      name: 'Dev',
+      avatarUrl: null,
+    });
+    expect(initial.workspace.plan).toBe('free');
+    expect(
+      authStore.reconcileWorkspacePlan(initial.workspace.id, new Set(['dev@example.com'])),
+    ).toBe('free');
+
+    // 2. Same user signs in again after verifying real email on GitHub -> users.email updates & plan becomes pro
+    const returning = authStore.upsertOAuthUser({
+      provider: 'github',
+      providerUserId: 'gh-plan-1',
+      email: 'dev@example.com',
+      emailVerified: true,
+      name: 'Dev',
+      avatarUrl: null,
+    });
+    expect(returning.user.email).toBe('dev@example.com');
+    expect(returning.user.emailVerified).toBe(true);
+    expect(
+      authStore.reconcileWorkspacePlan(returning.workspace.id, new Set(['dev@example.com'])),
+    ).toBe('pro');
+
+    // 3. Startup reconciliation across all personal workspaces reflects operator changes
+    authStore.reconcileAllWorkspacePlans(new Set());
+    const pat = authStore.createPersonalAccessToken({
+      userId: returning.user.id,
+      workspaceId: returning.workspace.id,
+      label: 'Agent',
+      maxTokens: 3,
+    });
+    expect(authStore.verifyPersonalAccessToken(pat.token)?.workspacePlan).toBe('free');
+
+    authStore.reconcileAllWorkspacePlans(new Set(['dev@example.com']));
+    expect(authStore.verifyPersonalAccessToken(pat.token)?.workspacePlan).toBe('pro');
+
+    // 4. verifySession({ readOnly: true }) does not refresh or delete sessions
+    const sess = authStore.createSession({
+      userId: returning.user.id,
+      workspaceId: returning.workspace.id,
+    });
+    nowMs += 25 * 60 * 60 * 1000;
+    const ro = authStore.verifySession(sess.token, { readOnly: true });
+    expect(ro?.refreshed).toBe(false);
+    expect(ro?.workspace.plan).toBe('pro');
   });
 });

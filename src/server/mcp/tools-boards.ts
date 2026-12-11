@@ -59,7 +59,11 @@ export function registerBoardTools(server: McpServer, deps: ResolvedCanvasMcpDep
           workspaceId,
           ...(deps.runtimeConfig.mode === 'cloud'
             ? {
-                maxBoards: resolveWorkspaceLimits(deps.runtimeConfig, deps.workspaceKind).maxBoards,
+                maxBoards: resolveWorkspaceLimits(
+                  deps.runtimeConfig,
+                  deps.workspaceKind,
+                  deps.workspacePlan,
+                ).maxBoards,
               }
             : {}),
         });

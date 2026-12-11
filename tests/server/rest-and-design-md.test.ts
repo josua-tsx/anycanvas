@@ -647,6 +647,9 @@ describe('REST API CRUD, versioning, and linked DESIGN.md reads', () => {
       async get(assetKey) {
         return memory.get(assetKey) ?? null;
       },
+      async delete(assetKey) {
+        return memory.delete(assetKey);
+      },
       getUrl(assetKey) {
         return `/oc-assets/${assetKey}`;
       },

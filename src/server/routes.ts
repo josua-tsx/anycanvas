@@ -11,6 +11,7 @@ import { mountBoardRoutes } from './routes/boards.js';
 import type { ApiRouteDeps } from './routes/context.js';
 import { mountFeedbackRoutes } from './routes/feedback.js';
 import { mountFlowRoutes } from './routes/flows.js';
+import { mountShareRoutes } from './routes/shares.js';
 import {
   createDefaultLocalRuntimeConfig,
   type ServerRuntimeConfig,
@@ -90,4 +91,5 @@ export function mountApiRoutes(
   mountFeedbackRoutes(app, deps);
   mountFlowRoutes(app, deps);
   mountAssetRoutes(app, deps);
+  mountShareRoutes(app, deps);
 }

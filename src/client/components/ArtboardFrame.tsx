@@ -56,6 +56,7 @@ export interface ArtboardFrameProps {
   isSelected: boolean;
   isSingleSelected: boolean;
   isLocked: boolean;
+  readOnly?: boolean;
   isDecided?: boolean;
   isPrototypeStart?: boolean;
   isSelectedForCompare: boolean;
@@ -109,6 +110,7 @@ export const ArtboardFrame = memo(function ArtboardFrame({
   isSelected,
   isSingleSelected,
   isLocked,
+  readOnly = false,
   isDecided = false,
   isPrototypeStart = false,
   isSelectedForCompare,
@@ -226,7 +228,7 @@ export const ArtboardFrame = memo(function ArtboardFrame({
       data-testid={`artboard-frame-${artboard.id}`}
       data-artboard-id={artboard.id}
       data-selected={isSelected ? 'true' : 'false'}
-      data-locked={isLocked ? 'true' : 'false'}
+      data-locked={isLocked || readOnly ? 'true' : 'false'}
       style={{
         transform: `translate3d(${artboard.x}px, ${artboard.y}px, 0)`,
         width: `${artboard.width}px`,
@@ -251,13 +253,13 @@ export const ArtboardFrame = memo(function ArtboardFrame({
         className={`flex items-center justify-between gap-2 px-0.5 py-1.5 select-none ${
           toolMode === 'flow'
             ? 'cursor-crosshair'
-            : isLocked
+            : isLocked || readOnly
               ? 'cursor-default'
               : 'cursor-grab active:cursor-grabbing'
         }`}
       >
         <div className="flex items-center gap-1.5 min-w-0">
-          {isLocked && (
+          {isLocked && !readOnly && (
             <Lock
               className="w-3.5 h-3.5 shrink-0"
               style={{ color: 'var(--oc-brand)' }}
@@ -290,11 +292,14 @@ export const ArtboardFrame = memo(function ArtboardFrame({
           ) : (
             <span
               onDoubleClick={(e) => {
+                if (readOnly) {
+                  return;
+                }
                 e.stopPropagation();
                 setTitleDraft(artboard.title);
                 setEditingTitle(true);
               }}
-              title="Double-click to rename"
+              title={readOnly ? undefined : 'Double-click to rename'}
               style={{
                 color: isSelected ? 'var(--oc-accent)' : 'var(--oc-ink)',
                 fontSize: `${titleFontSize}px`,
@@ -608,7 +613,7 @@ export const ArtboardFrame = memo(function ArtboardFrame({
           </div>
         )}
 
-        {isSingleSelected && !isLocked && toolMode === 'select' && (
+        {isSingleSelected && !isLocked && !readOnly && toolMode === 'select' && (
           <>
             <div
               data-testid={`artboard-resize-e-${artboard.id}`}

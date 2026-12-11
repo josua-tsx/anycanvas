@@ -49,6 +49,7 @@ export function computeFocusCamera(
 export function useCamera(
   viewportSizeRef: { current: { width: number; height: number } },
   safeInsetsRef?: { current: CameraSafeInsets },
+  wheelAttachKey?: unknown,
 ) {
   const [camera, setCamera] = useState<CameraState>({ panX: 272, panY: 76, zoom: 0.75 });
   const canvasViewportRef = useRef<HTMLDivElement | null>(null);
@@ -313,6 +314,7 @@ export function useCamera(
   }, []);
 
   useEffect(() => {
+    void wheelAttachKey; // Re-run attachment when callers conditionally mount the canvas viewport
     const viewport = canvasViewportRef.current;
     if (!viewport) {
       return;
@@ -376,7 +378,7 @@ export function useCamera(
       viewport.removeEventListener('gesturechange', onGestureChange);
       viewport.removeEventListener('gestureend', onGestureEnd);
     };
-  }, [scheduleWheelFlush]);
+  }, [scheduleWheelFlush, wheelAttachKey]);
 
   return {
     camera,

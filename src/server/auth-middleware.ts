@@ -1,6 +1,6 @@
 import type { IncomingMessage } from 'node:http';
 import type { Context, MiddlewareHandler } from 'hono';
-import { LOCAL_WORKSPACE_ID, type RuntimeMode } from '../shared/types.js';
+import { LOCAL_WORKSPACE_ID, type RuntimeMode, type WorkspacePlan } from '../shared/types.js';
 import type { SqliteAuthStore } from './auth-store.js';
 import {
   buildCookieHeader,
@@ -18,6 +18,7 @@ export interface RequestPrincipal {
   userId: string;
   workspaceId: string;
   workspaceKind: RuntimeWorkspaceKind;
+  workspacePlan: WorkspacePlan;
   authKind: AuthKind;
   sessionId?: string;
   expiresAt?: string;
@@ -29,6 +30,7 @@ export const LOCAL_PRINCIPAL: RequestPrincipal = Object.freeze({
   userId: LOCAL_WORKSPACE_ID,
   workspaceId: LOCAL_WORKSPACE_ID,
   workspaceKind: 'local',
+  workspacePlan: 'free',
   authKind: 'local',
 });
 
@@ -60,7 +62,7 @@ export function createApiAuthMiddleware(
       return;
     }
 
-    if (PUBLIC_API_PATHS.has(c.req.path)) {
+    if (PUBLIC_API_PATHS.has(c.req.path) || c.req.path.startsWith('/api/shares/')) {
       await next();
       return;
     }
@@ -92,6 +94,7 @@ export function createApiAuthMiddleware(
       userId: verified.user.id,
       workspaceId: verified.workspace.id,
       workspaceKind: verified.workspace.kind,
+      workspacePlan: verified.workspace.plan,
       authKind: 'session',
       sessionId: verified.session.id,
       expiresAt: verified.session.expiresAt,
@@ -130,6 +133,7 @@ export function authenticateWsUpgrade(
       userId: verified.user.id,
       workspaceId: verified.workspace.id,
       workspaceKind: verified.workspace.kind,
+      workspacePlan: verified.workspace.plan,
       authKind: 'session',
       sessionId: verified.session.id,
       expiresAt: verified.session.expiresAt,
@@ -168,6 +172,7 @@ export function authenticateMcpRequest(
       userId: verified.userId,
       workspaceId: verified.workspaceId,
       workspaceKind: verified.workspaceKind,
+      workspacePlan: verified.workspacePlan,
       authKind: 'pat',
       tokenId: verified.tokenId,
     },

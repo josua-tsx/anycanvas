@@ -222,6 +222,7 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
             deps.authStore,
             workspaceId,
             deps.workspaceKind,
+            deps.workspacePlan,
           );
           const stored = await uploadBinaryAsset(
             assetStore,
@@ -418,6 +419,7 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
           deps.authStore,
           workspaceId,
           deps.workspaceKind,
+          deps.workspacePlan,
         );
         const bundle = await buildHandoffBundle(
           store,

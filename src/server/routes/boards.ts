@@ -6,6 +6,7 @@ import {
   StoreError,
   type UpdateBoardInput,
 } from '../../shared/types.js';
+import { reconcileWorkspaceAssets } from '../asset-gc.js';
 import { getRequestPrincipal } from '../auth-middleware.js';
 import { DesignMdFileError, readValidatedDesignMdFile } from '../design-md-file.js';
 import { buildHandoffBundle } from '../handoff.js';
@@ -35,7 +36,7 @@ export function mountBoardRoutes(app: Hono, deps: ApiRouteDeps): void {
 
   app.post('/api/boards', async (c) => {
     try {
-      const { workspaceId, workspaceKind } = getRequestPrincipal(c);
+      const { workspaceId, workspaceKind, workspacePlan } = getRequestPrincipal(c);
       const body = await readJsonBody<Record<string, unknown>>(c);
       if (body.linkedDesignMdPath !== undefined && body.linkedDesignMdPath !== null) {
         assertCapability(runtimeConfig, 'localFs', 'Linking a local DESIGN.md path');
@@ -44,7 +45,10 @@ export function mountBoardRoutes(app: Hono, deps: ApiRouteDeps): void {
         ...(body as unknown as CreateBoardInput),
         workspaceId,
         ...(runtimeConfig.mode === 'cloud'
-          ? { maxBoards: resolveWorkspaceLimits(runtimeConfig, workspaceKind).maxBoards }
+          ? {
+              maxBoards: resolveWorkspaceLimits(runtimeConfig, workspaceKind, workspacePlan)
+                .maxBoards,
+            }
           : {}),
       });
       return c.json({ board }, 201);
@@ -107,7 +111,18 @@ export function mountBoardRoutes(app: Hono, deps: ApiRouteDeps): void {
       const { workspaceId } = getRequestPrincipal(c);
       const boardId = c.req.param('boardId');
       await store.assertEntityInWorkspace('board', boardId, workspaceId);
+      const shouldReconcile = runtimeConfig.mode === 'cloud' && authStore !== undefined;
+      const cutoffIso = shouldReconcile ? authStore.nowIso() : undefined;
+      const candidateKeys = shouldReconcile ? await store.collectBoardAssetKeys(boardId) : [];
       await store.deleteBoard(boardId);
+      if (shouldReconcile && authStore && candidateKeys.length > 0) {
+        await reconcileWorkspaceAssets(
+          { authStore, assetStore, orphanGraceMs: runtimeConfig.assetGc.orphanGraceMs },
+          workspaceId,
+          candidateKeys,
+          cutoffIso,
+        );
+      }
       return c.json({ deleted: true });
     } catch (err) {
       return handleError(c, err);
@@ -182,6 +197,7 @@ export function mountBoardRoutes(app: Hono, deps: ApiRouteDeps): void {
         authStore,
         workspaceId,
         workspaceKind,
+        getRequestPrincipal(c).workspacePlan,
       );
       const bundle = await buildHandoffBundle(
         store,
