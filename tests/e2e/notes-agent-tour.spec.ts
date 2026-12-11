@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { type CanvasServerHandle, startCanvasServer } from '../../src/server/server.js';
 import type { Board, BoardNote } from '../../src/shared/types.js';
+import { reloadAndWaitForApp } from './helpers.js';
 
 let tempDir = '';
 let server: CanvasServerHandle;
@@ -52,8 +53,7 @@ test('AC-5 & AC-6: First-visit Quick Tour 4-step navigation, persistence, ? -> Q
   await expect(tour).toHaveCount(0);
 
   // Reload -> Quick Tour stays dismissed
-  await page.reload();
-  await expect(page.getByTestId('dock-help-trigger')).toBeVisible();
+  await reloadAndWaitForApp(page);
   await expect(page.getByTestId('quick-tour-modal')).toHaveCount(0);
 
   // First entry into Flow (F) shows Flow Tip pill above dock; Got it persists

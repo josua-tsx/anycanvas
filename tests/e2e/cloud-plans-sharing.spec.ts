@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { computePkceChallenge, type OAuthEndpointsConfig } from '../../src/server/oauth.js';
 import { type CanvasServerHandle, startCanvasServer } from '../../src/server/server.js';
-import { blockExternalNetwork, suppressQuickTour } from './helpers.js';
+import { blockExternalNetwork, suppressQuickTour, trackPageErrors } from './helpers.js';
 
 function reserveEphemeralPort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -188,16 +188,10 @@ test('Guest Share CTA, Owner AccountMenu Free badge + SharePopover, unauthentica
   await blockExternalNetwork(viewerPage, server.url);
 
   const guestPostCalls: string[] = [];
-  const viewerErrors: string[] = [];
+  const viewerErrorTracker = trackPageErrors(viewerPage);
   viewerPage.on('request', (req) => {
     if (req.url().includes('/api/auth/guest')) {
       guestPostCalls.push(req.url());
-    }
-  });
-  viewerPage.on('pageerror', (err) => viewerErrors.push(err.message));
-  viewerPage.on('console', (msg) => {
-    if (msg.type() === 'error') {
-      viewerErrors.push(msg.text());
     }
   });
 
@@ -262,7 +256,7 @@ test('Guest Share CTA, Owner AccountMenu Free badge + SharePopover, unauthentica
     () => document.documentElement.scrollWidth > window.innerWidth,
   );
   expect(hasHorizontalOverflow).toBe(false);
-  expect(viewerErrors).toEqual([]);
+  viewerErrorTracker.assertNoErrors();
 
   // 3. Owner sees the stakeholder comment live in CommentsPanel
   await ownerPage.getByRole('button', { name: /Comments/i }).click();

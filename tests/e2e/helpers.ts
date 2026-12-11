@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { type CanvasServerHandle, startCanvasServer } from '../../src/server/server.js';
 
 export async function suppressQuickTour(page: Page): Promise<void> {
@@ -18,6 +18,30 @@ export async function blockExternalNetwork(page: Page, serverUrl: string): Promi
     }
     return route.abort('failed');
   });
+}
+
+export function trackPageErrors(page: Page): {
+  errors: string[];
+  assertNoErrors: () => void;
+} {
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') {
+      errors.push(msg.text());
+    }
+  });
+  return {
+    errors,
+    assertNoErrors: () => {
+      expect(errors).toEqual([]);
+    },
+  };
+}
+
+export async function reloadAndWaitForApp(page: Page): Promise<void> {
+  await page.reload();
+  await expect(page.getByTestId('dock-help-trigger')).toBeVisible();
 }
 
 export async function startTestCanvasServer(prefix: string): Promise<{

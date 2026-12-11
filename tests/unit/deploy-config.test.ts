@@ -31,4 +31,33 @@ describe('deploy container and compose configuration (AC-2, AC-4)', () => {
     expect(envExample).toContain('COMPOSE_PROFILES=backups');
     expect(envExample).toContain('OPEN_CANVAS_IMAGE=');
   });
+
+  it('keeps every documented OPEN_CANVAS_* var in .env.cloud.example aligned with runtime-config.ts or index.ts', () => {
+    const envExample = readFileSync(join(REPO_ROOT, '.env.cloud.example'), 'utf8');
+    const runtimeConfigSrc = readFileSync(
+      join(REPO_ROOT, 'src', 'server', 'runtime-config.ts'),
+      'utf8',
+    );
+    const serverIndexSrc = readFileSync(join(REPO_ROOT, 'src', 'server', 'index.ts'), 'utf8');
+
+    const deployOnlyVars = new Set([
+      'OPEN_CANVAS_DOMAIN',
+      'OPEN_CANVAS_IMAGE',
+      'OPEN_CANVAS_ENV_FILE',
+    ]);
+    const documentedVars = Array.from(
+      envExample.matchAll(/^(?:#\s*)?(OPEN_CANVAS_[A-Z0-9_]+)=/gm),
+      (m) => m[1]!,
+    ).filter((name) => !deployOnlyVars.has(name));
+
+    expect(documentedVars.length).toBeGreaterThan(0);
+
+    const unknownVars = documentedVars.filter(
+      (name) => !runtimeConfigSrc.includes(name) && !serverIndexSrc.includes(name),
+    );
+    expect(
+      unknownVars,
+      `Documented env vars in .env.cloud.example are not read in src/server/runtime-config.ts or src/server/index.ts: ${unknownVars.join(', ')}`,
+    ).toEqual([]);
+  });
 });
