@@ -8,6 +8,7 @@ import type {
   Comment,
   CommentTag,
   PromotedSystemPreview,
+  WorkspaceRole,
 } from '../../shared/types.js';
 import * as api from '../lib/api.js';
 import type { CanvasSection } from '../lib/board-meta.js';
@@ -79,6 +80,8 @@ export interface CanvasViewportOverlaysProps {
   onCancelPendingComment: () => void;
   onClosePinPopover: () => void;
   onCopySingleCommentPrompt: (comment: Comment) => Promise<void>;
+  actorRole?: WorkspaceRole | null;
+  actorUserId?: string | null;
   onDismissOnboarding: (boardId: string) => void;
   onOpenDesignSystem: (tab?: DesignSystemTab) => void;
   onOpenConnectAgent: () => void;
@@ -130,6 +133,8 @@ export function CanvasViewportOverlays({
   onCancelPendingComment,
   onClosePinPopover,
   onCopySingleCommentPrompt,
+  actorRole = null,
+  actorUserId = null,
   onDismissOnboarding,
   onOpenDesignSystem,
   onOpenConnectAgent,
@@ -256,6 +261,8 @@ export function CanvasViewportOverlays({
               onClosePinPopover();
             }}
             onClose={onClosePinPopover}
+            actorRole={actorRole}
+            actorUserId={actorUserId}
           />
         )
       )}

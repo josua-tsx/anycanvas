@@ -17,12 +17,14 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { AgentActivitySnapshot, Artboard, Board, BoardNote } from '../../shared/types.js';
+import type { AuthState } from '../hooks/useAuth.js';
 import type { CanvasSection } from '../lib/board-meta.js';
 import type { RightDrawerKind } from '../lib/canvas-menus.js';
 import { isArtboardInSection } from '../lib/section-geometry.js';
 import type { ResolvedUiTheme } from '../lib/ui-prefs.js';
 import { BoardSwitcherMenu } from './BoardSwitcherMenu.js';
 import { CloudEmblem } from './CloudEmblem.js';
+import { WorkspaceSwitcher } from './WorkspaceSwitcher.js';
 
 export interface SidebarProps {
   collapsed: boolean;
@@ -57,6 +59,7 @@ export interface SidebarProps {
   onToggleConnectAgent: () => void;
   onDeleteSection?: (section: CanvasSection) => void;
   onCopySectionHandoff?: (section: CanvasSection) => void;
+  auth?: AuthState;
 }
 
 export function Sidebar({
@@ -91,6 +94,7 @@ export function Sidebar({
   onToggleConnectAgent,
   onDeleteSection,
   onCopySectionHandoff,
+  auth,
 }: SidebarProps) {
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
   const [renameDraft, setRenameDraft] = useState('');
@@ -327,6 +331,8 @@ export function Sidebar({
               <PanelLeftClose className="w-3.5 h-3.5" />
             </button>
           </div>
+
+          {auth && <WorkspaceSwitcher auth={auth} />}
 
           <BoardSwitcherMenu
             boards={boards}

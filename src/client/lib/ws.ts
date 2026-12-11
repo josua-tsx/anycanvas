@@ -5,17 +5,24 @@ export interface CanvasWsOptions {
   onReconnect?: () => void;
   cloudMode?: boolean;
   onUnauthorized?: () => void;
+  onWorkspaceChanged?: () => void;
+}
+
+export interface CanvasWsHandle {
+  close: () => void;
+  send: (payload: unknown) => void;
 }
 
 /**
  * Connects to `/ws` with exponential backoff reconnection on unexpected close.
  */
-export function connectCanvasWs(options: CanvasWsOptions): () => void {
+export function connectCanvasWs(options: CanvasWsOptions): CanvasWsHandle {
   let closedByCaller = false;
   let ws: WebSocket | null = null;
   let retryTimer: number | null = null;
   let attempt = 0;
   let hasConnectedOnce = false;
+  let pendingPayload: string | null = null;
 
   const connect = () => {
     if (closedByCaller) {
@@ -32,12 +39,20 @@ export function connectCanvasWs(options: CanvasWsOptions): () => void {
       if (wasReconnect) {
         options.onReconnect?.();
       }
+      if (pendingPayload && ws?.readyState === WebSocket.OPEN) {
+        ws.send(pendingPayload);
+      }
     };
 
     ws.onmessage = (event) => {
       try {
         const parsed = JSON.parse(String(event.data)) as WsServerMessage;
-        if (parsed && (parsed.type === 'store:event' || parsed.type === 'agent:activity')) {
+        if (
+          parsed &&
+          (parsed.type === 'store:event' ||
+            parsed.type === 'agent:activity' ||
+            parsed.type === 'presence:state')
+        ) {
           options.onMessage(parsed);
         }
       } catch {
@@ -53,6 +68,9 @@ export function connectCanvasWs(options: CanvasWsOptions): () => void {
         closedByCaller = true;
         options.onUnauthorized?.();
         return;
+      }
+      if (event.code === 4409) {
+        options.onWorkspaceChanged?.();
       }
       const scheduleReconnect = () => {
         if (closedByCaller) {
@@ -83,15 +101,23 @@ export function connectCanvasWs(options: CanvasWsOptions): () => void {
 
   connect();
 
-  return () => {
-    closedByCaller = true;
-    if (retryTimer !== null) {
-      window.clearTimeout(retryTimer);
-      retryTimer = null;
-    }
-    if (ws) {
-      ws.close();
-      ws = null;
-    }
+  return {
+    close: () => {
+      closedByCaller = true;
+      if (retryTimer !== null) {
+        window.clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+      if (ws) {
+        ws.close();
+        ws = null;
+      }
+    },
+    send: (payload) => {
+      pendingPayload = JSON.stringify(payload);
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(pendingPayload);
+      }
+    },
   };
 }

@@ -16,6 +16,7 @@ import type {
   FlowTransition,
   OAuthProvider,
   UpdateFlowInput,
+  WorkspaceRole,
 } from '../../shared/types.js';
 import * as api from '../lib/api.js';
 import type { RightDrawerKind } from '../lib/canvas-menus.js';
@@ -63,6 +64,8 @@ export interface CanvasRightDrawersProps {
   cloudAuthEnabled?: boolean;
   isGuest?: boolean;
   lifetimeTokensCreated?: number;
+  workspaceRole?: WorkspaceRole | null;
+  actorUserId?: string | null;
   oauthProviders?: OAuthProvider[];
   onRefreshAuth?: () => Promise<void>;
   markLocalMutation: (artboardId: string) => void;
@@ -145,6 +148,8 @@ export function CanvasRightDrawers({
   cloudAuthEnabled = false,
   isGuest = false,
   lifetimeTokensCreated = 0,
+  workspaceRole = null,
+  actorUserId = null,
   oauthProviders = [],
   onRefreshAuth,
   markLocalMutation,
@@ -541,6 +546,8 @@ export function CanvasRightDrawers({
             setComments((prev) => prev.filter((c) => c.id !== commentId));
           }}
           onClose={() => setRightDrawer(null)}
+          actorRole={workspaceRole}
+          actorUserId={actorUserId}
         />
       )}
 
@@ -555,6 +562,7 @@ export function CanvasRightDrawers({
           oauthProviders={oauthProviders}
           onRefreshAuth={onRefreshAuth}
           onClose={() => setRightDrawer(null)}
+          workspaceRole={workspaceRole}
         />
       )}
     </>

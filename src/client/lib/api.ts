@@ -3,6 +3,7 @@ import type {
   ArtboardAuditReport,
   ArtboardVersion,
   AuthMeResponse,
+  AuthWorkspace,
   Board,
   BoardFont,
   BoardFontStyle,
@@ -21,6 +22,7 @@ import type {
   DesignSystemApplyMode,
   Flow,
   InlineTextPatch,
+  InvitePreviewResponse,
   PersonalAccessTokenSummary,
   PromotedSystemPreview,
   PublicRuntimeConfig,
@@ -30,6 +32,8 @@ import type {
   UpdateBoardInput,
   UpdateBoardShareInput,
   UpdateFlowInput,
+  WorkspaceInvite,
+  WorkspaceMember,
 } from '../../shared/types.js';
 
 const unauthorizedListeners = new Set<() => void>();
@@ -656,6 +660,76 @@ export async function rotateBoardShare(boardId: string): Promise<BoardShare> {
 
 export async function getSharedBoard(token: string): Promise<SharedBoardPayload> {
   return requestJson<SharedBoardPayload>(`/api/shares/${encodeURIComponent(token)}`);
+}
+
+export async function createTeamWorkspace(
+  name: string,
+): Promise<{ workspace: AuthWorkspace; role: 'owner' }> {
+  return requestJson('/api/workspaces', { method: 'POST', body: JSON.stringify({ name }) });
+}
+
+export async function switchWorkspace(
+  workspaceId: string,
+): Promise<{ workspace: AuthWorkspace; role: string }> {
+  return requestJson(`/api/workspaces/${encodeURIComponent(workspaceId)}/switch`, {
+    method: 'POST',
+  });
+}
+
+export async function listWorkspaceMembers(workspaceId: string): Promise<WorkspaceMember[]> {
+  const data = await requestJson<{ members: WorkspaceMember[] }>(
+    `/api/workspaces/${encodeURIComponent(workspaceId)}/members`,
+  );
+  return data.members;
+}
+
+export async function updateWorkspaceMemberRole(
+  workspaceId: string,
+  userId: string,
+  role: 'editor' | 'viewer',
+): Promise<void> {
+  await requestJson(
+    `/api/workspaces/${encodeURIComponent(workspaceId)}/members/${encodeURIComponent(userId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ role }),
+    },
+  );
+}
+
+export async function removeWorkspaceMember(workspaceId: string, userId: string): Promise<void> {
+  await requestJson(
+    `/api/workspaces/${encodeURIComponent(workspaceId)}/members/${encodeURIComponent(userId)}`,
+    { method: 'DELETE' },
+  );
+}
+
+export async function leaveWorkspace(
+  workspaceId: string,
+): Promise<{ fallbackWorkspaceId: string }> {
+  return requestJson(`/api/workspaces/${encodeURIComponent(workspaceId)}/leave`, {
+    method: 'POST',
+  });
+}
+
+export async function createWorkspaceInvite(
+  workspaceId: string,
+  input: { role: 'editor' | 'viewer'; email?: string },
+): Promise<{ invite: WorkspaceInvite; inviteUrl: string; emailDelivery?: { sent: boolean } }> {
+  return requestJson(`/api/workspaces/${encodeURIComponent(workspaceId)}/invites`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function getInvitePreview(token: string): Promise<InvitePreviewResponse> {
+  return requestJson(`/api/invites/${encodeURIComponent(token)}`);
+}
+
+export async function acceptWorkspaceInvite(
+  token: string,
+): Promise<{ role: string; alreadyMember: boolean }> {
+  return requestJson(`/api/invites/${encodeURIComponent(token)}/accept`, { method: 'POST' });
 }
 
 export async function createSharedComment(

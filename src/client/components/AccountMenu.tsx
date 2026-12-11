@@ -1,5 +1,5 @@
 import { ChevronDown, ExternalLink, KeyRound, LogOut, Sparkles } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { AuthUser, AuthWorkspace, WorkspaceUsage } from '../../shared/types.js';
 
 export interface AccountMenuProps {
@@ -9,6 +9,7 @@ export interface AccountMenuProps {
   proUpgradeUrl?: string | null;
   onOpenAgentTokens: () => void;
   onLogout: () => Promise<void>;
+  workspaceSwitcher?: ReactNode;
 }
 
 function formatMb(bytes: number): string {
@@ -22,6 +23,7 @@ export function AccountMenu({
   proUpgradeUrl = null,
   onOpenAgentTokens,
   onLogout,
+  workspaceSwitcher = null,
 }: AccountMenuProps) {
   const [open, setOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
@@ -166,6 +168,7 @@ export function AccountMenu({
             </div>
           )}
 
+          {workspaceSwitcher}
           <div className="flex flex-col gap-1">
             <button
               type="button"

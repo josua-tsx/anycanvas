@@ -5,6 +5,7 @@ import {
   useCallback,
   useEffect,
   useRef,
+  useState,
 } from 'react';
 import type {
   AgentActivitySnapshot,
@@ -14,10 +15,13 @@ import type {
   BoardBrief,
   BoardFont,
   BoardNote,
+  BoardPresenceUser,
   BoardReference,
   BoardSection,
   Comment,
   Flow,
+  WorkspaceKind,
+  WorkspaceRole,
 } from '../../shared/types.js';
 import * as api from '../lib/api.js';
 import type { RightDrawerKind } from '../lib/canvas-menus.js';
@@ -88,6 +92,10 @@ export interface UseBoardSyncOptions {
   onBoardChanged: (boardId: string | null) => void;
   cloudMode?: boolean;
   onUnauthorized?: () => void;
+  onWorkspaceChanged?: () => void;
+  workspaceId?: string | null;
+  workspaceKind?: WorkspaceKind | null;
+  workspaceRole?: WorkspaceRole | null;
 }
 
 export function useBoardSync(options: UseBoardSyncOptions) {
@@ -130,10 +138,23 @@ export function useBoardSync(options: UseBoardSyncOptions) {
     onBoardChanged,
     cloudMode = false,
     onUnauthorized,
+    onWorkspaceChanged,
+    workspaceId = null,
+    workspaceKind = null,
+    workspaceRole = null,
   } = options;
+  const [presenceUsers, setPresenceUsers] = useState<BoardPresenceUser[]>([]);
+  const presenceSendRef = useRef<(payload: unknown) => void>(() => {});
+  const editingArtboardIdRef = useRef<string | null>(null);
+  const workspaceKindRef = useRef(workspaceKind);
+  const workspaceRoleRef = useRef(workspaceRole);
+  workspaceKindRef.current = workspaceKind;
+  workspaceRoleRef.current = workspaceRole;
 
   const onUnauthorizedRef = useRef(onUnauthorized);
   onUnauthorizedRef.current = onUnauthorized;
+  const onWorkspaceChangedRef = useRef(onWorkspaceChanged);
+  onWorkspaceChangedRef.current = onWorkspaceChanged;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: React state setters are stable
   const loadBoards = useCallback(async (preferredBoardId?: string | null) => {
@@ -359,9 +380,12 @@ export function useBoardSync(options: UseBoardSyncOptions) {
   }, []);
 
   useEffect(() => {
+    if (workspaceId === undefined) {
+      return;
+    }
     void loadBoards();
     void loadAgentActivity();
-  }, [loadBoards, loadAgentActivity]);
+  }, [loadBoards, loadAgentActivity, workspaceId]);
 
   const onBoardChangedRef = useRef(onBoardChanged);
   onBoardChangedRef.current = onBoardChanged;
@@ -462,10 +486,17 @@ export function useBoardSync(options: UseBoardSyncOptions) {
   // Live WebSocket synchronization (FR-5) + MCP activity toast.
   // biome-ignore lint/correctness/useExhaustiveDependencies: refs and React state setters are stable
   useEffect(() => {
-    const disconnect = connectCanvasWs({
+    const socket = connectCanvasWs({
       cloudMode,
       onUnauthorized: () => onUnauthorizedRef.current?.(),
+      onWorkspaceChanged: () => onWorkspaceChangedRef.current?.(),
       onMessage: (message) => {
+        if (message.type === 'presence:state') {
+          if (message.boardId === activeBoardIdRef.current) {
+            setPresenceUsers(message.users);
+          }
+          return;
+        }
         if (message.type === 'agent:activity') {
           setAgentActivity(message.activity);
           return;
@@ -645,6 +676,7 @@ export function useBoardSync(options: UseBoardSyncOptions) {
         }
       },
       onReconnect: () => {
+        onWorkspaceChangedRef.current?.();
         artboardFetchSeqRef.current.clear();
         void loadBoards();
         void loadAgentActivity();
@@ -660,8 +692,9 @@ export function useBoardSync(options: UseBoardSyncOptions) {
         }
       },
     });
+    presenceSendRef.current = socket.send;
     return () => {
-      disconnect();
+      socket.close();
       if (mcpHighlightTimerRef.current !== null) {
         window.clearTimeout(mcpHighlightTimerRef.current);
         mcpHighlightTimerRef.current = null;
@@ -680,7 +713,41 @@ export function useBoardSync(options: UseBoardSyncOptions) {
     markLocalMutation,
     showToast,
     cloudMode,
+    workspaceId,
   ]);
+
+  useEffect(() => {
+    if (workspaceKind !== 'team') {
+      setPresenceUsers([]);
+      return;
+    }
+    const send = () => {
+      presenceSendRef.current({
+        type: 'presence:update',
+        boardId: activeBoardId,
+        editingArtboardId:
+          workspaceRoleRef.current === 'viewer' ? null : editingArtboardIdRef.current,
+      });
+    };
+    send();
+    const timer = window.setInterval(send, 20_000);
+    return () => window.clearInterval(timer);
+  }, [workspaceKind, activeBoardId]);
+
+  const setPresenceEditing = useCallback(
+    (artboardId: string | null) => {
+      editingArtboardIdRef.current = artboardId;
+      if (workspaceKindRef.current !== 'team') {
+        return;
+      }
+      presenceSendRef.current({
+        type: 'presence:update',
+        boardId: activeBoardIdRef.current,
+        editingArtboardId: workspaceRoleRef.current === 'viewer' ? null : artboardId,
+      });
+    },
+    [activeBoardIdRef],
+  );
 
   return {
     loadBoards,
@@ -694,5 +761,7 @@ export function useBoardSync(options: UseBoardSyncOptions) {
     loadBoardReferences,
     loadBoardFonts,
     loadVersions,
+    presenceUsers,
+    setPresenceEditing,
   };
 }

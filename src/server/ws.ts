@@ -280,6 +280,16 @@ export function attachWebSocketServer(
     const after = JSON.stringify(presenceUsers(meta.workspaceId, boardId));
     if (previousBoardId !== boardId || before !== after) {
       broadcastPresence(meta.workspaceId, boardId);
+      return;
+    }
+    if (ws.readyState === WebSocket.OPEN) {
+      ws.send(
+        JSON.stringify({
+          type: 'presence:state',
+          boardId,
+          users: presenceUsers(meta.workspaceId, boardId),
+        } satisfies PresenceStateWsMessage),
+      );
     }
   };
 
