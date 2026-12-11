@@ -180,7 +180,9 @@ function mapSession(row: SessionRow): SessionRecord {
   };
 }
 
-function mapPatSummary(row: PatRow): PersonalAccessTokenSummary {
+function mapPatSummary(
+  row: PatRow & { created_by_name?: string | null },
+): PersonalAccessTokenSummary {
   return {
     id: row.id,
     label: row.label,
@@ -188,6 +190,9 @@ function mapPatSummary(row: PatRow): PersonalAccessTokenSummary {
     createdAt: row.created_at,
     lastUsedAt: row.last_used_at,
     expiresAt: row.expires_at ?? null,
+    ...(row.created_by_name !== undefined
+      ? { createdByUserId: row.user_id, createdByName: row.created_by_name ?? '' }
+      : {}),
   };
 }
 
@@ -925,9 +930,9 @@ export class SqliteAuthStore {
         const countRow = this.db
           .prepare(
             `SELECT COUNT(*) AS cnt FROM personal_access_tokens
-             WHERE user_id = ? AND revoked_at IS NULL`,
+             WHERE workspace_id = ? AND revoked_at IS NULL`,
           )
-          .get(input.userId) as { cnt: number };
+          .get(input.workspaceId) as { cnt: number };
         if (countRow.cnt >= input.maxTokens) {
           throw new StoreError(
             'QUOTA_EXCEEDED',
@@ -955,14 +960,24 @@ export class SqliteAuthStore {
     };
   }
 
-  listPersonalAccessTokens(userId: string): PersonalAccessTokenSummary[] {
+  listPersonalAccessTokens(input: {
+    workspaceId: string;
+    userId: string;
+    allMembers?: boolean;
+  }): PersonalAccessTokenSummary[] {
     const rows = this.db
       .prepare(
-        `SELECT * FROM personal_access_tokens
-         WHERE user_id = ? AND revoked_at IS NULL
-         ORDER BY created_at DESC, rowid DESC`,
+        `SELECT p.*, u.name AS created_by_name
+         FROM personal_access_tokens p
+         INNER JOIN users u ON u.id = p.user_id
+         WHERE p.workspace_id = ?
+           AND p.revoked_at IS NULL
+           AND (p.user_id = ? OR ? = 1)
+         ORDER BY p.created_at DESC, p.rowid DESC`,
       )
-      .all(userId) as unknown as PatRow[];
+      .all(input.workspaceId, input.userId, input.allMembers ? 1 : 0) as unknown as Array<
+      PatRow & { created_by_name: string | null }
+    >;
     return rows.map(mapPatSummary);
   }
 
@@ -998,14 +1013,32 @@ export class SqliteAuthStore {
     if (!workspaceRow) {
       return null;
     }
-    const workspaceKind: WorkspaceKind = workspaceRow.kind === 'guest' ? 'guest' : 'personal';
+    const workspaceKind: WorkspaceKind | null =
+      workspaceRow.kind === 'guest' ||
+      workspaceRow.kind === 'personal' ||
+      workspaceRow.kind === 'team'
+        ? workspaceRow.kind
+        : null;
+    if (!workspaceKind) {
+      return null;
+    }
     const workspacePlan: WorkspacePlan =
-      workspaceKind === 'personal' && workspaceRow.plan === 'pro' ? 'pro' : 'free';
+      (workspaceKind === 'personal' || workspaceKind === 'team') && workspaceRow.plan === 'pro'
+        ? 'pro'
+        : 'free';
     if (
       workspaceKind === 'guest' &&
       (workspaceRow.expires_at === null || Date.parse(workspaceRow.expires_at) <= nowMs)
     ) {
       return null;
+    }
+    if (workspaceKind === 'team') {
+      const member = this.db
+        .prepare('SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ?')
+        .get(row.workspace_id, row.user_id) as { role: string } | undefined;
+      if (member?.role !== 'owner' && member?.role !== 'editor') {
+        return null;
+      }
     }
 
     const lastUsedMs = row.last_used_at ? Date.parse(row.last_used_at) : null;
@@ -1024,25 +1057,33 @@ export class SqliteAuthStore {
     };
   }
 
-  revokePersonalAccessToken(userId: string, tokenId: string): boolean {
+  revokePersonalAccessToken(input: {
+    workspaceId: string;
+    tokenId: string;
+    userId: string;
+    anyMember?: boolean;
+  }): boolean {
     const ts = this.now().toISOString();
     const res = this.db
       .prepare(
         `UPDATE personal_access_tokens
          SET revoked_at = ?
-         WHERE id = ? AND user_id = ? AND revoked_at IS NULL`,
+         WHERE id = ?
+           AND workspace_id = ?
+           AND revoked_at IS NULL
+           AND (user_id = ? OR ? = 1)`,
       )
-      .run(ts, tokenId, userId);
+      .run(ts, input.tokenId, input.workspaceId, input.userId, input.anyMember ? 1 : 0);
     return Number(res.changes) > 0;
   }
 
-  countActivePersonalAccessTokens(userId: string): number {
+  countActivePersonalAccessTokens(workspaceId: string): number {
     const row = this.db
       .prepare(
         `SELECT COUNT(*) AS cnt FROM personal_access_tokens
-         WHERE user_id = ? AND revoked_at IS NULL`,
+         WHERE workspace_id = ? AND revoked_at IS NULL`,
       )
-      .get(userId) as { cnt: number };
+      .get(workspaceId) as { cnt: number };
     return row.cnt;
   }
 
@@ -1275,7 +1316,7 @@ export class SqliteAuthStore {
   }
 
   getWorkspaceUsage(
-    userId: string,
+    _userId: string,
     workspaceId: string,
     limits: { maxBoards: number; maxArtboards: number; maxAssetBytes: number; maxTokens: number },
   ): WorkspaceUsage {
@@ -1289,7 +1330,7 @@ export class SqliteAuthStore {
       maxArtboards: limits.maxArtboards,
       assetBytes: this.getWorkspaceAssetBytes(workspaceId),
       maxAssetBytes: limits.maxAssetBytes,
-      activeTokens: this.countActivePersonalAccessTokens(userId),
+      activeTokens: this.countActivePersonalAccessTokens(workspaceId),
       maxTokens: limits.maxTokens,
       lifetimeTokensCreated: this.countLifetimePersonalAccessTokens(workspaceId),
     };

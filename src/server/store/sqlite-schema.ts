@@ -643,6 +643,7 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
     CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
     CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
     CREATE INDEX IF NOT EXISTS idx_pats_user ON personal_access_tokens(user_id, revoked_at);
+    CREATE INDEX IF NOT EXISTS idx_pats_workspace ON personal_access_tokens(workspace_id, revoked_at);
     CREATE INDEX IF NOT EXISTS idx_workspace_assets_key ON workspace_assets(asset_key);
     CREATE INDEX IF NOT EXISTS idx_board_shares_token ON board_shares(token);
 

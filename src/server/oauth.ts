@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { Context, Hono } from 'hono';
-import { type AuthMeResponse, type OAuthProvider, StoreError } from '../shared/types.js';
-import { getRequestPrincipal } from './auth-middleware.js';
+import type { AuthMeResponse, OAuthProvider } from '../shared/types.js';
+import { assertWorkspaceRole, getRequestPrincipal } from './auth-middleware.js';
 import type { SqliteAuthStore, VerifiedSessionResult } from './auth-store.js';
 import { seedGuestStarterBoard } from './guest-starter.js';
 import {
@@ -10,9 +10,10 @@ import {
   rateLimitExceededResponse,
   SlidingWindowRateLimiter,
 } from './rate-limit.js';
+import { handleError } from './routes/context.js';
 import type { ServerRuntimeConfig } from './runtime-config.js';
 import type { CanvasStore } from './store/canvas-store.js';
-import { formatFreeQuotaUpgradeMessage, resolveWorkspaceLimits } from './workspace-quota.js';
+import { resolveWorkspaceLimits } from './workspace-quota.js';
 
 export const OAUTH_STATE_COOKIE_NAME = 'oc_oauth_state';
 export const SESSION_COOKIE_NAME = 'oc_session';
@@ -640,28 +641,41 @@ export function mountAuthRoutes(app: Hono, deps: MountAuthRoutesDeps): void {
   });
 
   app.get('/api/auth/tokens', (c) => {
-    const principal = getRequestPrincipal(c);
-    return c.json({ tokens: authStore.listPersonalAccessTokens(principal.userId) });
+    try {
+      const principal = getRequestPrincipal(c);
+      assertWorkspaceRole(principal, ['owner', 'editor']);
+      const allMembers = principal.workspaceKind === 'team' && principal.workspaceRole === 'owner';
+      return c.json({
+        tokens: authStore.listPersonalAccessTokens({
+          workspaceId: principal.workspaceId,
+          userId: principal.userId,
+          allMembers,
+        }),
+      });
+    } catch (err) {
+      return handleError(c, err);
+    }
   });
 
   app.post('/api/auth/tokens', async (c) => {
-    const principal = getRequestPrincipal(c);
-    let body: { label?: unknown };
     try {
-      const parsed = (await c.req.json()) as unknown;
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      const principal = getRequestPrincipal(c);
+      assertWorkspaceRole(principal, ['owner', 'editor']);
+      let body: { label?: unknown };
+      try {
+        const parsed = (await c.req.json()) as unknown;
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          return c.json({ error: 'Invalid JSON body', code: 'VALIDATION_ERROR' }, 400);
+        }
+        body = parsed as { label?: unknown };
+      } catch {
         return c.json({ error: 'Invalid JSON body', code: 'VALIDATION_ERROR' }, 400);
       }
-      body = parsed as { label?: unknown };
-    } catch {
-      return c.json({ error: 'Invalid JSON body', code: 'VALIDATION_ERROR' }, 400);
-    }
 
-    if (typeof body.label !== 'string') {
-      return c.json({ error: 'label must be a non-empty string', code: 'VALIDATION_ERROR' }, 400);
-    }
+      if (typeof body.label !== 'string') {
+        return c.json({ error: 'label must be a non-empty string', code: 'VALIDATION_ERROR' }, 400);
+      }
 
-    try {
       const { maxPats } = resolveWorkspaceLimits(
         runtimeConfig,
         principal.workspaceKind,
@@ -675,26 +689,29 @@ export function mountAuthRoutes(app: Hono, deps: MountAuthRoutesDeps): void {
       });
       return c.json(created, 201);
     } catch (err) {
-      if (err instanceof StoreError) {
-        const status = err.code === 'QUOTA_EXCEEDED' ? 403 : 400;
-        const message =
-          err.code === 'QUOTA_EXCEEDED'
-            ? formatFreeQuotaUpgradeMessage(err.message, principal)
-            : err.message;
-        return c.json({ error: message, code: err.code }, status);
-      }
-      throw err;
+      return handleError(c, err);
     }
   });
 
   app.delete('/api/auth/tokens/:tokenId', (c) => {
-    const principal = getRequestPrincipal(c);
-    const tokenId = c.req.param('tokenId');
-    const revoked = authStore.revokePersonalAccessToken(principal.userId, tokenId);
-    if (!revoked) {
-      return c.json({ error: 'Token not found', code: 'NOT_FOUND' }, 404);
+    try {
+      const principal = getRequestPrincipal(c);
+      assertWorkspaceRole(principal, ['owner', 'editor']);
+      const tokenId = c.req.param('tokenId');
+      const anyMember = principal.workspaceKind === 'team' && principal.workspaceRole === 'owner';
+      const revoked = authStore.revokePersonalAccessToken({
+        workspaceId: principal.workspaceId,
+        tokenId,
+        userId: principal.userId,
+        anyMember,
+      });
+      if (!revoked) {
+        return c.json({ error: 'Token not found', code: 'NOT_FOUND' }, 404);
+      }
+      return c.json({ revoked: true });
+    } catch (err) {
+      return handleError(c, err);
     }
-    return c.json({ revoked: true });
   });
 
   const authNotFound = (c: Context) => c.json({ error: 'Not Found', code: 'NOT_FOUND' }, 404);

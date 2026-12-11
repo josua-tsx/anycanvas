@@ -151,6 +151,8 @@ export interface PersonalAccessTokenSummary {
   createdAt: string;
   lastUsedAt: string | null;
   expiresAt: string | null;
+  createdByUserId?: string;
+  createdByName?: string;
 }
 
 export interface CreatePersonalAccessTokenResponse {
