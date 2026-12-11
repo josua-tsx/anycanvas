@@ -1,6 +1,6 @@
 import { Activity, Check, ClipboardCopy, Download, Plug, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import type { AgentActivitySnapshot } from '../../shared/types.js';
+import type { AgentActivitySnapshot, OAuthProvider } from '../../shared/types.js';
 import { buildAgentConfigs, buildOpenCanvasSkillMd } from '../lib/agent-snippets.js';
 import { CloudTokensSection } from './CloudTokensSection.js';
 
@@ -9,6 +9,9 @@ export interface ConnectAgentDrawerProps {
   boardId: string | null;
   agentActivity: AgentActivitySnapshot;
   cloudAuthEnabled?: boolean;
+  isGuest?: boolean;
+  lifetimeTokensCreated?: number;
+  oauthProviders?: OAuthProvider[];
   onRefreshAuth?: () => Promise<void>;
   onClose: () => void;
 }
@@ -47,6 +50,9 @@ export function ConnectAgentDrawer({
   boardId,
   agentActivity,
   cloudAuthEnabled = false,
+  isGuest = false,
+  lifetimeTokensCreated = 0,
+  oauthProviders = [],
   onRefreshAuth,
   onClose,
 }: ConnectAgentDrawerProps) {
@@ -338,6 +344,9 @@ export function ConnectAgentDrawer({
         <div className="flex-1 overflow-y-auto p-4 space-y-5">
           {cloudAuthEnabled && (
             <CloudTokensSection
+              isGuest={isGuest}
+              lifetimeTokensCreated={lifetimeTokensCreated}
+              providers={oauthProviders}
               onTokenCreated={(token) => setCreatedBearerToken(token)}
               onTokensChanged={onRefreshAuth}
             />

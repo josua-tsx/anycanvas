@@ -22,6 +22,7 @@ export interface DesignSystemPanelProps {
   board: Board;
   initialTab?: DesignSystemTab;
   localFsEnabled?: boolean;
+  isGuest?: boolean;
   references?: BoardReference[];
   fonts?: BoardFont[];
   onSaveDesignSystem: (input: { designMd: string; tokensCss: string }) => Promise<void>;
@@ -82,6 +83,7 @@ export function DesignSystemPanel({
   board,
   initialTab = 'sources',
   localFsEnabled = true,
+  isGuest = false,
   references = [],
   fonts = [],
   onSaveDesignSystem,
@@ -518,6 +520,7 @@ export function DesignSystemPanel({
 
         {activeTab === 'assets' && (
           <DesignSystemAssetsTab
+            isGuest={isGuest}
             references={references}
             fonts={fonts}
             hasUploadReference={Boolean(onUploadReference)}

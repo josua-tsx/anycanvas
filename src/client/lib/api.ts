@@ -102,6 +102,10 @@ export async function getAuthMe(): Promise<AuthMeResponse> {
   return requestJson<AuthMeResponse>('/api/auth/me');
 }
 
+export async function createGuestSession(): Promise<AuthMeResponse> {
+  return requestJson<AuthMeResponse>('/api/auth/guest', { method: 'POST' });
+}
+
 export async function logoutAuth(): Promise<void> {
   await requestJson<{ ok: boolean }>('/api/auth/logout', { method: 'POST' });
 }

@@ -14,6 +14,7 @@ import type {
   Comment,
   Flow,
   FlowTransition,
+  OAuthProvider,
   UpdateFlowInput,
 } from '../../shared/types.js';
 import * as api from '../lib/api.js';
@@ -60,6 +61,9 @@ export interface CanvasRightDrawersProps {
   vendorBaseUrl: string;
   localFsEnabled?: boolean;
   cloudAuthEnabled?: boolean;
+  isGuest?: boolean;
+  lifetimeTokensCreated?: number;
+  oauthProviders?: OAuthProvider[];
   onRefreshAuth?: () => Promise<void>;
   markLocalMutation: (artboardId: string) => void;
   recordHistory: (cmd: HistoryCommand) => void;
@@ -139,6 +143,9 @@ export function CanvasRightDrawers({
   vendorBaseUrl,
   localFsEnabled = true,
   cloudAuthEnabled = false,
+  isGuest = false,
+  lifetimeTokensCreated = 0,
+  oauthProviders = [],
   onRefreshAuth,
   markLocalMutation,
   recordHistory,
@@ -193,6 +200,7 @@ export function CanvasRightDrawers({
           board={activeBoard}
           initialTab={designSystemTab}
           localFsEnabled={localFsEnabled}
+          isGuest={isGuest}
           references={boardReferences}
           fonts={boardFonts}
           onSaveDesignSystem={async (input) => {
@@ -542,6 +550,9 @@ export function CanvasRightDrawers({
           boardId={activeBoard?.id ?? null}
           agentActivity={agentActivity}
           cloudAuthEnabled={cloudAuthEnabled}
+          isGuest={isGuest}
+          lifetimeTokensCreated={lifetimeTokensCreated}
+          oauthProviders={oauthProviders}
           onRefreshAuth={onRefreshAuth}
           onClose={() => setRightDrawer(null)}
         />

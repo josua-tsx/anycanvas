@@ -420,7 +420,17 @@ export function useBoardActions(options: UseBoardActionsOptions) {
         },
       );
 
-      const asset = await api.uploadImageAsset(prepared.dataUrl);
+      let asset: Awaited<ReturnType<typeof api.uploadImageAsset>>;
+      try {
+        asset = await api.uploadImageAsset(prepared.dataUrl);
+      } catch (err) {
+        const message =
+          err instanceof Error
+            ? err.message
+            : 'Sign in with GitHub or Google to upload images, references, or fonts.';
+        showToast(message);
+        return;
+      }
       const displayW = Math.min(1280, Math.max(320, Math.round(prepared.width)));
       const displayH = Math.min(
         1600,

@@ -1411,6 +1411,7 @@ export function App({
         }}
         onOpenLiveCompare={() => openLiveCompare(selectedArtboardIds)}
         auth={auth}
+        oauthProviders={runtimeConfig.auth?.providers ?? []}
         onOpenAgentTokens={() => guardedSetRightDrawer('connect-agent')}
       />
 
@@ -1512,6 +1513,9 @@ export function App({
             vendorBaseUrl={vendorBaseUrl}
             localFsEnabled={runtimeConfig.capabilities.localFs}
             cloudAuthEnabled={auth?.required === true}
+            isGuest={auth?.workspace?.kind === 'guest'}
+            lifetimeTokensCreated={auth?.usage?.lifetimeTokensCreated}
+            oauthProviders={runtimeConfig.auth?.providers ?? []}
             onRefreshAuth={auth?.refresh}
             markLocalMutation={markLocalMutation}
             recordHistory={recordHistory}

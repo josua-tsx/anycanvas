@@ -1,9 +1,12 @@
-import { AlertCircle, Code2, LogIn } from 'lucide-react';
+import { AlertCircle, Code2, LogIn, Sparkles } from 'lucide-react';
 import { useMemo } from 'react';
 import type { OAuthProvider } from '../../shared/types.js';
 
 export interface CloudSignInScreenProps {
   providers: OAuthProvider[];
+  errorMessage?: string | null;
+  guestEnabled?: boolean;
+  onContinueAsGuest?: () => Promise<void>;
 }
 
 const AUTH_ERROR_MESSAGES: Record<string, string> = {
@@ -13,15 +16,23 @@ const AUTH_ERROR_MESSAGES: Record<string, string> = {
   oauth_failed: 'Could not complete sign-in with the identity provider. Please try again.',
 };
 
-export function CloudSignInScreen({ providers }: CloudSignInScreenProps) {
+export function CloudSignInScreen({
+  providers,
+  errorMessage = null,
+  guestEnabled = false,
+  onContinueAsGuest,
+}: CloudSignInScreenProps) {
   const authErrorMessage = useMemo(() => {
+    if (errorMessage) {
+      return errorMessage;
+    }
     const params = new URLSearchParams(window.location.search);
     const code = params.get('authError');
     if (!code) {
       return null;
     }
     return AUTH_ERROR_MESSAGES[code] ?? 'Sign-in failed. Please try again.';
-  }, []);
+  }, [errorMessage]);
 
   return (
     <div
@@ -99,6 +110,23 @@ export function CloudSignInScreen({ providers }: CloudSignInScreenProps) {
               <LogIn className="w-4 h-4" />
               <span>Continue with Google</span>
             </a>
+          )}
+
+          {guestEnabled && onContinueAsGuest && (
+            <button
+              type="button"
+              data-testid="continue-as-guest-btn"
+              onClick={() => void onContinueAsGuest()}
+              className="w-full h-10 px-4 rounded-xl text-[13px] font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+              style={{
+                background: 'transparent',
+                color: 'var(--oc-text-muted)',
+                border: '1px dashed var(--oc-border)',
+              }}
+            >
+              <Sparkles className="w-4 h-4" />
+              <span>Continue as Guest</span>
+            </button>
           )}
         </div>
       </div>
