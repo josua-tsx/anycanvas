@@ -1,0 +1,264 @@
+import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
+import type { Artboard, Board, BoardFont, ViewportPreset } from '../../shared/types.js';
+import * as api from '../lib/api.js';
+import type { BoardMeta } from '../lib/board-meta.js';
+import type { UiPrefs } from '../lib/ui-prefs.js';
+import { CanvasModals, type CanvasModalsProps } from './CanvasModals.js';
+import { CanvasToast, type ToastState } from './CanvasToast.js';
+import { CodeViewerModal, type LiveCodeDraftSnapshot } from './CodeViewerModal.js';
+import { FirstVisitModeTip, type FirstVisitTipMode } from './FirstVisitModeTip.js';
+import { QuickTourModal } from './QuickTourModal.js';
+
+export interface AppOverlaysProps {
+  workspaceMode: 'design' | 'prototype';
+  toolMode: string;
+  showQuickTour: boolean;
+  setShowQuickTour: Dispatch<SetStateAction<boolean>>;
+  uiPrefs: UiPrefs;
+  setUiPrefs: Dispatch<SetStateAction<UiPrefs>>;
+  toastCenterX: number;
+  activeBoard: Board | null;
+  activeBoardId: string | null;
+  artboards: Artboard[];
+  artboardsRef: MutableRefObject<Artboard[]>;
+  boardFonts: BoardFont[];
+  vendorBaseUrl: string;
+  assetBaseUrl: string | null;
+  cloudCsp: boolean;
+  liveLocalhostSnapshotEnabled: boolean;
+  showCompareModal: boolean;
+  compareArtboardIds: string[];
+  singleViewArtboardId: string | null;
+  singleViewInitialMode: CanvasModalsProps['singleViewInitialMode'];
+  liveCompare: BoardMeta['liveCompare'];
+  updateBoardMeta: (updater: (prev: BoardMeta) => BoardMeta) => void;
+  contextMenu: CanvasModalsProps['contextMenu'];
+  confirmDelete: CanvasModalsProps['confirmDelete'];
+  showCommandPalette: boolean;
+  commandPaletteActions: CanvasModalsProps['commandPaletteActions'];
+  showShortcutsModal: boolean;
+  decidedPromotePreview: CanvasModalsProps['decidedPromotePreview'];
+  setBoards: Dispatch<SetStateAction<Board[]>>;
+  setArtboards: Dispatch<SetStateAction<Artboard[]>>;
+  setShowCompareModal: Dispatch<SetStateAction<boolean>>;
+  setSingleViewArtboardId: Dispatch<SetStateAction<string | null>>;
+  handleChangeViewport: (artboardId: string, preset: ViewportPreset) => Promise<void>;
+  exportArtboardPng: (artboard: Artboard, copyToClipboard: boolean) => Promise<void>;
+  setContextMenu: Dispatch<SetStateAction<CanvasModalsProps['contextMenu']>>;
+  setConfirmDelete: Dispatch<SetStateAction<CanvasModalsProps['confirmDelete']>>;
+  loadBoards: (preferredBoardId?: string | null) => Promise<void>;
+  executeDeleteArtboards: (targets: Artboard[]) => Promise<void>;
+  setShowCommandPalette: Dispatch<SetStateAction<boolean>>;
+  setShowShortcutsModal: Dispatch<SetStateAction<boolean>>;
+  setDecidedPromotePreview: Dispatch<SetStateAction<CanvasModalsProps['decidedPromotePreview']>>;
+  codeModalArtboardId: string | null;
+  liveCodeDraft: LiveCodeDraftSnapshot | null;
+  setCodeModalArtboardId: Dispatch<SetStateAction<string | null>>;
+  toastMessage: ToastState | null;
+  setToastMessage: Dispatch<SetStateAction<ToastState | null>>;
+  performUndoIfTop: (entryId: number) => Promise<boolean>;
+  closeOverlayModals: () => void;
+  setWorkspaceMode: Dispatch<SetStateAction<'design' | 'prototype'>>;
+  setSelectedArtboardIds: Dispatch<SetStateAction<string[]>>;
+  fitArtboards: (targets: Artboard[], animate?: boolean) => void;
+}
+
+export function AppOverlays({
+  workspaceMode,
+  toolMode,
+  showQuickTour,
+  setShowQuickTour,
+  uiPrefs,
+  setUiPrefs,
+  toastCenterX,
+  activeBoard,
+  activeBoardId,
+  artboards,
+  artboardsRef,
+  boardFonts,
+  vendorBaseUrl,
+  assetBaseUrl,
+  cloudCsp,
+  liveLocalhostSnapshotEnabled,
+  showCompareModal,
+  compareArtboardIds,
+  singleViewArtboardId,
+  singleViewInitialMode,
+  liveCompare,
+  updateBoardMeta,
+  contextMenu,
+  confirmDelete,
+  showCommandPalette,
+  commandPaletteActions,
+  showShortcutsModal,
+  decidedPromotePreview,
+  setBoards,
+  setArtboards,
+  setShowCompareModal,
+  setSingleViewArtboardId,
+  handleChangeViewport,
+  exportArtboardPng,
+  setContextMenu,
+  setConfirmDelete,
+  loadBoards,
+  executeDeleteArtboards,
+  setShowCommandPalette,
+  setShowShortcutsModal,
+  setDecidedPromotePreview,
+  codeModalArtboardId,
+  liveCodeDraft,
+  setCodeModalArtboardId,
+  toastMessage,
+  setToastMessage,
+  performUndoIfTop,
+  closeOverlayModals,
+  setWorkspaceMode,
+  setSelectedArtboardIds,
+  fitArtboards,
+}: AppOverlaysProps) {
+  const codeModalTarget = codeModalArtboardId
+    ? artboards.find((a) => a.id === codeModalArtboardId)
+    : undefined;
+
+  return (
+    <>
+      {workspaceMode === 'design' &&
+        !showQuickTour &&
+        (toolMode === 'flow' || toolMode === 'comment' || toolMode === 'edit') &&
+        !uiPrefs.dismissedModeTips.includes(toolMode) && (
+          <FirstVisitModeTip
+            mode={toolMode as FirstVisitTipMode}
+            centerX={toastCenterX}
+            onDismiss={() =>
+              setUiPrefs((prev) =>
+                prev.dismissedModeTips.includes(toolMode)
+                  ? prev
+                  : { ...prev, dismissedModeTips: [...prev.dismissedModeTips, toolMode] },
+              )
+            }
+          />
+        )}
+
+      <QuickTourModal
+        open={showQuickTour}
+        onClose={() => {
+          setShowQuickTour(false);
+          setUiPrefs((prev) =>
+            prev.hasSeenQuickTour ? prev : { ...prev, hasSeenQuickTour: true },
+          );
+        }}
+      />
+
+      <CanvasModals
+        activeBoard={activeBoard}
+        artboards={artboards}
+        boardFonts={boardFonts}
+        vendorBaseUrl={vendorBaseUrl}
+        assetBaseUrl={assetBaseUrl}
+        cloudCsp={cloudCsp}
+        liveLocalhostSnapshotEnabled={liveLocalhostSnapshotEnabled}
+        showCompareModal={showCompareModal}
+        compareArtboardIds={compareArtboardIds}
+        singleViewArtboardId={singleViewArtboardId}
+        singleViewInitialMode={singleViewInitialMode}
+        liveCompare={liveCompare}
+        onChangeLiveCompare={(nextLiveCompare) =>
+          updateBoardMeta((prev) => ({ ...prev, liveCompare: nextLiveCompare }))
+        }
+        contextMenu={contextMenu}
+        confirmDelete={confirmDelete}
+        showCommandPalette={showCommandPalette}
+        commandPaletteActions={commandPaletteActions}
+        showShortcutsModal={showShortcutsModal}
+        decidedPromotePreview={decidedPromotePreview}
+        onToggleCompareDecided={async (target) => {
+          if (!activeBoard) {
+            return;
+          }
+          const nextStatus = target.status === 'decided' ? 'draft' : 'decided';
+          const updated = await api.updateArtboard(target.id, { status: nextStatus });
+          setArtboards((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+          if (nextStatus === 'draft' && activeBoard.decidedArtboardId === target.id) {
+            setBoards((prev) =>
+              prev.map((b) => (b.id === activeBoard.id ? { ...b, decidedArtboardId: null } : b)),
+            );
+          }
+        }}
+        onCloseCompare={() => setShowCompareModal(false)}
+        onSelectSingleView={setSingleViewArtboardId}
+        onChangeViewport={handleChangeViewport}
+        onExportPng={(art) => void exportArtboardPng(art, false)}
+        onCloseSingleView={() => setSingleViewArtboardId(null)}
+        onCloseContextMenu={() => setContextMenu(null)}
+        onCancelDelete={() => setConfirmDelete(null)}
+        onConfirmDelete={async (target) => {
+          setConfirmDelete(null);
+          if (target.type === 'board') {
+            await api.deleteBoard(target.board.id);
+            await loadBoards(activeBoardId === target.board.id ? null : activeBoardId);
+          } else {
+            await executeDeleteArtboards(target.artboards);
+          }
+        }}
+        onCloseCommandPalette={() => setShowCommandPalette(false)}
+        onCloseShortcuts={() => setShowShortcutsModal(false)}
+        onCancelDecidedPromote={() => setDecidedPromotePreview(null)}
+        onConfirmDecidedPromote={(target, mode) => {
+          setDecidedPromotePreview(null);
+          if (mode === 'decided-only') {
+            void api.updateArtboard(target.artboard.id, { status: 'decided' }).then((updated) => {
+              setArtboards((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+            });
+            return;
+          }
+          void api
+            .setDecidedArtboard(target.boardId, {
+              artboardId: target.artboard.id,
+              promoteSystem: true,
+              mode,
+              dryRun: false,
+            })
+            .then((res) => {
+              setBoards((prev) => prev.map((b) => (b.id === res.board.id ? res.board : b)));
+              setArtboards((prev) =>
+                prev.map((a) => (a.id === target.artboard.id ? { ...a, status: 'decided' } : a)),
+              );
+            });
+        }}
+      />
+
+      {codeModalTarget && (
+        <CodeViewerModal
+          artboard={codeModalTarget}
+          liveDraft={liveCodeDraft}
+          onClose={() => setCodeModalArtboardId(null)}
+        />
+      )}
+
+      {toastMessage && (
+        <CanvasToast
+          toast={toastMessage}
+          centerX={toastCenterX}
+          onAction={() => {
+            if (typeof toastMessage.undoHistoryEntryId === 'number') {
+              void performUndoIfTop(toastMessage.undoHistoryEntryId);
+              setToastMessage(null);
+              return;
+            }
+            if (toastMessage.artboardId) {
+              const target = artboardsRef.current.find((a) => a.id === toastMessage.artboardId);
+              closeOverlayModals();
+              setWorkspaceMode('design');
+              if (target) {
+                setSelectedArtboardIds([target.id]);
+                fitArtboards([target], true);
+              }
+              setToastMessage(null);
+            }
+          }}
+          onDismiss={() => setToastMessage(null)}
+        />
+      )}
+    </>
+  );
+}

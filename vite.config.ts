@@ -13,6 +13,7 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api': 'http://127.0.0.1:4321',
+      '/auth': 'http://127.0.0.1:4321',
       '/vendor': 'http://127.0.0.1:4321',
       '/oc-assets': 'http://127.0.0.1:4321',
       '/mcp': 'http://127.0.0.1:4321',
