@@ -53,6 +53,7 @@ test('AC-5 & AC-6: First-visit Quick Tour 4-step navigation, persistence, ? -> Q
 
   // Reload -> Quick Tour stays dismissed
   await page.reload();
+  await expect(page.getByTestId('dock-help-trigger')).toBeVisible();
   await expect(page.getByTestId('quick-tour-modal')).toHaveCount(0);
 
   // First entry into Flow (F) shows Flow Tip pill above dock; Got it persists
