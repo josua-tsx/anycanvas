@@ -217,6 +217,19 @@ export function CommentPinPopover({
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0 flex items-center gap-1.5">
           <span className="text-[11px] font-semibold truncate">{artboardTitle}</span>
+          {comment.authorType === 'member' && comment.authorName && (
+            <span
+              data-testid="pin-member-badge"
+              className="px-1.5 py-0.5 rounded text-[9.5px] font-medium truncate max-w-[110px]"
+              style={{
+                background: 'var(--oc-surface-2)',
+                color: 'var(--oc-text-muted)',
+                border: '1px solid var(--oc-border)',
+              }}
+            >
+              {comment.authorName} · Member
+            </span>
+          )}
           {comment.authorType === 'stakeholder' && comment.authorName && (
             <span
               data-testid="pin-stakeholder-badge"

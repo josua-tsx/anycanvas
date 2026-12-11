@@ -5,7 +5,7 @@ import { MAX_SCREENSHOT_HEIGHT_PX } from '../../shared/types.js';
 import { reconcileWorkspaceAssets } from '../asset-gc.js';
 import { validateBinaryMagicBytes } from '../asset-store.js';
 import { AssetError, decodeBase64DataUrl } from '../assets.js';
-import { getRequestPrincipal } from '../auth-middleware.js';
+import { assertWorkspaceRole, getRequestPrincipal } from '../auth-middleware.js';
 import { ingestBoardFont, ingestBoardReference } from '../quality-service.js';
 import { assertCapability } from '../runtime-config.js';
 import { createWorkspaceAssetQuotaContext, putWorkspaceAsset } from '../workspace-quota.js';
@@ -35,6 +35,7 @@ export function mountAssetRoutes(app: Hono, deps: ApiRouteDeps): void {
       }
       validateBinaryMagicBytes(decoded.bytes, imageSpec.ext);
       const { workspaceId, workspaceKind, workspacePlan } = getRequestPrincipal(c);
+      assertWorkspaceRole(getRequestPrincipal(c), ['owner', 'editor']);
       const quota = createWorkspaceAssetQuotaContext(
         runtimeConfig,
         authStore,
@@ -81,6 +82,7 @@ export function mountAssetRoutes(app: Hono, deps: ApiRouteDeps): void {
   app.post('/api/boards/:boardId/references', async (c) => {
     try {
       const { workspaceId, workspaceKind, workspacePlan } = getRequestPrincipal(c);
+      assertWorkspaceRole(getRequestPrincipal(c), ['owner', 'editor']);
       const boardId = c.req.param('boardId');
       await store.assertEntityInWorkspace('board', boardId, workspaceId);
       const body = await readJsonBody<{
@@ -114,6 +116,7 @@ export function mountAssetRoutes(app: Hono, deps: ApiRouteDeps): void {
   app.delete('/api/references/:referenceId', async (c) => {
     try {
       const { workspaceId } = getRequestPrincipal(c);
+      assertWorkspaceRole(getRequestPrincipal(c), ['owner', 'editor']);
       const referenceId = c.req.param('referenceId');
       await store.assertEntityInWorkspace('reference', referenceId, workspaceId);
       const shouldReconcile = runtimeConfig.mode === 'cloud' && authStore !== undefined;
@@ -152,6 +155,7 @@ export function mountAssetRoutes(app: Hono, deps: ApiRouteDeps): void {
   app.post('/api/boards/:boardId/fonts', async (c) => {
     try {
       const { workspaceId, workspaceKind, workspacePlan } = getRequestPrincipal(c);
+      assertWorkspaceRole(getRequestPrincipal(c), ['owner', 'editor']);
       const boardId = c.req.param('boardId');
       await store.assertEntityInWorkspace('board', boardId, workspaceId);
       const body = await readJsonBody<{
@@ -178,6 +182,7 @@ export function mountAssetRoutes(app: Hono, deps: ApiRouteDeps): void {
   app.delete('/api/fonts/:fontId', async (c) => {
     try {
       const { workspaceId } = getRequestPrincipal(c);
+      assertWorkspaceRole(getRequestPrincipal(c), ['owner', 'editor']);
       const fontId = c.req.param('fontId');
       await store.assertEntityInWorkspace('font', fontId, workspaceId);
       const shouldReconcile = runtimeConfig.mode === 'cloud' && authStore !== undefined;
@@ -203,6 +208,7 @@ export function mountAssetRoutes(app: Hono, deps: ApiRouteDeps): void {
     try {
       assertCapability(runtimeConfig, 'liveLocalhostSnapshot', 'Live localhost snapshot');
       getRequestPrincipal(c);
+      assertWorkspaceRole(getRequestPrincipal(c), ['owner', 'editor']);
       const body = await readJsonBody<{
         url?: unknown;
         width?: unknown;

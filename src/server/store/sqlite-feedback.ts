@@ -29,6 +29,13 @@ export function createFeedbackOps(ctx: SqliteStoreContext) {
   const { db, withTransaction, emit, nowIso } = ctx;
 
   return {
+    async getComment(commentId: string): Promise<Comment | null> {
+      const row = db.prepare('SELECT * FROM comments WHERE id = ?').get(commentId) as
+        | CommentRow
+        | undefined;
+      return row ? mapComment(row) : null;
+    },
+
     async listComments(boardId: string, options?: ListCommentsOptions): Promise<Comment[]> {
       const conditions = ['board_id = ?'];
       const params: string[] = [boardId];
@@ -61,7 +68,11 @@ export function createFeedbackOps(ctx: SqliteStoreContext) {
         throw new StoreError('VALIDATION_ERROR', 'elementSnippet must be at most 200 characters');
       }
       const rawAuthorType = input.authorType ?? 'owner';
-      if (rawAuthorType !== 'owner' && rawAuthorType !== 'stakeholder') {
+      if (
+        rawAuthorType !== 'owner' &&
+        rawAuthorType !== 'member' &&
+        rawAuthorType !== 'stakeholder'
+      ) {
         throw new StoreError('VALIDATION_ERROR', `Invalid authorType: ${String(rawAuthorType)}`);
       }
       const authorType: CommentAuthorType = rawAuthorType;
@@ -79,12 +90,12 @@ export function createFeedbackOps(ctx: SqliteStoreContext) {
         }
         authorName = trimmedName;
       } else if (typeof input.authorName === 'string' && input.authorName.trim().length > 0) {
-        const trimmedName = input.authorName.trim();
-        if (trimmedName.length > 60) {
-          throw new StoreError('VALIDATION_ERROR', 'authorName must be at most 60 characters');
-        }
-        authorName = trimmedName;
+        authorName = input.authorName.trim().slice(0, 60);
       }
+      const authorUserId =
+        typeof input.authorUserId === 'string' && input.authorUserId.length > 0
+          ? input.authorUserId
+          : null;
 
       const xPct = validatePercentCoord(input.xPct, 'xPct');
       const yPct = validatePercentCoord(input.yPct, 'yPct');
@@ -116,8 +127,8 @@ export function createFeedbackOps(ctx: SqliteStoreContext) {
         db.prepare(
           `INSERT INTO comments (
              id, board_id, artboard_id, selector, element_snippet,
-             x_pct, y_pct, tag, w_pct, h_pct, body, author_name, author_type, status, created_at, resolved_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, NULL)`,
+             x_pct, y_pct, tag, w_pct, h_pct, body, author_user_id, author_name, author_type, status, created_at, resolved_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, NULL)`,
         ).run(
           id,
           artboard.board_id,
@@ -130,6 +141,7 @@ export function createFeedbackOps(ctx: SqliteStoreContext) {
           wPct,
           hPct,
           body,
+          authorUserId,
           authorName,
           authorType,
           ts,

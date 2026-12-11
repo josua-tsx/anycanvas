@@ -3,6 +3,7 @@ import type { Context, MiddlewareHandler } from 'hono';
 import {
   LOCAL_WORKSPACE_ID,
   type RuntimeMode,
+  StoreError,
   type WorkspacePlan,
   type WorkspaceRole,
 } from '../shared/types.js';
@@ -46,6 +47,15 @@ export const LOCAL_PRINCIPAL: RequestPrincipal = Object.freeze({
 });
 
 const PRINCIPAL_CONTEXT_KEY = 'openCanvasPrincipal';
+
+export function assertWorkspaceRole(
+  principal: RequestPrincipal,
+  allowedRoles: readonly WorkspaceRole[],
+): void {
+  if (!allowedRoles.includes(principal.workspaceRole)) {
+    throw new StoreError('FORBIDDEN', 'You do not have permission to change this workspace.');
+  }
+}
 
 export function getRequestPrincipal(c: Context): RequestPrincipal {
   const principal = c.get(PRINCIPAL_CONTEXT_KEY) as RequestPrincipal | undefined;

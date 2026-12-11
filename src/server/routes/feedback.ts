@@ -11,7 +11,7 @@ import {
   type UpdateBoardNoteInput,
   type UpdateBoardSectionInput,
 } from '../../shared/types.js';
-import { getRequestPrincipal } from '../auth-middleware.js';
+import { assertWorkspaceRole, getRequestPrincipal } from '../auth-middleware.js';
 import { type ApiRouteDeps, handleError, readJsonBody } from './context.js';
 
 export function mountFeedbackRoutes(app: Hono, deps: ApiRouteDeps): void {
@@ -43,10 +43,14 @@ export function mountFeedbackRoutes(app: Hono, deps: ApiRouteDeps): void {
 
   app.post('/api/artboards/:artboardId/comments', async (c) => {
     try {
-      const { workspaceId } = getRequestPrincipal(c);
+      const principal = getRequestPrincipal(c);
       const artboardId = c.req.param('artboardId');
-      await store.assertEntityInWorkspace('artboard', artboardId, workspaceId);
+      await store.assertEntityInWorkspace('artboard', artboardId, principal.workspaceId);
       const body = await readJsonBody<Record<string, unknown>>(c);
+      const authorName =
+        typeof principal.userName === 'string' && principal.userName.trim().length > 0
+          ? principal.userName.trim().slice(0, 60)
+          : null;
       const comment = await store.createComment({
         artboardId,
         selector: body.selector as string,
@@ -57,8 +61,9 @@ export function mountFeedbackRoutes(app: Hono, deps: ApiRouteDeps): void {
         wPct: body.wPct as number | null | undefined,
         hPct: body.hPct as number | null | undefined,
         body: body.body as string,
-        authorName: null,
-        authorType: 'owner',
+        authorUserId: principal.mode === 'cloud' ? principal.userId : null,
+        authorName,
+        authorType: principal.workspaceKind === 'team' ? 'member' : 'owner',
       });
       return c.json({ comment }, 201);
     } catch (err) {
@@ -68,9 +73,16 @@ export function mountFeedbackRoutes(app: Hono, deps: ApiRouteDeps): void {
 
   app.post('/api/comments/:commentId/resolve', async (c) => {
     try {
-      const { workspaceId } = getRequestPrincipal(c);
+      const principal = getRequestPrincipal(c);
       const commentId = c.req.param('commentId');
-      await store.assertEntityInWorkspace('comment', commentId, workspaceId);
+      await store.assertEntityInWorkspace('comment', commentId, principal.workspaceId);
+      const existing = await store.getComment(commentId);
+      if (!existing) {
+        throw new StoreError('NOT_FOUND', `Comment not found: ${commentId}`);
+      }
+      if (principal.workspaceRole === 'viewer' && existing.authorUserId !== principal.userId) {
+        throw new StoreError('FORBIDDEN', 'You can only change your own comments.');
+      }
       const comment = await store.resolveComment(commentId);
       return c.json({ comment });
     } catch (err) {
@@ -80,9 +92,16 @@ export function mountFeedbackRoutes(app: Hono, deps: ApiRouteDeps): void {
 
   app.delete('/api/comments/:commentId', async (c) => {
     try {
-      const { workspaceId } = getRequestPrincipal(c);
+      const principal = getRequestPrincipal(c);
       const commentId = c.req.param('commentId');
-      await store.assertEntityInWorkspace('comment', commentId, workspaceId);
+      await store.assertEntityInWorkspace('comment', commentId, principal.workspaceId);
+      const existing = await store.getComment(commentId);
+      if (!existing) {
+        throw new StoreError('NOT_FOUND', `Comment not found: ${commentId}`);
+      }
+      if (principal.workspaceRole === 'viewer' && existing.authorUserId !== principal.userId) {
+        throw new StoreError('FORBIDDEN', 'You can only change your own comments.');
+      }
       await store.deleteComment(commentId);
       return c.json({ deleted: true });
     } catch (err) {
@@ -113,6 +132,7 @@ export function mountFeedbackRoutes(app: Hono, deps: ApiRouteDeps): void {
   app.post('/api/boards/:boardId/briefs', async (c) => {
     try {
       const { workspaceId } = getRequestPrincipal(c);
+      assertWorkspaceRole(getRequestPrincipal(c), ['owner', 'editor']);
       const boardId = c.req.param('boardId');
       await store.assertEntityInWorkspace('board', boardId, workspaceId);
       const body = await readJsonBody<{
@@ -144,6 +164,7 @@ export function mountFeedbackRoutes(app: Hono, deps: ApiRouteDeps): void {
   app.patch('/api/briefs/:briefId', async (c) => {
     try {
       const { workspaceId } = getRequestPrincipal(c);
+      assertWorkspaceRole(getRequestPrincipal(c), ['owner', 'editor']);
       const briefId = c.req.param('briefId');
       await store.assertEntityInWorkspace('brief', briefId, workspaceId);
       const body = await readJsonBody<{ status?: unknown }>(c);
@@ -159,6 +180,7 @@ export function mountFeedbackRoutes(app: Hono, deps: ApiRouteDeps): void {
   app.delete('/api/briefs/:briefId', async (c) => {
     try {
       const { workspaceId } = getRequestPrincipal(c);
+      assertWorkspaceRole(getRequestPrincipal(c), ['owner', 'editor']);
       const briefId = c.req.param('briefId');
       await store.assertEntityInWorkspace('brief', briefId, workspaceId);
       await store.deleteBoardBrief(briefId);
@@ -183,6 +205,7 @@ export function mountFeedbackRoutes(app: Hono, deps: ApiRouteDeps): void {
   app.post('/api/boards/:boardId/notes', async (c) => {
     try {
       const { workspaceId } = getRequestPrincipal(c);
+      assertWorkspaceRole(getRequestPrincipal(c), ['owner', 'editor']);
       const boardId = c.req.param('boardId');
       await store.assertEntityInWorkspace('board', boardId, workspaceId);
       const body = await readJsonBody<Omit<CreateBoardNoteInput, 'boardId'>>(c);
@@ -199,6 +222,7 @@ export function mountFeedbackRoutes(app: Hono, deps: ApiRouteDeps): void {
   app.patch('/api/notes/:noteId', async (c) => {
     try {
       const { workspaceId } = getRequestPrincipal(c);
+      assertWorkspaceRole(getRequestPrincipal(c), ['owner', 'editor']);
       const noteId = c.req.param('noteId');
       await store.assertEntityInWorkspace('note', noteId, workspaceId);
       const body = await readJsonBody<Record<string, unknown>>(c);
@@ -212,6 +236,7 @@ export function mountFeedbackRoutes(app: Hono, deps: ApiRouteDeps): void {
   app.delete('/api/notes/:noteId', async (c) => {
     try {
       const { workspaceId } = getRequestPrincipal(c);
+      assertWorkspaceRole(getRequestPrincipal(c), ['owner', 'editor']);
       const noteId = c.req.param('noteId');
       await store.assertEntityInWorkspace('note', noteId, workspaceId);
       await store.deleteBoardNote(noteId);
@@ -236,6 +261,7 @@ export function mountFeedbackRoutes(app: Hono, deps: ApiRouteDeps): void {
   app.post('/api/boards/:boardId/sections', async (c) => {
     try {
       const { workspaceId } = getRequestPrincipal(c);
+      assertWorkspaceRole(getRequestPrincipal(c), ['owner', 'editor']);
       const boardId = c.req.param('boardId');
       await store.assertEntityInWorkspace('board', boardId, workspaceId);
       const body = await readJsonBody<Omit<CreateBoardSectionInput, 'boardId'>>(c);
@@ -258,6 +284,7 @@ export function mountFeedbackRoutes(app: Hono, deps: ApiRouteDeps): void {
   app.patch('/api/sections/:sectionId', async (c) => {
     try {
       const { workspaceId } = getRequestPrincipal(c);
+      assertWorkspaceRole(getRequestPrincipal(c), ['owner', 'editor']);
       const sectionId = c.req.param('sectionId');
       await store.assertEntityInWorkspace('section', sectionId, workspaceId);
       const body = await readJsonBody<Record<string, unknown>>(c);
@@ -274,6 +301,7 @@ export function mountFeedbackRoutes(app: Hono, deps: ApiRouteDeps): void {
   app.delete('/api/sections/:sectionId', async (c) => {
     try {
       const { workspaceId } = getRequestPrincipal(c);
+      assertWorkspaceRole(getRequestPrincipal(c), ['owner', 'editor']);
       const sectionId = c.req.param('sectionId');
       await store.assertEntityInWorkspace('section', sectionId, workspaceId);
       await store.deleteBoardSection(sectionId);

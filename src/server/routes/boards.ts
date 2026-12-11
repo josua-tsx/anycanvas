@@ -7,7 +7,7 @@ import {
   type UpdateBoardInput,
 } from '../../shared/types.js';
 import { reconcileWorkspaceAssets } from '../asset-gc.js';
-import { getRequestPrincipal } from '../auth-middleware.js';
+import { assertWorkspaceRole, getRequestPrincipal } from '../auth-middleware.js';
 import { DesignMdFileError, readValidatedDesignMdFile } from '../design-md-file.js';
 import { buildHandoffBundle } from '../handoff.js';
 import { buildHandoffZip, slugifyTitle } from '../handoff-zip.js';
@@ -37,6 +37,7 @@ export function mountBoardRoutes(app: Hono, deps: ApiRouteDeps): void {
   app.post('/api/boards', async (c) => {
     try {
       const { workspaceId, workspaceKind, workspacePlan } = getRequestPrincipal(c);
+      assertWorkspaceRole(getRequestPrincipal(c), ['owner', 'editor']);
       const body = await readJsonBody<Record<string, unknown>>(c);
       if (body.linkedDesignMdPath !== undefined && body.linkedDesignMdPath !== null) {
         assertCapability(runtimeConfig, 'localFs', 'Linking a local DESIGN.md path');
@@ -75,6 +76,7 @@ export function mountBoardRoutes(app: Hono, deps: ApiRouteDeps): void {
   app.patch('/api/boards/:boardId', async (c) => {
     try {
       const { workspaceId } = getRequestPrincipal(c);
+      assertWorkspaceRole(getRequestPrincipal(c), ['owner', 'editor']);
       const boardId = c.req.param('boardId');
       await store.assertEntityInWorkspace('board', boardId, workspaceId);
       const body = await readJsonBody<Record<string, unknown>>(c);
@@ -109,6 +111,7 @@ export function mountBoardRoutes(app: Hono, deps: ApiRouteDeps): void {
   app.delete('/api/boards/:boardId', async (c) => {
     try {
       const { workspaceId } = getRequestPrincipal(c);
+      assertWorkspaceRole(getRequestPrincipal(c), ['owner', 'editor']);
       const boardId = c.req.param('boardId');
       await store.assertEntityInWorkspace('board', boardId, workspaceId);
       const shouldReconcile = runtimeConfig.mode === 'cloud' && authStore !== undefined;
@@ -133,6 +136,7 @@ export function mountBoardRoutes(app: Hono, deps: ApiRouteDeps): void {
     try {
       assertCapability(runtimeConfig, 'localFs', 'Refreshing DESIGN.md from disk');
       const { workspaceId } = getRequestPrincipal(c);
+      assertWorkspaceRole(getRequestPrincipal(c), ['owner', 'editor']);
       const boardId = c.req.param('boardId');
       await store.assertEntityInWorkspace('board', boardId, workspaceId);
       const board = await store.getBoard(boardId);
@@ -192,13 +196,16 @@ export function mountBoardRoutes(app: Hono, deps: ApiRouteDeps): void {
           await store.assertEntityInWorkspace('artboard', id, workspaceId);
         }
       }
-      const quota = createWorkspaceAssetQuotaContext(
-        runtimeConfig,
-        authStore,
-        workspaceId,
-        workspaceKind,
-        getRequestPrincipal(c).workspacePlan,
-      );
+      const readOnlyAssets = getRequestPrincipal(c).workspaceRole === 'viewer';
+      const quota = readOnlyAssets
+        ? undefined
+        : createWorkspaceAssetQuotaContext(
+            runtimeConfig,
+            authStore,
+            workspaceId,
+            workspaceKind,
+            getRequestPrincipal(c).workspacePlan,
+          );
       const bundle = await buildHandoffBundle(
         store,
         {
@@ -214,6 +221,7 @@ export function mountBoardRoutes(app: Hono, deps: ApiRouteDeps): void {
           getBaseUrl: () => `http://127.0.0.1:${getPort()}`,
           previewFormat: 'png',
           quota,
+          readOnlyAssets,
         },
       );
       const zipBytes = buildHandoffZip(bundle.payload, {
@@ -241,6 +249,7 @@ export function mountBoardRoutes(app: Hono, deps: ApiRouteDeps): void {
   app.post('/api/boards/:boardId/design-presets/:presetId/apply', async (c) => {
     try {
       const { workspaceId } = getRequestPrincipal(c);
+      assertWorkspaceRole(getRequestPrincipal(c), ['owner', 'editor']);
       const boardId = c.req.param('boardId');
       await store.assertEntityInWorkspace('board', boardId, workspaceId);
       const body = await readJsonBody<{ mode?: unknown }>(c, { allowEmpty: true });
@@ -259,6 +268,7 @@ export function mountBoardRoutes(app: Hono, deps: ApiRouteDeps): void {
   app.post('/api/boards/:boardId/design-system/scan', async (c) => {
     try {
       const { workspaceId } = getRequestPrincipal(c);
+      assertWorkspaceRole(getRequestPrincipal(c), ['owner', 'editor']);
       const boardId = c.req.param('boardId');
       await store.assertEntityInWorkspace('board', boardId, workspaceId);
       const body = await readJsonBody<{
@@ -294,6 +304,7 @@ export function mountBoardRoutes(app: Hono, deps: ApiRouteDeps): void {
   app.post('/api/boards/:boardId/decided-artboard', async (c) => {
     try {
       const { workspaceId } = getRequestPrincipal(c);
+      assertWorkspaceRole(getRequestPrincipal(c), ['owner', 'editor']);
       const boardId = c.req.param('boardId');
       await store.assertEntityInWorkspace('board', boardId, workspaceId);
       const body = await readJsonBody<{
@@ -339,6 +350,7 @@ export function mountBoardRoutes(app: Hono, deps: ApiRouteDeps): void {
   app.post('/api/boards/:boardId/design-tokens/import', async (c) => {
     try {
       const { workspaceId } = getRequestPrincipal(c);
+      assertWorkspaceRole(getRequestPrincipal(c), ['owner', 'editor']);
       const boardId = c.req.param('boardId');
       await store.assertEntityInWorkspace('board', boardId, workspaceId);
       const body = await readJsonBody<{

@@ -286,6 +286,9 @@ export function buildSingleCommentPrompt(
   if (comment.authorType === 'stakeholder' && comment.authorName) {
     lines.push(`Author: [Stakeholder: ${comment.authorName}]`);
   }
+  if (comment.authorType === 'member' && comment.authorName) {
+    lines.push(`Author: [Member: ${comment.authorName}]`);
+  }
   lines.push(
     `Feedback: ${comment.body}`,
     '',

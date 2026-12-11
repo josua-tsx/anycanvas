@@ -28,7 +28,7 @@ export type WorkspaceKind = 'personal' | 'guest' | 'team';
 export type WorkspacePlan = 'free' | 'pro';
 export type WorkspaceRole = 'owner' | 'editor' | 'viewer';
 export type ShareDefaultMode = 'canvas' | 'prototype';
-export type CommentAuthorType = 'owner' | 'stakeholder';
+export type CommentAuthorType = 'owner' | 'member' | 'stakeholder';
 
 export interface PublicRuntimeAuthConfig {
   required: boolean;
@@ -282,6 +282,7 @@ export interface Comment {
   wPct: number | null;
   hPct: number | null;
   body: string;
+  authorUserId: string | null;
   authorName: string | null;
   authorType: CommentAuthorType;
   status: CommentStatus;
@@ -469,6 +470,7 @@ export interface CreateCommentInput {
   wPct?: number | null;
   hPct?: number | null;
   body: string;
+  authorUserId?: string | null;
   authorName?: string | null;
   authorType?: CommentAuthorType;
   maxOpenComments?: number;

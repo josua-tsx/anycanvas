@@ -8,7 +8,7 @@ import {
   type UpdateArtboardLayoutInput,
 } from '../../shared/types.js';
 import { reconcileWorkspaceAssets } from '../asset-gc.js';
-import { getRequestPrincipal } from '../auth-middleware.js';
+import { assertWorkspaceRole, getRequestPrincipal } from '../auth-middleware.js';
 import { slugifyTitle } from '../handoff-zip.js';
 import { applyInlineTextPatch } from '../inline-text-patch.js';
 import { resolveWorkspaceLimits } from '../workspace-quota.js';
@@ -32,6 +32,7 @@ export function mountArtboardRoutes(app: Hono, deps: ApiRouteDeps): void {
   app.post('/api/boards/:boardId/artboards', async (c) => {
     try {
       const { workspaceId, workspaceKind, workspacePlan } = getRequestPrincipal(c);
+      assertWorkspaceRole(getRequestPrincipal(c), ['owner', 'editor']);
       const boardId = c.req.param('boardId');
       await store.assertEntityInWorkspace('board', boardId, workspaceId);
       const body = await readJsonBody<Record<string, unknown>>(c);
@@ -72,6 +73,7 @@ export function mountArtboardRoutes(app: Hono, deps: ApiRouteDeps): void {
   app.patch('/api/artboards/:artboardId', async (c) => {
     try {
       const { workspaceId } = getRequestPrincipal(c);
+      assertWorkspaceRole(getRequestPrincipal(c), ['owner', 'editor']);
       const artboardId = c.req.param('artboardId');
       await store.assertEntityInWorkspace('artboard', artboardId, workspaceId);
       const body = await readJsonBody<Record<string, unknown>>(c);
@@ -88,6 +90,7 @@ export function mountArtboardRoutes(app: Hono, deps: ApiRouteDeps): void {
   app.patch('/api/artboards/:artboardId/layout', async (c) => {
     try {
       const { workspaceId } = getRequestPrincipal(c);
+      assertWorkspaceRole(getRequestPrincipal(c), ['owner', 'editor']);
       const artboardId = c.req.param('artboardId');
       await store.assertEntityInWorkspace('artboard', artboardId, workspaceId);
       const body = await readJsonBody<Record<string, unknown>>(c);
@@ -104,6 +107,7 @@ export function mountArtboardRoutes(app: Hono, deps: ApiRouteDeps): void {
   app.delete('/api/artboards/:artboardId', async (c) => {
     try {
       const { workspaceId } = getRequestPrincipal(c);
+      assertWorkspaceRole(getRequestPrincipal(c), ['owner', 'editor']);
       const artboardId = c.req.param('artboardId');
       await store.assertEntityInWorkspace('artboard', artboardId, workspaceId);
       const shouldReconcile = runtimeConfig.mode === 'cloud' && authStore !== undefined;
@@ -139,6 +143,7 @@ export function mountArtboardRoutes(app: Hono, deps: ApiRouteDeps): void {
   app.post('/api/artboards/:artboardId/revert', async (c) => {
     try {
       const { workspaceId } = getRequestPrincipal(c);
+      assertWorkspaceRole(getRequestPrincipal(c), ['owner', 'editor']);
       const artboardId = c.req.param('artboardId');
       await store.assertEntityInWorkspace('artboard', artboardId, workspaceId);
       const body = await readJsonBody<{ versionId?: unknown }>(c);
@@ -155,6 +160,7 @@ export function mountArtboardRoutes(app: Hono, deps: ApiRouteDeps): void {
   app.post('/api/artboards/:artboardId/inline-text-patch', async (c) => {
     try {
       const { workspaceId } = getRequestPrincipal(c);
+      assertWorkspaceRole(getRequestPrincipal(c), ['owner', 'editor']);
       const artboardId = c.req.param('artboardId');
       await store.assertEntityInWorkspace('artboard', artboardId, workspaceId);
       const existing = await store.getArtboard(artboardId);

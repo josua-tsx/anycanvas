@@ -88,6 +88,7 @@ export interface CommentRow {
   w_pct: number | null;
   h_pct: number | null;
   body: string;
+  author_user_id?: string | null;
   author_name?: string | null;
   author_type?: string;
   status: string;
@@ -242,8 +243,13 @@ export function mapComment(row: CommentRow): Comment {
     wPct: row.w_pct ?? null,
     hPct: row.h_pct ?? null,
     body: row.body,
+    authorUserId: row.author_user_id ?? null,
     authorName: row.author_name ?? null,
-    authorType: (row.author_type === 'stakeholder' ? 'stakeholder' : 'owner') as CommentAuthorType,
+    authorType: (row.author_type === 'stakeholder'
+      ? 'stakeholder'
+      : row.author_type === 'member'
+        ? 'member'
+        : 'owner') as CommentAuthorType,
     status: row.status as CommentStatus,
     createdAt: row.created_at,
     resolvedAt: row.resolved_at,
@@ -453,6 +459,7 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
       x_pct REAL NOT NULL,
       y_pct REAL NOT NULL,
       body TEXT NOT NULL,
+      author_user_id TEXT,
       author_name TEXT,
       author_type TEXT NOT NULL DEFAULT 'owner',
       status TEXT NOT NULL,
@@ -711,6 +718,9 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
   }
   if (!commentCols.some((c) => c.name === 'author_type')) {
     db.exec("ALTER TABLE comments ADD COLUMN author_type TEXT NOT NULL DEFAULT 'owner';");
+  }
+  if (!commentCols.some((c) => c.name === 'author_user_id')) {
+    db.exec('ALTER TABLE comments ADD COLUMN author_user_id TEXT;');
   }
 
   const oauthStateCols = db.prepare('PRAGMA table_info(oauth_states)').all() as Array<{

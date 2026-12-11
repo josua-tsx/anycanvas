@@ -305,6 +305,19 @@ export function CommentsPanel({
                       <CheckCircle2 className="w-3 h-3" />
                     </span>
                   )}
+                  {comment.authorType === 'member' && comment.authorName && (
+                    <span
+                      data-testid="comment-member-badge"
+                      className="px-1.5 py-0.5 rounded text-[9.5px] font-medium truncate max-w-[120px]"
+                      style={{
+                        background: 'var(--oc-surface-2)',
+                        color: 'var(--oc-text-muted)',
+                        border: '1px solid var(--oc-border)',
+                      }}
+                    >
+                      {comment.authorName} · Member
+                    </span>
+                  )}
                   {comment.authorType === 'stakeholder' && comment.authorName && (
                     <span
                       data-testid="comment-stakeholder-badge"
