@@ -10,6 +10,7 @@ import {
 import { getRequestPrincipal } from '../auth-middleware.js';
 import { slugifyTitle } from '../handoff-zip.js';
 import { applyInlineTextPatch } from '../inline-text-patch.js';
+import { resolveWorkspaceLimits } from '../workspace-quota.js';
 import { type ApiRouteDeps, handleError, readJsonBody } from './context.js';
 
 export function mountArtboardRoutes(app: Hono, deps: ApiRouteDeps): void {
@@ -29,7 +30,7 @@ export function mountArtboardRoutes(app: Hono, deps: ApiRouteDeps): void {
 
   app.post('/api/boards/:boardId/artboards', async (c) => {
     try {
-      const { workspaceId } = getRequestPrincipal(c);
+      const { workspaceId, workspaceKind } = getRequestPrincipal(c);
       const boardId = c.req.param('boardId');
       await store.assertEntityInWorkspace('board', boardId, workspaceId);
       const body = await readJsonBody<Record<string, unknown>>(c);
@@ -40,7 +41,7 @@ export function mountArtboardRoutes(app: Hono, deps: ApiRouteDeps): void {
         ...(body as unknown as Omit<CreateArtboardInput, 'boardId'>),
         boardId,
         ...(runtimeConfig.mode === 'cloud'
-          ? { maxArtboards: runtimeConfig.quotas.maxArtboardsPerBoard }
+          ? { maxArtboards: resolveWorkspaceLimits(runtimeConfig, workspaceKind).maxArtboards }
           : {}),
       });
       return c.json({ artboard }, 201);

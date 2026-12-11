@@ -7,6 +7,7 @@ import type {
 } from '../../../shared/types.js';
 
 export interface DesignSystemAssetsTabProps {
+  isGuest?: boolean;
   references: BoardReference[];
   fonts: BoardFont[];
   hasUploadReference: boolean;
@@ -26,6 +27,7 @@ export interface DesignSystemAssetsTabProps {
 }
 
 export function DesignSystemAssetsTab({
+  isGuest = false,
   references,
   fonts,
   hasUploadReference,
@@ -84,7 +86,11 @@ export function DesignSystemAssetsTab({
                 <input
                   data-testid="upload-reference-file"
                   type="file"
-                  accept=".png,.jpg,.jpeg,.webp,.gif,.pdf,.md,.txt,.css,.json,.svg"
+                  accept={
+                    isGuest
+                      ? '.md,.txt,.css,.json,.svg'
+                      : '.png,.jpg,.jpeg,.webp,.gif,.pdf,.md,.txt,.css,.json,.svg'
+                  }
                   className="hidden"
                   onChange={(e) => {
                     onReferenceUpload(e.target.files?.[0]);
@@ -94,6 +100,16 @@ export function DesignSystemAssetsTab({
               </label>
             </div>
           </div>
+          {isGuest && (
+            <p
+              data-testid="guest-binary-upload-notice"
+              className="text-[11px] leading-snug"
+              style={{ color: 'var(--oc-text-muted)' }}
+            >
+              Guest mode supports text/SVG references (.md, .txt, .css, .json, .svg). Sign in with
+              GitHub or Google to upload images or PDFs.
+            </p>
+          )}
           {references.length > 0 && (
             <ul data-testid="board-references-list" className="space-y-1.5">
               {references.map((ref) => (
@@ -136,67 +152,83 @@ export function DesignSystemAssetsTab({
             <Type className="w-3.5 h-3.5" style={{ color: 'var(--oc-text-muted)' }} />
             Custom Fonts ({fonts.length})
           </span>
-          <div className="grid grid-cols-3 gap-1.5">
-            <input
-              data-testid="custom-font-family"
-              type="text"
-              value={fontFamily}
-              onChange={(e) => onFontFamilyChange(e.target.value)}
-              placeholder="Family name"
-              className="col-span-2 rounded border px-2 py-1 text-[11px]"
+          {isGuest ? (
+            <p
+              data-testid="guest-font-signin-prompt"
+              className="rounded-md border px-2.5 py-2 text-[11px] leading-snug"
               style={{
                 background: 'var(--oc-surface)',
                 borderColor: 'var(--oc-border)',
-                color: 'var(--oc-text)',
-              }}
-            />
-            <input
-              type="text"
-              value={fontWeight}
-              onChange={(e) => onFontWeightChange(e.target.value)}
-              placeholder="400"
-              aria-label="Font weight"
-              className="rounded border px-2 py-1 text-[11px]"
-              style={{
-                background: 'var(--oc-surface)',
-                borderColor: 'var(--oc-border)',
-                color: 'var(--oc-text)',
-              }}
-            />
-          </div>
-          <div className="flex items-center justify-between gap-2">
-            <select
-              aria-label="Font style"
-              value={fontStyle}
-              onChange={(e) => onFontStyleChange(e.target.value as BoardFontStyle)}
-              className="rounded border px-2 py-1 text-[11px]"
-              style={{
-                background: 'var(--oc-surface)',
-                borderColor: 'var(--oc-border)',
-                color: 'var(--oc-text)',
+                color: 'var(--oc-text-muted)',
               }}
             >
-              <option value="normal">normal</option>
-              <option value="italic">italic</option>
-            </select>
-            <label
-              className="inline-flex items-center gap-1 rounded border px-2.5 py-1 text-[11px] cursor-pointer"
-              style={{ borderColor: 'var(--oc-border)', color: 'var(--oc-text)' }}
-            >
-              <Upload className="w-3 h-3" />
-              Upload Font (.woff2/.ttf/.otf)
-              <input
-                data-testid="upload-font-file"
-                type="file"
-                accept=".woff2,.ttf,.otf"
-                className="hidden"
-                onChange={(e) => {
-                  onFontUpload(e.target.files?.[0]);
-                  e.target.value = '';
-                }}
-              />
-            </label>
-          </div>
+              Sign in with GitHub or Google to upload custom font files (.woff2, .ttf, .otf).
+            </p>
+          ) : (
+            <>
+              <div className="grid grid-cols-3 gap-1.5">
+                <input
+                  data-testid="custom-font-family"
+                  type="text"
+                  value={fontFamily}
+                  onChange={(e) => onFontFamilyChange(e.target.value)}
+                  placeholder="Family name"
+                  className="col-span-2 rounded border px-2 py-1 text-[11px]"
+                  style={{
+                    background: 'var(--oc-surface)',
+                    borderColor: 'var(--oc-border)',
+                    color: 'var(--oc-text)',
+                  }}
+                />
+                <input
+                  type="text"
+                  value={fontWeight}
+                  onChange={(e) => onFontWeightChange(e.target.value)}
+                  placeholder="400"
+                  aria-label="Font weight"
+                  className="rounded border px-2 py-1 text-[11px]"
+                  style={{
+                    background: 'var(--oc-surface)',
+                    borderColor: 'var(--oc-border)',
+                    color: 'var(--oc-text)',
+                  }}
+                />
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <select
+                  aria-label="Font style"
+                  value={fontStyle}
+                  onChange={(e) => onFontStyleChange(e.target.value as BoardFontStyle)}
+                  className="rounded border px-2 py-1 text-[11px]"
+                  style={{
+                    background: 'var(--oc-surface)',
+                    borderColor: 'var(--oc-border)',
+                    color: 'var(--oc-text)',
+                  }}
+                >
+                  <option value="normal">normal</option>
+                  <option value="italic">italic</option>
+                </select>
+                <label
+                  className="inline-flex items-center gap-1 rounded border px-2.5 py-1 text-[11px] cursor-pointer"
+                  style={{ borderColor: 'var(--oc-border)', color: 'var(--oc-text)' }}
+                >
+                  <Upload className="w-3 h-3" />
+                  Upload Font (.woff2/.ttf/.otf)
+                  <input
+                    data-testid="upload-font-file"
+                    type="file"
+                    accept=".woff2,.ttf,.otf"
+                    className="hidden"
+                    onChange={(e) => {
+                      onFontUpload(e.target.files?.[0]);
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+              </div>
+            </>
+          )}
           {fonts.length > 0 && (
             <ul data-testid="board-fonts-list" className="space-y-1">
               {fonts.map((f) => (

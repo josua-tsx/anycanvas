@@ -15,6 +15,12 @@ export const DEFAULT_MAX_ASSET_BYTES_PER_WORKSPACE = 209_715_200; // 200 MiB
 export const DEFAULT_MAX_PATS_PER_USER = 20;
 export const DEFAULT_RATE_LIMIT_AUTH_PER_MIN = 20;
 export const DEFAULT_RATE_LIMIT_WRITES_PER_MIN = 120;
+export const DEFAULT_GUEST_TTL_HOURS = 24;
+export const DEFAULT_GUEST_MAX_BOARDS = 1;
+export const DEFAULT_GUEST_MAX_ARTBOARDS = 8;
+export const DEFAULT_GUEST_MAX_PATS = 1;
+export const DEFAULT_GUEST_WRITES_PER_MIN = 60;
+export const DEFAULT_GUEST_CREATES_PER_IP_PER_HOUR = 5;
 
 export interface OAuthProviderCredentials {
   readonly clientId: string;
@@ -38,6 +44,16 @@ export interface CloudQuotasConfig {
 export interface CloudRateLimitsConfig {
   readonly authPerMin: number;
   readonly writesPerMin: number;
+}
+
+export interface GuestRuntimeConfig {
+  readonly enabled: boolean;
+  readonly ttlHours: number;
+  readonly maxBoards: number;
+  readonly maxArtboards: number;
+  readonly maxPats: number;
+  readonly writesPerMin: number;
+  readonly createsPerIpPerHour: number;
 }
 
 export class ConfigError extends Error {
@@ -73,6 +89,7 @@ export interface ServerRuntimeConfig {
   readonly oauth: OAuthRuntimeConfig;
   readonly quotas: CloudQuotasConfig;
   readonly rateLimits: CloudRateLimitsConfig;
+  readonly guest: GuestRuntimeConfig;
   readonly s3?: S3AssetStoreConfig;
 }
 
@@ -236,6 +253,23 @@ function parsePositiveIntegerEnv(
   return parsed;
 }
 
+function parseOptionalBooleanEnv(
+  rawValue: string | undefined,
+  envName: string,
+): boolean | undefined {
+  if (rawValue === undefined || rawValue.trim().length === 0) {
+    return undefined;
+  }
+  const normalized = rawValue.trim().toLowerCase();
+  if (normalized === 'true') {
+    return true;
+  }
+  if (normalized === 'false') {
+    return false;
+  }
+  throw new ConfigError(`${envName} must be "true" or "false": "${rawValue}".`);
+}
+
 function parseOAuthProviderPair(
   clientIdRaw: string | undefined,
   clientSecretRaw: string | undefined,
@@ -337,6 +371,48 @@ function parseCloudRateLimits(env: NodeJS.ProcessEnv): CloudRateLimitsConfig {
       env.OPEN_CANVAS_RATE_LIMIT_WRITES_PER_MIN,
       'OPEN_CANVAS_RATE_LIMIT_WRITES_PER_MIN',
       DEFAULT_RATE_LIMIT_WRITES_PER_MIN,
+    ),
+  });
+}
+
+function parseGuestConfig(
+  env: NodeJS.ProcessEnv,
+  mode: RuntimeMode,
+  oauth: OAuthRuntimeConfig,
+): GuestRuntimeConfig {
+  const explicitEnabled = parseOptionalBooleanEnv(
+    env.OPEN_CANVAS_GUEST_ENABLED,
+    'OPEN_CANVAS_GUEST_ENABLED',
+  );
+  const enabled = mode === 'cloud' ? (explicitEnabled ?? oauth.allowedEmails === null) : false;
+
+  return Object.freeze({
+    enabled,
+    ttlHours: parsePositiveIntegerEnv(
+      env.OPEN_CANVAS_GUEST_TTL_HOURS,
+      'OPEN_CANVAS_GUEST_TTL_HOURS',
+      DEFAULT_GUEST_TTL_HOURS,
+    ),
+    maxBoards: parsePositiveIntegerEnv(
+      env.OPEN_CANVAS_GUEST_MAX_BOARDS,
+      'OPEN_CANVAS_GUEST_MAX_BOARDS',
+      DEFAULT_GUEST_MAX_BOARDS,
+    ),
+    maxArtboards: parsePositiveIntegerEnv(
+      env.OPEN_CANVAS_GUEST_MAX_ARTBOARDS,
+      'OPEN_CANVAS_GUEST_MAX_ARTBOARDS',
+      DEFAULT_GUEST_MAX_ARTBOARDS,
+    ),
+    maxPats: DEFAULT_GUEST_MAX_PATS,
+    writesPerMin: parsePositiveIntegerEnv(
+      env.OPEN_CANVAS_GUEST_WRITES_PER_MIN,
+      'OPEN_CANVAS_GUEST_WRITES_PER_MIN',
+      DEFAULT_GUEST_WRITES_PER_MIN,
+    ),
+    createsPerIpPerHour: parsePositiveIntegerEnv(
+      env.OPEN_CANVAS_GUEST_CREATES_PER_IP_PER_HOUR,
+      'OPEN_CANVAS_GUEST_CREATES_PER_IP_PER_HOUR',
+      DEFAULT_GUEST_CREATES_PER_IP_PER_HOUR,
     ),
   });
 }
@@ -443,6 +519,7 @@ export function parseRuntimeConfig(
   const oauth = parseOAuthConfig(env, mode);
   const quotas = parseCloudQuotas(env);
   const rateLimits = parseCloudRateLimits(env);
+  const guest = parseGuestConfig(env, mode, oauth);
 
   return Object.freeze({
     mode,
@@ -458,6 +535,7 @@ export function parseRuntimeConfig(
     oauth,
     quotas,
     rateLimits,
+    guest,
     ...(s3 ? { s3 } : {}),
   });
 }
@@ -476,6 +554,7 @@ export function toPublicRuntimeConfig(config: ServerRuntimeConfig): PublicRuntim
     auth: {
       required: config.mode === 'cloud',
       providers: config.mode === 'cloud' ? [...config.oauth.providers] : [],
+      guestEnabled: config.mode === 'cloud' && config.guest.enabled,
     },
   };
 }

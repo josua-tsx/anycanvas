@@ -149,6 +149,7 @@ describe('Cloud runtime config, healthcheck, and mode-aware security (AC-1, AC-7
       auth: {
         required: false,
         providers: [],
+        guestEnabled: false,
       },
     });
 
@@ -220,6 +221,7 @@ describe('Cloud runtime config, healthcheck, and mode-aware security (AC-1, AC-7
       auth: {
         required: true,
         providers: ['github'],
+        guestEnabled: true,
       },
     });
 

@@ -132,6 +132,9 @@ export function useBoardSync(options: UseBoardSyncOptions) {
     onUnauthorized,
   } = options;
 
+  const onUnauthorizedRef = useRef(onUnauthorized);
+  onUnauthorizedRef.current = onUnauthorized;
+
   // biome-ignore lint/correctness/useExhaustiveDependencies: React state setters are stable
   const loadBoards = useCallback(async (preferredBoardId?: string | null) => {
     const nextBoards = await api.listBoards();
@@ -461,7 +464,7 @@ export function useBoardSync(options: UseBoardSyncOptions) {
   useEffect(() => {
     const disconnect = connectCanvasWs({
       cloudMode,
-      onUnauthorized,
+      onUnauthorized: () => onUnauthorizedRef.current?.(),
       onMessage: (message) => {
         if (message.type === 'agent:activity') {
           setAgentActivity(message.activity);
@@ -674,7 +677,6 @@ export function useBoardSync(options: UseBoardSyncOptions) {
     markLocalMutation,
     showToast,
     cloudMode,
-    onUnauthorized,
   ]);
 
   return {

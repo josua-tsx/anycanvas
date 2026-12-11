@@ -9,3 +9,5 @@ test-results/
 .cursor/
 .logs/
 .DS_Store
+.env
+.env.local

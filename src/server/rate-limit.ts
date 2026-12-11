@@ -1,6 +1,7 @@
 import type { Context, MiddlewareHandler } from 'hono';
 import { getRequestPrincipal } from './auth-middleware.js';
 import type { ServerRuntimeConfig } from './runtime-config.js';
+import { resolveWorkspaceLimits } from './workspace-quota.js';
 
 export const RATE_LIMIT_WINDOW_MS = 60_000;
 
@@ -164,13 +165,15 @@ export function createApiWriteRateLimitMiddleware(
     const path = c.req.path;
     if (
       path === '/api/auth/logout' ||
+      path === '/api/auth/guest' ||
       (method === 'DELETE' && path.startsWith('/api/auth/tokens/'))
     ) {
       await next();
       return;
     }
-    const { workspaceId } = getRequestPrincipal(c);
-    const res = limiter.consume(`api-write:${workspaceId}`, runtimeConfig.rateLimits.writesPerMin);
+    const { workspaceId, workspaceKind } = getRequestPrincipal(c);
+    const { writesPerMin } = resolveWorkspaceLimits(runtimeConfig, workspaceKind);
+    const res = limiter.consume(`api-write:${workspaceId}`, writesPerMin);
     if (!res.allowed) {
       return rateLimitExceededResponse(c, res.retryAfterSec);
     }

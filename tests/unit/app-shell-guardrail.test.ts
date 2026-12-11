@@ -7,7 +7,7 @@ const APP_FILE = join(REPO_ROOT, 'src', 'client', 'App.tsx');
 
 // Watermark ceilings after extracting useStudioModals.ts.
 // Ratchet these downward as additional hooks/components are extracted out of App.tsx.
-const MAX_APP_LINES = 1750;
+const MAX_APP_LINES = 1680;
 const MAX_APP_USE_STATE_CALLS = 40;
 
 const HINT =

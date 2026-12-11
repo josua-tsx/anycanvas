@@ -1,10 +1,11 @@
 import { Check, ChevronDown, ClipboardCopy, Columns2, Download, PanelLeftOpen } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import type { Board } from '../../shared/types.js';
+import type { Board, OAuthProvider } from '../../shared/types.js';
 import type { AuthState } from '../hooks/useAuth.js';
 import { AccountMenu } from './AccountMenu.js';
 import { BoardSwitcherMenu } from './BoardSwitcherMenu.js';
 import { CloudEmblem } from './CloudEmblem.js';
+import { GuestStatusMenu } from './GuestStatusMenu.js';
 
 export interface CanvasTopBarProps {
   boards: Board[];
@@ -25,6 +26,7 @@ export interface CanvasTopBarProps {
   onExportHandoffZip: () => void;
   onOpenLiveCompare: () => void;
   auth?: AuthState;
+  oauthProviders?: OAuthProvider[];
   onOpenAgentTokens?: () => void;
 }
 
@@ -47,6 +49,7 @@ export function CanvasTopBar({
   onExportHandoffZip,
   onOpenLiveCompare,
   auth,
+  oauthProviders = [],
   onOpenAgentTokens,
 }: CanvasTopBarProps) {
   const [handoffMenuOpen, setHandoffMenuOpen] = useState(false);
@@ -252,12 +255,22 @@ export function CanvasTopBar({
         {auth?.required && auth.user && onOpenAgentTokens && (
           <>
             <span className="w-px h-4 mx-0.5" style={{ background: 'var(--oc-border)' }} />
-            <AccountMenu
-              user={auth.user}
-              usage={auth.usage}
-              onOpenAgentTokens={onOpenAgentTokens}
-              onLogout={auth.logout}
-            />
+            {auth.workspace?.kind === 'guest' ? (
+              <GuestStatusMenu
+                workspace={auth.workspace}
+                usage={auth.usage}
+                providers={oauthProviders}
+                onOpenAgentTokens={onOpenAgentTokens}
+                onLogout={auth.logout}
+              />
+            ) : (
+              <AccountMenu
+                user={auth.user}
+                usage={auth.usage}
+                onOpenAgentTokens={onOpenAgentTokens}
+                onLogout={auth.logout}
+              />
+            )}
           </>
         )}
       </header>

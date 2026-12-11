@@ -23,7 +23,14 @@ export function CloudAuthGate() {
   }
 
   if (auth.required && auth.status === 'unauthenticated') {
-    return <CloudSignInScreen providers={runtimeConfig.auth?.providers ?? []} />;
+    return (
+      <CloudSignInScreen
+        providers={runtimeConfig.auth?.providers ?? []}
+        errorMessage={auth.authNotice}
+        guestEnabled={runtimeConfig.auth?.guestEnabled === true}
+        onContinueAsGuest={auth.continueAsGuest}
+      />
+    );
   }
 
   return <App runtimeConfig={runtimeConfig} auth={auth} />;

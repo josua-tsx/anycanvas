@@ -238,14 +238,22 @@ describe('parseRuntimeConfig', () => {
 
     // Local mode boots with zero OAuth config and hides auth in public config
     const localZero = parseRuntimeConfig({});
-    expect(toPublicRuntimeConfig(localZero).auth).toEqual({ required: false, providers: [] });
+    expect(toPublicRuntimeConfig(localZero).auth).toEqual({
+      required: false,
+      providers: [],
+      guestEnabled: false,
+    });
 
     // Local mode with OAuth env vars still sets auth.required=false and providers=[]
     const localWithOAuth = parseRuntimeConfig({
       OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
       OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
     });
-    expect(toPublicRuntimeConfig(localWithOAuth).auth).toEqual({ required: false, providers: [] });
+    expect(toPublicRuntimeConfig(localWithOAuth).auth).toEqual({
+      required: false,
+      providers: [],
+      guestEnabled: false,
+    });
 
     // Cloud mode with GitHub only
     const ghOnly = parseRuntimeConfig({
@@ -258,6 +266,7 @@ describe('parseRuntimeConfig', () => {
     expect(toPublicRuntimeConfig(ghOnly).auth).toEqual({
       required: true,
       providers: ['github'],
+      guestEnabled: true,
     });
 
     // Cloud mode with Google only
@@ -271,6 +280,7 @@ describe('parseRuntimeConfig', () => {
     expect(toPublicRuntimeConfig(googleOnly).auth).toEqual({
       required: true,
       providers: ['google'],
+      guestEnabled: true,
     });
 
     // Cloud mode with both
@@ -286,6 +296,7 @@ describe('parseRuntimeConfig', () => {
     expect(toPublicRuntimeConfig(both).auth).toEqual({
       required: true,
       providers: ['github', 'google'],
+      guestEnabled: true,
     });
   });
 
@@ -335,5 +346,99 @@ describe('parseRuntimeConfig', () => {
     expect(() => parseRuntimeConfig({ OPEN_CANVAS_RATE_LIMIT_AUTH_PER_MIN: 'abc' })).toThrow(
       ConfigError,
     );
+  });
+
+  it('parses OPEN_CANVAS_GUEST_ENABLED defaults, allowlist interaction, overrides, and invalid values', () => {
+    const cloudBase = {
+      OPEN_CANVAS_MODE: 'cloud',
+      OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com',
+      OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
+      OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
+    };
+
+    const cloudDefault = parseRuntimeConfig(cloudBase);
+    expect(cloudDefault.guest.enabled).toBe(true);
+    expect(toPublicRuntimeConfig(cloudDefault).auth.guestEnabled).toBe(true);
+
+    const cloudAllowlist = parseRuntimeConfig({
+      ...cloudBase,
+      OPEN_CANVAS_ALLOWED_EMAILS: 'alice@example.com',
+    });
+    expect(cloudAllowlist.guest.enabled).toBe(false);
+    expect(toPublicRuntimeConfig(cloudAllowlist).auth.guestEnabled).toBe(false);
+
+    const cloudAllowlistOverride = parseRuntimeConfig({
+      ...cloudBase,
+      OPEN_CANVAS_ALLOWED_EMAILS: 'alice@example.com',
+      OPEN_CANVAS_GUEST_ENABLED: 'TRUE',
+    });
+    expect(cloudAllowlistOverride.guest.enabled).toBe(true);
+    expect(toPublicRuntimeConfig(cloudAllowlistOverride).auth.guestEnabled).toBe(true);
+
+    const cloudExplicitFalse = parseRuntimeConfig({
+      ...cloudBase,
+      OPEN_CANVAS_GUEST_ENABLED: 'FALSE',
+    });
+    expect(cloudExplicitFalse.guest.enabled).toBe(false);
+    expect(toPublicRuntimeConfig(cloudExplicitFalse).auth.guestEnabled).toBe(false);
+
+    const localExplicitTrue = parseRuntimeConfig({
+      OPEN_CANVAS_GUEST_ENABLED: 'true',
+    });
+    expect(localExplicitTrue.guest.enabled).toBe(false);
+    expect(toPublicRuntimeConfig(localExplicitTrue).auth.guestEnabled).toBe(false);
+
+    for (const invalid of ['1', 'yes', 'invalid']) {
+      expect(() => parseRuntimeConfig({ OPEN_CANVAS_GUEST_ENABLED: invalid })).toThrow(ConfigError);
+      expect(() =>
+        parseRuntimeConfig({ ...cloudBase, OPEN_CANVAS_GUEST_ENABLED: invalid }),
+      ).toThrow(ConfigError);
+    }
+  });
+
+  it('parses guest limit defaults and env overrides', () => {
+    const defaults = parseRuntimeConfig({});
+    expect(defaults.guest).toEqual({
+      enabled: false,
+      ttlHours: 24,
+      maxBoards: 1,
+      maxArtboards: 8,
+      maxPats: 1,
+      writesPerMin: 60,
+      createsPerIpPerHour: 5,
+    });
+
+    const custom = parseRuntimeConfig({
+      OPEN_CANVAS_MODE: 'cloud',
+      OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com',
+      OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
+      OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
+      OPEN_CANVAS_GUEST_TTL_HOURS: '12',
+      OPEN_CANVAS_GUEST_MAX_BOARDS: '2',
+      OPEN_CANVAS_GUEST_MAX_ARTBOARDS: '12',
+      OPEN_CANVAS_GUEST_WRITES_PER_MIN: '30',
+      OPEN_CANVAS_GUEST_CREATES_PER_IP_PER_HOUR: '10',
+    });
+    expect(custom.guest).toEqual({
+      enabled: true,
+      ttlHours: 12,
+      maxBoards: 2,
+      maxArtboards: 12,
+      maxPats: 1,
+      writesPerMin: 30,
+      createsPerIpPerHour: 10,
+    });
+
+    for (const envVar of [
+      'OPEN_CANVAS_GUEST_TTL_HOURS',
+      'OPEN_CANVAS_GUEST_MAX_BOARDS',
+      'OPEN_CANVAS_GUEST_MAX_ARTBOARDS',
+      'OPEN_CANVAS_GUEST_WRITES_PER_MIN',
+      'OPEN_CANVAS_GUEST_CREATES_PER_IP_PER_HOUR',
+    ]) {
+      expect(() => parseRuntimeConfig({ [envVar]: '0' })).toThrow(ConfigError);
+      expect(() => parseRuntimeConfig({ [envVar]: '-1' })).toThrow(ConfigError);
+      expect(() => parseRuntimeConfig({ [envVar]: 'abc' })).toThrow(ConfigError);
+    }
   });
 });

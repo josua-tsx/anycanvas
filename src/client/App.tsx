@@ -14,26 +14,23 @@ import type {
   Flow,
   PublicRuntimeConfig,
 } from '../shared/types.js';
+import { AppOverlays } from './components/AppOverlays.js';
 import { ArtboardFrame } from './components/ArtboardFrame.js';
 import { BoardNotesLayer } from './components/BoardNotesLayer.js';
 import { CanvasAtmosphere } from './components/CanvasAtmosphere.js';
 import { CanvasDock } from './components/CanvasDock.js';
 import { CanvasDragOverlays } from './components/CanvasDragOverlays.js';
-import { CanvasModals } from './components/CanvasModals.js';
 import { CanvasRightDrawers } from './components/CanvasRightDrawers.js';
 import { CanvasSectionsLayer } from './components/CanvasSectionsLayer.js';
-import { CanvasToast } from './components/CanvasToast.js';
 import { CanvasTopBar } from './components/CanvasTopBar.js';
 import { CanvasViewportOverlays } from './components/CanvasViewportOverlays.js';
-import { CodeViewerModal, type LiveCodeDraftSnapshot } from './components/CodeViewerModal.js';
+import type { LiveCodeDraftSnapshot } from './components/CodeViewerModal.js';
 import type { CommandPaletteAction } from './components/CommandPalette.js';
 import type { PendingCommentPick } from './components/CommentsPanel.js';
 import type { ContextMenuEntry } from './components/ContextMenu.js';
-import { FirstVisitModeTip, type FirstVisitTipMode } from './components/FirstVisitModeTip.js';
 import { FlowArrowPopover } from './components/FlowArrowPopover.js';
 import { FlowArrowsLayer } from './components/FlowArrowsLayer.js';
 import { PrototypePlayer } from './components/PrototypePlayer.js';
-import { QuickTourModal } from './components/QuickTourModal.js';
 import { Sidebar } from './components/Sidebar.js';
 import type { AuthState } from './hooks/useAuth.js';
 import { useBoardActions } from './hooks/useBoardActions.js';
@@ -57,7 +54,6 @@ import { useInspectDrawerState } from './hooks/useInspectDrawerState.js';
 import { DEFAULT_LOCAL_RUNTIME_CONFIG } from './hooks/useRuntimeConfig.js';
 import { useStudioModals } from './hooks/useStudioModals.js';
 import { useWorkspaceChrome } from './hooks/useWorkspaceChrome.js';
-import * as api from './lib/api.js';
 import { type BoardMeta, loadBoardMeta, saveBoardMeta } from './lib/board-meta.js';
 import { buildCommandPaletteActions } from './lib/canvas-menus.js';
 import { computeFlowArrowGeometry } from './lib/flow-geometry.js';
@@ -1411,6 +1407,7 @@ export function App({
         }}
         onOpenLiveCompare={() => openLiveCompare(selectedArtboardIds)}
         auth={auth}
+        oauthProviders={runtimeConfig.auth?.providers ?? []}
         onOpenAgentTokens={() => guardedSetRightDrawer('connect-agent')}
       />
 
@@ -1512,6 +1509,9 @@ export function App({
             vendorBaseUrl={vendorBaseUrl}
             localFsEnabled={runtimeConfig.capabilities.localFs}
             cloudAuthEnabled={auth?.required === true}
+            isGuest={auth?.workspace?.kind === 'guest'}
+            lifetimeTokensCreated={auth?.usage?.lifetimeTokensCreated}
+            oauthProviders={runtimeConfig.auth?.providers ?? []}
             onRefreshAuth={auth?.refresh}
             markLocalMutation={markLocalMutation}
             recordHistory={recordHistory}
@@ -1595,36 +1595,18 @@ export function App({
         />
       )}
 
-      {workspaceMode === 'design' &&
-        !showQuickTour &&
-        (toolMode === 'flow' || toolMode === 'comment' || toolMode === 'edit') &&
-        !uiPrefs.dismissedModeTips.includes(toolMode) && (
-          <FirstVisitModeTip
-            mode={toolMode as FirstVisitTipMode}
-            centerX={toastCenterX}
-            onDismiss={() =>
-              setUiPrefs((prev) =>
-                prev.dismissedModeTips.includes(toolMode)
-                  ? prev
-                  : { ...prev, dismissedModeTips: [...prev.dismissedModeTips, toolMode] },
-              )
-            }
-          />
-        )}
-
-      <QuickTourModal
-        open={showQuickTour}
-        onClose={() => {
-          setShowQuickTour(false);
-          setUiPrefs((prev) =>
-            prev.hasSeenQuickTour ? prev : { ...prev, hasSeenQuickTour: true },
-          );
-        }}
-      />
-
-      <CanvasModals
+      <AppOverlays
+        workspaceMode={workspaceMode}
+        toolMode={toolMode}
+        showQuickTour={showQuickTour}
+        setShowQuickTour={setShowQuickTour}
+        uiPrefs={uiPrefs}
+        setUiPrefs={setUiPrefs}
+        toastCenterX={toastCenterX}
         activeBoard={activeBoard}
+        activeBoardId={activeBoardId}
         artboards={artboards}
+        artboardsRef={artboardsRef}
         boardFonts={boardFonts}
         vendorBaseUrl={vendorBaseUrl}
         assetBaseUrl={runtimeConfig.assetBaseUrl}
@@ -1635,109 +1617,37 @@ export function App({
         singleViewArtboardId={singleViewArtboardId}
         singleViewInitialMode={singleViewInitialMode}
         liveCompare={boardMeta.liveCompare}
-        onChangeLiveCompare={(nextLiveCompare) =>
-          updateBoardMeta((prev) => ({ ...prev, liveCompare: nextLiveCompare }))
-        }
+        updateBoardMeta={updateBoardMeta}
         contextMenu={contextMenu}
         confirmDelete={confirmDelete}
         showCommandPalette={showCommandPalette}
         commandPaletteActions={commandPaletteActions}
         showShortcutsModal={showShortcutsModal}
         decidedPromotePreview={decidedPromotePreview}
-        onToggleCompareDecided={async (target) => {
-          if (!activeBoard) {
-            return;
-          }
-          const nextStatus = target.status === 'decided' ? 'draft' : 'decided';
-          const updated = await api.updateArtboard(target.id, { status: nextStatus });
-          setArtboards((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
-          if (nextStatus === 'draft' && activeBoard.decidedArtboardId === target.id) {
-            setBoards((prev) =>
-              prev.map((b) => (b.id === activeBoard.id ? { ...b, decidedArtboardId: null } : b)),
-            );
-          }
-        }}
-        onCloseCompare={() => setShowCompareModal(false)}
-        onSelectSingleView={setSingleViewArtboardId}
-        onChangeViewport={handleChangeViewport}
-        onExportPng={(art) => void exportArtboardPng(art, false)}
-        onCloseSingleView={() => setSingleViewArtboardId(null)}
-        onCloseContextMenu={() => setContextMenu(null)}
-        onCancelDelete={() => setConfirmDelete(null)}
-        onConfirmDelete={async (target) => {
-          setConfirmDelete(null);
-          if (target.type === 'board') {
-            await api.deleteBoard(target.board.id);
-            await loadBoards(activeBoardId === target.board.id ? null : activeBoardId);
-          } else {
-            await executeDeleteArtboards(target.artboards);
-          }
-        }}
-        onCloseCommandPalette={() => setShowCommandPalette(false)}
-        onCloseShortcuts={() => setShowShortcutsModal(false)}
-        onCancelDecidedPromote={() => setDecidedPromotePreview(null)}
-        onConfirmDecidedPromote={(target, mode) => {
-          setDecidedPromotePreview(null);
-          if (mode === 'decided-only') {
-            void api.updateArtboard(target.artboard.id, { status: 'decided' }).then((updated) => {
-              setArtboards((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
-            });
-            return;
-          }
-          void api
-            .setDecidedArtboard(target.boardId, {
-              artboardId: target.artboard.id,
-              promoteSystem: true,
-              mode,
-              dryRun: false,
-            })
-            .then((res) => {
-              setBoards((prev) => prev.map((b) => (b.id === res.board.id ? res.board : b)));
-              setArtboards((prev) =>
-                prev.map((a) => (a.id === target.artboard.id ? { ...a, status: 'decided' } : a)),
-              );
-            });
-        }}
+        setBoards={setBoards}
+        setArtboards={setArtboards}
+        setShowCompareModal={setShowCompareModal}
+        setSingleViewArtboardId={setSingleViewArtboardId}
+        handleChangeViewport={handleChangeViewport}
+        exportArtboardPng={exportArtboardPng}
+        setContextMenu={setContextMenu}
+        setConfirmDelete={setConfirmDelete}
+        loadBoards={loadBoards}
+        executeDeleteArtboards={executeDeleteArtboards}
+        setShowCommandPalette={setShowCommandPalette}
+        setShowShortcutsModal={setShowShortcutsModal}
+        setDecidedPromotePreview={setDecidedPromotePreview}
+        codeModalArtboardId={codeModalArtboardId}
+        liveCodeDraft={liveCodeDraft}
+        setCodeModalArtboardId={setCodeModalArtboardId}
+        toastMessage={toastMessage}
+        setToastMessage={setToastMessage}
+        performUndoIfTop={performUndoIfTop}
+        closeOverlayModals={closeOverlayModals}
+        setWorkspaceMode={setWorkspaceMode}
+        setSelectedArtboardIds={setSelectedArtboardIds}
+        fitArtboards={fitArtboards}
       />
-
-      {codeModalArtboardId &&
-        (() => {
-          const target = artboards.find((a) => a.id === codeModalArtboardId);
-          return target ? (
-            <CodeViewerModal
-              artboard={target}
-              liveDraft={liveCodeDraft}
-              onClose={() => setCodeModalArtboardId(null)}
-            />
-          ) : null;
-        })()}
-
-      {toastMessage && (
-        <CanvasToast
-          toast={toastMessage}
-          centerX={toastCenterX}
-          onAction={() => {
-            if (typeof toastMessage.undoHistoryEntryId === 'number') {
-              void performUndoIfTop(toastMessage.undoHistoryEntryId);
-              setToastMessage(null);
-              return;
-            }
-            if (toastMessage.artboardId) {
-              const target =
-                artboardsRef.current.find((a) => a.id === toastMessage.artboardId) ??
-                toastMessage.artboard;
-              closeOverlayModals();
-              setWorkspaceMode('design');
-              if (target) {
-                setSelectedArtboardIds([target.id]);
-                fitArtboards([target], true);
-              }
-              setToastMessage(null);
-            }
-          }}
-          onDismiss={() => setToastMessage(null)}
-        />
-      )}
     </div>
   );
 }

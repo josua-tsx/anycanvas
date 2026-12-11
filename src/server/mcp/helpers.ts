@@ -32,12 +32,14 @@ import {
   type ScreenshotRenderer,
 } from '../screenshot-renderer.js';
 import type { CanvasStore } from '../store/canvas-store.js';
+import type { RuntimeWorkspaceKind } from '../workspace-quota.js';
 
 export interface CanvasMcpDeps {
   store: CanvasStore;
   authStore?: SqliteAuthStore;
   rateLimiter?: SlidingWindowRateLimiter;
   workspaceId?: string;
+  workspaceKind?: RuntimeWorkspaceKind;
   assetStore?: AssetStore;
   screenshotRenderer?: ScreenshotRenderer;
   getBaseUrl?: () => string;
@@ -51,6 +53,7 @@ export interface ResolvedCanvasMcpDeps {
   authStore?: SqliteAuthStore;
   rateLimiter?: SlidingWindowRateLimiter;
   workspaceId: string;
+  workspaceKind: RuntimeWorkspaceKind;
   assetStore: AssetStore;
   screenshotRenderer: ScreenshotRenderer;
   getBaseUrl: () => string;
@@ -78,6 +81,7 @@ export function resolveMcpDeps(storeOrDeps: CanvasStore | CanvasMcpDeps): Resolv
     authStore: deps.authStore,
     rateLimiter: deps.rateLimiter,
     workspaceId: deps.workspaceId ?? LOCAL_WORKSPACE_ID,
+    workspaceKind: deps.workspaceKind ?? (runtimeConfig.mode === 'cloud' ? 'personal' : 'local'),
     assetStore:
       deps.assetStore ?? new LocalDiskAssetStore(join(homedir(), '.open-canvas', 'assets')),
     screenshotRenderer: deps.screenshotRenderer ?? createDefaultScreenshotRenderer(runtimeConfig),

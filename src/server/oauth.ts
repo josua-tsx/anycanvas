@@ -3,7 +3,16 @@ import type { Context, Hono } from 'hono';
 import { type OAuthProvider, StoreError } from '../shared/types.js';
 import { getRequestPrincipal } from './auth-middleware.js';
 import type { SqliteAuthStore } from './auth-store.js';
+import { seedGuestStarterBoard } from './guest-starter.js';
+import {
+  extractClientIp,
+  getRequestRemoteAddress,
+  rateLimitExceededResponse,
+  SlidingWindowRateLimiter,
+} from './rate-limit.js';
 import type { ServerRuntimeConfig } from './runtime-config.js';
+import type { CanvasStore } from './store/canvas-store.js';
+import { resolveWorkspaceLimits } from './workspace-quota.js';
 
 export const OAUTH_STATE_COOKIE_NAME = 'oc_oauth_state';
 export const SESSION_COOKIE_NAME = 'oc_session';
@@ -318,12 +327,18 @@ async function fetchGoogleProfile(
 export interface MountAuthRoutesDeps {
   runtimeConfig: ServerRuntimeConfig;
   authStore?: SqliteAuthStore;
+  store?: CanvasStore;
+  guestIpLimiter?: SlidingWindowRateLimiter;
+  seedGuestBoard?: (store: CanvasStore, workspaceId: string) => Promise<unknown>;
   oauthEndpoints?: OAuthEndpointsConfig;
   onSessionRevoked?: (sessionId: string) => void;
 }
 
 export function mountAuthRoutes(app: Hono, deps: MountAuthRoutesDeps): void {
-  const { runtimeConfig, authStore, oauthEndpoints, onSessionRevoked } = deps;
+  const { runtimeConfig, authStore, store, oauthEndpoints, onSessionRevoked } = deps;
+  const guestIpLimiter =
+    deps.guestIpLimiter ?? new SlidingWindowRateLimiter({ windowMs: 3_600_000 });
+  const seedGuestBoard = deps.seedGuestBoard ?? seedGuestStarterBoard;
 
   if (runtimeConfig.mode !== 'cloud' || !authStore) {
     const notFound = (c: Context) => c.json({ error: 'Not Found', code: 'NOT_FOUND' }, 404);
@@ -445,14 +460,19 @@ export function mountAuthRoutes(app: Hono, deps: MountAuthRoutesDeps): void {
         return authErrorRedirect(c, 'email_not_allowed', secureCookie, true);
       }
 
-      const { user, workspace } = authStore.upsertOAuthUser({
+      const { user, workspace, replacedGuestSessionId } = authStore.upsertOAuthUser({
         provider: rawProvider,
         providerUserId: profile.providerUserId,
         email: profile.email,
         emailVerified: profile.emailVerified,
         name: profile.name,
         avatarUrl: profile.avatarUrl,
+        guestSessionToken: cookies[SESSION_COOKIE_NAME] || undefined,
       });
+
+      if (replacedGuestSessionId && onSessionRevoked) {
+        onSessionRevoked(replacedGuestSessionId);
+      }
 
       const { token } = authStore.createSession({
         userId: user.id,
@@ -479,6 +499,79 @@ export function mountAuthRoutes(app: Hono, deps: MountAuthRoutesDeps): void {
     }
   });
 
+  app.post('/api/auth/guest', async (c) => {
+    if (!runtimeConfig.guest.enabled || !store) {
+      return c.json({ error: 'Not Found', code: 'NOT_FOUND' }, 404);
+    }
+
+    const cookies = parseCookieHeader(c.req.header('cookie'));
+    const existingToken = cookies[SESSION_COOKIE_NAME] ?? '';
+    const existingVerified = authStore.verifySession(existingToken);
+    if (existingVerified) {
+      const limits = resolveWorkspaceLimits(runtimeConfig, existingVerified.workspace.kind);
+      const usage = authStore.getWorkspaceUsage(
+        existingVerified.user.id,
+        existingVerified.workspace.id,
+        {
+          maxBoards: limits.maxBoards,
+          maxArtboards: limits.maxArtboards,
+          maxAssetBytes: limits.maxAssetBytes,
+          maxTokens: limits.maxPats,
+        },
+      );
+      return c.json(
+        {
+          user: existingVerified.user,
+          workspace: existingVerified.workspace,
+          usage,
+        },
+        200,
+      );
+    }
+
+    const clientIp = extractClientIp(getRequestRemoteAddress(c), c.req.header('x-forwarded-for'));
+    const rate = guestIpLimiter.consume(
+      `guest-create:${clientIp}`,
+      runtimeConfig.guest.createsPerIpPerHour,
+    );
+    if (!rate.allowed) {
+      return rateLimitExceededResponse(c, rate.retryAfterSec);
+    }
+
+    const created = authStore.createGuestWorkspace({ ttlHours: runtimeConfig.guest.ttlHours });
+    try {
+      await seedGuestBoard(store, created.workspace.id);
+    } catch {
+      authStore.deleteGuestWorkspace(created.workspace.id);
+      return c.json({ error: 'Failed to initialize guest workspace', code: 'INTERNAL_ERROR' }, 500);
+    }
+
+    c.header(
+      'Set-Cookie',
+      buildCookieHeader(SESSION_COOKIE_NAME, created.sessionToken, {
+        path: '/',
+        maxAgeSec: runtimeConfig.guest.ttlHours * 3600,
+        secure: secureCookie,
+      }),
+    );
+
+    const limits = resolveWorkspaceLimits(runtimeConfig, 'guest');
+    const usage = authStore.getWorkspaceUsage(created.user.id, created.workspace.id, {
+      maxBoards: limits.maxBoards,
+      maxArtboards: limits.maxArtboards,
+      maxAssetBytes: limits.maxAssetBytes,
+      maxTokens: limits.maxPats,
+    });
+    return c.json(
+      {
+        user: created.user,
+        workspace: created.workspace,
+        usage,
+      },
+      201,
+    );
+  });
+
   app.get('/api/auth/me', (c) => {
     const cookies = parseCookieHeader(c.req.header('cookie'));
     const token = cookies[SESSION_COOKIE_NAME] ?? '';
@@ -486,7 +579,7 @@ export function mountAuthRoutes(app: Hono, deps: MountAuthRoutesDeps): void {
     if (!verified) {
       return c.json({ error: 'Unauthorized', code: 'UNAUTHORIZED' }, 401);
     }
-    if (verified.refreshed) {
+    if (verified.refreshed && verified.workspace.kind !== 'guest') {
       c.header(
         'Set-Cookie',
         buildCookieHeader(SESSION_COOKIE_NAME, token, {
@@ -496,10 +589,12 @@ export function mountAuthRoutes(app: Hono, deps: MountAuthRoutesDeps): void {
         }),
       );
     }
+    const limits = resolveWorkspaceLimits(runtimeConfig, verified.workspace.kind);
     const usage = authStore.getWorkspaceUsage(verified.user.id, verified.workspace.id, {
-      maxBoards: runtimeConfig.quotas.maxBoardsPerWorkspace,
-      maxAssetBytes: runtimeConfig.quotas.maxAssetBytesPerWorkspace,
-      maxTokens: runtimeConfig.quotas.maxPatsPerUser,
+      maxBoards: limits.maxBoards,
+      maxArtboards: limits.maxArtboards,
+      maxAssetBytes: limits.maxAssetBytes,
+      maxTokens: limits.maxPats,
     });
     return c.json({
       user: verified.user,
@@ -545,11 +640,12 @@ export function mountAuthRoutes(app: Hono, deps: MountAuthRoutesDeps): void {
     }
 
     try {
+      const { maxPats } = resolveWorkspaceLimits(runtimeConfig, principal.workspaceKind);
       const created = authStore.createPersonalAccessToken({
         userId: principal.userId,
         workspaceId: principal.workspaceId,
         label: body.label,
-        maxTokens: runtimeConfig.quotas.maxPatsPerUser,
+        maxTokens: maxPats,
       });
       return c.json(created, 201);
     } catch (err) {

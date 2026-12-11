@@ -548,6 +548,8 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
       id TEXT PRIMARY KEY,
       owner_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       name TEXT NOT NULL,
+      kind TEXT NOT NULL DEFAULT 'personal',
+      expires_at TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -627,4 +629,17 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
   if (!commentCols.some((c) => c.name === 'h_pct')) {
     db.exec('ALTER TABLE comments ADD COLUMN h_pct REAL;');
   }
+
+  const workspaceCols = db.prepare('PRAGMA table_info(workspaces)').all() as Array<{
+    name: string;
+  }>;
+  if (!workspaceCols.some((c) => c.name === 'kind')) {
+    db.exec("ALTER TABLE workspaces ADD COLUMN kind TEXT NOT NULL DEFAULT 'personal';");
+  }
+  if (!workspaceCols.some((c) => c.name === 'expires_at')) {
+    db.exec('ALTER TABLE workspaces ADD COLUMN expires_at TEXT;');
+  }
+  db.exec(
+    'CREATE INDEX IF NOT EXISTS idx_workspaces_guest_expiry ON workspaces(kind, expires_at);',
+  );
 }

@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
+  AuthMeResponse,
   AuthUser,
   AuthWorkspace,
   PublicRuntimeConfig,
@@ -15,9 +16,35 @@ export interface AuthState {
   user: AuthUser | null;
   workspace: AuthWorkspace | null;
   usage: WorkspaceUsage | null;
+  authNotice: string | null;
   refresh: () => Promise<void>;
   logout: () => Promise<void>;
+  continueAsGuest: () => Promise<void>;
   markUnauthenticated: () => void;
+}
+
+let inFlightGuestBootstrap: Promise<AuthMeResponse> | null = null;
+
+function createGuestSessionDeduplicated(): Promise<AuthMeResponse> {
+  if (!inFlightGuestBootstrap) {
+    inFlightGuestBootstrap = api.createGuestSession().finally(() => {
+      inFlightGuestBootstrap = null;
+    });
+  }
+  return inFlightGuestBootstrap;
+}
+
+function stripAuthErrorFromUrl(): void {
+  if (typeof window === 'undefined') {
+    return;
+  }
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has('authError')) {
+    return;
+  }
+  url.searchParams.delete('authError');
+  const next = `${url.pathname}${url.search}${url.hash}`;
+  window.history.replaceState({}, '', next);
 }
 
 export function useAuth(
@@ -25,17 +52,49 @@ export function useAuth(
   runtimeConfigReady: boolean,
 ): AuthState {
   const required = runtimeConfig.auth?.required === true;
+  const guestEnabled = runtimeConfig.auth?.guestEnabled === true;
   const [status, setStatus] = useState<AuthStatus>('loading');
   const [user, setUser] = useState<AuthUser | null>(null);
   const [workspace, setWorkspace] = useState<AuthWorkspace | null>(null);
   const [usage, setUsage] = useState<WorkspaceUsage | null>(null);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const suppressAutoGuestRef = useRef(false);
+  const workspaceKindRef = useRef<AuthWorkspace['kind'] | null>(null);
 
-  const markUnauthenticated = useCallback(() => {
+  const applyAuthenticated = useCallback((me: AuthMeResponse) => {
+    workspaceKindRef.current = me.workspace.kind;
+    setUser(me.user);
+    setWorkspace(me.workspace);
+    setUsage(me.usage);
+    setAuthNotice(null);
+    setStatus('authenticated');
+  }, []);
+
+  const applyUnauthenticated = useCallback((notice: string | null = null) => {
+    workspaceKindRef.current = null;
     setUser(null);
     setWorkspace(null);
     setUsage(null);
+    setAuthNotice(notice);
     setStatus('unauthenticated');
   }, []);
+
+  const handleMidSessionUnauthorized = useCallback(() => {
+    suppressAutoGuestRef.current = true;
+    const isGuest = workspaceKindRef.current === 'guest';
+    workspaceKindRef.current = null;
+    setUser(null);
+    setWorkspace(null);
+    setUsage(null);
+    setAuthNotice((prev) =>
+      isGuest
+        ? 'Your 24-hour guest session expired. Sign in to save your work or start a new guest session.'
+        : prev,
+    );
+    setStatus('unauthenticated');
+  }, []);
+
+  const markUnauthenticated = handleMidSessionUnauthorized;
 
   const refresh = useCallback(async () => {
     if (!required) {
@@ -43,22 +102,65 @@ export function useAuth(
     }
     try {
       const me = await api.getAuthMe();
-      setUser(me.user);
-      setWorkspace(me.workspace);
-      setUsage(me.usage);
-      setStatus('authenticated');
+      applyAuthenticated(me);
     } catch {
-      markUnauthenticated();
+      if (workspaceKindRef.current !== null) {
+        handleMidSessionUnauthorized();
+        return;
+      }
+      if (guestEnabled && !suppressAutoGuestRef.current) {
+        try {
+          const guestMe = await createGuestSessionDeduplicated();
+          applyAuthenticated(guestMe);
+          return;
+        } catch (guestErr) {
+          if (guestErr instanceof api.ApiError && guestErr.status === 429) {
+            suppressAutoGuestRef.current = true;
+            applyUnauthenticated(
+              'Too many guest sessions from your network. Sign in with GitHub or Google to continue.',
+            );
+            return;
+          }
+        }
+      }
+      applyUnauthenticated();
     }
-  }, [required, markUnauthenticated]);
+  }, [
+    required,
+    guestEnabled,
+    applyAuthenticated,
+    applyUnauthenticated,
+    handleMidSessionUnauthorized,
+  ]);
 
   const logout = useCallback(async () => {
+    suppressAutoGuestRef.current = true;
     try {
       await api.logoutAuth();
     } finally {
-      markUnauthenticated();
+      applyUnauthenticated(null);
     }
-  }, [markUnauthenticated]);
+  }, [applyUnauthenticated]);
+
+  const continueAsGuest = useCallback(async () => {
+    stripAuthErrorFromUrl();
+    suppressAutoGuestRef.current = false;
+    setAuthNotice(null);
+    setStatus('loading');
+    try {
+      const guestMe = await createGuestSessionDeduplicated();
+      applyAuthenticated(guestMe);
+    } catch (err) {
+      suppressAutoGuestRef.current = true;
+      const notice =
+        err instanceof api.ApiError && err.status === 429
+          ? 'Too many guest sessions from your network. Sign in with GitHub or Google to continue.'
+          : err instanceof Error
+            ? err.message
+            : 'Could not start guest session.';
+      applyUnauthenticated(notice);
+    }
+  }, [applyAuthenticated, applyUnauthenticated]);
 
   useEffect(() => {
     if (!runtimeConfigReady) {
@@ -68,16 +170,23 @@ export function useAuth(
       setStatus('authenticated');
       return;
     }
+    if (
+      typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search).has('authError')
+    ) {
+      applyUnauthenticated(null);
+      return;
+    }
     setStatus('loading');
     void refresh();
-  }, [runtimeConfigReady, required, refresh]);
+  }, [runtimeConfigReady, required, refresh, applyUnauthenticated]);
 
   useEffect(() => {
     if (!required) {
       return;
     }
-    return api.onUnauthorized(markUnauthenticated);
-  }, [required, markUnauthenticated]);
+    return api.onUnauthorized(handleMidSessionUnauthorized);
+  }, [required, handleMidSessionUnauthorized]);
 
   return {
     required,
@@ -85,8 +194,10 @@ export function useAuth(
     user,
     workspace,
     usage,
+    authNotice,
     refresh,
     logout,
+    continueAsGuest,
     markUnauthenticated,
   };
 }

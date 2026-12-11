@@ -447,4 +447,358 @@ describe('SqliteAuthStore & workspace migration', () => {
     expect(authStore.recordWorkspaceAsset(b.workspace.id, 'img1.png', 1000)).toBe(true);
     expect(authStore.getWorkspaceAssetBytes(b.workspace.id)).toBe(1000);
   });
+
+  it('migrates legacy workspaces table idempotently to kind="personal", expires_at=NULL with expiry index', () => {
+    const legacyPath = join(tempDir, 'legacy-ws.db');
+    const rawDb = new DatabaseSync(legacyPath);
+    rawDb.exec(`
+      CREATE TABLE users (
+        id TEXT PRIMARY KEY,
+        email TEXT,
+        email_verified INTEGER NOT NULL DEFAULT 0,
+        name TEXT NOT NULL,
+        avatar_url TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE TABLE workspaces (
+        id TEXT PRIMARY KEY,
+        owner_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      INSERT INTO users (id, email, email_verified, name, avatar_url, created_at, updated_at)
+      VALUES ('u-1', 'u1@example.com', 1, 'Legacy User', NULL, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
+      INSERT INTO workspaces (id, owner_user_id, name, created_at, updated_at)
+      VALUES ('w-1', 'u-1', 'Legacy Workspace', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
+    `);
+    rawDb.close();
+
+    const migrated = createStores(legacyPath);
+    migrated.auth.close();
+    migrated.canvas.close();
+
+    const checkDb = new DatabaseSync(legacyPath);
+    try {
+      const wsRow = checkDb
+        .prepare('SELECT kind, expires_at FROM workspaces WHERE id = ?')
+        .get('w-1') as {
+        kind: string;
+        expires_at: string | null;
+      };
+      expect(wsRow).toEqual({ kind: 'personal', expires_at: null });
+
+      const idx = checkDb
+        .prepare(
+          "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_workspaces_guest_expiry'",
+        )
+        .get() as { name: string } | undefined;
+      expect(idx?.name).toBe('idx_workspaces_guest_expiry');
+    } finally {
+      checkDb.close();
+    }
+  });
+
+  it('creates guest workspace with hard 24h non-sliding session TTL (AC-1, AC-4)', () => {
+    const created = authStore.createGuestWorkspace();
+    expect(created.workspace.kind).toBe('guest');
+    expect(created.workspace.expiresAt).toBe(new Date(nowMs + 24 * 60 * 60 * 1000).toISOString());
+    expect(created.session.expiresAt).toBe(created.workspace.expiresAt);
+    expect(authStore.nowMs()).toBe(nowMs);
+
+    // After 20h, guest session does NOT slide/refresh
+    nowMs += 20 * 60 * 60 * 1000;
+    const verified20h = authStore.verifySession(created.sessionToken);
+    expect(verified20h).not.toBeNull();
+    expect(verified20h?.refreshed).toBe(false);
+    expect(verified20h?.session.expiresAt).toBe(created.workspace.expiresAt);
+    expect(verified20h?.workspace.kind).toBe('guest');
+
+    // At 24h, guest session expires and is deleted
+    nowMs += 4 * 60 * 60 * 1000;
+    expect(authStore.verifySession(created.sessionToken)).toBeNull();
+    expect(authStore.getSessionById(created.session.id)).toBeNull();
+  });
+
+  it('enforces 1 lifetime guest PAT (counting revoked), stamps expiresAt, and rejects after 24h (AC-3, AC-4)', () => {
+    const guest = authStore.createGuestWorkspace();
+    const pat = authStore.createPersonalAccessToken({
+      userId: guest.user.id,
+      workspaceId: guest.workspace.id,
+      label: 'Guest Agent',
+      maxTokens: 1,
+    });
+    expect(pat.summary.expiresAt).toBe(guest.workspace.expiresAt);
+
+    const verified = authStore.verifyPersonalAccessToken(pat.token);
+    expect(verified).toEqual({
+      tokenId: pat.summary.id,
+      userId: guest.user.id,
+      workspaceId: guest.workspace.id,
+      workspaceKind: 'guest',
+    });
+
+    const usage1 = authStore.getWorkspaceUsage(guest.user.id, guest.workspace.id, {
+      maxBoards: 1,
+      maxArtboards: 8,
+      maxAssetBytes: 0,
+      maxTokens: 1,
+    });
+    expect(usage1).toEqual({
+      boards: 0,
+      maxBoards: 1,
+      maxArtboards: 8,
+      assetBytes: 0,
+      maxAssetBytes: 0,
+      activeTokens: 1,
+      maxTokens: 1,
+      lifetimeTokensCreated: 1,
+    });
+
+    // 2nd mint while active throws QUOTA_EXCEEDED
+    expect(() =>
+      authStore.createPersonalAccessToken({
+        userId: guest.user.id,
+        workspaceId: guest.workspace.id,
+        label: 'Second',
+        maxTokens: 1,
+      }),
+    ).toThrowError(/Sign in with GitHub or Google/);
+
+    // Revoke 1st token — 2nd mint still throws QUOTA_EXCEEDED
+    expect(authStore.revokePersonalAccessToken(guest.user.id, pat.summary.id)).toBe(true);
+    const usageAfterRevoke = authStore.getWorkspaceUsage(guest.user.id, guest.workspace.id, {
+      maxBoards: 1,
+      maxArtboards: 8,
+      maxAssetBytes: 0,
+      maxTokens: 1,
+    });
+    expect(usageAfterRevoke.activeTokens).toBe(0);
+    expect(usageAfterRevoke.lifetimeTokensCreated).toBe(1);
+
+    expect(() =>
+      authStore.createPersonalAccessToken({
+        userId: guest.user.id,
+        workspaceId: guest.workspace.id,
+        label: 'After Revoke',
+        maxTokens: 1,
+      }),
+    ).toThrow(StoreError);
+
+    // Separate guest workspace: PAT expires at 24h
+    const guest2 = authStore.createGuestWorkspace();
+    const pat2 = authStore.createPersonalAccessToken({
+      userId: guest2.user.id,
+      workspaceId: guest2.workspace.id,
+      label: 'Expiring Agent',
+      maxTokens: 1,
+    });
+    nowMs += 24 * 60 * 60 * 1000;
+    expect(authStore.verifyPersonalAccessToken(pat2.token)).toBeNull();
+  });
+
+  it('upgrades guest workspace and active PAT in-place for new OAuth user and revokes pre-auth guest session (AC-5)', async () => {
+    const guest = authStore.createGuestWorkspace();
+    const guestBoard = await canvasStore.createBoard({
+      name: 'Starter Board',
+      workspaceId: guest.workspace.id,
+    });
+    const pat = authStore.createPersonalAccessToken({
+      userId: guest.user.id,
+      workspaceId: guest.workspace.id,
+      label: 'Connected Agent',
+      maxTokens: 1,
+    });
+
+    const upgraded = authStore.upsertOAuthUser({
+      provider: 'github',
+      providerUserId: 'gh-new-upgrade',
+      email: 'newuser@example.com',
+      emailVerified: true,
+      name: 'New User',
+      avatarUrl: 'https://avatars.example.com/u.png',
+      guestSessionToken: guest.sessionToken,
+    });
+
+    expect(upgraded.upgradedGuestWorkspace).toBe(true);
+    expect(upgraded.createdUser).toBe(true);
+    expect(upgraded.replacedGuestSessionId).toBe(guest.session.id);
+    expect(upgraded.workspace.id).toBe(guest.workspace.id);
+    expect(upgraded.workspace.kind).toBe('personal');
+    expect(upgraded.workspace.expiresAt).toBeNull();
+
+    // Old guest session is revoked
+    expect(authStore.verifySession(guest.sessionToken)).toBeNull();
+
+    // Board remains in upgraded workspace
+    const boards = await canvasStore.listBoards(upgraded.workspace.id);
+    expect(boards.map((b) => b.id)).toEqual([guestBoard.id]);
+
+    // Active PAT has expiresAt cleared and still works past 24h
+    const listedPats = authStore.listPersonalAccessTokens(upgraded.user.id);
+    expect(listedPats[0]?.expiresAt).toBeNull();
+    nowMs += 48 * 60 * 60 * 1000;
+    expect(authStore.verifyPersonalAccessToken(pat.token)).toEqual({
+      tokenId: pat.summary.id,
+      userId: upgraded.user.id,
+      workspaceId: upgraded.workspace.id,
+      workspaceKind: 'personal',
+    });
+
+    // Idempotent second call for same OAuth user
+    const repeat = authStore.upsertOAuthUser({
+      provider: 'github',
+      providerUserId: 'gh-new-upgrade',
+      email: 'newuser@example.com',
+      emailVerified: true,
+      name: 'New User',
+      avatarUrl: null,
+      guestSessionToken: guest.sessionToken,
+    });
+    expect(repeat.upgradedGuestWorkspace).toBe(false);
+    expect(repeat.createdUser).toBe(false);
+    expect(repeat.workspace.id).toBe(upgraded.workspace.id);
+  });
+
+  it('signs returning user into existing personal workspace without merging guest boards, revoking guest session, and never revoking personal sessions', async () => {
+    const returning = authStore.upsertOAuthUser({
+      provider: 'github',
+      providerUserId: 'gh-returning',
+      email: 'returning@example.com',
+      emailVerified: true,
+      name: 'Returning User',
+      avatarUrl: null,
+    });
+
+    const guest = authStore.createGuestWorkspace();
+    const guestBoard = await canvasStore.createBoard({
+      name: 'Guest Ephemeral',
+      workspaceId: guest.workspace.id,
+    });
+
+    // Returning user via existing provider ID
+    const signedIn = authStore.upsertOAuthUser({
+      provider: 'github',
+      providerUserId: 'gh-returning',
+      email: 'returning@example.com',
+      emailVerified: true,
+      name: 'Returning User',
+      avatarUrl: null,
+      guestSessionToken: guest.sessionToken,
+    });
+    expect(signedIn.upgradedGuestWorkspace).toBe(false);
+    expect(signedIn.replacedGuestSessionId).toBe(guest.session.id);
+    expect(signedIn.workspace.id).toBe(returning.workspace.id);
+    expect(authStore.verifySession(guest.sessionToken)).toBeNull();
+    expect(await canvasStore.listBoards(returning.workspace.id)).toEqual([]);
+    expect((await canvasStore.listBoards(guest.workspace.id)).map((b) => b.id)).toEqual([
+      guestBoard.id,
+    ]);
+
+    // Returning user via verified-email link with another guest session
+    const guest2 = authStore.createGuestWorkspace();
+    const linked = authStore.upsertOAuthUser({
+      provider: 'google',
+      providerUserId: 'google-returning',
+      email: 'returning@example.com',
+      emailVerified: true,
+      name: 'Returning Google',
+      avatarUrl: null,
+      guestSessionToken: guest2.sessionToken,
+    });
+    expect(linked.linkedExistingUser).toBe(true);
+    expect(linked.upgradedGuestWorkspace).toBe(false);
+    expect(linked.replacedGuestSessionId).toBe(guest2.session.id);
+    expect(authStore.verifySession(guest2.sessionToken)).toBeNull();
+
+    // Expired guest session falls back cleanly to standard new personal workspace
+    const expiredGuest = authStore.createGuestWorkspace();
+    nowMs += 25 * 60 * 60 * 1000;
+    const freshAfterExpiry = authStore.upsertOAuthUser({
+      provider: 'github',
+      providerUserId: 'gh-after-expiry',
+      email: 'fresh@example.com',
+      emailVerified: true,
+      name: 'Fresh',
+      avatarUrl: null,
+      guestSessionToken: expiredGuest.sessionToken,
+    });
+    expect(freshAfterExpiry.createdUser).toBe(true);
+    expect(freshAfterExpiry.upgradedGuestWorkspace).toBe(false);
+    expect(freshAfterExpiry.workspace.id).not.toBe(expiredGuest.workspace.id);
+
+    // Second-provider linking while holding a PERSONAL session must never revoke the personal session
+    const personalSession = authStore.createSession({
+      userId: freshAfterExpiry.user.id,
+      workspaceId: freshAfterExpiry.workspace.id,
+    });
+    const linkedPersonal = authStore.upsertOAuthUser({
+      provider: 'google',
+      providerUserId: 'google-after-expiry',
+      email: 'fresh@example.com',
+      emailVerified: true,
+      name: 'Fresh Google',
+      avatarUrl: null,
+      guestSessionToken: personalSession.token,
+    });
+    expect(linkedPersonal.linkedExistingUser).toBe(true);
+    expect(linkedPersonal.replacedGuestSessionId).toBeNull();
+    expect(authStore.verifySession(personalSession.token)).not.toBeNull();
+  });
+
+  it('cascades deleteGuestWorkspace and purgeExpiredGuestWorkspaces without touching active or personal workspaces (AC-4)', async () => {
+    const personal = authStore.upsertOAuthUser({
+      provider: 'github',
+      providerUserId: 'gh-keep',
+      email: 'keep@example.com',
+      emailVerified: true,
+      name: 'Keep',
+      avatarUrl: null,
+    });
+    const personalBoard = await canvasStore.createBoard({
+      name: 'Keep Board',
+      workspaceId: personal.workspace.id,
+    });
+
+    const expiredGuest = authStore.createGuestWorkspace();
+    const expiredBoard = await canvasStore.createBoard({
+      name: 'Expired Guest Board',
+      workspaceId: expiredGuest.workspace.id,
+    });
+    await canvasStore.createArtboard({
+      boardId: expiredBoard.id,
+      title: 'Screen 1',
+      html: '<div>hi</div>',
+    });
+    authStore.recordWorkspaceAsset(expiredGuest.workspace.id, 'asset-1.png', 100);
+
+    // Advance 12h, create active guest
+    nowMs += 12 * 60 * 60 * 1000;
+    const activeGuest = authStore.createGuestWorkspace();
+    const activeBoard = await canvasStore.createBoard({
+      name: 'Active Guest Board',
+      workspaceId: activeGuest.workspace.id,
+    });
+
+    // Advance another 12h: expiredGuest is 24h old (expired), activeGuest is 12h old (still active)
+    nowMs += 12 * 60 * 60 * 1000;
+
+    // deleteGuestWorkspace refuses personal workspaces
+    expect(authStore.deleteGuestWorkspace(personal.workspace.id)).toBe(false);
+
+    const purged = authStore.purgeExpiredGuestWorkspaces();
+    expect(purged.purgedWorkspaceIds).toEqual([expiredGuest.workspace.id]);
+    expect(purged.revokedSessionIds).toEqual([expiredGuest.session.id]);
+
+    // Expired guest data is gone
+    expect(await canvasStore.getBoard(expiredBoard.id)).toBeNull();
+    expect(authStore.getWorkspaceAssetBytes(expiredGuest.workspace.id)).toBe(0);
+    expect(authStore.getSessionById(expiredGuest.session.id)).toBeNull();
+
+    // Active guest and personal workspaces are untouched
+    expect(await canvasStore.getBoard(activeBoard.id)).not.toBeNull();
+    expect(authStore.verifySession(activeGuest.sessionToken)).not.toBeNull();
+    expect(await canvasStore.getBoard(personalBoard.id)).not.toBeNull();
+  });
 });

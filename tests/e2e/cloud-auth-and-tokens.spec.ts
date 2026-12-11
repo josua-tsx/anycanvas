@@ -161,6 +161,7 @@ test('supports full cloud OAuth sign-in, PAT creation/revocation, multi-tab 4401
     oauthEndpoints: idp.endpoints,
     env: {
       OPEN_CANVAS_MODE: 'cloud',
+      OPEN_CANVAS_GUEST_ENABLED: 'false',
       OPEN_CANVAS_PUBLIC_URL: `http://127.0.0.1:${port}`,
       OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
       OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',

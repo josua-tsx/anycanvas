@@ -1,14 +1,23 @@
-import { Check, ClipboardCopy, KeyRound, Plus, Trash2 } from 'lucide-react';
+import { Check, ClipboardCopy, Code2, KeyRound, LogIn, Plus, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
-import type { PersonalAccessTokenSummary } from '../../shared/types.js';
+import type { OAuthProvider, PersonalAccessTokenSummary } from '../../shared/types.js';
 import * as api from '../lib/api.js';
 
 export interface CloudTokensSectionProps {
+  isGuest?: boolean;
+  lifetimeTokensCreated?: number;
+  providers?: OAuthProvider[];
   onTokenCreated: (token: string) => void;
   onTokensChanged?: () => Promise<void>;
 }
 
-export function CloudTokensSection({ onTokenCreated, onTokensChanged }: CloudTokensSectionProps) {
+export function CloudTokensSection({
+  isGuest = false,
+  lifetimeTokensCreated = 0,
+  providers = [],
+  onTokenCreated,
+  onTokensChanged,
+}: CloudTokensSectionProps) {
   const [tokens, setTokens] = useState<PersonalAccessTokenSummary[]>([]);
   const [label, setLabel] = useState('');
   const [loading, setLoading] = useState(true);
@@ -92,36 +101,81 @@ export function CloudTokensSection({ onTokenCreated, onTokensChanged }: CloudTok
         Create a workspace-scoped token to authenticate remote MCP agents. Tokens are shown once.
       </p>
 
-      <div className="flex items-center gap-1.5">
-        <input
-          type="text"
-          data-testid="pat-label-input"
-          value={label}
-          onChange={(e) => setLabel(e.target.value)}
-          placeholder="e.g. Antigravity, Cursor"
-          maxLength={80}
-          className="flex-1 min-w-0 h-8 px-2.5 rounded-lg text-[11.5px] outline-none"
+      {isGuest && (lifetimeTokensCreated >= 1 || tokens.length >= 1) ? (
+        <div
+          data-testid="guest-pat-signin-cta"
+          className="rounded-lg p-2.5 space-y-2 text-[11px]"
           style={{
             background: 'var(--oc-surface)',
             border: '1px solid var(--oc-border)',
-            color: 'var(--oc-text)',
-          }}
-        />
-        <button
-          type="button"
-          data-testid="pat-create-btn"
-          disabled={creating}
-          onClick={() => void handleCreate()}
-          className="h-8 px-2.5 rounded-lg text-[11.5px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 shrink-0"
-          style={{
-            background: 'var(--oc-accent)',
-            color: 'var(--oc-accent-fg)',
           }}
         >
-          <Plus className="w-3.5 h-3.5" />
-          <span>{creating ? 'Creating...' : 'Create'}</span>
-        </button>
-      </div>
+          <p className="leading-relaxed" style={{ color: 'var(--oc-text-muted)' }}>
+            Guest workspaces include 1 lifetime MCP token. Sign in free with GitHub or Google for
+            unlimited workspace tokens.
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {providers.includes('github') && (
+              <a
+                href="/auth/github"
+                className="h-7 px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1"
+                style={{
+                  background: 'var(--oc-accent)',
+                  color: 'var(--oc-accent-fg)',
+                }}
+              >
+                <Code2 className="w-3 h-3" />
+                <span>Sign in with GitHub</span>
+              </a>
+            )}
+            {providers.includes('google') && (
+              <a
+                href="/auth/google"
+                className="h-7 px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1"
+                style={{
+                  background: 'var(--oc-surface-2)',
+                  color: 'var(--oc-text)',
+                  border: '1px solid var(--oc-border)',
+                }}
+              >
+                <LogIn className="w-3 h-3" />
+                <span>Sign in with Google</span>
+              </a>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="flex items-center gap-1.5">
+          <input
+            type="text"
+            data-testid="pat-label-input"
+            value={label}
+            onChange={(e) => setLabel(e.target.value)}
+            placeholder="e.g. Antigravity, Cursor"
+            maxLength={80}
+            className="flex-1 min-w-0 h-8 px-2.5 rounded-lg text-[11.5px] outline-none"
+            style={{
+              background: 'var(--oc-surface)',
+              border: '1px solid var(--oc-border)',
+              color: 'var(--oc-text)',
+            }}
+          />
+          <button
+            type="button"
+            data-testid="pat-create-btn"
+            disabled={creating}
+            onClick={() => void handleCreate()}
+            className="h-8 px-2.5 rounded-lg text-[11.5px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 shrink-0"
+            style={{
+              background: 'var(--oc-accent)',
+              color: 'var(--oc-accent-fg)',
+            }}
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>{creating ? 'Creating...' : 'Create'}</span>
+          </button>
+        </div>
+      )}
 
       {error && (
         <div className="text-[11px]" style={{ color: 'var(--oc-danger)' }}>

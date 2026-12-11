@@ -17,7 +17,7 @@ import {
   setDecidedArtboard,
 } from '../quality-service.js';
 import { assertCapability } from '../runtime-config.js';
-import { createWorkspaceAssetQuotaContext } from '../workspace-quota.js';
+import { createWorkspaceAssetQuotaContext, resolveWorkspaceLimits } from '../workspace-quota.js';
 import { type ApiRouteDeps, handleError, readJsonBody } from './context.js';
 
 export function mountBoardRoutes(app: Hono, deps: ApiRouteDeps): void {
@@ -35,7 +35,7 @@ export function mountBoardRoutes(app: Hono, deps: ApiRouteDeps): void {
 
   app.post('/api/boards', async (c) => {
     try {
-      const { workspaceId } = getRequestPrincipal(c);
+      const { workspaceId, workspaceKind } = getRequestPrincipal(c);
       const body = await readJsonBody<Record<string, unknown>>(c);
       if (body.linkedDesignMdPath !== undefined && body.linkedDesignMdPath !== null) {
         assertCapability(runtimeConfig, 'localFs', 'Linking a local DESIGN.md path');
@@ -44,7 +44,7 @@ export function mountBoardRoutes(app: Hono, deps: ApiRouteDeps): void {
         ...(body as unknown as CreateBoardInput),
         workspaceId,
         ...(runtimeConfig.mode === 'cloud'
-          ? { maxBoards: runtimeConfig.quotas.maxBoardsPerWorkspace }
+          ? { maxBoards: resolveWorkspaceLimits(runtimeConfig, workspaceKind).maxBoards }
           : {}),
       });
       return c.json({ board }, 201);
@@ -156,7 +156,7 @@ export function mountBoardRoutes(app: Hono, deps: ApiRouteDeps): void {
 
   app.get('/api/boards/:boardId/handoff.zip', async (c) => {
     try {
-      const { workspaceId } = getRequestPrincipal(c);
+      const { workspaceId, workspaceKind } = getRequestPrincipal(c);
       const boardId = c.req.param('boardId');
       await store.assertEntityInWorkspace('board', boardId, workspaceId);
       const sectionId = c.req.query('sectionId');
@@ -177,7 +177,12 @@ export function mountBoardRoutes(app: Hono, deps: ApiRouteDeps): void {
           await store.assertEntityInWorkspace('artboard', id, workspaceId);
         }
       }
-      const quota = createWorkspaceAssetQuotaContext(runtimeConfig, authStore, workspaceId);
+      const quota = createWorkspaceAssetQuotaContext(
+        runtimeConfig,
+        authStore,
+        workspaceId,
+        workspaceKind,
+      );
       const bundle = await buildHandoffBundle(
         store,
         {

@@ -11,6 +11,7 @@ import { registerFeedbackTools } from './mcp/tools-feedback.js';
 import { registerFlowTools } from './mcp/tools-flows.js';
 import { rateLimitExceededResponse } from './rate-limit.js';
 import type { CanvasStore } from './store/canvas-store.js';
+import { resolveWorkspaceLimits } from './workspace-quota.js';
 
 export type { CanvasMcpDeps } from './mcp/helpers.js';
 
@@ -102,10 +103,11 @@ export function mountMcpRoutes(app: Hono, storeOrDeps: CanvasStore | CanvasMcpDe
     }
 
     if (resolved.runtimeConfig.mode === 'cloud' && resolved.rateLimiter) {
-      const rl = resolved.rateLimiter.consume(
-        `mcp:${auth.principal.workspaceId}`,
-        resolved.runtimeConfig.rateLimits.writesPerMin,
+      const { writesPerMin } = resolveWorkspaceLimits(
+        resolved.runtimeConfig,
+        auth.principal.workspaceKind,
       );
+      const rl = resolved.rateLimiter.consume(`mcp:${auth.principal.workspaceId}`, writesPerMin);
       if (!rl.allowed) {
         return rateLimitExceededResponse(c, rl.retryAfterSec);
       }
@@ -122,6 +124,7 @@ export function mountMcpRoutes(app: Hono, storeOrDeps: CanvasStore | CanvasMcpDe
     const server = createCanvasMcpServer({
       ...resolved,
       workspaceId: auth.principal.workspaceId,
+      workspaceKind: auth.principal.workspaceKind,
       requestClientName: clientName,
     });
     const transport = new WebStandardStreamableHTTPServerTransport({

@@ -139,6 +139,7 @@ describe('compiled server smoke test (node dist/server/index.js)', () => {
         auth: {
           required: true,
           providers: ['github'],
+          guestEnabled: true,
         },
       });
 

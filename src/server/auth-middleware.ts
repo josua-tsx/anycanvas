@@ -9,6 +9,7 @@ import {
   SESSION_MAX_AGE_SEC,
 } from './oauth.js';
 import type { ServerRuntimeConfig } from './runtime-config.js';
+import type { RuntimeWorkspaceKind } from './workspace-quota.js';
 
 export type AuthKind = 'local' | 'session' | 'pat';
 
@@ -16,6 +17,7 @@ export interface RequestPrincipal {
   mode: RuntimeMode;
   userId: string;
   workspaceId: string;
+  workspaceKind: RuntimeWorkspaceKind;
   authKind: AuthKind;
   sessionId?: string;
   expiresAt?: string;
@@ -26,6 +28,7 @@ export const LOCAL_PRINCIPAL: RequestPrincipal = Object.freeze({
   mode: 'local',
   userId: LOCAL_WORKSPACE_ID,
   workspaceId: LOCAL_WORKSPACE_ID,
+  workspaceKind: 'local',
   authKind: 'local',
 });
 
@@ -41,6 +44,7 @@ const PUBLIC_API_PATHS = new Set([
   '/api/health',
   '/api/auth/me',
   '/api/auth/logout',
+  '/api/auth/guest',
 ]);
 
 export function createApiAuthMiddleware(
@@ -72,7 +76,7 @@ export function createApiAuthMiddleware(
       return c.json({ error: 'Unauthorized', code: 'UNAUTHORIZED' }, 401);
     }
 
-    if (verified.refreshed) {
+    if (verified.refreshed && verified.workspace.kind !== 'guest') {
       c.header(
         'Set-Cookie',
         buildCookieHeader(SESSION_COOKIE_NAME, sessionToken, {
@@ -87,6 +91,7 @@ export function createApiAuthMiddleware(
       mode: 'cloud',
       userId: verified.user.id,
       workspaceId: verified.workspace.id,
+      workspaceKind: verified.workspace.kind,
       authKind: 'session',
       sessionId: verified.session.id,
       expiresAt: verified.session.expiresAt,
@@ -124,6 +129,7 @@ export function authenticateWsUpgrade(
       mode: 'cloud',
       userId: verified.user.id,
       workspaceId: verified.workspace.id,
+      workspaceKind: verified.workspace.kind,
       authKind: 'session',
       sessionId: verified.session.id,
       expiresAt: verified.session.expiresAt,
@@ -161,6 +167,7 @@ export function authenticateMcpRequest(
       mode: 'cloud',
       userId: verified.userId,
       workspaceId: verified.workspaceId,
+      workspaceKind: verified.workspaceKind,
       authKind: 'pat',
       tokenId: verified.tokenId,
     },
