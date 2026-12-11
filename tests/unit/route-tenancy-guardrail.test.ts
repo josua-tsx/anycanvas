@@ -15,6 +15,7 @@ const PUBLIC_API_ROUTES = new Set([
   '/api/design-presets',
   '/api/shares/:token',
   '/api/shares/:token/comments',
+  '/api/invites/:token',
 ]);
 
 const ROUTE_PATTERN = /\bapp\.(get|post|patch|put|delete)\(\s*['"`]([^'"`]+)['"`]/g;

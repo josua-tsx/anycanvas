@@ -242,10 +242,11 @@ async function completeOAuthLogin(options: {
   hostHeader: string;
   provider: 'github' | 'google';
   idp: Awaited<ReturnType<typeof startMockOAuthIdp>>;
+  startPath?: string;
 }): Promise<RawResponse> {
   const startRes = await rawRequest(options.appPort, {
     method: 'GET',
-    path: `/auth/${options.provider}`,
+    path: options.startPath ?? `/auth/${options.provider}`,
     headers: { Host: options.hostHeader },
   });
   expect(startRes.status).toBe(302);
@@ -677,5 +678,49 @@ describe('OAuth PKCE & Session HTTP Integration (AC-1, AC-2)', () => {
     expect(allowedCb.status).toBe(302);
     expect(allowedCb.headers.location).toBe('/');
     expect(extractCookieValue(getSetCookies(allowedCb.headers), 'oc_session')).toBeTruthy();
+  });
+
+  it('returns OAuth visitors only to a safe relative returnTo path', async () => {
+    const idp = await startMockOAuthIdp();
+    cleanups.push(idp.close);
+    const handle = await startCanvasServer({
+      port: 0,
+      host: '127.0.0.1',
+      dbPath: join(tempDir, 'return-to.db'),
+      oauthEndpoints: idp.endpoints,
+      env: {
+        OPEN_CANVAS_MODE: 'cloud',
+        OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com',
+        OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-client-id',
+        OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-client-secret',
+      },
+    });
+    handles.push(handle);
+
+    const safe = await completeOAuthLogin({
+      appPort: handle.port,
+      hostHeader: 'app.example.com',
+      provider: 'github',
+      idp,
+      startPath: `/auth/github?returnTo=${encodeURIComponent('/invite/tok-1')}`,
+    });
+    expect(safe.status).toBe(302);
+    expect(safe.headers.location).toBe('/invite/tok-1');
+
+    idp.state.githubProfile = {
+      ...idp.state.githubProfile,
+      id: 99,
+      login: 'other',
+      email: 'other@example.com',
+    };
+    const unsafe = await completeOAuthLogin({
+      appPort: handle.port,
+      hostHeader: 'app.example.com',
+      provider: 'github',
+      idp,
+      startPath: `/auth/github?returnTo=${encodeURIComponent('//evil.com')}`,
+    });
+    expect(unsafe.status).toBe(302);
+    expect(unsafe.headers.location).toBe('/');
   });
 });

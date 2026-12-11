@@ -574,7 +574,8 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
       provider TEXT NOT NULL,
       code_verifier TEXT NOT NULL,
       nonce_hash TEXT NOT NULL,
-      expires_at TEXT NOT NULL
+      expires_at TEXT NOT NULL,
+      return_to TEXT
     );
 
     CREATE TABLE IF NOT EXISTS workspaces (
@@ -710,6 +711,13 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
   }
   if (!commentCols.some((c) => c.name === 'author_type')) {
     db.exec("ALTER TABLE comments ADD COLUMN author_type TEXT NOT NULL DEFAULT 'owner';");
+  }
+
+  const oauthStateCols = db.prepare('PRAGMA table_info(oauth_states)').all() as Array<{
+    name: string;
+  }>;
+  if (!oauthStateCols.some((column) => column.name === 'return_to')) {
+    db.exec('ALTER TABLE oauth_states ADD COLUMN return_to TEXT;');
   }
 
   const workspaceCols = db.prepare('PRAGMA table_info(workspaces)').all() as Array<{

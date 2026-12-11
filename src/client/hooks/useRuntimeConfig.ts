@@ -19,6 +19,9 @@ export const DEFAULT_LOCAL_RUNTIME_CONFIG: PublicRuntimeConfig = {
   plans: {
     proUpgradeUrl: null,
   },
+  invites: {
+    emailEnabled: false,
+  },
 };
 
 export interface RuntimeConfigState {

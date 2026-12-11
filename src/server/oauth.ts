@@ -19,6 +19,36 @@ export const SESSION_COOKIE_NAME = 'oc_session';
 export const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
 export const SESSION_MAX_AGE_SEC = 30 * 24 * 60 * 60;
 
+/**
+ * Accepts a same-origin relative path. Rejects protocol-relative, absolute, and backslash URLs.
+ */
+export function isSafeRelativeReturnTo(value: string): boolean {
+  if (value.length === 0 || value.length > 512) {
+    return false;
+  }
+  if (
+    !value.startsWith('/') ||
+    value.startsWith('//') ||
+    value.includes('\\') ||
+    value.includes('//')
+  ) {
+    return false;
+  }
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code <= 31 || code === 127) {
+      return false;
+    }
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(value, 'http://localhost');
+  } catch {
+    return false;
+  }
+  return parsed.origin === 'http://localhost' && parsed.pathname.startsWith('/');
+}
+
 export interface GitHubOAuthEndpoints {
   authorizeUrl: string;
   tokenUrl: string;
@@ -393,12 +423,14 @@ export function mountAuthRoutes(app: Hono, deps: MountAuthRoutesDeps): void {
     const state = randomBytes(24).toString('base64url');
     const nonce = randomBytes(24).toString('base64url');
 
+    const returnToQuery = c.req.query('returnTo') ?? '';
     authStore.createOAuthState({
       state,
       provider: rawProvider,
       codeVerifier,
       nonce,
       ttlMs: OAUTH_STATE_TTL_MS,
+      returnTo: isSafeRelativeReturnTo(returnToQuery) ? returnToQuery : null,
     });
 
     const redirectUri = buildRedirectUri(runtimeConfig, rawProvider);
@@ -520,7 +552,9 @@ export function mountAuthRoutes(app: Hono, deps: MountAuthRoutesDeps): void {
         }),
         { append: true },
       );
-      return c.redirect('/', 302);
+      const returnTo =
+        consumed.returnTo && isSafeRelativeReturnTo(consumed.returnTo) ? consumed.returnTo : '/';
+      return c.redirect(returnTo, 302);
     } catch {
       return authErrorRedirect(c, 'oauth_failed', secureCookie, true);
     }

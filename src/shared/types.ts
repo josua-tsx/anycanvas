@@ -40,6 +40,10 @@ export interface PublicRuntimePlansConfig {
   proUpgradeUrl: string | null;
 }
 
+export interface PublicRuntimeInvitesConfig {
+  emailEnabled: boolean;
+}
+
 export interface RuntimeCapabilities {
   localFs: boolean;
   chromiumVision: boolean;
@@ -53,6 +57,7 @@ export interface PublicRuntimeConfig {
   capabilities: RuntimeCapabilities;
   auth: PublicRuntimeAuthConfig;
   plans: PublicRuntimePlansConfig;
+  invites: PublicRuntimeInvitesConfig;
 }
 
 export interface AuthUser {
@@ -92,6 +97,43 @@ export interface WorkspaceSummary {
   plan: WorkspacePlan;
   role: WorkspaceRole;
   memberCount: number;
+}
+
+export interface WorkspaceMember {
+  userId: string;
+  name: string;
+  email: string | null;
+  avatarUrl: string | null;
+  role: WorkspaceRole;
+  joinedAt: string;
+}
+
+export interface WorkspaceInvite {
+  id: string;
+  workspaceId: string;
+  token: string;
+  role: 'editor' | 'viewer';
+  invitedEmail: string | null;
+  maxUses: number | null;
+  usesCount: number;
+  expiresAt: string;
+  createdAt: string;
+}
+
+export type InviteViewerKind = 'anonymous' | 'guest' | 'signed-in';
+
+export interface InvitePreviewResponse {
+  workspaceName: string;
+  role: 'editor' | 'viewer';
+  expiresAt: string;
+  alreadyMember: boolean;
+  viewerKind: InviteViewerKind;
+}
+
+export interface EmailDeliveryStatus {
+  attempted: boolean;
+  sent: boolean;
+  reason?: string;
 }
 
 export interface AuthMeResponse {

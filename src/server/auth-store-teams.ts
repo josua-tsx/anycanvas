@@ -1,14 +1,31 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import type { DatabaseSync as DatabaseSyncType } from 'node:sqlite';
 import {
   type AuthWorkspace,
+  type InvitePreviewResponse,
+  type InviteViewerKind,
   StoreError,
+  type WorkspaceInvite,
   type WorkspaceKind,
+  type WorkspaceMember,
   type WorkspaceRole,
   type WorkspaceSummary,
 } from '../shared/types.js';
 
 export const MAX_TEAM_NAME_LENGTH = 80;
+const EMAIL_INVITE_WINDOW_MS = 60 * 60 * 1000;
+const ROLE_RANK: Record<WorkspaceRole, number> = { viewer: 0, editor: 1, owner: 2 };
+
+export class InviteRateLimitError extends Error {
+  readonly code = 'RATE_LIMITED' as const;
+  readonly retryAfterSec: number;
+
+  constructor(retryAfterSec: number) {
+    super('Too many email invites for this workspace.');
+    this.name = 'InviteRateLimitError';
+    this.retryAfterSec = Math.max(1, retryAfterSec);
+  }
+}
 
 export interface WorkspaceTableRow {
   id: string;
@@ -159,7 +176,7 @@ export function createAuthStoreTeams(ctx: AuthStoreTeamsContext) {
     return member.role;
   };
 
-  const assertCanManageTeam = (workspaceId: string, userId: string): void => {
+  const assertTeamMember = (workspaceId: string, userId: string): WorkspaceRole => {
     const role = getWorkspaceRole(workspaceId, userId);
     if (!role) {
       throw new StoreError('NOT_FOUND', 'Workspace not found.');
@@ -168,6 +185,11 @@ export function createAuthStoreTeams(ctx: AuthStoreTeamsContext) {
     if (workspace?.kind !== 'team') {
       throw new StoreError('VALIDATION_ERROR', 'Only team workspaces support this action.');
     }
+    return role;
+  };
+
+  const assertCanManageTeam = (workspaceId: string, userId: string): void => {
+    const role = assertTeamMember(workspaceId, userId);
     if (role !== 'owner') {
       throw new StoreError('FORBIDDEN', 'Only the team owner can change this workspace.');
     }
@@ -391,8 +413,401 @@ export function createAuthStoreTeams(ctx: AuthStoreTeamsContext) {
     });
   };
 
+  const revokeTeamPats = (workspaceId: string, userId: string): void => {
+    db.prepare(
+      `UPDATE personal_access_tokens
+       SET revoked_at = ?
+       WHERE workspace_id = ? AND user_id = ? AND revoked_at IS NULL`,
+    ).run(ctx.nowIso(), workspaceId, userId);
+  };
+
+  const listTeamSessionIds = (workspaceId: string, userId: string): string[] => {
+    const rows = db
+      .prepare('SELECT id FROM sessions WHERE workspace_id = ? AND user_id = ?')
+      .all(workspaceId, userId) as Array<{ id: string }>;
+    return rows.map((row) => row.id);
+  };
+
+  const moveUserSessionsHome = (
+    workspaceId: string,
+    userId: string,
+  ): { personalWorkspaceId: string; closedSessionIds: string[] } => {
+    const personal = loadPersonalWorkspace(db, userId);
+    if (!personal) {
+      throw new StoreError('NOT_FOUND', 'Personal workspace not found.');
+    }
+    const closedSessionIds = listTeamSessionIds(workspaceId, userId);
+    for (const sessionId of closedSessionIds) {
+      db.prepare('UPDATE sessions SET workspace_id = ? WHERE id = ?').run(personal.id, sessionId);
+    }
+    return { personalWorkspaceId: personal.id, closedSessionIds };
+  };
+
+  const listWorkspaceMembers = (workspaceId: string, userId: string): WorkspaceMember[] => {
+    assertTeamMember(workspaceId, userId);
+    const rows = db
+      .prepare(
+        `SELECT m.user_id, m.role, m.created_at, u.name, u.email, u.avatar_url
+         FROM workspace_members m
+         INNER JOIN users u ON u.id = m.user_id
+         WHERE m.workspace_id = ?
+         ORDER BY m.created_at ASC, m.rowid ASC`,
+      )
+      .all(workspaceId) as Array<{
+      user_id: string;
+      role: string;
+      created_at: string;
+      name: string;
+      email: string | null;
+      avatar_url: string | null;
+    }>;
+    return rows.map((row) => ({
+      userId: row.user_id,
+      name: row.name,
+      email: row.email,
+      avatarUrl: row.avatar_url,
+      role: isWorkspaceRole(row.role) ? row.role : 'viewer',
+      joinedAt: row.created_at,
+    }));
+  };
+
+  const updateWorkspaceMemberRole = (input: {
+    workspaceId: string;
+    actorUserId: string;
+    targetUserId: string;
+    role: 'editor' | 'viewer';
+  }): { role: WorkspaceRole; closedSessionIds: string[] } => {
+    return ctx.withTransaction(() => {
+      assertCanManageTeam(input.workspaceId, input.actorUserId);
+      if (input.actorUserId === input.targetUserId) {
+        throw new StoreError('VALIDATION_ERROR', 'You cannot change your own role.');
+      }
+      const current = getWorkspaceRole(input.workspaceId, input.targetUserId);
+      if (!current) {
+        throw new StoreError('NOT_FOUND', 'Member not found.');
+      }
+      if (current === 'owner') {
+        throw new StoreError('VALIDATION_ERROR', 'The team owner role cannot be changed.');
+      }
+      if (current === input.role) {
+        return { role: current, closedSessionIds: [] };
+      }
+      const ts = ctx.nowIso();
+      db.prepare(
+        `UPDATE workspace_members
+         SET role = ?, updated_at = ?
+         WHERE workspace_id = ? AND user_id = ?`,
+      ).run(input.role, ts, input.workspaceId, input.targetUserId);
+      if (input.role === 'viewer') {
+        revokeTeamPats(input.workspaceId, input.targetUserId);
+      }
+      return {
+        role: input.role,
+        closedSessionIds: listTeamSessionIds(input.workspaceId, input.targetUserId),
+      };
+    });
+  };
+
+  const removeWorkspaceMember = (input: {
+    workspaceId: string;
+    actorUserId: string;
+    targetUserId: string;
+  }): { closedSessionIds: string[] } => {
+    return ctx.withTransaction(() => {
+      assertCanManageTeam(input.workspaceId, input.actorUserId);
+      if (input.actorUserId === input.targetUserId) {
+        throw new StoreError('VALIDATION_ERROR', 'You cannot remove yourself.');
+      }
+      const current = getWorkspaceRole(input.workspaceId, input.targetUserId);
+      if (!current) {
+        throw new StoreError('NOT_FOUND', 'Member not found.');
+      }
+      if (current === 'owner') {
+        throw new StoreError('VALIDATION_ERROR', 'The team owner cannot be removed.');
+      }
+      revokeTeamPats(input.workspaceId, input.targetUserId);
+      const moved = moveUserSessionsHome(input.workspaceId, input.targetUserId);
+      db.prepare('DELETE FROM workspace_members WHERE workspace_id = ? AND user_id = ?').run(
+        input.workspaceId,
+        input.targetUserId,
+      );
+      return { closedSessionIds: moved.closedSessionIds };
+    });
+  };
+
+  const leaveTeamWorkspace = (input: {
+    workspaceId: string;
+    userId: string;
+  }): { fallbackWorkspaceId: string; closedSessionIds: string[] } => {
+    return ctx.withTransaction(() => {
+      const role = assertTeamMember(input.workspaceId, input.userId);
+      if (role === 'owner') {
+        throw new StoreError('VALIDATION_ERROR', 'The team owner cannot leave.');
+      }
+      revokeTeamPats(input.workspaceId, input.userId);
+      const moved = moveUserSessionsHome(input.workspaceId, input.userId);
+      db.prepare('DELETE FROM workspace_members WHERE workspace_id = ? AND user_id = ?').run(
+        input.workspaceId,
+        input.userId,
+      );
+      return {
+        fallbackWorkspaceId: moved.personalWorkspaceId,
+        closedSessionIds: moved.closedSessionIds,
+      };
+    });
+  };
+
+  interface InviteRow {
+    id: string;
+    workspace_id: string;
+    token: string;
+    role: string;
+    invited_email: string | null;
+    max_uses: number | null;
+    uses_count: number;
+    expires_at: string;
+    revoked_at: string | null;
+    created_at: string;
+  }
+
+  const mapInvite = (row: InviteRow): WorkspaceInvite => ({
+    id: row.id,
+    workspaceId: row.workspace_id,
+    token: row.token,
+    role: row.role === 'editor' ? 'editor' : 'viewer',
+    invitedEmail: row.invited_email,
+    maxUses: row.max_uses,
+    usesCount: row.uses_count,
+    expiresAt: row.expires_at,
+    createdAt: row.created_at,
+  });
+
+  const inviteIsOpen = (row: InviteRow, nowIso: string): boolean => {
+    if (row.revoked_at !== null || row.expires_at <= nowIso) {
+      return false;
+    }
+    return row.max_uses === null || row.uses_count < row.max_uses;
+  };
+
+  const listWorkspaceInvites = (workspaceId: string, userId: string): WorkspaceInvite[] => {
+    assertCanManageTeam(workspaceId, userId);
+    const nowIso = ctx.nowIso();
+    const rows = db
+      .prepare(
+        `SELECT * FROM workspace_invites
+         WHERE workspace_id = ?
+           AND revoked_at IS NULL
+           AND expires_at > ?
+           AND (max_uses IS NULL OR uses_count < max_uses)
+         ORDER BY created_at DESC, rowid DESC`,
+      )
+      .all(workspaceId, nowIso) as unknown as InviteRow[];
+    return rows.map(mapInvite);
+  };
+
+  const createWorkspaceInvite = (input: {
+    workspaceId: string;
+    userId: string;
+    role: 'editor' | 'viewer';
+    email: string | null;
+    expiresInDays: number;
+    emailCap: number | null;
+  }): WorkspaceInvite => {
+    if (
+      !Number.isInteger(input.expiresInDays) ||
+      input.expiresInDays < 1 ||
+      input.expiresInDays > 90
+    ) {
+      throw new StoreError('VALIDATION_ERROR', 'expiresInDays must be an integer from 1 to 90.');
+    }
+    return ctx.withTransaction(() => {
+      assertCanManageTeam(input.workspaceId, input.userId);
+      const nowIso = ctx.nowIso();
+      if (input.email && input.emailCap !== null) {
+        const windowStart = new Date(Date.parse(nowIso) - EMAIL_INVITE_WINDOW_MS).toISOString();
+        const recent = db
+          .prepare(
+            `SELECT created_at FROM workspace_invites
+             WHERE workspace_id = ? AND invited_email IS NOT NULL AND created_at > ?
+             ORDER BY created_at ASC`,
+          )
+          .all(input.workspaceId, windowStart) as Array<{ created_at: string }>;
+        if (recent.length >= input.emailCap) {
+          const oldestMs = Date.parse(recent[0]?.created_at ?? nowIso);
+          const retryAfterSec = Math.ceil(
+            (oldestMs + EMAIL_INVITE_WINDOW_MS - Date.parse(nowIso)) / 1000,
+          );
+          throw new InviteRateLimitError(retryAfterSec);
+        }
+      }
+      const expiresAt = new Date(
+        Date.parse(nowIso) + input.expiresInDays * 86_400_000,
+      ).toISOString();
+      const id = randomUUID();
+      const token = randomBytes(32).toString('base64url');
+      db.prepare(
+        `INSERT INTO workspace_invites (
+           id, workspace_id, token, role, created_by_user_id, invited_email,
+           max_uses, uses_count, expires_at, created_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+      ).run(
+        id,
+        input.workspaceId,
+        token,
+        input.role,
+        input.userId,
+        input.email,
+        input.email === null ? null : 1,
+        expiresAt,
+        nowIso,
+      );
+      const row = db.prepare('SELECT * FROM workspace_invites WHERE id = ?').get(id) as unknown as
+        | InviteRow
+        | undefined;
+      if (!row) {
+        throw new StoreError('NOT_FOUND', 'Invite not found.');
+      }
+      return mapInvite(row);
+    });
+  };
+
+  const revokeWorkspaceInvite = (input: {
+    workspaceId: string;
+    userId: string;
+    inviteId: string;
+  }): void => {
+    ctx.withTransaction(() => {
+      assertCanManageTeam(input.workspaceId, input.userId);
+      const res = db
+        .prepare(
+          `UPDATE workspace_invites
+           SET revoked_at = ?
+           WHERE id = ? AND workspace_id = ? AND revoked_at IS NULL`,
+        )
+        .run(ctx.nowIso(), input.inviteId, input.workspaceId);
+      if (Number(res.changes) === 0) {
+        throw new StoreError('NOT_FOUND', 'Invite not found.');
+      }
+    });
+  };
+
+  const loadInviteByToken = (token: string): InviteRow | undefined => {
+    return db.prepare('SELECT * FROM workspace_invites WHERE token = ?').get(token) as unknown as
+      | InviteRow
+      | undefined;
+  };
+
+  const getInvitePreview = (input: {
+    token: string;
+    userId: string | null;
+    viewerKind: InviteViewerKind;
+  }): InvitePreviewResponse | null => {
+    const row = loadInviteByToken(input.token);
+    if (!row || !inviteIsOpen(row, ctx.nowIso())) {
+      return null;
+    }
+    const workspace = loadWorkspace(db, row.workspace_id);
+    if (workspace?.kind !== 'team') {
+      return null;
+    }
+    const alreadyMember =
+      input.userId !== null && getWorkspaceRole(workspace.id, input.userId) !== null;
+    return {
+      workspaceName: workspace.name,
+      role: row.role === 'editor' ? 'editor' : 'viewer',
+      expiresAt: row.expires_at,
+      alreadyMember,
+      viewerKind: input.viewerKind,
+    };
+  };
+
+  const acceptWorkspaceInvite = (input: {
+    token: string;
+    userId: string;
+    sessionId: string;
+    maxMembers: number;
+  }): {
+    workspace: AuthWorkspace;
+    role: WorkspaceRole;
+    alreadyMember: boolean;
+    closedSessionIds: string[];
+  } => {
+    return ctx.withTransaction(() => {
+      const row = loadInviteByToken(input.token);
+      const nowIso = ctx.nowIso();
+      if (!row || row.revoked_at !== null || row.expires_at <= nowIso) {
+        throw new StoreError('NOT_FOUND', 'Invite not found.');
+      }
+      const session = requireSession(input.sessionId, input.userId);
+      const currentWorkspace = db
+        .prepare('SELECT kind FROM workspaces WHERE id = ?')
+        .get(session.workspace_id) as { kind: string } | undefined;
+      if (currentWorkspace?.kind === 'guest') {
+        throw new StoreError('FORBIDDEN', 'Guests cannot join a team workspace.');
+      }
+      const workspace = loadWorkspace(db, row.workspace_id);
+      if (workspace?.kind !== 'team') {
+        throw new StoreError('NOT_FOUND', 'Invite not found.');
+      }
+      const inviteRole: 'editor' | 'viewer' = row.role === 'editor' ? 'editor' : 'viewer';
+      const currentRole = getWorkspaceRole(workspace.id, input.userId);
+      const usesRemaining = row.max_uses === null || row.uses_count < row.max_uses;
+
+      if (currentRole && ROLE_RANK[currentRole] >= ROLE_RANK[inviteRole]) {
+        db.prepare('UPDATE sessions SET workspace_id = ? WHERE id = ?').run(
+          workspace.id,
+          input.sessionId,
+        );
+        return {
+          workspace: mapWorkspaceRow(workspace),
+          role: currentRole,
+          alreadyMember: true,
+          closedSessionIds: [input.sessionId],
+        };
+      }
+
+      if (!usesRemaining) {
+        throw new StoreError('NOT_FOUND', 'Invite not found.');
+      }
+
+      if (currentRole) {
+        db.prepare(
+          `UPDATE workspace_members
+           SET role = ?, updated_at = ?
+           WHERE workspace_id = ? AND user_id = ?`,
+        ).run(inviteRole, nowIso, workspace.id, input.userId);
+      } else {
+        const count = db
+          .prepare('SELECT COUNT(*) AS cnt FROM workspace_members WHERE workspace_id = ?')
+          .get(workspace.id) as { cnt: number };
+        if (count.cnt >= input.maxMembers) {
+          throw new StoreError('QUOTA_EXCEEDED', 'This team is full.');
+        }
+        db.prepare(
+          `INSERT INTO workspace_members (workspace_id, user_id, role, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?)`,
+        ).run(workspace.id, input.userId, inviteRole, nowIso, nowIso);
+      }
+
+      db.prepare('UPDATE workspace_invites SET uses_count = uses_count + 1 WHERE id = ?').run(
+        row.id,
+      );
+      db.prepare('UPDATE sessions SET workspace_id = ? WHERE id = ?').run(
+        workspace.id,
+        input.sessionId,
+      );
+      return {
+        workspace: mapWorkspaceRow(workspace),
+        role: inviteRole,
+        alreadyMember: false,
+        closedSessionIds: [input.sessionId],
+      };
+    });
+  };
+
   return {
     getWorkspaceRole,
+    assertTeamMember,
     assertCanManageTeam,
     listUserWorkspaces,
     getUserPersonalWorkspace,
@@ -401,6 +816,15 @@ export function createAuthStoreTeams(ctx: AuthStoreTeamsContext) {
     deleteTeamWorkspace,
     switchSessionWorkspace,
     addWorkspaceMember,
+    listWorkspaceMembers,
+    updateWorkspaceMemberRole,
+    removeWorkspaceMember,
+    leaveTeamWorkspace,
+    listWorkspaceInvites,
+    createWorkspaceInvite,
+    revokeWorkspaceInvite,
+    getInvitePreview,
+    acceptWorkspaceInvite,
   };
 }
 

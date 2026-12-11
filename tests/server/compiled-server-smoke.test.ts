@@ -144,6 +144,9 @@ describe('compiled server smoke test (node dist/server/index.js)', () => {
         plans: {
           proUpgradeUrl: null,
         },
+        invites: {
+          emailEnabled: false,
+        },
       });
 
       const vendorRes = await sendHttpRequest(port, '/vendor/tailwindcss-browser.js', {

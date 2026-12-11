@@ -25,7 +25,6 @@ function readWorkspaceName(body: { name?: unknown }): string {
 
 /**
  * Team workspace list, create, switch, rename, and delete.
- * Membership routes stay in a later slice.
  */
 export function mountWorkspaceRoutes(app: Hono, deps: ApiRouteDeps): void {
   const { runtimeConfig, assetStore } = deps;

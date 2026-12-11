@@ -99,6 +99,7 @@ export interface CreateOAuthStateInput {
   codeVerifier: string;
   nonce: string;
   ttlMs: number;
+  returnTo?: string | null;
 }
 
 export interface ConsumeOAuthStateInput {
@@ -273,14 +274,24 @@ export class SqliteAuthStore {
       this.db.prepare('DELETE FROM oauth_states WHERE expires_at <= ?').run(nowIso);
       this.db
         .prepare(
-          `INSERT INTO oauth_states (state_hash, provider, code_verifier, nonce_hash, expires_at)
-           VALUES (?, ?, ?, ?, ?)`,
+          `INSERT INTO oauth_states (
+           state_hash, provider, code_verifier, nonce_hash, expires_at, return_to
+         ) VALUES (?, ?, ?, ?, ?, ?)`,
         )
-        .run(stateHash, input.provider, input.codeVerifier, nonceHash, expiresAt);
+        .run(
+          stateHash,
+          input.provider,
+          input.codeVerifier,
+          nonceHash,
+          expiresAt,
+          input.returnTo ?? null,
+        );
     });
   }
 
-  consumeOAuthState(input: ConsumeOAuthStateInput): { codeVerifier: string } | null {
+  consumeOAuthState(
+    input: ConsumeOAuthStateInput,
+  ): { codeVerifier: string; returnTo: string | null } | null {
     const nowIso = this.now().toISOString();
     const stateHash = hashOpaqueToken(input.state);
     const expectedNonceHash = hashOpaqueToken(input.nonce);
@@ -289,7 +300,7 @@ export class SqliteAuthStore {
       .prepare(
         `DELETE FROM oauth_states
          WHERE state_hash = ?
-         RETURNING provider, code_verifier, nonce_hash, expires_at`,
+         RETURNING provider, code_verifier, nonce_hash, expires_at, return_to`,
       )
       .get(stateHash) as
       | {
@@ -297,6 +308,7 @@ export class SqliteAuthStore {
           code_verifier: string;
           nonce_hash: string;
           expires_at: string;
+          return_to: string | null;
         }
       | undefined;
 
@@ -312,7 +324,7 @@ export class SqliteAuthStore {
     if (!safeHashMatch(row.nonce_hash, expectedNonceHash)) {
       return null;
     }
-    return { codeVerifier: row.code_verifier };
+    return { codeVerifier: row.code_verifier, returnTo: row.return_to ?? null };
   }
 
   private resolveIncomingGuestSessionTx(
@@ -1317,6 +1329,46 @@ export class SqliteAuthStore {
 
   addWorkspaceMember(input: AddWorkspaceMemberInput): void {
     this.teams.addWorkspaceMember(input);
+  }
+
+  assertTeamMember(workspaceId: string, userId: string): WorkspaceRole {
+    return this.teams.assertTeamMember(workspaceId, userId);
+  }
+
+  listWorkspaceMembers(workspaceId: string, userId: string) {
+    return this.teams.listWorkspaceMembers(workspaceId, userId);
+  }
+
+  updateWorkspaceMemberRole(input: Parameters<AuthStoreTeams['updateWorkspaceMemberRole']>[0]) {
+    return this.teams.updateWorkspaceMemberRole(input);
+  }
+
+  removeWorkspaceMember(input: Parameters<AuthStoreTeams['removeWorkspaceMember']>[0]) {
+    return this.teams.removeWorkspaceMember(input);
+  }
+
+  leaveTeamWorkspace(input: Parameters<AuthStoreTeams['leaveTeamWorkspace']>[0]) {
+    return this.teams.leaveTeamWorkspace(input);
+  }
+
+  listWorkspaceInvites(workspaceId: string, userId: string) {
+    return this.teams.listWorkspaceInvites(workspaceId, userId);
+  }
+
+  createWorkspaceInvite(input: Parameters<AuthStoreTeams['createWorkspaceInvite']>[0]) {
+    return this.teams.createWorkspaceInvite(input);
+  }
+
+  revokeWorkspaceInvite(input: Parameters<AuthStoreTeams['revokeWorkspaceInvite']>[0]) {
+    return this.teams.revokeWorkspaceInvite(input);
+  }
+
+  getInvitePreview(input: Parameters<AuthStoreTeams['getInvitePreview']>[0]) {
+    return this.teams.getInvitePreview(input);
+  }
+
+  acceptWorkspaceInvite(input: Parameters<AuthStoreTeams['acceptWorkspaceInvite']>[0]) {
+    return this.teams.acceptWorkspaceInvite(input);
   }
 
   close(): void {

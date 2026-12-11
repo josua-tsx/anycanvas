@@ -38,6 +38,8 @@ export const DEFAULT_MAX_TEAMS_PER_OWNER = 5;
 export const DEFAULT_MAX_TEAM_MEMBERS = 25;
 export const DEFAULT_INVITE_TTL_DAYS = 7;
 export const DEFAULT_EMAIL_INVITES_PER_HOUR = 10;
+export const DEFAULT_RESEND_API_URL = 'https://api.resend.com/emails';
+export const DEFAULT_RESEND_TIMEOUT_MS = 10_000;
 
 export interface OAuthProviderCredentials {
   readonly clientId: string;
@@ -100,6 +102,13 @@ export interface TeamRuntimeConfig {
   readonly emailInvitesPerWorkspacePerHour: number;
 }
 
+export interface EmailRuntimeConfig {
+  readonly resendApiKey: string;
+  readonly from: string;
+  readonly endpointUrl: string;
+  readonly timeoutMs: number;
+}
+
 export class ConfigError extends Error {
   readonly code = 'CONFIG_ERROR' as const;
 
@@ -139,6 +148,7 @@ export interface ServerRuntimeConfig {
   readonly rateLimits: CloudRateLimitsConfig;
   readonly guest: GuestRuntimeConfig;
   readonly teams: TeamRuntimeConfig;
+  readonly email: EmailRuntimeConfig | null;
   readonly s3?: S3AssetStoreConfig;
 }
 
@@ -611,6 +621,52 @@ function parseS3Config(env: NodeJS.ProcessEnv): S3AssetStoreConfig {
   });
 }
 
+function parseEmailConfig(env: NodeJS.ProcessEnv): EmailRuntimeConfig | null {
+  const keyRaw = env.OPEN_CANVAS_RESEND_API_KEY;
+  const fromRaw = env.OPEN_CANVAS_EMAIL_FROM;
+  if (fromRaw !== undefined && /[\r\n]/.test(fromRaw)) {
+    throw new ConfigError('OPEN_CANVAS_EMAIL_FROM must not contain CR or LF characters.');
+  }
+  const apiKey = keyRaw?.trim() ?? '';
+  const from = fromRaw?.trim() ?? '';
+  if (fromRaw !== undefined && from.length === 0) {
+    throw new ConfigError('OPEN_CANVAS_EMAIL_FROM must not be empty.');
+  }
+  const keySet = apiKey.length > 0;
+  const fromSet = from.length > 0;
+  if (keySet !== fromSet) {
+    throw new ConfigError(
+      'OPEN_CANVAS_RESEND_API_KEY and OPEN_CANVAS_EMAIL_FROM must both be set or both be unset.',
+    );
+  }
+  if (!keySet) {
+    return null;
+  }
+
+  const endpointRaw = env.OPEN_CANVAS_RESEND_API_URL?.trim() || DEFAULT_RESEND_API_URL;
+  let endpointUrl: string;
+  try {
+    const parsed = new URL(endpointRaw);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      throw new Error('bad protocol');
+    }
+    endpointUrl = parsed.toString();
+  } catch {
+    throw new ConfigError(`OPEN_CANVAS_RESEND_API_URL must be an http(s) URL: "${endpointRaw}".`);
+  }
+
+  return Object.freeze({
+    resendApiKey: apiKey,
+    from,
+    endpointUrl,
+    timeoutMs: parsePositiveIntegerEnv(
+      env.OPEN_CANVAS_RESEND_TIMEOUT_MS,
+      'OPEN_CANVAS_RESEND_TIMEOUT_MS',
+      DEFAULT_RESEND_TIMEOUT_MS,
+    ),
+  });
+}
+
 function parseTeamConfig(env: NodeJS.ProcessEnv): TeamRuntimeConfig {
   return Object.freeze({
     maxTeamsPerOwner: parsePositiveIntegerEnv(
@@ -705,6 +761,7 @@ export function parseRuntimeConfig(
   const rateLimits = parseCloudRateLimits(env);
   const guest = parseGuestConfig(env, mode, oauth);
   const teams = parseTeamConfig(env);
+  const email = parseEmailConfig(env);
 
   return Object.freeze({
     mode,
@@ -726,6 +783,7 @@ export function parseRuntimeConfig(
     rateLimits,
     guest,
     teams,
+    email,
     ...(s3 ? { s3 } : {}),
   });
 }
@@ -748,6 +806,9 @@ export function toPublicRuntimeConfig(config: ServerRuntimeConfig): PublicRuntim
     },
     plans: {
       proUpgradeUrl: config.mode === 'cloud' ? config.plans.proUpgradeUrl : null,
+    },
+    invites: {
+      emailEnabled: config.email !== null,
     },
   };
 }

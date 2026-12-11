@@ -73,7 +73,13 @@ export function createApiAuthMiddleware(
       return;
     }
 
-    if (PUBLIC_API_PATHS.has(c.req.path) || c.req.path.startsWith('/api/shares/')) {
+    const isInvitePreview =
+      c.req.method.toUpperCase() === 'GET' && /^\/api\/invites\/[^/]+$/.test(c.req.path);
+    if (
+      PUBLIC_API_PATHS.has(c.req.path) ||
+      c.req.path.startsWith('/api/shares/') ||
+      isInvitePreview
+    ) {
       await next();
       return;
     }

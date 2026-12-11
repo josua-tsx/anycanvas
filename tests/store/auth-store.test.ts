@@ -233,7 +233,7 @@ describe('SqliteAuthStore & workspace migration', () => {
       provider: 'github',
       nonce: 'nonce-1',
     });
-    expect(consumed).toEqual({ codeVerifier: 'verifier-1' });
+    expect(consumed).toEqual({ codeVerifier: 'verifier-1', returnTo: null });
 
     // Replay fails
     expect(
