@@ -24,8 +24,9 @@ export const LOCAL_WORKSPACE_ID = 'local';
 
 export type RuntimeMode = 'local' | 'cloud';
 export type OAuthProvider = 'github' | 'google';
-export type WorkspaceKind = 'personal' | 'guest';
+export type WorkspaceKind = 'personal' | 'guest' | 'team';
 export type WorkspacePlan = 'free' | 'pro';
+export type WorkspaceRole = 'owner' | 'editor' | 'viewer';
 export type ShareDefaultMode = 'canvas' | 'prototype';
 export type CommentAuthorType = 'owner' | 'stakeholder';
 
@@ -84,10 +85,21 @@ export interface WorkspaceUsage {
   lifetimeTokensCreated: number;
 }
 
+export interface WorkspaceSummary {
+  id: string;
+  name: string;
+  kind: WorkspaceKind;
+  plan: WorkspacePlan;
+  role: WorkspaceRole;
+  memberCount: number;
+}
+
 export interface AuthMeResponse {
   user: AuthUser;
   workspace: AuthWorkspace;
   usage: WorkspaceUsage;
+  role: WorkspaceRole;
+  workspaces: WorkspaceSummary[];
 }
 
 export interface PersonalAccessTokenSummary {
@@ -333,7 +345,8 @@ export type StoreErrorCode =
   | 'NOT_FOUND'
   | 'PAYLOAD_TOO_LARGE'
   | 'QUOTA_EXCEEDED'
-  | 'RATE_LIMITED';
+  | 'RATE_LIMITED'
+  | 'FORBIDDEN';
 
 export class StoreError extends Error {
   readonly code: StoreErrorCode;

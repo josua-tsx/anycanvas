@@ -1,8 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { Context, Hono } from 'hono';
-import { type OAuthProvider, StoreError } from '../shared/types.js';
+import { type AuthMeResponse, type OAuthProvider, StoreError } from '../shared/types.js';
 import { getRequestPrincipal } from './auth-middleware.js';
-import type { SqliteAuthStore } from './auth-store.js';
+import type { SqliteAuthStore, VerifiedSessionResult } from './auth-store.js';
 import { seedGuestStarterBoard } from './guest-starter.js';
 import {
   extractClientIp,
@@ -334,6 +334,31 @@ export interface MountAuthRoutesDeps {
   onSessionRevoked?: (sessionId: string) => void;
 }
 
+function authMePayload(
+  authStore: SqliteAuthStore,
+  runtimeConfig: ServerRuntimeConfig,
+  verified: VerifiedSessionResult,
+): AuthMeResponse {
+  const limits = resolveWorkspaceLimits(
+    runtimeConfig,
+    verified.workspace.kind,
+    verified.workspace.plan,
+  );
+  const usage = authStore.getWorkspaceUsage(verified.user.id, verified.workspace.id, {
+    maxBoards: limits.maxBoards,
+    maxArtboards: limits.maxArtboards,
+    maxAssetBytes: limits.maxAssetBytes,
+    maxTokens: limits.maxPats,
+  });
+  return {
+    user: verified.user,
+    workspace: verified.workspace,
+    usage,
+    role: verified.role,
+    workspaces: authStore.listUserWorkspaces(verified.user.id),
+  };
+}
+
 export function mountAuthRoutes(app: Hono, deps: MountAuthRoutesDeps): void {
   const { runtimeConfig, authStore, store, oauthEndpoints, onSessionRevoked } = deps;
   const guestIpLimiter =
@@ -474,7 +499,7 @@ export function mountAuthRoutes(app: Hono, deps: MountAuthRoutesDeps): void {
         onSessionRevoked(replacedGuestSessionId);
       }
 
-      authStore.reconcileWorkspacePlan(workspace.id, runtimeConfig.plans.proEmails);
+      authStore.reconcileOwnerWorkspacePlans(user.id, runtimeConfig.plans.proEmails);
 
       const { token } = authStore.createSession({
         userId: user.id,
@@ -510,29 +535,7 @@ export function mountAuthRoutes(app: Hono, deps: MountAuthRoutesDeps): void {
     const existingToken = cookies[SESSION_COOKIE_NAME] ?? '';
     const existingVerified = authStore.verifySession(existingToken);
     if (existingVerified) {
-      const limits = resolveWorkspaceLimits(
-        runtimeConfig,
-        existingVerified.workspace.kind,
-        existingVerified.workspace.plan,
-      );
-      const usage = authStore.getWorkspaceUsage(
-        existingVerified.user.id,
-        existingVerified.workspace.id,
-        {
-          maxBoards: limits.maxBoards,
-          maxArtboards: limits.maxArtboards,
-          maxAssetBytes: limits.maxAssetBytes,
-          maxTokens: limits.maxPats,
-        },
-      );
-      return c.json(
-        {
-          user: existingVerified.user,
-          workspace: existingVerified.workspace,
-          usage,
-        },
-        200,
-      );
+      return c.json(authMePayload(authStore, runtimeConfig, existingVerified), 200);
     }
 
     const clientIp = extractClientIp(getRequestRemoteAddress(c), c.req.header('x-forwarded-for'));
@@ -561,21 +564,11 @@ export function mountAuthRoutes(app: Hono, deps: MountAuthRoutesDeps): void {
       }),
     );
 
-    const limits = resolveWorkspaceLimits(runtimeConfig, 'guest');
-    const usage = authStore.getWorkspaceUsage(created.user.id, created.workspace.id, {
-      maxBoards: limits.maxBoards,
-      maxArtboards: limits.maxArtboards,
-      maxAssetBytes: limits.maxAssetBytes,
-      maxTokens: limits.maxPats,
-    });
-    return c.json(
-      {
-        user: created.user,
-        workspace: created.workspace,
-        usage,
-      },
-      201,
-    );
+    const verified = authStore.verifySession(created.sessionToken);
+    if (!verified) {
+      return c.json({ error: 'Failed to initialize guest workspace', code: 'INTERNAL_ERROR' }, 500);
+    }
+    return c.json(authMePayload(authStore, runtimeConfig, verified), 201);
   });
 
   app.get('/api/auth/me', (c) => {
@@ -595,22 +588,7 @@ export function mountAuthRoutes(app: Hono, deps: MountAuthRoutesDeps): void {
         }),
       );
     }
-    const limits = resolveWorkspaceLimits(
-      runtimeConfig,
-      verified.workspace.kind,
-      verified.workspace.plan,
-    );
-    const usage = authStore.getWorkspaceUsage(verified.user.id, verified.workspace.id, {
-      maxBoards: limits.maxBoards,
-      maxArtboards: limits.maxArtboards,
-      maxAssetBytes: limits.maxAssetBytes,
-      maxTokens: limits.maxPats,
-    });
-    return c.json({
-      user: verified.user,
-      workspace: verified.workspace,
-      usage,
-    });
+    return c.json(authMePayload(authStore, runtimeConfig, verified));
   });
 
   app.post('/api/auth/logout', (c) => {

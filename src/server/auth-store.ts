@@ -11,8 +11,23 @@ import {
   StoreError,
   type WorkspaceKind,
   type WorkspacePlan,
+  type WorkspaceRole,
+  type WorkspaceSummary,
   type WorkspaceUsage,
 } from '../shared/types.js';
+import {
+  type AddWorkspaceMemberInput,
+  type AuthStoreTeams,
+  type CreateTeamWorkspaceInput,
+  type CreateTeamWorkspaceResult,
+  createAuthStoreTeams,
+  type DeleteTeamWorkspaceInput,
+  type DeleteTeamWorkspaceResult,
+  mapWorkspaceRow,
+  type RenameTeamWorkspaceInput,
+  type SwitchSessionWorkspaceInput,
+  type SwitchSessionWorkspaceResult,
+} from './auth-store-teams.js';
 import { hashOpaqueToken, isLinkableVerifiedEmail, normalizeEmail } from './oauth.js';
 import { initializeSqliteSchema } from './store/sqlite-schema.js';
 
@@ -127,6 +142,7 @@ export interface VerifiedSessionResult {
   session: SessionRecord;
   user: AuthUser;
   workspace: AuthWorkspace;
+  role: WorkspaceRole;
   refreshed: boolean;
 }
 
@@ -149,16 +165,7 @@ function mapUser(row: UserRow): AuthUser {
 }
 
 function mapWorkspace(row: WorkspaceRow): AuthWorkspace {
-  return {
-    id: row.id,
-    ownerUserId: row.owner_user_id,
-    name: row.name,
-    kind: row.kind === 'guest' ? 'guest' : 'personal',
-    plan: row.plan === 'pro' ? 'pro' : 'free',
-    expiresAt: row.expires_at ?? null,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  };
+  return mapWorkspaceRow(row);
 }
 
 function mapSession(row: SessionRow): SessionRecord {
@@ -200,6 +207,7 @@ export class SqliteAuthStore {
   private readonly db: DatabaseSyncType;
   private readonly ownsDb: boolean;
   private readonly now: () => Date;
+  private readonly teams: AuthStoreTeams;
   private closed = false;
 
   constructor(dbOrPath: string | DatabaseSyncType, options: { now?: () => Date } = {}) {
@@ -219,6 +227,11 @@ export class SqliteAuthStore {
       this.ownsDb = false;
       initializeSqliteSchema(this.db);
     }
+    this.teams = createAuthStoreTeams({
+      db: this.db,
+      withTransaction: (fn) => this.withTransaction(fn),
+      nowIso: () => this.nowIso(),
+    });
   }
 
   nowMs(): number {
@@ -664,7 +677,12 @@ export class SqliteAuthStore {
     ts: string,
   ): WorkspaceRow {
     const existing = this.db
-      .prepare('SELECT * FROM workspaces WHERE owner_user_id = ? ORDER BY created_at ASC LIMIT 1')
+      .prepare(
+        `SELECT * FROM workspaces
+         WHERE owner_user_id = ? AND kind = 'personal'
+         ORDER BY created_at ASC, rowid ASC
+         LIMIT 1`,
+      )
       .get(userId) as unknown as WorkspaceRow | undefined;
     if (existing) {
       return existing;
@@ -741,9 +759,8 @@ export class SqliteAuthStore {
       return null;
     }
 
-    const isGuest = workspaceRow.kind === 'guest';
     if (
-      isGuest &&
+      workspaceRow.kind === 'guest' &&
       (workspaceRow.expires_at === null || Date.parse(workspaceRow.expires_at) <= nowMs)
     ) {
       if (!readOnly) {
@@ -752,7 +769,39 @@ export class SqliteAuthStore {
       return null;
     }
 
-    let activeRow = row;
+    let resolvedWorkspaceRow = workspaceRow;
+    let role: WorkspaceRole = 'owner';
+    let sessionRow = row;
+    if (workspaceRow.kind === 'team') {
+      const member = this.db
+        .prepare('SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ?')
+        .get(workspaceRow.id, userRow.id) as { role: string } | undefined;
+      if (member?.role === 'owner' || member?.role === 'editor' || member?.role === 'viewer') {
+        role = member.role;
+      } else {
+        const personal = this.db
+          .prepare(
+            `SELECT * FROM workspaces
+             WHERE owner_user_id = ? AND kind = 'personal'
+             ORDER BY created_at ASC, rowid ASC
+             LIMIT 1`,
+          )
+          .get(userRow.id) as unknown as WorkspaceRow | undefined;
+        if (!personal) {
+          return null;
+        }
+        if (!readOnly) {
+          this.db
+            .prepare('UPDATE sessions SET workspace_id = ? WHERE id = ?')
+            .run(personal.id, row.id);
+        }
+        resolvedWorkspaceRow = personal;
+        sessionRow = { ...row, workspace_id: personal.id };
+      }
+    }
+
+    const isGuest = resolvedWorkspaceRow.kind === 'guest';
+    let activeRow = sessionRow;
     let refreshed = false;
     if (!isGuest && !readOnly) {
       const lastRefreshedMs = Date.parse(row.last_refreshed_at);
@@ -766,7 +815,7 @@ export class SqliteAuthStore {
           )
           .run(nextExpiresAt, nowIso, row.id);
         activeRow = {
-          ...row,
+          ...sessionRow,
           expires_at: nextExpiresAt,
           last_refreshed_at: nowIso,
         };
@@ -777,7 +826,8 @@ export class SqliteAuthStore {
     return {
       session: mapSession(activeRow),
       user: mapUser(userRow),
-      workspace: mapWorkspace(workspaceRow),
+      workspace: mapWorkspace(resolvedWorkspaceRow),
+      role,
       refreshed,
     };
   }
@@ -1079,7 +1129,7 @@ export class SqliteAuthStore {
       const ws = this.db
         .prepare('SELECT owner_user_id, kind, plan FROM workspaces WHERE id = ?')
         .get(workspaceId) as { owner_user_id: string; kind: string; plan?: string } | undefined;
-      if (ws?.kind !== 'personal') {
+      if (ws?.kind !== 'personal' && ws?.kind !== 'team') {
         return 'free';
       }
       const nextPlan = this.resolvePlanForOwnerTx(ws.owner_user_id, proEmails);
@@ -1092,11 +1142,34 @@ export class SqliteAuthStore {
     });
   }
 
+  reconcileOwnerWorkspacePlans(ownerUserId: string, proEmails: ReadonlySet<string>): void {
+    const ts = this.now().toISOString();
+    this.withTransaction(() => {
+      const nextPlan = this.resolvePlanForOwnerTx(ownerUserId, proEmails);
+      const rows = this.db
+        .prepare(
+          `SELECT id, plan FROM workspaces
+           WHERE owner_user_id = ? AND kind IN ('personal', 'team')`,
+        )
+        .all(ownerUserId) as Array<{ id: string; plan?: string }>;
+      for (const ws of rows) {
+        if (ws.plan !== nextPlan) {
+          this.db
+            .prepare('UPDATE workspaces SET plan = ?, updated_at = ? WHERE id = ?')
+            .run(nextPlan, ts, ws.id);
+        }
+      }
+    });
+  }
+
   reconcileAllWorkspacePlans(proEmails: ReadonlySet<string>): void {
     const ts = this.now().toISOString();
     this.withTransaction(() => {
       const rows = this.db
-        .prepare("SELECT id, owner_user_id, plan FROM workspaces WHERE kind = 'personal'")
+        .prepare(
+          `SELECT id, owner_user_id, plan FROM workspaces
+           WHERE kind IN ('personal', 'team')`,
+        )
         .all() as Array<{ id: string; owner_user_id: string; plan?: string }>;
       for (const ws of rows) {
         const nextPlan = this.resolvePlanForOwnerTx(ws.owner_user_id, proEmails);
@@ -1208,6 +1281,42 @@ export class SqliteAuthStore {
       maxTokens: limits.maxTokens,
       lifetimeTokensCreated: this.countLifetimePersonalAccessTokens(workspaceId),
     };
+  }
+
+  getWorkspaceRole(workspaceId: string, userId: string): WorkspaceRole | null {
+    return this.teams.getWorkspaceRole(workspaceId, userId);
+  }
+
+  assertCanManageTeam(workspaceId: string, userId: string): void {
+    this.teams.assertCanManageTeam(workspaceId, userId);
+  }
+
+  listUserWorkspaces(userId: string): WorkspaceSummary[] {
+    return this.teams.listUserWorkspaces(userId);
+  }
+
+  getUserPersonalWorkspace(userId: string): AuthWorkspace | null {
+    return this.teams.getUserPersonalWorkspace(userId);
+  }
+
+  createTeamWorkspace(input: CreateTeamWorkspaceInput): CreateTeamWorkspaceResult {
+    return this.teams.createTeamWorkspace(input);
+  }
+
+  renameTeamWorkspace(input: RenameTeamWorkspaceInput): AuthWorkspace {
+    return this.teams.renameTeamWorkspace(input);
+  }
+
+  deleteTeamWorkspace(input: DeleteTeamWorkspaceInput): DeleteTeamWorkspaceResult {
+    return this.teams.deleteTeamWorkspace(input);
+  }
+
+  switchSessionWorkspace(input: SwitchSessionWorkspaceInput): SwitchSessionWorkspaceResult {
+    return this.teams.switchSessionWorkspace(input);
+  }
+
+  addWorkspaceMember(input: AddWorkspaceMemberInput): void {
+    this.teams.addWorkspaceMember(input);
   }
 
   close(): void {

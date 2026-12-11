@@ -27,6 +27,7 @@ function rejectUpgrade(socket: Duplex, status: number, statusText: string, body:
 
 export interface WebSocketServerHandle {
   closeSessionSockets: (sessionId: string) => void;
+  closeSessionsForWorkspaceChange: (sessionIds: readonly string[]) => void;
   close: () => Promise<void>;
 }
 
@@ -180,6 +181,20 @@ export function attachWebSocketServer(
           clients.delete(ws);
           if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
             ws.close(4401, 'Session revoked');
+          }
+        }
+      }
+    },
+    closeSessionsForWorkspaceChange: (sessionIds: readonly string[]) => {
+      if (sessionIds.length === 0) {
+        return;
+      }
+      const ids = new Set(sessionIds);
+      for (const [ws, meta] of clients) {
+        if (meta.sessionId !== null && ids.has(meta.sessionId)) {
+          clients.delete(ws);
+          if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+            ws.close(4409, 'Workspace changed');
           }
         }
       }

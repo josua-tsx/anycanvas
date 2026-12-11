@@ -12,6 +12,7 @@ import type { ApiRouteDeps } from './routes/context.js';
 import { mountFeedbackRoutes } from './routes/feedback.js';
 import { mountFlowRoutes } from './routes/flows.js';
 import { mountShareRoutes } from './routes/shares.js';
+import { mountWorkspaceRoutes } from './routes/workspaces.js';
 import {
   createDefaultLocalRuntimeConfig,
   type ServerRuntimeConfig,
@@ -33,6 +34,7 @@ export function mountApiRoutes(
   agentActivity?: AgentActivityTracker,
   runtimeConfig: ServerRuntimeConfig = createDefaultLocalRuntimeConfig(),
   authStore?: SqliteAuthStore,
+  onWorkspaceSessionsChanged?: (sessionIds: readonly string[]) => void,
 ): void {
   const deps: ApiRouteDeps = {
     store,
@@ -44,6 +46,7 @@ export function mountApiRoutes(
     runtimeConfig,
     authStore,
     startedAt: new Date().toISOString(),
+    onWorkspaceSessionsChanged,
   };
 
   app.get('/api/runtime', (c) => {
@@ -92,4 +95,5 @@ export function mountApiRoutes(
   mountFlowRoutes(app, deps);
   mountAssetRoutes(app, deps);
   mountShareRoutes(app, deps);
+  mountWorkspaceRoutes(app, deps);
 }

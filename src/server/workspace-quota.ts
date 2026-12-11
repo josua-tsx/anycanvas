@@ -33,7 +33,7 @@ export function resolveWorkspaceLimits(
       writesPerMin: runtimeConfig.guest.writesPerMin,
     };
   }
-  if (workspaceKind === 'personal' && workspacePlan === 'pro') {
+  if ((workspaceKind === 'personal' || workspaceKind === 'team') && workspacePlan === 'pro') {
     return {
       maxBoards: runtimeConfig.proQuotas.maxBoardsPerWorkspace,
       maxArtboards: runtimeConfig.proQuotas.maxArtboardsPerBoard,
@@ -143,7 +143,7 @@ export function formatFreeQuotaUpgradeMessage(
   principal?: { workspaceKind?: string; workspacePlan?: string },
 ): string {
   if (
-    principal?.workspaceKind === 'personal' &&
+    (principal?.workspaceKind === 'personal' || principal?.workspaceKind === 'team') &&
     principal.workspacePlan === 'free' &&
     !message.includes('Upgrade to Pro')
   ) {

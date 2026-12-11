@@ -34,6 +34,10 @@ export const DEFAULT_GUEST_MAX_ARTBOARDS = 8;
 export const DEFAULT_GUEST_MAX_PATS = 1;
 export const DEFAULT_GUEST_WRITES_PER_MIN = 60;
 export const DEFAULT_GUEST_CREATES_PER_IP_PER_HOUR = 5;
+export const DEFAULT_MAX_TEAMS_PER_OWNER = 5;
+export const DEFAULT_MAX_TEAM_MEMBERS = 25;
+export const DEFAULT_INVITE_TTL_DAYS = 7;
+export const DEFAULT_EMAIL_INVITES_PER_HOUR = 10;
 
 export interface OAuthProviderCredentials {
   readonly clientId: string;
@@ -89,6 +93,13 @@ export interface GuestRuntimeConfig {
   readonly createsPerIpPerHour: number;
 }
 
+export interface TeamRuntimeConfig {
+  readonly maxTeamsPerOwner: number;
+  readonly maxMembersPerTeam: number;
+  readonly inviteTtlDays: number;
+  readonly emailInvitesPerWorkspacePerHour: number;
+}
+
 export class ConfigError extends Error {
   readonly code = 'CONFIG_ERROR' as const;
 
@@ -127,6 +138,7 @@ export interface ServerRuntimeConfig {
   readonly shares: SharesRuntimeConfig;
   readonly rateLimits: CloudRateLimitsConfig;
   readonly guest: GuestRuntimeConfig;
+  readonly teams: TeamRuntimeConfig;
   readonly s3?: S3AssetStoreConfig;
 }
 
@@ -599,6 +611,31 @@ function parseS3Config(env: NodeJS.ProcessEnv): S3AssetStoreConfig {
   });
 }
 
+function parseTeamConfig(env: NodeJS.ProcessEnv): TeamRuntimeConfig {
+  return Object.freeze({
+    maxTeamsPerOwner: parsePositiveIntegerEnv(
+      env.OPEN_CANVAS_MAX_TEAMS_PER_OWNER,
+      'OPEN_CANVAS_MAX_TEAMS_PER_OWNER',
+      DEFAULT_MAX_TEAMS_PER_OWNER,
+    ),
+    maxMembersPerTeam: parsePositiveIntegerEnv(
+      env.OPEN_CANVAS_MAX_TEAM_MEMBERS,
+      'OPEN_CANVAS_MAX_TEAM_MEMBERS',
+      DEFAULT_MAX_TEAM_MEMBERS,
+    ),
+    inviteTtlDays: parsePositiveIntegerEnv(
+      env.OPEN_CANVAS_INVITE_TTL_DAYS,
+      'OPEN_CANVAS_INVITE_TTL_DAYS',
+      DEFAULT_INVITE_TTL_DAYS,
+    ),
+    emailInvitesPerWorkspacePerHour: parsePositiveIntegerEnv(
+      env.OPEN_CANVAS_EMAIL_INVITES_PER_HOUR,
+      'OPEN_CANVAS_EMAIL_INVITES_PER_HOUR',
+      DEFAULT_EMAIL_INVITES_PER_HOUR,
+    ),
+  });
+}
+
 /**
  * Parses and validates server runtime configuration from environment variables and explicit overrides.
  * Throws `ConfigError` before binding any socket when cloud or S3 settings are invalid.
@@ -667,6 +704,7 @@ export function parseRuntimeConfig(
   const shares = parseSharesConfig(env);
   const rateLimits = parseCloudRateLimits(env);
   const guest = parseGuestConfig(env, mode, oauth);
+  const teams = parseTeamConfig(env);
 
   return Object.freeze({
     mode,
@@ -687,6 +725,7 @@ export function parseRuntimeConfig(
     shares,
     rateLimits,
     guest,
+    teams,
     ...(s3 ? { s3 } : {}),
   });
 }

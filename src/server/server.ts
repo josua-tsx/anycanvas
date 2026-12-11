@@ -89,6 +89,7 @@ export interface CreateCanvasAppOptions {
   guestIpLimiter?: SlidingWindowRateLimiter;
   seedGuestBoard?: (store: CanvasStore, workspaceId: string) => Promise<unknown>;
   onSessionRevoked?: (sessionId: string) => void;
+  onWorkspaceSessionsChanged?: (sessionIds: readonly string[]) => void;
   assetsDir?: string;
   assetStore?: AssetStore;
   screenshotRenderer?: ScreenshotRenderer;
@@ -235,6 +236,7 @@ export function createCanvasApp(options: CreateCanvasAppOptions): Hono {
     agentActivity,
     runtimeConfig,
     options.authStore,
+    options.onWorkspaceSessionsChanged,
   );
   if (options.mountMcp) {
     options.mountMcp(app);
@@ -321,6 +323,8 @@ export async function startCanvasServer(
     guestIpLimiter: options.guestIpLimiter,
     seedGuestBoard: options.seedGuestBoard,
     onSessionRevoked: (sessionId) => wsHandle?.closeSessionSockets(sessionId),
+    onWorkspaceSessionsChanged: (sessionIds) =>
+      wsHandle?.closeSessionsForWorkspaceChange(sessionIds),
     assetsDir,
     assetStore,
     screenshotRenderer,
