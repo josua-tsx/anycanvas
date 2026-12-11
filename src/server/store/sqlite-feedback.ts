@@ -3,6 +3,7 @@ import {
   type BoardBrief,
   type BriefStatus,
   type Comment,
+  type CommentAuthorType,
   type CreateBoardBriefInput,
   type CreateCommentInput,
   type ResolveFeedbackBatchInput,
@@ -48,8 +49,43 @@ export function createFeedbackOps(ctx: SqliteStoreContext) {
 
     async createComment(input: CreateCommentInput): Promise<Comment> {
       const body = validateNonEmpty(input.body, 'body');
+      if (body.length > 4000) {
+        throw new StoreError('VALIDATION_ERROR', 'body must be at most 4000 characters');
+      }
       const selector = typeof input.selector === 'string' ? input.selector : '';
+      if (selector.length > 512) {
+        throw new StoreError('VALIDATION_ERROR', 'selector must be at most 512 characters');
+      }
       const elementSnippet = typeof input.elementSnippet === 'string' ? input.elementSnippet : '';
+      if (elementSnippet.length > 200) {
+        throw new StoreError('VALIDATION_ERROR', 'elementSnippet must be at most 200 characters');
+      }
+      const rawAuthorType = input.authorType ?? 'owner';
+      if (rawAuthorType !== 'owner' && rawAuthorType !== 'stakeholder') {
+        throw new StoreError('VALIDATION_ERROR', `Invalid authorType: ${String(rawAuthorType)}`);
+      }
+      const authorType: CommentAuthorType = rawAuthorType;
+      let authorName: string | null = null;
+      if (authorType === 'stakeholder') {
+        if (typeof input.authorName !== 'string' || input.authorName.trim().length === 0) {
+          throw new StoreError(
+            'VALIDATION_ERROR',
+            'authorName is required for stakeholder comments',
+          );
+        }
+        const trimmedName = input.authorName.trim();
+        if (trimmedName.length > 60) {
+          throw new StoreError('VALIDATION_ERROR', 'authorName must be at most 60 characters');
+        }
+        authorName = trimmedName;
+      } else if (typeof input.authorName === 'string' && input.authorName.trim().length > 0) {
+        const trimmedName = input.authorName.trim();
+        if (trimmedName.length > 60) {
+          throw new StoreError('VALIDATION_ERROR', 'authorName must be at most 60 characters');
+        }
+        authorName = trimmedName;
+      }
+
       const xPct = validatePercentCoord(input.xPct, 'xPct');
       const yPct = validatePercentCoord(input.yPct, 'yPct');
       const tag = validateCommentTag(input.tag);
@@ -65,11 +101,23 @@ export function createFeedbackOps(ctx: SqliteStoreContext) {
           throw new StoreError('NOT_FOUND', `Artboard not found: ${input.artboardId}`);
         }
 
+        if (input.maxOpenComments !== undefined) {
+          const openRow = db
+            .prepare("SELECT COUNT(*) AS cnt FROM comments WHERE board_id = ? AND status = 'open'")
+            .get(artboard.board_id) as { cnt: number };
+          if (openRow.cnt >= input.maxOpenComments) {
+            throw new StoreError(
+              'QUOTA_EXCEEDED',
+              `Board open comment limit reached (${input.maxOpenComments} max).`,
+            );
+          }
+        }
+
         db.prepare(
           `INSERT INTO comments (
              id, board_id, artboard_id, selector, element_snippet,
-             x_pct, y_pct, tag, w_pct, h_pct, body, status, created_at, resolved_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, NULL)`,
+             x_pct, y_pct, tag, w_pct, h_pct, body, author_name, author_type, status, created_at, resolved_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, NULL)`,
         ).run(
           id,
           artboard.board_id,
@@ -82,6 +130,8 @@ export function createFeedbackOps(ctx: SqliteStoreContext) {
           wPct,
           hPct,
           body,
+          authorName,
+          authorType,
           ts,
         );
 

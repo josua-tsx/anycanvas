@@ -28,12 +28,20 @@ describe('workspace-quota', () => {
       writesPerMin: 60,
     });
 
-    expect(resolveWorkspaceLimits(cloudConfig, 'personal')).toEqual({
-      maxBoards: cloudConfig.quotas.maxBoardsPerWorkspace,
-      maxArtboards: cloudConfig.quotas.maxArtboardsPerBoard,
-      maxAssetBytes: cloudConfig.quotas.maxAssetBytesPerWorkspace,
-      maxPats: cloudConfig.quotas.maxPatsPerUser,
-      writesPerMin: cloudConfig.rateLimits.writesPerMin,
+    expect(resolveWorkspaceLimits(cloudConfig, 'personal', 'free')).toEqual({
+      maxBoards: 3,
+      maxArtboards: 15,
+      maxAssetBytes: 52_428_800,
+      maxPats: 3,
+      writesPerMin: 120,
+    });
+
+    expect(resolveWorkspaceLimits(cloudConfig, 'personal', 'pro')).toEqual({
+      maxBoards: 100,
+      maxArtboards: 100,
+      maxAssetBytes: 5_368_709_120,
+      maxPats: 20,
+      writesPerMin: 240,
     });
 
     expect(resolveWorkspaceLimits(cloudConfig, 'local')).toEqual({
@@ -43,6 +51,15 @@ describe('workspace-quota', () => {
       maxPats: cloudConfig.quotas.maxPatsPerUser,
       writesPerMin: cloudConfig.rateLimits.writesPerMin,
     });
+
+    const proCtx = createWorkspaceAssetQuotaContext(
+      cloudConfig,
+      {} as SqliteAuthStore,
+      'ws-pro',
+      'personal',
+      'pro',
+    );
+    expect(proCtx?.maxAssetBytes).toBe(5_368_709_120);
   });
 
   it('creates guest asset quota context with 0 maxAssetBytes in cloud mode and undefined in local mode', () => {

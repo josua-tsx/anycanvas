@@ -6,6 +6,7 @@ import { getRequestListener } from '@hono/node-server';
 import { Hono } from 'hono';
 import { DEFAULT_HOST, DEFAULT_PORT, type RuntimeMode } from '../shared/types.js';
 import { AgentActivityTracker } from './agent-activity.js';
+import { type AssetGcSweeperHandle, startAssetGcSweeper } from './asset-gc.js';
 import type { AssetStore } from './asset-store.js';
 import { mountAssetRoutes } from './assets.js';
 import { createApiAuthMiddleware } from './auth-middleware.js';
@@ -198,6 +199,9 @@ export function createCanvasApp(options: CreateCanvasAppOptions): Hono {
   const getPort = options.getPort ?? (() => DEFAULT_PORT);
   const runtimeConfig =
     options.runtimeConfig ?? createDefaultLocalRuntimeConfig({ port: options.getPort?.() });
+  if (runtimeConfig.mode === 'cloud' && options.authStore) {
+    options.authStore.reconcileAllWorkspacePlans(runtimeConfig.plans.proEmails);
+  }
   const assetStore = options.assetStore ?? createDefaultAssetStore(runtimeConfig, assetsDir);
   const screenshotRenderer =
     options.screenshotRenderer ?? createDefaultScreenshotRenderer(runtimeConfig);
@@ -277,6 +281,7 @@ export interface CanvasServerHandle {
   authStore: SqliteAuthStore;
   agentActivity: AgentActivityTracker;
   guestSweeper?: GuestSweeperHandle;
+  assetGcSweeper?: AssetGcSweeperHandle;
   close: () => Promise<void>;
 }
 
@@ -349,6 +354,15 @@ export async function startCanvasServer(
           onSessionRevoked: (sessionId) => wsHandle?.closeSessionSockets(sessionId),
         })
       : undefined;
+  const assetGcSweeper =
+    runtimeConfig.mode === 'cloud'
+      ? startAssetGcSweeper({
+          authStore,
+          assetStore,
+          intervalMs: runtimeConfig.assetGc.intervalMs,
+          orphanGraceMs: runtimeConfig.assetGc.orphanGraceMs,
+        })
+      : undefined;
 
   try {
     await new Promise<void>((resolveListen, rejectListen) => {
@@ -373,6 +387,7 @@ export async function startCanvasServer(
       httpServer.listen(requestedPort, host);
     });
   } catch (err) {
+    assetGcSweeper?.stop();
     guestSweeper?.stop();
     await wsHandle.close();
     await screenshotRenderer.close().catch(() => {});
@@ -396,11 +411,13 @@ export async function startCanvasServer(
     authStore,
     agentActivity,
     guestSweeper,
+    assetGcSweeper,
     close: async () => {
       if (closed) {
         return;
       }
       closed = true;
+      assetGcSweeper?.stop();
       guestSweeper?.stop();
       agentActivity.dispose();
       await wsHandle.close();

@@ -48,8 +48,17 @@ export function mountFeedbackRoutes(app: Hono, deps: ApiRouteDeps): void {
       await store.assertEntityInWorkspace('artboard', artboardId, workspaceId);
       const body = await readJsonBody<Record<string, unknown>>(c);
       const comment = await store.createComment({
-        ...(body as unknown as Omit<CreateCommentInput, 'artboardId'>),
         artboardId,
+        selector: body.selector as string,
+        elementSnippet: body.elementSnippet as string,
+        xPct: body.xPct as number,
+        yPct: body.yPct as number,
+        tag: body.tag as CreateCommentInput['tag'],
+        wPct: body.wPct as number | null | undefined,
+        hPct: body.hPct as number | null | undefined,
+        body: body.body as string,
+        authorName: null,
+        authorType: 'owner',
       });
       return c.json({ comment }, 201);
     } catch (err) {

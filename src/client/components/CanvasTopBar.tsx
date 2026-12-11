@@ -6,6 +6,7 @@ import { AccountMenu } from './AccountMenu.js';
 import { BoardSwitcherMenu } from './BoardSwitcherMenu.js';
 import { CloudEmblem } from './CloudEmblem.js';
 import { GuestStatusMenu } from './GuestStatusMenu.js';
+import { SharePopover } from './SharePopover.js';
 
 export interface CanvasTopBarProps {
   boards: Board[];
@@ -27,6 +28,7 @@ export interface CanvasTopBarProps {
   onOpenLiveCompare: () => void;
   auth?: AuthState;
   oauthProviders?: OAuthProvider[];
+  proUpgradeUrl?: string | null;
   onOpenAgentTokens?: () => void;
 }
 
@@ -50,6 +52,7 @@ export function CanvasTopBar({
   onOpenLiveCompare,
   auth,
   oauthProviders = [],
+  proUpgradeUrl = null,
   onOpenAgentTokens,
 }: CanvasTopBarProps) {
   const [handoffMenuOpen, setHandoffMenuOpen] = useState(false);
@@ -252,6 +255,17 @@ export function CanvasTopBar({
             </div>
           </>
         )}
+        {auth?.required && activeBoard && workspaceMode === 'design' && (
+          <>
+            <span className="w-px h-4 mx-0.5" style={{ background: 'var(--oc-border)' }} />
+            <SharePopover
+              key={activeBoard.id}
+              boardId={activeBoard.id}
+              isGuest={auth.workspace?.kind === 'guest'}
+              providers={oauthProviders}
+            />
+          </>
+        )}
         {auth?.required && auth.user && onOpenAgentTokens && (
           <>
             <span className="w-px h-4 mx-0.5" style={{ background: 'var(--oc-border)' }} />
@@ -266,7 +280,9 @@ export function CanvasTopBar({
             ) : (
               <AccountMenu
                 user={auth.user}
+                workspace={auth.workspace}
                 usage={auth.usage}
+                proUpgradeUrl={proUpgradeUrl}
                 onOpenAgentTokens={onOpenAgentTokens}
                 onLogout={auth.logout}
               />

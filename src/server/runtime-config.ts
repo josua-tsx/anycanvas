@@ -9,12 +9,25 @@ import {
   type RuntimeMode,
 } from '../shared/types.js';
 
-export const DEFAULT_MAX_BOARDS_PER_WORKSPACE = 20;
-export const DEFAULT_MAX_ARTBOARDS_PER_BOARD = 50;
-export const DEFAULT_MAX_ASSET_BYTES_PER_WORKSPACE = 209_715_200; // 200 MiB
-export const DEFAULT_MAX_PATS_PER_USER = 20;
+export const DEFAULT_MAX_BOARDS_PER_WORKSPACE = 3;
+export const DEFAULT_MAX_ARTBOARDS_PER_BOARD = 15;
+export const DEFAULT_MAX_ASSET_BYTES_PER_WORKSPACE = 52_428_800; // 50 MiB
+export const DEFAULT_MAX_PATS_PER_USER = 3;
 export const DEFAULT_RATE_LIMIT_AUTH_PER_MIN = 20;
 export const DEFAULT_RATE_LIMIT_WRITES_PER_MIN = 120;
+
+export const DEFAULT_PRO_MAX_BOARDS = 100;
+export const DEFAULT_PRO_MAX_ARTBOARDS = 100;
+export const DEFAULT_PRO_MAX_ASSET_BYTES = 5_368_709_120; // 5 GiB
+export const DEFAULT_PRO_MAX_PATS = 20;
+export const DEFAULT_PRO_WRITES_PER_MIN = 240;
+
+export const DEFAULT_ASSET_GC_INTERVAL_MS = 15 * 60_000;
+export const DEFAULT_ASSET_ORPHAN_GRACE_MS = 15 * 60_000;
+export const DEFAULT_SHARE_COMMENT_RATE_PER_IP_PER_MIN = 20;
+export const DEFAULT_SHARE_COMMENT_RATE_PER_SHARE_PER_MIN = 60;
+export const DEFAULT_SHARE_MAX_OPEN_COMMENTS_PER_BOARD = 200;
+
 export const DEFAULT_GUEST_TTL_HOURS = 24;
 export const DEFAULT_GUEST_MAX_BOARDS = 1;
 export const DEFAULT_GUEST_MAX_ARTBOARDS = 8;
@@ -39,6 +52,26 @@ export interface CloudQuotasConfig {
   readonly maxArtboardsPerBoard: number;
   readonly maxAssetBytesPerWorkspace: number;
   readonly maxPatsPerUser: number;
+}
+
+export interface ProQuotasConfig extends CloudQuotasConfig {
+  readonly writesPerMin: number;
+}
+
+export interface CloudPlansConfig {
+  readonly proEmails: ReadonlySet<string>;
+  readonly proUpgradeUrl: string | null;
+}
+
+export interface AssetGcRuntimeConfig {
+  readonly intervalMs: number;
+  readonly orphanGraceMs: number;
+}
+
+export interface SharesRuntimeConfig {
+  readonly commentRatePerIpPerMin: number;
+  readonly commentRatePerSharePerMin: number;
+  readonly maxOpenCommentsPerBoard: number;
 }
 
 export interface CloudRateLimitsConfig {
@@ -88,6 +121,10 @@ export interface ServerRuntimeConfig {
   readonly capabilities: RuntimeCapabilities;
   readonly oauth: OAuthRuntimeConfig;
   readonly quotas: CloudQuotasConfig;
+  readonly proQuotas: ProQuotasConfig;
+  readonly plans: CloudPlansConfig;
+  readonly assetGc: AssetGcRuntimeConfig;
+  readonly shares: SharesRuntimeConfig;
   readonly rateLimits: CloudRateLimitsConfig;
   readonly guest: GuestRuntimeConfig;
   readonly s3?: S3AssetStoreConfig;
@@ -360,6 +397,112 @@ function parseCloudQuotas(env: NodeJS.ProcessEnv): CloudQuotasConfig {
   });
 }
 
+function parseProQuotas(env: NodeJS.ProcessEnv): ProQuotasConfig {
+  return Object.freeze({
+    maxBoardsPerWorkspace: parsePositiveIntegerEnv(
+      env.OPEN_CANVAS_PRO_MAX_BOARDS,
+      'OPEN_CANVAS_PRO_MAX_BOARDS',
+      DEFAULT_PRO_MAX_BOARDS,
+    ),
+    maxArtboardsPerBoard: parsePositiveIntegerEnv(
+      env.OPEN_CANVAS_PRO_MAX_ARTBOARDS,
+      'OPEN_CANVAS_PRO_MAX_ARTBOARDS',
+      DEFAULT_PRO_MAX_ARTBOARDS,
+    ),
+    maxAssetBytesPerWorkspace: parsePositiveIntegerEnv(
+      env.OPEN_CANVAS_PRO_MAX_ASSET_BYTES,
+      'OPEN_CANVAS_PRO_MAX_ASSET_BYTES',
+      DEFAULT_PRO_MAX_ASSET_BYTES,
+    ),
+    maxPatsPerUser: parsePositiveIntegerEnv(
+      env.OPEN_CANVAS_PRO_MAX_PATS,
+      'OPEN_CANVAS_PRO_MAX_PATS',
+      DEFAULT_PRO_MAX_PATS,
+    ),
+    writesPerMin: parsePositiveIntegerEnv(
+      env.OPEN_CANVAS_PRO_WRITES_PER_MIN,
+      'OPEN_CANVAS_PRO_WRITES_PER_MIN',
+      DEFAULT_PRO_WRITES_PER_MIN,
+    ),
+  });
+}
+
+function parseOptionalHttpUrl(raw: string | undefined, envName: string): string | null {
+  if (raw === undefined || raw.trim().length === 0) {
+    return null;
+  }
+  const trimmed = raw.trim();
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new ConfigError(`${envName} must be a valid http(s) URL: "${raw}".`);
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new ConfigError(`${envName} must use http: or https: protocol: "${raw}".`);
+  }
+  if (parsed.username || parsed.password) {
+    throw new ConfigError(`${envName} must not include credentials: "${raw}".`);
+  }
+  return parsed.toString();
+}
+
+function parseCloudPlansConfig(env: NodeJS.ProcessEnv): CloudPlansConfig {
+  const rawEmails = env.OPEN_CANVAS_PRO_EMAILS?.trim() ?? '';
+  const proEmails = new Set<string>();
+  if (rawEmails.length > 0) {
+    for (const entry of rawEmails.split(',')) {
+      const normalized = entry.trim().toLowerCase();
+      if (normalized.length > 0) {
+        proEmails.add(normalized);
+      }
+    }
+  }
+  const proUpgradeUrl = parseOptionalHttpUrl(
+    env.OPEN_CANVAS_PRO_UPGRADE_URL,
+    'OPEN_CANVAS_PRO_UPGRADE_URL',
+  );
+  return Object.freeze({
+    proEmails,
+    proUpgradeUrl,
+  });
+}
+
+function parseAssetGcConfig(env: NodeJS.ProcessEnv): AssetGcRuntimeConfig {
+  return Object.freeze({
+    intervalMs: parsePositiveIntegerEnv(
+      env.OPEN_CANVAS_ASSET_GC_INTERVAL_MS,
+      'OPEN_CANVAS_ASSET_GC_INTERVAL_MS',
+      DEFAULT_ASSET_GC_INTERVAL_MS,
+    ),
+    orphanGraceMs: parsePositiveIntegerEnv(
+      env.OPEN_CANVAS_ASSET_GC_GRACE_MS,
+      'OPEN_CANVAS_ASSET_GC_GRACE_MS',
+      DEFAULT_ASSET_ORPHAN_GRACE_MS,
+    ),
+  });
+}
+
+function parseSharesConfig(env: NodeJS.ProcessEnv): SharesRuntimeConfig {
+  return Object.freeze({
+    commentRatePerIpPerMin: parsePositiveIntegerEnv(
+      env.OPEN_CANVAS_SHARE_COMMENT_RATE_PER_IP_PER_MIN,
+      'OPEN_CANVAS_SHARE_COMMENT_RATE_PER_IP_PER_MIN',
+      DEFAULT_SHARE_COMMENT_RATE_PER_IP_PER_MIN,
+    ),
+    commentRatePerSharePerMin: parsePositiveIntegerEnv(
+      env.OPEN_CANVAS_SHARE_COMMENT_RATE_PER_SHARE_PER_MIN,
+      'OPEN_CANVAS_SHARE_COMMENT_RATE_PER_SHARE_PER_MIN',
+      DEFAULT_SHARE_COMMENT_RATE_PER_SHARE_PER_MIN,
+    ),
+    maxOpenCommentsPerBoard: parsePositiveIntegerEnv(
+      env.OPEN_CANVAS_SHARE_MAX_OPEN_COMMENTS_PER_BOARD,
+      'OPEN_CANVAS_SHARE_MAX_OPEN_COMMENTS_PER_BOARD',
+      DEFAULT_SHARE_MAX_OPEN_COMMENTS_PER_BOARD,
+    ),
+  });
+}
+
 function parseCloudRateLimits(env: NodeJS.ProcessEnv): CloudRateLimitsConfig {
   return Object.freeze({
     authPerMin: parsePositiveIntegerEnv(
@@ -518,6 +661,10 @@ export function parseRuntimeConfig(
   const capabilities = mode === 'cloud' ? CLOUD_CAPABILITIES : LOCAL_CAPABILITIES;
   const oauth = parseOAuthConfig(env, mode);
   const quotas = parseCloudQuotas(env);
+  const proQuotas = parseProQuotas(env);
+  const plans = parseCloudPlansConfig(env);
+  const assetGc = parseAssetGcConfig(env);
+  const shares = parseSharesConfig(env);
   const rateLimits = parseCloudRateLimits(env);
   const guest = parseGuestConfig(env, mode, oauth);
 
@@ -534,6 +681,10 @@ export function parseRuntimeConfig(
     capabilities,
     oauth,
     quotas,
+    proQuotas,
+    plans,
+    assetGc,
+    shares,
     rateLimits,
     guest,
     ...(s3 ? { s3 } : {}),
@@ -555,6 +706,9 @@ export function toPublicRuntimeConfig(config: ServerRuntimeConfig): PublicRuntim
       required: config.mode === 'cloud',
       providers: config.mode === 'cloud' ? [...config.oauth.providers] : [],
       guestEnabled: config.mode === 'cloud' && config.guest.enabled,
+    },
+    plans: {
+      proUpgradeUrl: config.mode === 'cloud' ? config.plans.proUpgradeUrl : null,
     },
   };
 }

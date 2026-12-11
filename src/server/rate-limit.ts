@@ -166,13 +166,14 @@ export function createApiWriteRateLimitMiddleware(
     if (
       path === '/api/auth/logout' ||
       path === '/api/auth/guest' ||
+      path.startsWith('/api/shares/') ||
       (method === 'DELETE' && path.startsWith('/api/auth/tokens/'))
     ) {
       await next();
       return;
     }
-    const { workspaceId, workspaceKind } = getRequestPrincipal(c);
-    const { writesPerMin } = resolveWorkspaceLimits(runtimeConfig, workspaceKind);
+    const { workspaceId, workspaceKind, workspacePlan } = getRequestPrincipal(c);
+    const { writesPerMin } = resolveWorkspaceLimits(runtimeConfig, workspaceKind, workspacePlan);
     const res = limiter.consume(`api-write:${workspaceId}`, writesPerMin);
     if (!res.allowed) {
       return rateLimitExceededResponse(c, res.retryAfterSec);

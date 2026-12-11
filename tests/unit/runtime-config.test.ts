@@ -441,4 +441,68 @@ describe('parseRuntimeConfig', () => {
       expect(() => parseRuntimeConfig({ [envVar]: 'abc' })).toThrow(ConfigError);
     }
   });
+
+  it('parses Pro quota defaults/overrides, OPEN_CANVAS_PRO_EMAILS, and OPEN_CANVAS_PRO_UPGRADE_URL', () => {
+    const defaults = parseRuntimeConfig({});
+    expect(defaults.quotas).toEqual({
+      maxBoardsPerWorkspace: 3,
+      maxArtboardsPerBoard: 15,
+      maxAssetBytesPerWorkspace: 52_428_800,
+      maxPatsPerUser: 3,
+    });
+    expect(defaults.proQuotas).toEqual({
+      maxBoardsPerWorkspace: 100,
+      maxArtboardsPerBoard: 100,
+      maxAssetBytesPerWorkspace: 5_368_709_120,
+      maxPatsPerUser: 20,
+      writesPerMin: 240,
+    });
+    expect(defaults.plans).toEqual({
+      proEmails: new Set(),
+      proUpgradeUrl: null,
+    });
+    expect(toPublicRuntimeConfig(defaults).plans).toEqual({ proUpgradeUrl: null });
+
+    const cloud = parseRuntimeConfig({
+      OPEN_CANVAS_MODE: 'cloud',
+      OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com',
+      OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
+      OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
+      OPEN_CANVAS_PRO_EMAILS: ' Pro@Example.com , second@example.com ',
+      OPEN_CANVAS_PRO_UPGRADE_URL: 'https://billing.example.com/pro',
+      OPEN_CANVAS_PRO_MAX_BOARDS: '250',
+      OPEN_CANVAS_PRO_MAX_ARTBOARDS: '120',
+      OPEN_CANVAS_PRO_MAX_ASSET_BYTES: '10737418240',
+      OPEN_CANVAS_PRO_MAX_PATS: '30',
+      OPEN_CANVAS_PRO_WRITES_PER_MIN: '300',
+    });
+    expect(cloud.plans.proEmails).toEqual(new Set(['pro@example.com', 'second@example.com']));
+    expect(cloud.plans.proUpgradeUrl).toBe('https://billing.example.com/pro');
+    expect(toPublicRuntimeConfig(cloud).plans).toEqual({
+      proUpgradeUrl: 'https://billing.example.com/pro',
+    });
+    expect(cloud.proQuotas).toEqual({
+      maxBoardsPerWorkspace: 250,
+      maxArtboardsPerBoard: 120,
+      maxAssetBytesPerWorkspace: 10_737_418_240,
+      maxPatsPerUser: 30,
+      writesPerMin: 300,
+    });
+
+    // Local mode keeps public plans.proUpgradeUrl = null
+    const localWithUrl = parseRuntimeConfig({
+      OPEN_CANVAS_PRO_UPGRADE_URL: 'https://billing.example.com/pro',
+    });
+    expect(toPublicRuntimeConfig(localWithUrl).plans).toEqual({ proUpgradeUrl: null });
+
+    expect(() =>
+      parseRuntimeConfig({ OPEN_CANVAS_PRO_UPGRADE_URL: 'ftp://billing.example.com/pro' }),
+    ).toThrow(ConfigError);
+    expect(() =>
+      parseRuntimeConfig({ OPEN_CANVAS_PRO_UPGRADE_URL: 'https://user:pass@billing.example.com' }),
+    ).toThrow(ConfigError);
+    expect(() => parseRuntimeConfig({ OPEN_CANVAS_PRO_UPGRADE_URL: 'not-a-url' })).toThrow(
+      ConfigError,
+    );
+  });
 });

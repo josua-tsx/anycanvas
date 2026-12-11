@@ -7,6 +7,7 @@ import {
   type UpdateArtboardInput,
   type UpdateArtboardLayoutInput,
 } from '../../shared/types.js';
+import { reconcileWorkspaceAssets } from '../asset-gc.js';
 import { getRequestPrincipal } from '../auth-middleware.js';
 import { slugifyTitle } from '../handoff-zip.js';
 import { applyInlineTextPatch } from '../inline-text-patch.js';
@@ -14,7 +15,7 @@ import { resolveWorkspaceLimits } from '../workspace-quota.js';
 import { type ApiRouteDeps, handleError, readJsonBody } from './context.js';
 
 export function mountArtboardRoutes(app: Hono, deps: ApiRouteDeps): void {
-  const { store, runtimeConfig } = deps;
+  const { store, assetStore, runtimeConfig, authStore } = deps;
 
   app.get('/api/boards/:boardId/artboards', async (c) => {
     try {
@@ -30,7 +31,7 @@ export function mountArtboardRoutes(app: Hono, deps: ApiRouteDeps): void {
 
   app.post('/api/boards/:boardId/artboards', async (c) => {
     try {
-      const { workspaceId, workspaceKind } = getRequestPrincipal(c);
+      const { workspaceId, workspaceKind, workspacePlan } = getRequestPrincipal(c);
       const boardId = c.req.param('boardId');
       await store.assertEntityInWorkspace('board', boardId, workspaceId);
       const body = await readJsonBody<Record<string, unknown>>(c);
@@ -41,7 +42,10 @@ export function mountArtboardRoutes(app: Hono, deps: ApiRouteDeps): void {
         ...(body as unknown as Omit<CreateArtboardInput, 'boardId'>),
         boardId,
         ...(runtimeConfig.mode === 'cloud'
-          ? { maxArtboards: resolveWorkspaceLimits(runtimeConfig, workspaceKind).maxArtboards }
+          ? {
+              maxArtboards: resolveWorkspaceLimits(runtimeConfig, workspaceKind, workspacePlan)
+                .maxArtboards,
+            }
           : {}),
       });
       return c.json({ artboard }, 201);
@@ -102,7 +106,18 @@ export function mountArtboardRoutes(app: Hono, deps: ApiRouteDeps): void {
       const { workspaceId } = getRequestPrincipal(c);
       const artboardId = c.req.param('artboardId');
       await store.assertEntityInWorkspace('artboard', artboardId, workspaceId);
+      const shouldReconcile = runtimeConfig.mode === 'cloud' && authStore !== undefined;
+      const cutoffIso = shouldReconcile ? authStore.nowIso() : undefined;
+      const candidateKeys = shouldReconcile ? await store.collectArtboardAssetKeys(artboardId) : [];
       await store.deleteArtboard(artboardId);
+      if (shouldReconcile && authStore && candidateKeys.length > 0) {
+        await reconcileWorkspaceAssets(
+          { authStore, assetStore, orphanGraceMs: runtimeConfig.assetGc.orphanGraceMs },
+          workspaceId,
+          candidateKeys,
+          cutoffIso,
+        );
+      }
       return c.json({ deleted: true });
     } catch (err) {
       return handleError(c, err);

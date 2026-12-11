@@ -8,6 +8,7 @@ import type {
   BoardFontStyle,
   BoardReference,
   BoardReferenceRole,
+  BoardShare,
   CodebaseScanResult,
   Comment,
   CreateArtboardInput,
@@ -15,6 +16,7 @@ import type {
   CreateCommentInput,
   CreateFlowInput,
   CreatePersonalAccessTokenResponse,
+  CreateSharedCommentInput,
   DesignPreset,
   DesignSystemApplyMode,
   Flow,
@@ -22,9 +24,11 @@ import type {
   PersonalAccessTokenSummary,
   PromotedSystemPreview,
   PublicRuntimeConfig,
+  SharedBoardPayload,
   UpdateArtboardInput,
   UpdateArtboardLayoutInput,
   UpdateBoardInput,
+  UpdateBoardShareInput,
   UpdateFlowInput,
 } from '../../shared/types.js';
 
@@ -619,4 +623,51 @@ export async function deleteBoardSection(sectionId: string): Promise<void> {
   await requestJson<void>(`/api/sections/${encodeURIComponent(sectionId)}`, {
     method: 'DELETE',
   });
+}
+
+export async function getBoardShare(boardId: string): Promise<BoardShare | null> {
+  const data = await requestJson<{ share: BoardShare | null }>(
+    `/api/boards/${encodeURIComponent(boardId)}/share`,
+  );
+  return data.share;
+}
+
+export async function updateBoardShare(
+  boardId: string,
+  input: UpdateBoardShareInput,
+): Promise<BoardShare> {
+  const data = await requestJson<{ share: BoardShare }>(
+    `/api/boards/${encodeURIComponent(boardId)}/share`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(input),
+    },
+  );
+  return data.share;
+}
+
+export async function rotateBoardShare(boardId: string): Promise<BoardShare> {
+  const data = await requestJson<{ share: BoardShare }>(
+    `/api/boards/${encodeURIComponent(boardId)}/share/rotate`,
+    { method: 'POST' },
+  );
+  return data.share;
+}
+
+export async function getSharedBoard(token: string): Promise<SharedBoardPayload> {
+  return requestJson<SharedBoardPayload>(`/api/shares/${encodeURIComponent(token)}`);
+}
+
+export async function createSharedComment(
+  token: string,
+  input: CreateSharedCommentInput,
+): Promise<Comment> {
+  const data = await requestJson<{ comment: Comment }>(
+    `/api/shares/${encodeURIComponent(token)}/comments`,
+    {
+      method: 'POST',
+      body: JSON.stringify(input),
+    },
+  );
+  return data.comment;
 }

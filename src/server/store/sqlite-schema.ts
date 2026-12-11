@@ -15,10 +15,12 @@ import {
   type BoardReferenceRole,
   type BoardReferenceStatus,
   type BoardSection,
+  type BoardShare,
   type BriefFidelity,
   type BriefIntent,
   type BriefStatus,
   type Comment,
+  type CommentAuthorType,
   type CommentStatus,
   type CommentTag,
   type Flow,
@@ -26,6 +28,7 @@ import {
   LOCAL_WORKSPACE_ID,
   type NoteColor,
   type NoteFontSize,
+  type ShareDefaultMode,
   type TweakControl,
   type ViewportPreset,
 } from '../../shared/types.js';
@@ -85,9 +88,22 @@ export interface CommentRow {
   w_pct: number | null;
   h_pct: number | null;
   body: string;
+  author_name?: string | null;
+  author_type?: string;
   status: string;
   created_at: string;
   resolved_at: string | null;
+}
+
+export interface BoardShareRow {
+  id: string;
+  board_id: string;
+  token: string;
+  enabled: number;
+  default_mode: string;
+  allow_comments: number;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface BoardBriefRow {
@@ -226,9 +242,24 @@ export function mapComment(row: CommentRow): Comment {
     wPct: row.w_pct ?? null,
     hPct: row.h_pct ?? null,
     body: row.body,
+    authorName: row.author_name ?? null,
+    authorType: (row.author_type === 'stakeholder' ? 'stakeholder' : 'owner') as CommentAuthorType,
     status: row.status as CommentStatus,
     createdAt: row.created_at,
     resolvedAt: row.resolved_at,
+  };
+}
+
+export function mapBoardShare(row: BoardShareRow): BoardShare {
+  return {
+    id: row.id,
+    boardId: row.board_id,
+    token: row.token,
+    enabled: row.enabled === 1,
+    defaultMode: (row.default_mode === 'prototype' ? 'prototype' : 'canvas') as ShareDefaultMode,
+    allowComments: row.allow_comments === 1,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
   };
 }
 
@@ -422,6 +453,8 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
       x_pct REAL NOT NULL,
       y_pct REAL NOT NULL,
       body TEXT NOT NULL,
+      author_name TEXT,
+      author_type TEXT NOT NULL DEFAULT 'owner',
       status TEXT NOT NULL,
       created_at TEXT NOT NULL,
       resolved_at TEXT
@@ -549,6 +582,7 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
       owner_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       name TEXT NOT NULL,
       kind TEXT NOT NULL DEFAULT 'personal',
+      plan TEXT NOT NULL DEFAULT 'free',
       expires_at TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
@@ -585,11 +619,24 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
       PRIMARY KEY(workspace_id, asset_key)
     );
 
+    CREATE TABLE IF NOT EXISTS board_shares (
+      id TEXT PRIMARY KEY,
+      board_id TEXT NOT NULL UNIQUE REFERENCES boards(id) ON DELETE CASCADE,
+      token TEXT NOT NULL UNIQUE,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      default_mode TEXT NOT NULL DEFAULT 'canvas',
+      allow_comments INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
     CREATE INDEX IF NOT EXISTS idx_oauth_accounts_email ON oauth_accounts(email, email_verified);
     CREATE INDEX IF NOT EXISTS idx_oauth_states_expires ON oauth_states(expires_at);
     CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
     CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
     CREATE INDEX IF NOT EXISTS idx_pats_user ON personal_access_tokens(user_id, revoked_at);
+    CREATE INDEX IF NOT EXISTS idx_workspace_assets_key ON workspace_assets(asset_key);
+    CREATE INDEX IF NOT EXISTS idx_board_shares_token ON board_shares(token);
   `);
 
   const boardCols = db.prepare('PRAGMA table_info(boards)').all() as Array<{ name: string }>;
@@ -629,12 +676,21 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
   if (!commentCols.some((c) => c.name === 'h_pct')) {
     db.exec('ALTER TABLE comments ADD COLUMN h_pct REAL;');
   }
+  if (!commentCols.some((c) => c.name === 'author_name')) {
+    db.exec('ALTER TABLE comments ADD COLUMN author_name TEXT;');
+  }
+  if (!commentCols.some((c) => c.name === 'author_type')) {
+    db.exec("ALTER TABLE comments ADD COLUMN author_type TEXT NOT NULL DEFAULT 'owner';");
+  }
 
   const workspaceCols = db.prepare('PRAGMA table_info(workspaces)').all() as Array<{
     name: string;
   }>;
   if (!workspaceCols.some((c) => c.name === 'kind')) {
     db.exec("ALTER TABLE workspaces ADD COLUMN kind TEXT NOT NULL DEFAULT 'personal';");
+  }
+  if (!workspaceCols.some((c) => c.name === 'plan')) {
+    db.exec("ALTER TABLE workspaces ADD COLUMN plan TEXT NOT NULL DEFAULT 'free';");
   }
   if (!workspaceCols.some((c) => c.name === 'expires_at')) {
     db.exec('ALTER TABLE workspaces ADD COLUMN expires_at TEXT;');

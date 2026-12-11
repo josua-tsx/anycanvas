@@ -1,10 +1,12 @@
-import { ChevronDown, KeyRound, LogOut } from 'lucide-react';
+import { ChevronDown, ExternalLink, KeyRound, LogOut, Sparkles } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import type { AuthUser, WorkspaceUsage } from '../../shared/types.js';
+import type { AuthUser, AuthWorkspace, WorkspaceUsage } from '../../shared/types.js';
 
 export interface AccountMenuProps {
   user: AuthUser;
+  workspace?: AuthWorkspace | null;
   usage: WorkspaceUsage | null;
+  proUpgradeUrl?: string | null;
   onOpenAgentTokens: () => void;
   onLogout: () => Promise<void>;
 }
@@ -13,10 +15,19 @@ function formatMb(bytes: number): string {
   return (bytes / (1024 * 1024)).toFixed(1);
 }
 
-export function AccountMenu({ user, usage, onOpenAgentTokens, onLogout }: AccountMenuProps) {
+export function AccountMenu({
+  user,
+  workspace,
+  usage,
+  proUpgradeUrl = null,
+  onOpenAgentTokens,
+  onLogout,
+}: AccountMenuProps) {
   const [open, setOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  const [upgradeNotice, setUpgradeNotice] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const plan = workspace?.plan === 'pro' ? 'pro' : 'free';
 
   useEffect(() => {
     if (!open) {
@@ -73,7 +84,20 @@ export function AccountMenu({ user, usage, onOpenAgentTokens, onLogout }: Accoun
             className="space-y-0.5 pb-2.5"
             style={{ borderBottom: '1px solid var(--oc-border)' }}
           >
-            <div className="text-[13px] font-semibold truncate">{user.name}</div>
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-[13px] font-semibold truncate">{user.name}</div>
+              <span
+                data-testid="account-plan-badge"
+                className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wide shrink-0"
+                style={{
+                  background: plan === 'pro' ? 'var(--oc-accent-soft)' : 'var(--oc-surface-2)',
+                  color: plan === 'pro' ? 'var(--oc-accent)' : 'var(--oc-text-muted)',
+                  border: '1px solid var(--oc-border)',
+                }}
+              >
+                {plan === 'pro' ? 'Pro' : 'Free'}
+              </span>
+            </div>
             {user.email && (
               <div className="text-[11.5px] truncate" style={{ color: 'var(--oc-text-muted)' }}>
                 {user.email}
@@ -102,6 +126,43 @@ export function AccountMenu({ user, usage, onOpenAgentTokens, onLogout }: Accoun
                   {formatMb(usage.assetBytes)} / {formatMb(usage.maxAssetBytes)} MB
                 </span>
               </div>
+            </div>
+          )}
+
+          {plan === 'free' && (
+            <div className="space-y-1.5">
+              {proUpgradeUrl ? (
+                <a
+                  href={proUpgradeUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="account-upgrade-pro-btn"
+                  className="oc-sky-cta h-8 px-3 rounded-xl text-[12px] font-semibold text-white flex items-center justify-center gap-1.5 w-full"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Upgrade to Pro ($9/mo)</span>
+                  <ExternalLink className="w-3 h-3 opacity-80" />
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  data-testid="account-upgrade-pro-btn"
+                  onClick={() => setUpgradeNotice((prev) => !prev)}
+                  className="oc-sky-cta h-8 px-3 rounded-xl text-[12px] font-semibold text-white flex items-center justify-center gap-1.5 w-full cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Upgrade to Pro ($9/mo)</span>
+                </button>
+              )}
+              {upgradeNotice && !proUpgradeUrl && (
+                <p
+                  data-testid="account-upgrade-notice"
+                  className="text-[11px] leading-snug px-1"
+                  style={{ color: 'var(--oc-text-muted)' }}
+                >
+                  Pro upgrades coming soon (100 boards, 5 GB assets).
+                </p>
+              )}
             </div>
           )}
 

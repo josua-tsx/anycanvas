@@ -151,6 +151,9 @@ describe('Cloud runtime config, healthcheck, and mode-aware security (AC-1, AC-7
         providers: [],
         guestEnabled: false,
       },
+      plans: {
+        proUpgradeUrl: null,
+      },
     });
 
     const healthOk = await rawRequest(handle.port, {
@@ -222,6 +225,9 @@ describe('Cloud runtime config, healthcheck, and mode-aware security (AC-1, AC-7
         required: true,
         providers: ['github'],
         guestEnabled: true,
+      },
+      plans: {
+        proUpgradeUrl: null,
       },
     });
 

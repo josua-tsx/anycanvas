@@ -39,6 +39,8 @@ export interface PrototypePlayerProps {
   onTogglePrototypeStart: (artboardId: string, nextStart: boolean) => void;
   onWireFlows: (artboardId: string) => void;
   onExit: () => void;
+  commentMode?: boolean;
+  readOnly?: boolean;
 }
 
 export function PrototypePlayer({
@@ -56,6 +58,8 @@ export function PrototypePlayer({
   onTogglePrototypeStart,
   onWireFlows,
   onExit,
+  commentMode = false,
+  readOnly = false,
 }: PrototypePlayerProps) {
   const [currentArtboardId, setCurrentArtboardId] = useState<string | null>(() =>
     resolvePrototypeStartArtboardId({ board, artboards, selectedArtboardIds, flows }),
@@ -288,7 +292,7 @@ export function PrototypePlayer({
       const wired = outgoingFlows
         .filter((f) => f.triggerSelector !== null)
         .map((f) => ({ id: f.id, triggerSelector: f.triggerSelector }));
-      win.postMessage({ type: 'oc:set-mode', mode: 'prototype' }, '*');
+      win.postMessage({ type: 'oc:set-mode', mode: commentMode ? 'comment' : 'prototype' }, '*');
       win.postMessage({ type: 'oc:set-flows', flows: wired }, '*');
       win.postMessage(
         { type: 'oc:set-show-hotspots', show: showHotspots && clickableAreaCount > 0 },
@@ -296,7 +300,7 @@ export function PrototypePlayer({
       );
       win.postMessage({ type: 'oc:check-flow-selectors', flows: wired }, '*');
     },
-    [clickableAreaCount, currentArtboard, outgoingFlows, showHotspots],
+    [clickableAreaCount, commentMode, currentArtboard, outgoingFlows, showHotspots],
   );
 
   useEffect(() => {
@@ -621,15 +625,17 @@ export function PrototypePlayer({
                   >
                     No clickable areas on this screen.
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => onWireFlows(currentArtboard.id)}
-                    className="self-start text-[11.5px] font-semibold cursor-pointer inline-flex items-center gap-1"
-                    style={{ color: 'var(--oc-accent)' }}
-                  >
-                    <span>Wire elements in Flow (F)</span>
-                    <ArrowRight className="w-3 h-3" />
-                  </button>
+                  {!readOnly && (
+                    <button
+                      type="button"
+                      onClick={() => onWireFlows(currentArtboard.id)}
+                      className="self-start text-[11.5px] font-semibold cursor-pointer inline-flex items-center gap-1"
+                      style={{ color: 'var(--oc-accent)' }}
+                    >
+                      <span>Wire elements in Flow (F)</span>
+                      <ArrowRight className="w-3 h-3" />
+                    </button>
+                  )}
                 </div>
               ) : (
                 <div className="flex flex-col gap-1">
@@ -721,21 +727,23 @@ export function PrototypePlayer({
                 <span>Restart (R)</span>
               </button>
             </div>
-            <button
-              type="button"
-              data-testid="proto-pin-start-btn"
-              aria-label={isPinnedStart ? 'Clear Start Screen' : 'Set Start'}
-              title={isPinnedStart ? 'Clear Start Screen' : 'Set current screen as Start Screen'}
-              onClick={() => onTogglePrototypeStart(currentArtboard.id, !isPinnedStart)}
-              className="h-7 px-2.5 rounded-full text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer shrink-0 transition-colors"
-              style={{
-                background: isPinnedStart ? 'var(--oc-accent-soft)' : 'var(--oc-orb)',
-                color: isPinnedStart ? 'var(--oc-accent)' : 'var(--oc-text)',
-              }}
-            >
-              <Star className="w-3 h-3" fill={isPinnedStart ? 'currentColor' : 'none'} />
-              <span>{isPinnedStart ? 'Start' : 'Set Start'}</span>
-            </button>
+            {!readOnly && (
+              <button
+                type="button"
+                data-testid="proto-pin-start-btn"
+                aria-label={isPinnedStart ? 'Clear Start Screen' : 'Set Start'}
+                title={isPinnedStart ? 'Clear Start Screen' : 'Set current screen as Start Screen'}
+                onClick={() => onTogglePrototypeStart(currentArtboard.id, !isPinnedStart)}
+                className="h-7 px-2.5 rounded-full text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer shrink-0 transition-colors"
+                style={{
+                  background: isPinnedStart ? 'var(--oc-accent-soft)' : 'var(--oc-orb)',
+                  color: isPinnedStart ? 'var(--oc-accent)' : 'var(--oc-text)',
+                }}
+              >
+                <Star className="w-3 h-3" fill={isPinnedStart ? 'currentColor' : 'none'} />
+                <span>{isPinnedStart ? 'Start' : 'Set Start'}</span>
+              </button>
+            )}
           </div>
         </aside>
       )}
@@ -805,23 +813,27 @@ export function PrototypePlayer({
                   className="text-[11px] leading-snug"
                   style={{ color: 'var(--oc-text-muted)' }}
                 >
-                  Wire a button, card, or screen in Flow mode to make it clickable.
+                  {readOnly
+                    ? 'This screen has no interactive hotspots.'
+                    : 'Wire a button, card, or screen in Flow mode to make it clickable.'}
                 </span>
               </div>
             </div>
-            <button
-              type="button"
-              data-testid="proto-wire-flows-btn"
-              onClick={() => {
-                setHotspotsPopoverOpen(false);
-                onWireFlows(currentArtboard.id);
-              }}
-              className="h-8 px-3 rounded-xl text-[12px] font-semibold text-white cursor-pointer flex items-center justify-center gap-1.5"
-              style={{ background: 'var(--oc-brand)' }}
-            >
-              <GitBranch className="w-3.5 h-3.5" />
-              <span>Wire elements in Flow (F)</span>
-            </button>
+            {!readOnly && (
+              <button
+                type="button"
+                data-testid="proto-wire-flows-btn"
+                onClick={() => {
+                  setHotspotsPopoverOpen(false);
+                  onWireFlows(currentArtboard.id);
+                }}
+                className="h-8 px-3 rounded-xl text-[12px] font-semibold text-white cursor-pointer flex items-center justify-center gap-1.5"
+                style={{ background: 'var(--oc-brand)' }}
+              >
+                <GitBranch className="w-3.5 h-3.5" />
+                <span>Wire elements in Flow (F)</span>
+              </button>
+            )}
           </div>
         )}
 
@@ -871,7 +883,9 @@ export function PrototypePlayer({
             aria-label={`Hotspots (${clickableAreaCount})`}
             title={
               clickableAreaCount === 0
-                ? 'No hotspots wired — click to wire in Flow'
+                ? readOnly
+                  ? 'No hotspots on this screen'
+                  : 'No hotspots wired — click to wire in Flow'
                 : 'Toggle Hotspots (H)'
             }
             onClick={() => {

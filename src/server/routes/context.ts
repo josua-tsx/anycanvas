@@ -5,6 +5,7 @@ import { StoreError } from '../../shared/types.js';
 import type { AgentActivityTracker } from '../agent-activity.js';
 import type { AssetStore, SupportedBinaryExt } from '../asset-store.js';
 import { AssetError } from '../assets.js';
+import { getRequestPrincipal } from '../auth-middleware.js';
 import type { SqliteAuthStore } from '../auth-store.js';
 import { CodebaseScanError } from '../codebase-scanner.js';
 import { DesignMdFileError } from '../design-md-file.js';
@@ -13,6 +14,7 @@ import { PdfError } from '../pdf.js';
 import { CapabilityDisabledError, type ServerRuntimeConfig } from '../runtime-config.js';
 import type { ScreenshotRenderer } from '../screenshot-renderer.js';
 import type { CanvasStore } from '../store/canvas-store.js';
+import { formatFreeQuotaUpgradeMessage } from '../workspace-quota.js';
 
 export const MAX_JSON_BODY_BYTES = 1024 * 1024;
 export const MAX_UPLOAD_JSON_BYTES = 16 * 1024 * 1024;
@@ -145,7 +147,11 @@ export function handleError(c: Context, err: unknown): Response {
     return c.json({ error: err.message, code: err.code }, err.status as ContentfulStatusCode);
   }
   if (err instanceof StoreError) {
-    return c.json({ error: err.message, code: err.code }, storeErrorStatus(err.code));
+    const message =
+      err.code === 'QUOTA_EXCEEDED'
+        ? formatFreeQuotaUpgradeMessage(err.message, getRequestPrincipal(c))
+        : err.message;
+    return c.json({ error: message, code: err.code }, storeErrorStatus(err.code));
   }
   if (err instanceof DesignMdFileError) {
     return c.json({ error: err.message, code: err.code }, err.status as ContentfulStatusCode);

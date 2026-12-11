@@ -50,6 +50,7 @@ function stripAuthErrorFromUrl(): void {
 export function useAuth(
   runtimeConfig: PublicRuntimeConfig,
   runtimeConfigReady: boolean,
+  enabled = true,
 ): AuthState {
   const required = runtimeConfig.auth?.required === true;
   const guestEnabled = runtimeConfig.auth?.guestEnabled === true;
@@ -163,7 +164,7 @@ export function useAuth(
   }, [applyAuthenticated, applyUnauthenticated]);
 
   useEffect(() => {
-    if (!runtimeConfigReady) {
+    if (!enabled || !runtimeConfigReady) {
       return;
     }
     if (!required) {
@@ -179,14 +180,14 @@ export function useAuth(
     }
     setStatus('loading');
     void refresh();
-  }, [runtimeConfigReady, required, refresh, applyUnauthenticated]);
+  }, [enabled, runtimeConfigReady, required, refresh, applyUnauthenticated]);
 
   useEffect(() => {
-    if (!required) {
+    if (!enabled || !required) {
       return;
     }
     return api.onUnauthorized(handleMidSessionUnauthorized);
-  }, [required, handleMidSessionUnauthorized]);
+  }, [enabled, required, handleMidSessionUnauthorized]);
 
   return {
     required,

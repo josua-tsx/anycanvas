@@ -10,6 +10,7 @@ import {
   type PersonalAccessTokenSummary,
   StoreError,
   type WorkspaceKind,
+  type WorkspacePlan,
   type WorkspaceUsage,
 } from '../shared/types.js';
 import { hashOpaqueToken, isLinkableVerifiedEmail, normalizeEmail } from './oauth.js';
@@ -39,6 +40,7 @@ interface WorkspaceRow {
   owner_user_id: string;
   name: string;
   kind?: string;
+  plan?: string;
   expires_at: string | null;
   created_at: string;
   updated_at: string;
@@ -133,6 +135,7 @@ export interface VerifiedPatResult {
   userId: string;
   workspaceId: string;
   workspaceKind: WorkspaceKind;
+  workspacePlan: WorkspacePlan;
 }
 
 function mapUser(row: UserRow): AuthUser {
@@ -151,6 +154,7 @@ function mapWorkspace(row: WorkspaceRow): AuthWorkspace {
     ownerUserId: row.owner_user_id,
     name: row.name,
     kind: row.kind === 'guest' ? 'guest' : 'personal',
+    plan: row.plan === 'pro' ? 'pro' : 'free',
     expiresAt: row.expires_at ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -219,6 +223,14 @@ export class SqliteAuthStore {
 
   nowMs(): number {
     return this.now().getTime();
+  }
+
+  nowIso(): string {
+    return this.now().toISOString();
+  }
+
+  getDatabase(): DatabaseSyncType {
+    return this.db;
   }
 
   private withTransaction<T>(fn: () => T): T {
@@ -382,13 +394,23 @@ export class SqliteAuthStore {
           )
           .run(normalizedEmail, emailVerifiedInt, existingOAuth.id);
 
-        this.db
-          .prepare(
-            `UPDATE users
-             SET name = ?, avatar_url = ?, updated_at = ?
-             WHERE id = ?`,
-          )
-          .run(displayName, input.avatarUrl, ts, existingOAuth.user_id);
+        if (isLinkableVerifiedEmail(normalizedEmail, input.emailVerified) && normalizedEmail) {
+          this.db
+            .prepare(
+              `UPDATE users
+               SET name = ?, avatar_url = ?, email = ?, email_verified = 1, updated_at = ?
+               WHERE id = ?`,
+            )
+            .run(displayName, input.avatarUrl, normalizedEmail, ts, existingOAuth.user_id);
+        } else {
+          this.db
+            .prepare(
+              `UPDATE users
+               SET name = ?, avatar_url = ?, updated_at = ?
+               WHERE id = ?`,
+            )
+            .run(displayName, input.avatarUrl, ts, existingOAuth.user_id);
+        }
 
         revokeGuestSessionIfPresent();
 
@@ -683,10 +705,11 @@ export class SqliteAuthStore {
     return { token, session: mapSession(row) };
   }
 
-  verifySession(token: string): VerifiedSessionResult | null {
+  verifySession(token: string, options: { readOnly?: boolean } = {}): VerifiedSessionResult | null {
     if (!token) {
       return null;
     }
+    const readOnly = options.readOnly === true;
     const nowDate = this.now();
     const nowMs = nowDate.getTime();
     const nowIso = nowDate.toISOString();
@@ -701,7 +724,9 @@ export class SqliteAuthStore {
     }
 
     if (Date.parse(row.expires_at) <= nowMs) {
-      this.db.prepare('DELETE FROM sessions WHERE id = ?').run(row.id);
+      if (!readOnly) {
+        this.db.prepare('DELETE FROM sessions WHERE id = ?').run(row.id);
+      }
       return null;
     }
 
@@ -721,13 +746,15 @@ export class SqliteAuthStore {
       isGuest &&
       (workspaceRow.expires_at === null || Date.parse(workspaceRow.expires_at) <= nowMs)
     ) {
-      this.db.prepare('DELETE FROM sessions WHERE id = ?').run(row.id);
+      if (!readOnly) {
+        this.db.prepare('DELETE FROM sessions WHERE id = ?').run(row.id);
+      }
       return null;
     }
 
     let activeRow = row;
     let refreshed = false;
-    if (!isGuest) {
+    if (!isGuest && !readOnly) {
       const lastRefreshedMs = Date.parse(row.last_refreshed_at);
       if (nowMs - lastRefreshedMs > SESSION_REFRESH_INTERVAL_MS) {
         const nextExpiresAt = new Date(nowMs + SESSION_TTL_MS).toISOString();
@@ -902,12 +929,16 @@ export class SqliteAuthStore {
     }
 
     const workspaceRow = this.db
-      .prepare('SELECT kind, expires_at FROM workspaces WHERE id = ?')
-      .get(row.workspace_id) as { kind: string; expires_at: string | null } | undefined;
+      .prepare('SELECT kind, plan, expires_at FROM workspaces WHERE id = ?')
+      .get(row.workspace_id) as
+      | { kind: string; plan?: string; expires_at: string | null }
+      | undefined;
     if (!workspaceRow) {
       return null;
     }
     const workspaceKind: WorkspaceKind = workspaceRow.kind === 'guest' ? 'guest' : 'personal';
+    const workspacePlan: WorkspacePlan =
+      workspaceKind === 'personal' && workspaceRow.plan === 'pro' ? 'pro' : 'free';
     if (
       workspaceKind === 'guest' &&
       (workspaceRow.expires_at === null || Date.parse(workspaceRow.expires_at) <= nowMs)
@@ -927,6 +958,7 @@ export class SqliteAuthStore {
       userId: row.user_id,
       workspaceId: row.workspace_id,
       workspaceKind,
+      workspacePlan,
     };
   }
 
@@ -1008,6 +1040,75 @@ export class SqliteAuthStore {
     });
   }
 
+  private resolvePlanForOwnerTx(
+    ownerUserId: string,
+    proEmails: ReadonlySet<string>,
+  ): WorkspacePlan {
+    if (proEmails.size === 0) {
+      return 'free';
+    }
+    const userEmailRow = this.db
+      .prepare('SELECT email, email_verified FROM users WHERE id = ?')
+      .get(ownerUserId) as { email: string | null; email_verified: number } | undefined;
+    if (
+      userEmailRow &&
+      isLinkableVerifiedEmail(userEmailRow.email, userEmailRow.email_verified === 1) &&
+      userEmailRow.email &&
+      proEmails.has(normalizeEmail(userEmailRow.email) ?? '')
+    ) {
+      return 'pro';
+    }
+    const oauthRows = this.db
+      .prepare('SELECT email, email_verified FROM oauth_accounts WHERE user_id = ?')
+      .all(ownerUserId) as Array<{ email: string | null; email_verified: number }>;
+    for (const oa of oauthRows) {
+      if (
+        isLinkableVerifiedEmail(oa.email, oa.email_verified === 1) &&
+        oa.email &&
+        proEmails.has(normalizeEmail(oa.email) ?? '')
+      ) {
+        return 'pro';
+      }
+    }
+    return 'free';
+  }
+
+  reconcileWorkspacePlan(workspaceId: string, proEmails: ReadonlySet<string>): WorkspacePlan {
+    const ts = this.now().toISOString();
+    return this.withTransaction(() => {
+      const ws = this.db
+        .prepare('SELECT owner_user_id, kind, plan FROM workspaces WHERE id = ?')
+        .get(workspaceId) as { owner_user_id: string; kind: string; plan?: string } | undefined;
+      if (ws?.kind !== 'personal') {
+        return 'free';
+      }
+      const nextPlan = this.resolvePlanForOwnerTx(ws.owner_user_id, proEmails);
+      if (ws.plan !== nextPlan) {
+        this.db
+          .prepare('UPDATE workspaces SET plan = ?, updated_at = ? WHERE id = ?')
+          .run(nextPlan, ts, workspaceId);
+      }
+      return nextPlan;
+    });
+  }
+
+  reconcileAllWorkspacePlans(proEmails: ReadonlySet<string>): void {
+    const ts = this.now().toISOString();
+    this.withTransaction(() => {
+      const rows = this.db
+        .prepare("SELECT id, owner_user_id, plan FROM workspaces WHERE kind = 'personal'")
+        .all() as Array<{ id: string; owner_user_id: string; plan?: string }>;
+      for (const ws of rows) {
+        const nextPlan = this.resolvePlanForOwnerTx(ws.owner_user_id, proEmails);
+        if (ws.plan !== nextPlan) {
+          this.db
+            .prepare('UPDATE workspaces SET plan = ?, updated_at = ? WHERE id = ?')
+            .run(nextPlan, ts, ws.id);
+        }
+      }
+    });
+  }
+
   hasWorkspaceAsset(workspaceId: string, assetKey: string): boolean {
     const row = this.db
       .prepare('SELECT 1 FROM workspace_assets WHERE workspace_id = ? AND asset_key = ?')
@@ -1032,7 +1133,60 @@ export class SqliteAuthStore {
          VALUES (?, ?, ?, ?)`,
       )
       .run(workspaceId, assetKey, bytes, ts);
-    return Number(res.changes) > 0;
+    const inserted = Number(res.changes) > 0;
+    if (!inserted) {
+      this.db
+        .prepare(
+          'UPDATE workspace_assets SET created_at = ? WHERE workspace_id = ? AND asset_key = ?',
+        )
+        .run(ts, workspaceId, assetKey);
+    }
+    return inserted;
+  }
+
+  listWorkspaceAssetKeys(workspaceId: string): string[] {
+    const rows = this.db
+      .prepare('SELECT asset_key FROM workspace_assets WHERE workspace_id = ?')
+      .all(workspaceId) as Array<{ asset_key: string }>;
+    return rows.map((r) => r.asset_key);
+  }
+
+  getWorkspaceAssetCreatedAt(workspaceId: string, assetKey: string): string | null {
+    const row = this.db
+      .prepare('SELECT created_at FROM workspace_assets WHERE workspace_id = ? AND asset_key = ?')
+      .get(workspaceId, assetKey) as { created_at: string } | undefined;
+    return row?.created_at ?? null;
+  }
+
+  listOlderWorkspaceAssets(olderThanIso: string): Array<{ workspaceId: string; assetKey: string }> {
+    const rows = this.db
+      .prepare('SELECT workspace_id, asset_key FROM workspace_assets WHERE created_at <= ?')
+      .all(olderThanIso) as Array<{ workspace_id: string; asset_key: string }>;
+    return rows.map((r) => ({ workspaceId: r.workspace_id, assetKey: r.asset_key }));
+  }
+
+  deleteWorkspaceAssets(workspaceId: string, assetKeys: ReadonlyArray<string>): number {
+    if (assetKeys.length === 0) {
+      return 0;
+    }
+    return this.withTransaction(() => {
+      let deleted = 0;
+      const stmt = this.db.prepare(
+        'DELETE FROM workspace_assets WHERE workspace_id = ? AND asset_key = ?',
+      );
+      for (const key of assetKeys) {
+        const res = stmt.run(workspaceId, key);
+        deleted += Number(res.changes);
+      }
+      return deleted;
+    });
+  }
+
+  countGlobalWorkspaceAssetRefs(assetKey: string): number {
+    const row = this.db
+      .prepare('SELECT COUNT(*) AS cnt FROM workspace_assets WHERE asset_key = ?')
+      .get(assetKey) as { cnt: number };
+    return row.cnt;
   }
 
   getWorkspaceUsage(

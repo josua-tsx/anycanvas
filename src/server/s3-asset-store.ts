@@ -155,7 +155,7 @@ export class S3AssetStore implements AssetStore {
   }
 
   private async sendWithRetry(
-    method: 'HEAD' | 'GET' | 'PUT',
+    method: 'HEAD' | 'GET' | 'PUT' | 'DELETE',
     url: URL,
     extraHeaders?: Record<string, string>,
     body?: Uint8Array,
@@ -260,6 +260,21 @@ export class S3AssetStore implements AssetStore {
       mimeType:
         MIME_FOR_ASSET_EXT[ext] ?? res.headers.get('content-type') ?? 'application/octet-stream',
     };
+  }
+
+  async delete(assetKey: string): Promise<boolean> {
+    if (!SAFE_ANY_ASSET_FILENAME_RE.test(assetKey)) {
+      return false;
+    }
+    const url = this.objectUrl(assetKey);
+    const res = await this.sendWithRetry('DELETE', url);
+    if (res.status === 404) {
+      return false;
+    }
+    if (res.status === 200 || res.status === 204 || res.ok) {
+      return true;
+    }
+    throw new AssetError('ASSET_STORAGE_ERROR', `S3 DELETE failed with status ${res.status}`);
   }
 }
 

@@ -178,10 +178,16 @@ export function buildFeedbackPrompt({
     ? openComments.filter((c) => scopeSet.has(c.artboardId))
     : openComments;
 
+  const stakeholderCount = scopedComments.filter((c) => c.authorType === 'stakeholder').length;
+  const openCommentsLine =
+    stakeholderCount > 0
+      ? `Open comments: ${scopedComments.length} (${stakeholderCount} from stakeholders)`
+      : `Open comments: ${scopedComments.length}`;
+
   const lines: string[] = [
     `Apply Open Canvas feedback on board "${board.name}".`,
     `Board ID: ${board.id}`,
-    `Open comments: ${scopedComments.length}`,
+    openCommentsLine,
   ];
 
   if (scopeSet && targetedArtboards.length > 0) {
@@ -276,6 +282,9 @@ export function buildSingleCommentPrompt(
   ];
   if (comment.elementSnippet) {
     lines.push(`Element snippet: "${comment.elementSnippet}"`);
+  }
+  if (comment.authorType === 'stakeholder' && comment.authorName) {
+    lines.push(`Author: [Stakeholder: ${comment.authorName}]`);
   }
   lines.push(
     `Feedback: ${comment.body}`,

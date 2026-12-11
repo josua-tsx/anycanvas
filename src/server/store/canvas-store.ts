@@ -7,6 +7,7 @@ import {
   type BoardNote,
   type BoardReference,
   type BoardSection,
+  type BoardShare,
   type BriefStatus,
   type Comment,
   type CommentStatus,
@@ -30,6 +31,7 @@ import {
   type UpdateBoardInput,
   type UpdateBoardNoteInput,
   type UpdateBoardSectionInput,
+  type UpdateBoardShareInput,
   type UpdateFlowInput,
 } from '../../shared/types.js';
 
@@ -113,8 +115,16 @@ export interface CanvasStore {
   updateBoardSection(sectionId: string, input: UpdateBoardSectionInput): Promise<BoardSection>;
   deleteBoardSection(sectionId: string): Promise<void>;
 
+  getBoardShare(boardId: string): Promise<BoardShare | null>;
+  getBoardShareByToken(token: string): Promise<BoardShare | null>;
+  upsertBoardShare(boardId: string, input: UpdateBoardShareInput): Promise<BoardShare>;
+  rotateBoardShareToken(boardId: string): Promise<BoardShare>;
+  deleteBoardShare(boardId: string): Promise<void>;
+
   ping(): Promise<void>;
   getBoardWorkspaceId(boardId: string): Promise<string | null>;
+  collectBoardAssetKeys(boardId: string): Promise<string[]>;
+  collectArtboardAssetKeys(artboardId: string): Promise<string[]>;
   assertEntityInWorkspace(
     kind: ScopedEntityKind,
     entityId: string,

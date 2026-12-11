@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { MAX_BINARY_ASSET_BYTES } from '../shared/types.js';
 import { AssetError } from './assets.js';
@@ -25,6 +25,7 @@ export interface StoredAsset {
 export interface AssetStore {
   put(bytes: Uint8Array, mimeType: string, ext: SupportedBinaryExt): Promise<StoredAsset>;
   get(assetKey: string): Promise<{ bytes: Uint8Array; mimeType: string } | null>;
+  delete(assetKey: string): Promise<boolean>;
   getUrl(assetKey: string): string;
   getFilePath?(assetKey: string): string | undefined;
 }
@@ -182,6 +183,22 @@ export class LocalDiskAssetStore implements AssetStore {
       bytes: new Uint8Array(readFileSync(fullPath)),
       mimeType: MIME_FOR_ASSET_EXT[ext] ?? 'application/octet-stream',
     };
+  }
+
+  async delete(assetKey: string): Promise<boolean> {
+    if (!SAFE_ANY_ASSET_FILENAME_RE.test(assetKey)) {
+      return false;
+    }
+    const fullPath = join(this.assetsDir, assetKey);
+    try {
+      unlinkSync(fullPath);
+      return true;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+        return false;
+      }
+      throw err;
+    }
   }
 
   getUrl(assetKey: string): string {

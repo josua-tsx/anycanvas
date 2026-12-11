@@ -1408,6 +1408,7 @@ export function App({
         onOpenLiveCompare={() => openLiveCompare(selectedArtboardIds)}
         auth={auth}
         oauthProviders={runtimeConfig.auth?.providers ?? []}
+        proUpgradeUrl={runtimeConfig.plans?.proUpgradeUrl ?? null}
         onOpenAgentTokens={() => guardedSetRightDrawer('connect-agent')}
       />
 
