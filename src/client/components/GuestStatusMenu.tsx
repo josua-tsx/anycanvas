@@ -82,8 +82,8 @@ export function GuestStatusMenu({
           <div className="space-y-1 pb-2.5" style={{ borderBottom: '1px solid var(--oc-border)' }}>
             <div className="text-[13px] font-semibold">Guest Playground</div>
             <p className="text-[11.5px] leading-snug" style={{ color: 'var(--oc-text-muted)' }}>
-              Expires in {remainingLabel}. Sign in free to keep your boards, upload assets, and mint
-              unlimited MCP tokens.
+              {remainingLabel === 'Expired' ? 'Session expired.' : `${remainingLabel}.`} Sign in
+              free to keep your boards, upload assets, and mint unlimited MCP tokens.
             </p>
           </div>
 

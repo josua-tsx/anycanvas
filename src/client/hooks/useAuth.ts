@@ -104,6 +104,10 @@ export function useAuth(
       const me = await api.getAuthMe();
       applyAuthenticated(me);
     } catch {
+      if (workspaceKindRef.current !== null) {
+        handleMidSessionUnauthorized();
+        return;
+      }
       if (guestEnabled && !suppressAutoGuestRef.current) {
         try {
           const guestMe = await createGuestSessionDeduplicated();
@@ -121,7 +125,13 @@ export function useAuth(
       }
       applyUnauthenticated();
     }
-  }, [required, guestEnabled, applyAuthenticated, applyUnauthenticated]);
+  }, [
+    required,
+    guestEnabled,
+    applyAuthenticated,
+    applyUnauthenticated,
+    handleMidSessionUnauthorized,
+  ]);
 
   const logout = useCallback(async () => {
     suppressAutoGuestRef.current = true;
