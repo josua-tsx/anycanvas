@@ -79,18 +79,22 @@ export function useAuth(
     setStatus('unauthenticated');
   }, []);
 
-  const markUnauthenticated = useCallback(() => {
-    applyUnauthenticated(null);
-  }, [applyUnauthenticated]);
-
   const handleMidSessionUnauthorized = useCallback(() => {
     suppressAutoGuestRef.current = true;
-    const notice =
-      workspaceKindRef.current === 'guest'
+    const isGuest = workspaceKindRef.current === 'guest';
+    workspaceKindRef.current = null;
+    setUser(null);
+    setWorkspace(null);
+    setUsage(null);
+    setAuthNotice((prev) =>
+      isGuest
         ? 'Your 24-hour guest session expired. Sign in to save your work or start a new guest session.'
-        : null;
-    applyUnauthenticated(notice);
-  }, [applyUnauthenticated]);
+        : prev,
+    );
+    setStatus('unauthenticated');
+  }, []);
+
+  const markUnauthenticated = handleMidSessionUnauthorized;
 
   const refresh = useCallback(async () => {
     if (!required) {

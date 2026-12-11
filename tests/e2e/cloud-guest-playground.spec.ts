@@ -4,6 +4,7 @@ import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
+import { SqliteAuthStore } from '../../src/server/auth-store.js';
 import { computePkceChallenge, type OAuthEndpointsConfig } from '../../src/server/oauth.js';
 import { type CanvasServerHandle, startCanvasServer } from '../../src/server/server.js';
 import { blockExternalNetwork, suppressQuickTour } from './helpers.js';
@@ -223,4 +224,48 @@ test('auto-enters guest playground, supports 1-lifetime PAT, restricts binary up
   await page.getByTestId('continue-as-guest-btn').click();
   await expect(page.getByTestId('guest-status-btn')).toBeVisible();
   expect(page.url()).not.toContain('authError');
+});
+
+test('shows inline notice on mid-session 4401 expiry and on 429 IP cap without silent guest recreation (AC-6)', async ({
+  page,
+  context,
+}) => {
+  await suppressQuickTour(page);
+  let nowMs = Date.parse('2026-12-11T00:00:00.000Z');
+  const dbPath = join(tempDir, 'guest-expiry-e2e.db');
+  const authStore = new SqliteAuthStore(dbPath, { now: () => new Date(nowMs) });
+  const port = await reserveEphemeralPort();
+  const server = await startCanvasServer({
+    port,
+    host: '127.0.0.1',
+    dbPath,
+    authStore,
+    env: {
+      OPEN_CANVAS_MODE: 'cloud',
+      OPEN_CANVAS_PUBLIC_URL: `http://127.0.0.1:${port}`,
+      OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
+      OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
+      OPEN_CANVAS_GUEST_CREATES_PER_IP_PER_HOUR: '1',
+    },
+  });
+  servers.push(server);
+  await blockExternalNetwork(page, server.url);
+
+  // 1. Enter guest mode (uses the 1 allowed guest creation from this IP)
+  await page.goto(server.url);
+  await expect(page.getByTestId('guest-status-btn')).toBeVisible();
+
+  // 2. Advance past 24h and run sweeper -> WS closes 4401 -> CloudSignInScreen with expiry notice
+  nowMs += 25 * 60 * 60 * 1000;
+  server.guestSweeper!.runSweep();
+
+  await expect(page.getByTestId('cloud-sign-in-screen')).toBeVisible();
+  await expect(page.getByTestId('auth-error-banner')).toContainText('expired');
+  await expect(page.getByTestId('continue-as-guest-btn')).toBeVisible();
+
+  // 3. Fresh cookieless page hitting 429 IP cap lands on CloudSignInScreen with rate-limit notice
+  await context.clearCookies();
+  await page.goto(server.url);
+  await expect(page.getByTestId('cloud-sign-in-screen')).toBeVisible();
+  await expect(page.getByTestId('auth-error-banner')).toContainText('Too many guest sessions');
 });
