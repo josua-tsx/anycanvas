@@ -24,10 +24,12 @@ export const LOCAL_WORKSPACE_ID = 'local';
 
 export type RuntimeMode = 'local' | 'cloud';
 export type OAuthProvider = 'github' | 'google';
+export type WorkspaceKind = 'personal' | 'guest';
 
 export interface PublicRuntimeAuthConfig {
   required: boolean;
   providers: OAuthProvider[];
+  guestEnabled: boolean;
 }
 
 export interface RuntimeCapabilities {
@@ -56,6 +58,8 @@ export interface AuthWorkspace {
   id: string;
   ownerUserId: string;
   name: string;
+  kind: WorkspaceKind;
+  expiresAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -63,10 +67,12 @@ export interface AuthWorkspace {
 export interface WorkspaceUsage {
   boards: number;
   maxBoards: number;
+  maxArtboards: number;
   assetBytes: number;
   maxAssetBytes: number;
   activeTokens: number;
   maxTokens: number;
+  lifetimeTokensCreated: number;
 }
 
 export interface AuthMeResponse {
@@ -81,6 +87,7 @@ export interface PersonalAccessTokenSummary {
   prefix: string;
   createdAt: string;
   lastUsedAt: string | null;
+  expiresAt: string | null;
 }
 
 export interface CreatePersonalAccessTokenResponse {

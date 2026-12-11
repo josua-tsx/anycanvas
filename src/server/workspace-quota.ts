@@ -1,4 +1,4 @@
-import { StoreError } from '../shared/types.js';
+import { StoreError, type WorkspaceKind } from '../shared/types.js';
 import {
   type AssetStore,
   computeAssetKey,
@@ -7,6 +7,38 @@ import {
 } from './asset-store.js';
 import type { SqliteAuthStore } from './auth-store.js';
 import type { ServerRuntimeConfig } from './runtime-config.js';
+
+export type RuntimeWorkspaceKind = 'local' | WorkspaceKind;
+
+export interface ResolvedWorkspaceLimits {
+  readonly maxBoards: number;
+  readonly maxArtboards: number;
+  readonly maxAssetBytes: number;
+  readonly maxPats: number;
+  readonly writesPerMin: number;
+}
+
+export function resolveWorkspaceLimits(
+  runtimeConfig: ServerRuntimeConfig,
+  workspaceKind: RuntimeWorkspaceKind,
+): ResolvedWorkspaceLimits {
+  if (workspaceKind === 'guest') {
+    return {
+      maxBoards: runtimeConfig.guest.maxBoards,
+      maxArtboards: runtimeConfig.guest.maxArtboards,
+      maxAssetBytes: 0,
+      maxPats: runtimeConfig.guest.maxPats,
+      writesPerMin: runtimeConfig.guest.writesPerMin,
+    };
+  }
+  return {
+    maxBoards: runtimeConfig.quotas.maxBoardsPerWorkspace,
+    maxArtboards: runtimeConfig.quotas.maxArtboardsPerBoard,
+    maxAssetBytes: runtimeConfig.quotas.maxAssetBytesPerWorkspace,
+    maxPats: runtimeConfig.quotas.maxPatsPerUser,
+    writesPerMin: runtimeConfig.rateLimits.writesPerMin,
+  };
+}
 
 export interface WorkspaceAssetQuotaContext {
   workspaceId: string;
@@ -18,13 +50,14 @@ export function createWorkspaceAssetQuotaContext(
   runtimeConfig: ServerRuntimeConfig,
   authStore: SqliteAuthStore | undefined,
   workspaceId: string,
+  workspaceKind: RuntimeWorkspaceKind = 'personal',
 ): WorkspaceAssetQuotaContext | undefined {
   if (runtimeConfig.mode !== 'cloud' || !authStore) {
     return undefined;
   }
   return {
     workspaceId,
-    maxAssetBytes: runtimeConfig.quotas.maxAssetBytesPerWorkspace,
+    maxAssetBytes: resolveWorkspaceLimits(runtimeConfig, workspaceKind).maxAssetBytes,
     authStore,
   };
 }
@@ -35,6 +68,12 @@ export function assertWorkspaceAssetBatchQuota(
 ): void {
   if (!quota || items.length === 0) {
     return;
+  }
+  if (quota.maxAssetBytes === 0) {
+    throw new StoreError(
+      'QUOTA_EXCEEDED',
+      'Sign in with GitHub or Google to upload images, references, or fonts.',
+    );
   }
 
   const unrecordedBytesByKey = new Map<string, number>();

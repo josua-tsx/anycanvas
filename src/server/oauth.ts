@@ -498,6 +498,7 @@ export function mountAuthRoutes(app: Hono, deps: MountAuthRoutesDeps): void {
     }
     const usage = authStore.getWorkspaceUsage(verified.user.id, verified.workspace.id, {
       maxBoards: runtimeConfig.quotas.maxBoardsPerWorkspace,
+      maxArtboards: runtimeConfig.quotas.maxArtboardsPerBoard,
       maxAssetBytes: runtimeConfig.quotas.maxAssetBytesPerWorkspace,
       maxTokens: runtimeConfig.quotas.maxPatsPerUser,
     });

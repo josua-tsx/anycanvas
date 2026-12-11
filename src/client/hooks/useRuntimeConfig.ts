@@ -14,6 +14,7 @@ export const DEFAULT_LOCAL_RUNTIME_CONFIG: PublicRuntimeConfig = {
   auth: {
     required: false,
     providers: [],
+    guestEnabled: false,
   },
 };
 
