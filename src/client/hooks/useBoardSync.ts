@@ -470,6 +470,9 @@ export function useBoardSync(options: UseBoardSyncOptions) {
           setAgentActivity(message.activity);
           return;
         }
+        if (message.type !== 'store:event') {
+          return;
+        }
         const { event } = message;
         if (event.type === 'board:changed' || event.type === 'board:deleted') {
           void loadBoards();

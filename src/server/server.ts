@@ -36,7 +36,7 @@ import {
 import type { CanvasStore } from './store/canvas-store.js';
 import { SqliteCanvasStore } from './store/sqlite-canvas-store.js';
 import { mountVendorRoutes } from './vendor.js';
-import { attachWebSocketServer } from './ws.js';
+import { attachWebSocketServer, type PresenceTiming } from './ws.js';
 
 export class PortInUseError extends Error {
   readonly code = 'EADDRINUSE';
@@ -271,6 +271,7 @@ export interface StartCanvasServerOptions {
   mountMcp?: (app: Hono) => void;
   runtimeConfig?: ServerRuntimeConfig;
   env?: NodeJS.ProcessEnv;
+  presenceTiming?: PresenceTiming;
 }
 
 export interface CanvasServerHandle {
@@ -350,7 +351,14 @@ export async function startCanvasServer(
     }
     return requestListener(req, res);
   });
-  wsHandle = attachWebSocketServer(httpServer, store, agentActivity, runtimeConfig, authStore);
+  wsHandle = attachWebSocketServer(
+    httpServer,
+    store,
+    agentActivity,
+    runtimeConfig,
+    authStore,
+    options.presenceTiming,
+  );
   const guestSweeper =
     runtimeConfig.mode === 'cloud'
       ? startGuestSweeper({

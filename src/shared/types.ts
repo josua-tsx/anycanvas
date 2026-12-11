@@ -383,7 +383,27 @@ export interface AgentActivityWsMessage {
   activity: AgentActivitySnapshot;
 }
 
-export type WsServerMessage = StoreWsMessage | AgentActivityWsMessage;
+export interface BoardPresenceUser {
+  userId: string;
+  name: string;
+  avatarUrl: string | null;
+  role: WorkspaceRole;
+  editingArtboardId: string | null;
+}
+
+export interface PresenceStateWsMessage {
+  type: 'presence:state';
+  boardId: string;
+  users: BoardPresenceUser[];
+}
+
+export interface PresenceUpdateWsClientMessage {
+  type: 'presence:update';
+  boardId: string | null;
+  editingArtboardId: string | null;
+}
+
+export type WsServerMessage = StoreWsMessage | AgentActivityWsMessage | PresenceStateWsMessage;
 
 export type StoreErrorCode =
   | 'VALIDATION_ERROR'
