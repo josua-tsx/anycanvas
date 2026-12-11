@@ -381,6 +381,7 @@ describe('OAuth PKCE & Session HTTP Integration (AC-1, AC-2)', () => {
     expect(JSON.parse(runtimeRes.body).auth).toEqual({
       required: true,
       providers: ['github', 'google'],
+      guestEnabled: true,
     });
 
     // Unauthenticated /api/auth/me returns 401

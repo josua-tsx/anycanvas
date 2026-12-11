@@ -55,7 +55,7 @@ export function attachWebSocketServer(
     if (runtimeConfig.mode !== 'cloud' || !meta.sessionId || meta.expiresAtMs === null) {
       return true;
     }
-    const now = Date.now();
+    const now = authStore?.nowMs() ?? Date.now();
     if (now < meta.expiresAtMs) {
       return true;
     }

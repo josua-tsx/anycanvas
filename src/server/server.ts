@@ -11,6 +11,7 @@ import { mountAssetRoutes } from './assets.js';
 import { createApiAuthMiddleware } from './auth-middleware.js';
 import { SqliteAuthStore } from './auth-store.js';
 import { createCompressionMiddleware } from './compression.js';
+import { type GuestSweeperHandle, startGuestSweeper } from './guest-sweeper.js';
 import { mountMcpRoutes } from './mcp.js';
 import { mountAuthRoutes, type OAuthEndpointsConfig } from './oauth.js';
 import {
@@ -84,6 +85,8 @@ export interface CreateCanvasAppOptions {
   store: CanvasStore;
   authStore?: SqliteAuthStore;
   oauthEndpoints?: OAuthEndpointsConfig;
+  guestIpLimiter?: SlidingWindowRateLimiter;
+  seedGuestBoard?: (store: CanvasStore, workspaceId: string) => Promise<unknown>;
   onSessionRevoked?: (sessionId: string) => void;
   assetsDir?: string;
   assetStore?: AssetStore;
@@ -200,6 +203,8 @@ export function createCanvasApp(options: CreateCanvasAppOptions): Hono {
     options.screenshotRenderer ?? createDefaultScreenshotRenderer(runtimeConfig);
   const agentActivity = options.agentActivity ?? new AgentActivityTracker();
   const rateLimiter = new SlidingWindowRateLimiter();
+  const guestIpLimiter =
+    options.guestIpLimiter ?? new SlidingWindowRateLimiter({ windowMs: 3_600_000 });
   app.use('*', createSecurityMiddleware(runtimeConfig));
   app.use('*', createCompressionMiddleware());
   app.use('/auth/*', createAuthRateLimitMiddleware(runtimeConfig, rateLimiter));
@@ -210,6 +215,9 @@ export function createCanvasApp(options: CreateCanvasAppOptions): Hono {
   mountAuthRoutes(app, {
     runtimeConfig,
     authStore: options.authStore,
+    store: options.store,
+    guestIpLimiter,
+    seedGuestBoard: options.seedGuestBoard,
     oauthEndpoints: options.oauthEndpoints,
     onSessionRevoked: options.onSessionRevoked,
   });
@@ -250,6 +258,8 @@ export interface StartCanvasServerOptions {
   store?: CanvasStore;
   authStore?: SqliteAuthStore;
   oauthEndpoints?: OAuthEndpointsConfig;
+  guestIpLimiter?: SlidingWindowRateLimiter;
+  seedGuestBoard?: (store: CanvasStore, workspaceId: string) => Promise<unknown>;
   assetStore?: AssetStore;
   screenshotRenderer?: ScreenshotRenderer;
   mountMcp?: (app: Hono) => void;
@@ -266,6 +276,7 @@ export interface CanvasServerHandle {
   store: CanvasStore;
   authStore: SqliteAuthStore;
   agentActivity: AgentActivityTracker;
+  guestSweeper?: GuestSweeperHandle;
   close: () => Promise<void>;
 }
 
@@ -302,6 +313,8 @@ export async function startCanvasServer(
     store,
     authStore,
     oauthEndpoints: options.oauthEndpoints,
+    guestIpLimiter: options.guestIpLimiter,
+    seedGuestBoard: options.seedGuestBoard,
     onSessionRevoked: (sessionId) => wsHandle?.closeSessionSockets(sessionId),
     assetsDir,
     assetStore,
@@ -329,6 +342,13 @@ export async function startCanvasServer(
     return requestListener(req, res);
   });
   wsHandle = attachWebSocketServer(httpServer, store, agentActivity, runtimeConfig, authStore);
+  const guestSweeper =
+    runtimeConfig.mode === 'cloud'
+      ? startGuestSweeper({
+          authStore,
+          onSessionRevoked: (sessionId) => wsHandle?.closeSessionSockets(sessionId),
+        })
+      : undefined;
 
   try {
     await new Promise<void>((resolveListen, rejectListen) => {
@@ -353,6 +373,7 @@ export async function startCanvasServer(
       httpServer.listen(requestedPort, host);
     });
   } catch (err) {
+    guestSweeper?.stop();
     await wsHandle.close();
     await screenshotRenderer.close().catch(() => {});
     if (ownsAuthStore) {
@@ -374,11 +395,13 @@ export async function startCanvasServer(
     store,
     authStore,
     agentActivity,
+    guestSweeper,
     close: async () => {
       if (closed) {
         return;
       }
       closed = true;
+      guestSweeper?.stop();
       agentActivity.dispose();
       await wsHandle.close();
       await screenshotRenderer.close().catch(() => {});
