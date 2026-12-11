@@ -10,6 +10,7 @@ import {
 } from '../quality-service.js';
 import { assertCapability } from '../runtime-config.js';
 import { validateBoardSectionPatch } from '../store/store-validators.js';
+import { resolveWorkspaceLimits } from '../workspace-quota.js';
 import {
   errorResult,
   okResult,
@@ -57,7 +58,9 @@ export function registerBoardTools(server: McpServer, deps: ResolvedCanvasMcpDep
           ...args,
           workspaceId,
           ...(deps.runtimeConfig.mode === 'cloud'
-            ? { maxBoards: deps.runtimeConfig.quotas.maxBoardsPerWorkspace }
+            ? {
+                maxBoards: resolveWorkspaceLimits(deps.runtimeConfig, deps.workspaceKind).maxBoards,
+              }
             : {}),
         });
         return okResult({ board: projectBoardSummary(board) });

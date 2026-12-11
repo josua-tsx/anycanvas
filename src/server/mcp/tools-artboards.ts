@@ -10,6 +10,7 @@ import { isArtboardInSection } from '../../shared/section-geometry.js';
 import { StoreError, type TweakControl } from '../../shared/types.js';
 import { captureArtboardScreenshot } from '../quality-service.js';
 import { validateArtboardStatus } from '../store/store-validators.js';
+import { resolveWorkspaceLimits } from '../workspace-quota.js';
 import {
   buildArtboardWriteResponse,
   errorResult,
@@ -241,7 +242,10 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
           ...args,
           html: resolvedHtml,
           ...(deps.runtimeConfig.mode === 'cloud'
-            ? { maxArtboards: deps.runtimeConfig.quotas.maxArtboardsPerBoard }
+            ? {
+                maxArtboards: resolveWorkspaceLimits(deps.runtimeConfig, deps.workspaceKind)
+                  .maxArtboards,
+              }
             : {}),
           ...(resolvedTokensCss !== undefined ? { tokensCss: resolvedTokensCss } : {}),
           ...(resolvedTweakControls !== undefined ? { tweakControls: resolvedTweakControls } : {}),

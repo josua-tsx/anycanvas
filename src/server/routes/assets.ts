@@ -33,8 +33,13 @@ export function mountAssetRoutes(app: Hono, deps: ApiRouteDeps): void {
         );
       }
       validateBinaryMagicBytes(decoded.bytes, imageSpec.ext);
-      const { workspaceId } = getRequestPrincipal(c);
-      const quota = createWorkspaceAssetQuotaContext(runtimeConfig, authStore, workspaceId);
+      const { workspaceId, workspaceKind } = getRequestPrincipal(c);
+      const quota = createWorkspaceAssetQuotaContext(
+        runtimeConfig,
+        authStore,
+        workspaceId,
+        workspaceKind,
+      );
       const stored = await putWorkspaceAsset(
         assetStore,
         decoded.bytes,
@@ -73,7 +78,7 @@ export function mountAssetRoutes(app: Hono, deps: ApiRouteDeps): void {
 
   app.post('/api/boards/:boardId/references', async (c) => {
     try {
-      const { workspaceId } = getRequestPrincipal(c);
+      const { workspaceId, workspaceKind } = getRequestPrincipal(c);
       const boardId = c.req.param('boardId');
       await store.assertEntityInWorkspace('board', boardId, workspaceId);
       const body = await readJsonBody<{
@@ -82,7 +87,12 @@ export function mountAssetRoutes(app: Hono, deps: ApiRouteDeps): void {
         filename?: unknown;
         role?: unknown;
       }>(c, { maxBytes: MAX_UPLOAD_JSON_BYTES });
-      const quota = createWorkspaceAssetQuotaContext(runtimeConfig, authStore, workspaceId);
+      const quota = createWorkspaceAssetQuotaContext(
+        runtimeConfig,
+        authStore,
+        workspaceId,
+        workspaceKind,
+      );
       const reference = await ingestBoardReference(
         store,
         assetStore,
@@ -124,7 +134,7 @@ export function mountAssetRoutes(app: Hono, deps: ApiRouteDeps): void {
 
   app.post('/api/boards/:boardId/fonts', async (c) => {
     try {
-      const { workspaceId } = getRequestPrincipal(c);
+      const { workspaceId, workspaceKind } = getRequestPrincipal(c);
       const boardId = c.req.param('boardId');
       await store.assertEntityInWorkspace('board', boardId, workspaceId);
       const body = await readJsonBody<{
@@ -134,7 +144,12 @@ export function mountAssetRoutes(app: Hono, deps: ApiRouteDeps): void {
         weight?: unknown;
         style?: unknown;
       }>(c, { maxBytes: MAX_UPLOAD_JSON_BYTES });
-      const quota = createWorkspaceAssetQuotaContext(runtimeConfig, authStore, workspaceId);
+      const quota = createWorkspaceAssetQuotaContext(
+        runtimeConfig,
+        authStore,
+        workspaceId,
+        workspaceKind,
+      );
       const font = await ingestBoardFont(store, assetStore, boardId, body, quota);
       return c.json({ font }, 201);
     } catch (err) {
