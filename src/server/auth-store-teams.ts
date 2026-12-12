@@ -11,6 +11,7 @@ import {
   type WorkspaceRole,
   type WorkspaceSummary,
 } from '../shared/types.js';
+import { hasControlCharacter } from './header-safety.js';
 
 export const MAX_TEAM_NAME_LENGTH = 80;
 const EMAIL_INVITE_WINDOW_MS = 60 * 60 * 1000;
@@ -118,17 +119,6 @@ export function mapWorkspaceRow(row: WorkspaceTableRow): AuthWorkspace {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
-}
-
-/** True when `value` contains a C0 or C1 control character (CR/LF included). */
-function hasControlCharacter(value: string): boolean {
-  for (let i = 0; i < value.length; i += 1) {
-    const code = value.charCodeAt(i);
-    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) {
-      return true;
-    }
-  }
-  return false;
 }
 
 function normalizeTeamName(name: string): string {

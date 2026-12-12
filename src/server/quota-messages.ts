@@ -16,12 +16,15 @@ export function quotaLimitMessage(input: {
   current: number;
   /** The ceiling for the active plan. */
   limit: number;
+  /** How to get back under the ceiling. Defaults to `remove some <unit>`. */
+  remedy?: string;
 }): string {
   if (input.current > input.limit) {
+    const remedy = input.remedy ?? `remove some ${input.unit}`;
     return (
       `${input.subject} limit is ${input.limit} ${input.unit} on this plan, ` +
       `and this workspace already has ${input.current}. Existing content stays editable; ` +
-      `remove some ${input.unit} or raise the plan limit to add more.`
+      `${remedy} or raise the plan limit to add more.`
     );
   }
   return `${input.subject} limit reached (${input.limit} ${input.unit} max).`;

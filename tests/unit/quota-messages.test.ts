@@ -22,6 +22,18 @@ describe('quotaLimitMessage', () => {
     expect(over).not.toContain('limit reached');
   });
 
+  it('uses a caller-supplied remedy when "remove some <unit>" reads badly', () => {
+    const assets = quotaLimitMessage({
+      subject: 'Workspace asset storage',
+      unit: 'bytes',
+      current: 2_000_000,
+      limit: 1_000_000,
+      remedy: 'remove unused assets',
+    });
+    expect(assets).toContain('remove unused assets or raise the plan limit');
+    expect(assets).not.toContain('remove some bytes');
+  });
+
   it('carries the subject and unit through for artboards and tokens', () => {
     expect(
       quotaLimitMessage({ subject: 'Board artboard', unit: 'artboards', current: 15, limit: 15 }),

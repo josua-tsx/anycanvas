@@ -3,6 +3,7 @@ import { type InviteViewerKind, StoreError, type WorkspaceInvite } from '../../s
 import { getRequestPrincipal } from '../auth-middleware.js';
 import { InviteRateLimitError } from '../auth-store-teams.js';
 import { sendWorkspaceInviteEmail } from '../email.js';
+import { hasControlCharacter } from '../header-safety.js';
 import { parseCookieHeader, SESSION_COOKIE_NAME } from '../oauth.js';
 import { rateLimitExceededResponse } from '../rate-limit.js';
 import { type ApiRouteDeps, handleError, readJsonBody } from './context.js';
@@ -35,7 +36,7 @@ function readInviteEmail(value: unknown): string | null {
   const trimmed = value.trim();
   if (
     trimmed.length > 254 ||
-    /[\r\n]/.test(trimmed) ||
+    hasControlCharacter(trimmed) ||
     !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)
   ) {
     throw new StoreError('VALIDATION_ERROR', 'email must be a valid address.');

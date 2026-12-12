@@ -8,6 +8,7 @@ import {
   type RuntimeCapabilities,
   type RuntimeMode,
 } from '../shared/types.js';
+import { hasControlCharacter } from './header-safety.js';
 
 export const DEFAULT_MAX_BOARDS_PER_WORKSPACE = 3;
 export const DEFAULT_MAX_ARTBOARDS_PER_BOARD = 15;
@@ -624,8 +625,10 @@ function parseS3Config(env: NodeJS.ProcessEnv): S3AssetStoreConfig {
 function parseEmailConfig(env: NodeJS.ProcessEnv): EmailRuntimeConfig | null {
   const keyRaw = env.OPEN_CANVAS_RESEND_API_KEY;
   const fromRaw = env.OPEN_CANVAS_EMAIL_FROM;
-  if (fromRaw !== undefined && /[\r\n]/.test(fromRaw)) {
-    throw new ConfigError('OPEN_CANVAS_EMAIL_FROM must not contain CR or LF characters.');
+  if (fromRaw !== undefined && hasControlCharacter(fromRaw)) {
+    throw new ConfigError(
+      'OPEN_CANVAS_EMAIL_FROM must not contain line breaks or control characters.',
+    );
   }
   const apiKey = keyRaw?.trim() ?? '';
   const from = fromRaw?.trim() ?? '';

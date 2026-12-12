@@ -11,6 +11,7 @@ import {
   StoreError,
   type UpdateBoardBriefInput,
 } from '../../shared/types.js';
+import { quotaLimitMessage } from '../quota-messages.js';
 import type { ListCommentsOptions } from './canvas-store.js';
 import { type BoardBriefRow, type CommentRow, mapBoardBrief, mapComment } from './sqlite-schema.js';
 import type { SqliteStoreContext } from './sqlite-store-context.js';
@@ -119,7 +120,13 @@ export function createFeedbackOps(ctx: SqliteStoreContext) {
           if (openRow.cnt >= input.maxOpenComments) {
             throw new StoreError(
               'QUOTA_EXCEEDED',
-              `Board open comment limit reached (${input.maxOpenComments} max).`,
+              quotaLimitMessage({
+                subject: 'Board open comment',
+                unit: 'open comments',
+                current: openRow.cnt,
+                limit: input.maxOpenComments,
+                remedy: 'resolve some comments',
+              }),
             );
           }
         }

@@ -7,6 +7,7 @@ import {
   type SupportedBinaryExt,
 } from './asset-store.js';
 import type { SqliteAuthStore } from './auth-store.js';
+import { quotaLimitMessage } from './quota-messages.js';
 import type { ServerRuntimeConfig } from './runtime-config.js';
 
 export type RuntimeWorkspaceKind = 'local' | WorkspaceKind;
@@ -113,7 +114,13 @@ export function assertWorkspaceAssetBatchQuota(
   if (currentBytes + pendingBytes > quota.maxAssetBytes) {
     throw new StoreError(
       'QUOTA_EXCEEDED',
-      `Workspace asset storage limit reached (${quota.maxAssetBytes} bytes max).`,
+      quotaLimitMessage({
+        subject: 'Workspace asset storage',
+        unit: 'bytes',
+        current: currentBytes,
+        limit: quota.maxAssetBytes,
+        remedy: 'remove unused assets',
+      }),
     );
   }
 }
