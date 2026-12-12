@@ -255,10 +255,15 @@ export function createVisionApp(options: CreateVisionAppOptions): Hono {
       return c.json({ error: 'Decoded PDF payload is empty.', code: 'VALIDATION_ERROR' }, 400);
     }
 
-    const pages = await engine.renderPdfPages(pdfBytes, maxPages);
-    return c.json({
-      pagesBase64: pages.map((pageBytes) => Buffer.from(pageBytes).toString('base64')),
-    });
+    try {
+      const pages = await engine.renderPdfPages(pdfBytes, maxPages);
+      return c.json({
+        pagesBase64: pages.map((pageBytes) => Buffer.from(pageBytes).toString('base64')),
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'PDF render failed.';
+      return c.json({ error: message, code: 'PDF_RENDER_FAILED' }, 500);
+    }
   });
 
   app.all('/health', (c) => c.text('Method Not Allowed', 405, { Allow: 'GET' }));

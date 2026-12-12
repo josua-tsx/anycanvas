@@ -57,7 +57,7 @@ function makeSandbox(): {
 
   const fakeDocker = `#!/usr/bin/env bash
 set -euo pipefail
-echo "DOCKER|cwd=$(pwd)|env_file=\${OPEN_CANVAS_ENV_FILE:-}|domain=\${OPEN_CANVAS_DOMAIN:-}|image=\${OPEN_CANVAS_IMAGE:-}|vision_image=\${OPEN_CANVAS_VISION_IMAGE:-}|docker_config=\${DOCKER_CONFIG:-}|args=$*" >> "${logFile}"
+echo "DOCKER|cwd=$(pwd)|env_file=\${OPEN_CANVAS_ENV_FILE:-}|domain=\${OPEN_CANVAS_DOMAIN:-}|image=\${OPEN_CANVAS_IMAGE:-}|vision_image=\${OPEN_CANVAS_VISION_IMAGE:-}|compose_profiles=\${COMPOSE_PROFILES-__UNSET__}|docker_config=\${DOCKER_CONFIG:-}|args=$*" >> "${logFile}"
 
 if [[ "\${1:-}" == "login" ]]; then
   cat >/dev/null
@@ -710,7 +710,8 @@ describe('deploy/deploy-release.sh (AC-2, AC-4)', () => {
     expect(res.status).not.toBe(0);
     const log = readFileSync(sb.logFile, 'utf8');
     expect(log).toContain('rm -sf open-canvas-vision');
-    // Final rollback up should run with backups profile only (not vision)
+    // Final rollback up should run with backups profile only (not vision) and override COMPOSE_PROFILES
+    expect(log).toContain('compose_profiles=backups|');
     expect(log).toContain('--profile backups up -d --no-build');
     expect(log).toContain('image=ghcr.io/josua-tsx/open-canvas@sha256:olddigest999');
   });

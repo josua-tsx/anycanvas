@@ -273,4 +273,161 @@ describe('ChromiumEngine lifecycle, concurrency, and drain-barrier recycle (AC-2
 
     await engine.close();
   });
+
+  it('never exceeds maxConcurrency on synchronous slot handoff and drains concurrent renders before recycling on error', async () => {
+    let inFlight = 0;
+    let peakInFlight = 0;
+    let closeCount = 0;
+    let releaseSecond!: () => void;
+    let notifySecondEntered!: () => void;
+    const secondEnteredPromise = new Promise<void>((r) => {
+      notifySecondEntered = r;
+    });
+    const secondGate = new Promise<void>((r) => {
+      releaseSecond = r;
+    });
+
+    let callIdx = 0;
+    const engine = new ChromiumEngine({
+      maxConcurrency: 2,
+      idleCloseMs: 5_000,
+      maxRendersBeforeRecycle: null,
+      launchBrowser: async () =>
+        createFakeBrowser({
+          onScreenshot: async () => {
+            callIdx += 1;
+            const id = callIdx;
+            inFlight += 1;
+            peakInFlight = Math.max(peakInFlight, inFlight);
+            try {
+              if (id === 1) {
+                await secondEnteredPromise;
+                throw new Error('single render timeout');
+              }
+              if (id === 2) {
+                notifySecondEntered();
+                await secondGate;
+              }
+              return Buffer.from([137, 80, 78, 71]);
+            } finally {
+              inFlight -= 1;
+            }
+          },
+          onClose: () => {
+            closeCount += 1;
+          },
+        }),
+    });
+
+    const p1 = engine.captureHtml({
+      html: '<div>1</div>',
+      width: 800,
+      height: 600,
+      serverOrigin: 'https://open-canvas.local',
+    });
+    const p2 = engine.captureHtml({
+      html: '<div>2</div>',
+      width: 800,
+      height: 600,
+      serverOrigin: 'https://open-canvas.local',
+    });
+
+    // Wait for p1 to fail while p2 is still running
+    const r1 = await p1;
+    expect(r1.mode).toBe('static_fallback');
+    expect(closeCount).toBe(0);
+
+    // Queue p3 while p2 is still holding slot and recycling is pending; also start p4 after p2 releases
+    const p3 = engine.captureHtml({
+      html: '<div>3</div>',
+      width: 800,
+      height: 600,
+      serverOrigin: 'https://open-canvas.local',
+    });
+    releaseSecond();
+    const p4 = engine.captureHtml({
+      html: '<div>4</div>',
+      width: 800,
+      height: 600,
+      serverOrigin: 'https://open-canvas.local',
+    });
+
+    const [r2, r3, r4] = await Promise.all([p2, p3, p4]);
+    expect(r2.mode).toBe('chromium');
+    expect(r3.mode).toBe('chromium');
+    expect(r4.mode).toBe('chromium');
+    expect(peakInFlight).toBeLessThanOrEqual(2);
+    expect(closeCount).toBe(1);
+
+    await engine.close();
+  });
+
+  it('acquires concurrency slot before resolving browser in renderPdfPages', async () => {
+    let launchCount = 0;
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((r) => {
+      releaseFirst = r;
+    });
+    let notifyFirstStarted!: () => void;
+    const firstStarted = new Promise<void>((r) => {
+      notifyFirstStarted = r;
+    });
+
+    const engine = new ChromiumEngine({
+      maxConcurrency: 1,
+      idleCloseMs: 5_000,
+      maxRendersBeforeRecycle: 1,
+      launchBrowser: async () => {
+        launchCount += 1;
+        const thisLaunch = launchCount;
+        return {
+          isConnected: () => true,
+          on: () => {},
+          newContext: async () =>
+            ({
+              route: async () => {},
+              newPage: async () =>
+                ({
+                  on: () => {},
+                  setContent: async () => {},
+                  goto: async () => {},
+                  waitForFunction: async () => {},
+                  evaluate: async () => {
+                    if (thisLaunch === 1) {
+                      return [Buffer.from('ok').toString('base64')];
+                    }
+                    return [Buffer.from(`pdf-launch-${thisLaunch}`).toString('base64')];
+                  },
+                  screenshot: async () => {
+                    notifyFirstStarted();
+                    await firstGate;
+                    return Buffer.from([137, 80, 78, 71]);
+                  },
+                }) as never,
+              close: async () => {},
+            }) as never,
+          close: async () => {},
+        } as unknown as Browser;
+      },
+    });
+
+    const p1 = engine.captureHtml({
+      html: '<div>1</div>',
+      width: 800,
+      height: 600,
+      serverOrigin: 'https://open-canvas.local',
+    });
+    await firstStarted;
+
+    // Queue renderPdfPages behind p1; p1 triggers recycle on completion, so renderPdfPages must use launch #2
+    const pdfPromise = engine.renderPdfPages(new Uint8Array([37, 80, 68, 70]), 1);
+    releaseFirst();
+
+    expect((await p1).mode).toBe('chromium');
+    const pages = await pdfPromise;
+    expect(Buffer.from(pages[0]!).toString('utf8')).toBe('pdf-launch-2');
+    expect(launchCount).toBe(2);
+
+    await engine.close();
+  });
 });

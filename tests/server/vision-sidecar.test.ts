@@ -216,6 +216,36 @@ describe('open-canvas-vision sidecar HTTP contract (AC-2)', () => {
     });
     expect(tooLargeRes.status).toBe(413);
 
+    // Structured JSON 500 when renderPdfPages throws
+    const failingServer = await startVisionServer({
+      port: 0,
+      host: '127.0.0.1',
+      token: 'super-secret-vision-token',
+      engine: {
+        checkExecutable: async () => true,
+        getStats: () => ({ activeRenders: 0, rendersSinceLaunch: 0 }),
+        captureHtml: async () => ({ mode: 'static_fallback', fallbackReason: 'unused' }),
+        renderPdfPages: async () => {
+          throw new Error('Corrupt PDF stream');
+        },
+        close: async () => {},
+      },
+    });
+    try {
+      const pdfFailRes = await fetch(`${failingServer.url}/v1/render-pdf`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ pdfBase64: Buffer.from('bad').toString('base64') }),
+      });
+      expect(pdfFailRes.status).toBe(500);
+      expect(await pdfFailRes.json()).toEqual({
+        error: 'Corrupt PDF stream',
+        code: 'PDF_RENDER_FAILED',
+      });
+    } finally {
+      await failingServer.close();
+    }
+
     // Authorized capture-html via RemoteVisionRenderer (clamps dimensions + timeout)
     const renderer = new RemoteVisionRenderer({
       url: server.url,

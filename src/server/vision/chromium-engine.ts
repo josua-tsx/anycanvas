@@ -440,6 +440,8 @@ export interface ChromiumEngineStats {
 function isAllowedSidecarGoogleFont(parsed: URL, method: string, startMs: number): boolean {
   return (
     method === 'GET' &&
+    parsed.protocol === 'https:' &&
+    parsed.port === '' &&
     (parsed.hostname === 'fonts.googleapis.com' || parsed.hostname === 'fonts.gstatic.com') &&
     Date.now() - startMs <= FONT_GRACE_WINDOW_MS
   );
@@ -634,7 +636,6 @@ export class ChromiumEngine {
       }
       this.waitQueue.push(entry);
     });
-    this.activeCount += 1;
   }
 
   private async releaseSlot(): Promise<void> {
@@ -652,11 +653,10 @@ export class ChromiumEngine {
       if (this.activeCount === 0) {
         await this.closeBrowser();
         this.recycling = false;
-        let slotsToWake = Math.max(0, this.maxConcurrency - this.activeCount);
-        while (slotsToWake > 0 && this.waitQueue.length > 0) {
+        while (this.activeCount < this.maxConcurrency && this.waitQueue.length > 0) {
           const next = this.waitQueue.shift();
           if (next) {
-            slotsToWake -= 1;
+            this.activeCount += 1;
             next.resolve();
           }
         }
@@ -669,6 +669,7 @@ export class ChromiumEngine {
 
     const next = this.waitQueue.shift();
     if (next) {
+      this.activeCount += 1;
       next.resolve();
       return;
     }
@@ -811,7 +812,8 @@ export class ChromiumEngine {
     }
 
     let context: BrowserContext | null = null;
-    let shouldResetBrowser = false;
+    let forceImmediateReset = false;
+    let scheduleRecycle = false;
 
     try {
       const browser = await this.getBrowser();
@@ -930,7 +932,11 @@ export class ChromiumEngine {
       this.rendersSinceLaunch += 1;
       return result;
     } catch (err) {
-      shouldResetBrowser = true;
+      if (!this.browser?.isConnected()) {
+        forceImmediateReset = true;
+      } else {
+        scheduleRecycle = true;
+      }
       return {
         mode: 'static_fallback',
         fallbackReason: err instanceof Error ? err.message : String(err),
@@ -940,11 +946,13 @@ export class ChromiumEngine {
         try {
           await raceTimeout(context.close(), 600, 'context.close');
         } catch {
-          shouldResetBrowser = true;
+          forceImmediateReset = true;
         }
       }
-      if (shouldResetBrowser) {
+      if (forceImmediateReset) {
         await this.closeBrowser();
+      } else if (scheduleRecycle && this.browser !== null) {
+        this.recycling = true;
       }
       await this.releaseSlot();
     }
@@ -954,18 +962,17 @@ export class ChromiumEngine {
     pdfBytes: Uint8Array,
     maxPages = MAX_PDF_PREVIEW_PAGES,
   ): Promise<Uint8Array[]> {
-    const browser = await this.getBrowser();
-    if (!browser) {
-      throw new Error('Headless Chromium unavailable for PDF rasterization');
-    }
-
     const { moduleBytes, workerBytes } = this.loadPdfJsAssets();
     const deadlineMs = Date.now() + 20_000;
     await this.acquireSlot(deadlineMs);
 
     let context: BrowserContext | null = null;
-    let shouldResetBrowser = false;
+    let forceImmediateReset = false;
     try {
+      const browser = await this.getBrowser();
+      if (!browser) {
+        throw new Error('Headless Chromium unavailable for PDF rasterization');
+      }
       context = await browser.newContext({ viewport: { width: 1280, height: 1600 } });
       await context.route('**/*', (route) => {
         const url = route.request().url();
@@ -1046,15 +1053,17 @@ export class ChromiumEngine {
       this.rendersSinceLaunch += 1;
       return pngBase64Pages.map((b64) => new Uint8Array(Buffer.from(b64, 'base64')));
     } catch (err) {
-      shouldResetBrowser = true;
+      if (!this.browser?.isConnected()) {
+        forceImmediateReset = true;
+      }
       throw err;
     } finally {
       if (context) {
         await raceTimeout(context.close(), 600, 'pdfContext.close').catch(() => {
-          shouldResetBrowser = true;
+          forceImmediateReset = true;
         });
       }
-      if (shouldResetBrowser) {
+      if (forceImmediateReset) {
         await this.closeBrowser();
       }
       await this.releaseSlot();

@@ -255,6 +255,7 @@ fi
 
 COMPOSE_PROFILE_ARGS=()
 NON_VISION_PROFILE_ARGS=()
+NON_VISION_COMPOSE_PROFILES=""
 BACKUPS_PROFILE_ACTIVE=0
 VISION_PROFILE_ACTIVE=0
 if [[ -n "$ENV_COMPOSE_PROFILES" ]]; then
@@ -270,6 +271,11 @@ if [[ -n "$ENV_COMPOSE_PROFILES" ]]; then
         VISION_PROFILE_ACTIVE=1
       else
         NON_VISION_PROFILE_ARGS+=("--profile" "$p")
+        if [[ -n "$NON_VISION_COMPOSE_PROFILES" ]]; then
+          NON_VISION_COMPOSE_PROFILES="${NON_VISION_COMPOSE_PROFILES},${p}"
+        else
+          NON_VISION_COMPOSE_PROFILES="$p"
+        fi
       fi
     fi
   done
@@ -453,6 +459,7 @@ if ! deploy_and_verify; then
         echo "Stopping and removing failed first-time open-canvas-vision container." >&2
         run_compose rm -sf open-canvas-vision >&2 || true
         VISION_PROFILE_ACTIVE=0
+        export COMPOSE_PROFILES="$NON_VISION_COMPOSE_PROFILES"
         COMPOSE_PROFILE_ARGS=(${NON_VISION_PROFILE_ARGS[@]+"${NON_VISION_PROFILE_ARGS[@]}"})
       fi
     fi
