@@ -266,6 +266,8 @@ test('team switcher, invite, viewer chrome, tokens, presence, and removal', asyn
       /Alice · owner/,
     );
 
+    await expect(bob.getByTestId(`artboard-editing-badge-${created.artboardId}`)).toHaveCount(0);
+
     const handle = page.getByTestId(`artboard-drag-handle-${created.artboardId}`);
     const box = await handle.boundingBox();
     if (!box) {
@@ -277,6 +279,7 @@ test('team switcher, invite, viewer chrome, tokens, presence, and removal', asyn
       'Alice editing',
     );
     await page.mouse.up();
+    await expect(bob.getByTestId(`artboard-editing-badge-${created.artboardId}`)).toHaveCount(0);
 
     await page.getByTestId('account-menu-btn').click();
     await page.getByTestId('account-menu-tokens-btn').click();

@@ -47,6 +47,18 @@ export function TeamSettingsModal({
     };
   }, [workspaceId]);
 
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [onClose]);
+
   return createPortal(
     <div
       className="fixed inset-0 z-[80] flex items-center justify-center p-6"
@@ -54,6 +66,9 @@ export function TeamSettingsModal({
       onPointerDown={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Team settings"
         data-testid="team-settings-modal"
         className="w-full max-w-md rounded-2xl p-4 space-y-4"
         style={{

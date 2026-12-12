@@ -35,10 +35,11 @@ export function mountShareRoutes(app: Hono, deps: ApiRouteDeps): void {
 
   app.get('/api/boards/:boardId/share', async (c) => {
     try {
-      const { workspaceId, workspaceKind } = getRequestPrincipal(c);
-      assertCloudOwner(workspaceKind);
+      const principal = getRequestPrincipal(c);
+      assertWorkspaceRole(principal, ['owner', 'editor']);
+      assertCloudOwner(principal.workspaceKind);
       const boardId = c.req.param('boardId');
-      await store.assertEntityInWorkspace('board', boardId, workspaceId);
+      await store.assertEntityInWorkspace('board', boardId, principal.workspaceId);
       const share = await store.getBoardShare(boardId);
       return c.json({ share });
     } catch (err) {

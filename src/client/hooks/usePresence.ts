@@ -34,7 +34,7 @@ export function useReportPresenceEditing(
       resolvePresenceEditingArtboardId({
         role,
         dragState,
-        tweakArtboardId,
+        tweakArtboardId: rightDrawer === 'artboard-inspect' ? tweakArtboardId : null,
         inspectArtboardId:
           rightDrawer === 'artboard-inspect' && selectedArtboardIds.length === 1
             ? (selectedArtboardIds[0] ?? null)

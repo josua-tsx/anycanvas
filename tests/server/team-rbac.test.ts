@@ -287,6 +287,21 @@ describe('team REST role matrix', () => {
       { enabled: true, allowComments: true },
     );
     expect(share.status).toBe(200);
+    const editorShareGet = await requestJson(
+      handle.port,
+      'GET',
+      `/api/boards/${boardId}/share`,
+      headers(bob),
+    );
+    expect(editorShareGet.status).toBe(200);
+    const viewerShareGet = await requestJson(
+      handle.port,
+      'GET',
+      `/api/boards/${boardId}/share`,
+      headers(carol),
+    );
+    expect(viewerShareGet.status).toBe(403);
+    expect(viewerShareGet.json.code).toBe('FORBIDDEN');
     const viewerShare = await requestJson(
       handle.port,
       'PUT',
