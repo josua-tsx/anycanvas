@@ -41,6 +41,8 @@ export const DEFAULT_INVITE_TTL_DAYS = 7;
 export const DEFAULT_EMAIL_INVITES_PER_HOUR = 10;
 export const DEFAULT_RESEND_API_URL = 'https://api.resend.com/emails';
 export const DEFAULT_RESEND_TIMEOUT_MS = 10_000;
+export const DEFAULT_VISION_RATE_LIMIT_PER_MIN = 30;
+export const DEFAULT_VISION_TIMEOUT_MS = 20_000;
 
 export interface OAuthProviderCredentials {
   readonly clientId: string;
@@ -110,6 +112,13 @@ export interface EmailRuntimeConfig {
   readonly timeoutMs: number;
 }
 
+export interface VisionRuntimeConfig {
+  readonly url: string;
+  readonly token: string;
+  readonly rateLimitPerMin: number;
+  readonly timeoutMs: number;
+}
+
 export class ConfigError extends Error {
   readonly code = 'CONFIG_ERROR' as const;
 
@@ -150,6 +159,7 @@ export interface ServerRuntimeConfig {
   readonly guest: GuestRuntimeConfig;
   readonly teams: TeamRuntimeConfig;
   readonly email: EmailRuntimeConfig | null;
+  readonly vision: VisionRuntimeConfig | null;
   readonly s3?: S3AssetStoreConfig;
 }
 
@@ -695,6 +705,72 @@ function parseTeamConfig(env: NodeJS.ProcessEnv): TeamRuntimeConfig {
   });
 }
 
+function parseVisionConfig(env: NodeJS.ProcessEnv, mode: RuntimeMode): VisionRuntimeConfig | null {
+  if (mode !== 'cloud') {
+    return null;
+  }
+
+  const rawToken = env.OPEN_CANVAS_VISION_TOKEN;
+  if (rawToken !== undefined && hasControlCharacter(rawToken)) {
+    throw new ConfigError(
+      'OPEN_CANVAS_VISION_TOKEN must not contain line breaks or control characters.',
+    );
+  }
+
+  const rawUrl = env.OPEN_CANVAS_VISION_URL?.trim() ?? '';
+  const token = rawToken?.trim() ?? '';
+  const urlSet = rawUrl.length > 0;
+  const tokenSet = token.length > 0;
+
+  if (!urlSet && !tokenSet) {
+    return null;
+  }
+  if (urlSet !== tokenSet) {
+    throw new ConfigError(
+      'OPEN_CANVAS_VISION_URL and OPEN_CANVAS_VISION_TOKEN must both be set or both be unset.',
+    );
+  }
+  if (rawUrl.includes('*')) {
+    throw new ConfigError(
+      `OPEN_CANVAS_VISION_URL must not contain wildcard characters ("*"): "${rawUrl}".`,
+    );
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new ConfigError(`OPEN_CANVAS_VISION_URL must be a valid http(s) URL: "${rawUrl}".`);
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new ConfigError(`OPEN_CANVAS_VISION_URL must use http: or https: protocol: "${rawUrl}".`);
+  }
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+    throw new ConfigError(
+      `OPEN_CANVAS_VISION_URL must not include credentials, query, or fragment: "${rawUrl}".`,
+    );
+  }
+
+  const normalizedUrl = rawUrl.replace(/\/+$/, '');
+  const rateLimitPerMin = parsePositiveIntegerEnv(
+    env.OPEN_CANVAS_VISION_RATE_LIMIT_PER_MIN,
+    'OPEN_CANVAS_VISION_RATE_LIMIT_PER_MIN',
+    DEFAULT_VISION_RATE_LIMIT_PER_MIN,
+  );
+  const timeoutMs = parsePositiveIntegerEnv(
+    env.OPEN_CANVAS_VISION_TIMEOUT_MS,
+    'OPEN_CANVAS_VISION_TIMEOUT_MS',
+    DEFAULT_VISION_TIMEOUT_MS,
+  );
+
+  return Object.freeze({
+    url: normalizedUrl,
+    token,
+    rateLimitPerMin,
+    timeoutMs,
+  });
+}
+
 /**
  * Parses and validates server runtime configuration from environment variables and explicit overrides.
  * Throws `ConfigError` before binding any socket when cloud or S3 settings are invalid.
@@ -754,7 +830,13 @@ export function parseRuntimeConfig(
       : null;
 
   const s3 = assetStoreKind === 's3' ? parseS3Config(env) : undefined;
-  const capabilities = mode === 'cloud' ? CLOUD_CAPABILITIES : LOCAL_CAPABILITIES;
+  const vision = parseVisionConfig(env, mode);
+  const capabilities =
+    mode === 'local'
+      ? LOCAL_CAPABILITIES
+      : vision !== null
+        ? Object.freeze({ ...CLOUD_CAPABILITIES, chromiumVision: true })
+        : CLOUD_CAPABILITIES;
   const oauth = parseOAuthConfig(env, mode);
   const quotas = parseCloudQuotas(env);
   const proQuotas = parseProQuotas(env);
@@ -787,6 +869,7 @@ export function parseRuntimeConfig(
     guest,
     teams,
     email,
+    vision,
     ...(s3 ? { s3 } : {}),
   });
 }

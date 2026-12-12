@@ -7,6 +7,7 @@ import {
   MAX_PDF_PREVIEW_PAGES,
   MAX_SCREENSHOT_HEIGHT_PX,
 } from '../shared/types.js';
+import { RemoteVisionRenderer } from './remote-vision-renderer.js';
 import type { ServerRuntimeConfig } from './runtime-config.js';
 import { isAllowedCanvasAssetRequest, isAllowedLiveRequest } from './screenshot-network-guard.js';
 
@@ -16,6 +17,11 @@ export const DEFAULT_CHECKPOINT_MAX_WIDTH = 800;
 export const DEFAULT_JPEG_QUALITY = 78;
 export const PDF_PREVIEW_MAX_WIDTH = 800;
 export const PDF_PREVIEW_JPEG_QUALITY = 0.78;
+
+export interface InlineCaptureAsset {
+  mimeType: string;
+  base64: string;
+}
 
 export interface RenderCaptureInput {
   html: string;
@@ -30,6 +36,7 @@ export interface RenderCaptureInput {
   format?: CaptureImageFormat;
   quality?: number;
   maxWidth?: number;
+  assets?: Record<string, InlineCaptureAsset>;
 }
 
 export interface RenderCaptureResult {
@@ -1154,6 +1161,12 @@ export class DisabledScreenshotRenderer implements ScreenshotRenderer {
 }
 
 export function createDefaultScreenshotRenderer(config?: ServerRuntimeConfig): ScreenshotRenderer {
+  if (config?.mode === 'cloud') {
+    if (config.vision !== null) {
+      return new RemoteVisionRenderer(config.vision);
+    }
+    return new DisabledScreenshotRenderer();
+  }
   if (config && !config.capabilities.chromiumVision) {
     return new DisabledScreenshotRenderer();
   }

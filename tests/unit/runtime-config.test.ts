@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { RemoteVisionRenderer } from '../../src/server/remote-vision-renderer.js';
 import {
   ConfigError,
   DEFAULT_MAX_ARTBOARDS_PER_BOARD,
@@ -8,9 +9,16 @@ import {
   DEFAULT_MAX_PATS_PER_USER,
   DEFAULT_RATE_LIMIT_AUTH_PER_MIN,
   DEFAULT_RATE_LIMIT_WRITES_PER_MIN,
+  DEFAULT_VISION_RATE_LIMIT_PER_MIN,
+  DEFAULT_VISION_TIMEOUT_MS,
   parseRuntimeConfig,
   toPublicRuntimeConfig,
 } from '../../src/server/runtime-config.js';
+import {
+  createDefaultScreenshotRenderer,
+  DisabledScreenshotRenderer,
+  LocalChromiumRenderer,
+} from '../../src/server/screenshot-renderer.js';
 
 describe('parseRuntimeConfig', () => {
   it('defaults to local mode with expected host, port, dbPath, and capabilities', () => {
@@ -504,5 +512,147 @@ describe('parseRuntimeConfig', () => {
     expect(() => parseRuntimeConfig({ OPEN_CANVAS_PRO_UPGRADE_URL: 'not-a-url' })).toThrow(
       ConfigError,
     );
+  });
+
+  it('parses cloud vision sidecar config, validates URL/token/overrides, and selects default renderer', () => {
+    const cloudUnset = parseRuntimeConfig({
+      OPEN_CANVAS_MODE: 'cloud',
+      OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com',
+      OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
+      OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
+    });
+    expect(cloudUnset.vision).toBeNull();
+    expect(cloudUnset.capabilities).toEqual({
+      localFs: false,
+      chromiumVision: false,
+      liveLocalhostSnapshot: false,
+      cloudCsp: true,
+    });
+    expect(toPublicRuntimeConfig(cloudUnset).capabilities).toEqual(cloudUnset.capabilities);
+    expect(createDefaultScreenshotRenderer(cloudUnset)).toBeInstanceOf(DisabledScreenshotRenderer);
+
+    const cloudValid = parseRuntimeConfig({
+      OPEN_CANVAS_MODE: 'cloud',
+      OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com',
+      OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
+      OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
+      OPEN_CANVAS_VISION_URL: 'http://open-canvas-vision:4322///',
+      OPEN_CANVAS_VISION_TOKEN: '  vision-secret-token  ',
+    });
+    expect(cloudValid.vision).toEqual({
+      url: 'http://open-canvas-vision:4322',
+      token: 'vision-secret-token',
+      rateLimitPerMin: DEFAULT_VISION_RATE_LIMIT_PER_MIN,
+      timeoutMs: DEFAULT_VISION_TIMEOUT_MS,
+    });
+    expect(cloudValid.capabilities).toEqual({
+      localFs: false,
+      chromiumVision: true,
+      liveLocalhostSnapshot: false,
+      cloudCsp: true,
+    });
+    expect(toPublicRuntimeConfig(cloudValid).capabilities).toEqual({
+      localFs: false,
+      chromiumVision: true,
+      liveLocalhostSnapshot: false,
+      cloudCsp: true,
+    });
+    const remoteRenderer = createDefaultScreenshotRenderer(cloudValid);
+    expect(remoteRenderer).toBeInstanceOf(RemoteVisionRenderer);
+    expect(remoteRenderer.captureUrl).toBeUndefined();
+
+    const cloudOverrides = parseRuntimeConfig({
+      OPEN_CANVAS_MODE: 'cloud',
+      OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com',
+      OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
+      OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
+      OPEN_CANVAS_VISION_URL: 'https://vision.internal:4443/',
+      OPEN_CANVAS_VISION_TOKEN: 'tok',
+      OPEN_CANVAS_VISION_RATE_LIMIT_PER_MIN: '45',
+      OPEN_CANVAS_VISION_TIMEOUT_MS: '12000',
+    });
+    expect(cloudOverrides.vision).toEqual({
+      url: 'https://vision.internal:4443',
+      token: 'tok',
+      rateLimitPerMin: 45,
+      timeoutMs: 12_000,
+    });
+
+    const baseCloud = {
+      OPEN_CANVAS_MODE: 'cloud',
+      OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com',
+      OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
+      OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
+    };
+    const invalidCases: NodeJS.ProcessEnv[] = [
+      { ...baseCloud, OPEN_CANVAS_VISION_URL: 'http://vision:4322' },
+      { ...baseCloud, OPEN_CANVAS_VISION_TOKEN: 'secret' },
+      { ...baseCloud, OPEN_CANVAS_VISION_URL: 'ftp://vision:4322', OPEN_CANVAS_VISION_TOKEN: 's' },
+      { ...baseCloud, OPEN_CANVAS_VISION_URL: 'not-a-url', OPEN_CANVAS_VISION_TOKEN: 's' },
+      {
+        ...baseCloud,
+        OPEN_CANVAS_VISION_URL: 'http://u:p@vision:4322',
+        OPEN_CANVAS_VISION_TOKEN: 's',
+      },
+      {
+        ...baseCloud,
+        OPEN_CANVAS_VISION_URL: 'http://*.local:4322',
+        OPEN_CANVAS_VISION_TOKEN: 's',
+      },
+      {
+        ...baseCloud,
+        OPEN_CANVAS_VISION_URL: 'http://vision:4322?a=1',
+        OPEN_CANVAS_VISION_TOKEN: 's',
+      },
+      {
+        ...baseCloud,
+        OPEN_CANVAS_VISION_URL: 'http://vision:4322#x',
+        OPEN_CANVAS_VISION_TOKEN: 's',
+      },
+      {
+        ...baseCloud,
+        OPEN_CANVAS_VISION_URL: 'http://vision:4322',
+        OPEN_CANVAS_VISION_TOKEN: 'bad\ntoken',
+      },
+      {
+        ...baseCloud,
+        OPEN_CANVAS_VISION_URL: 'http://vision:4322',
+        OPEN_CANVAS_VISION_TOKEN: 'bad\rtoken',
+      },
+      {
+        ...baseCloud,
+        OPEN_CANVAS_VISION_URL: 'http://vision:4322',
+        OPEN_CANVAS_VISION_TOKEN: 'bad\x00token',
+      },
+      {
+        ...baseCloud,
+        OPEN_CANVAS_VISION_URL: 'http://vision:4322',
+        OPEN_CANVAS_VISION_TOKEN: 's',
+        OPEN_CANVAS_VISION_RATE_LIMIT_PER_MIN: '0',
+      },
+      {
+        ...baseCloud,
+        OPEN_CANVAS_VISION_URL: 'http://vision:4322',
+        OPEN_CANVAS_VISION_TOKEN: 's',
+        OPEN_CANVAS_VISION_TIMEOUT_MS: '-10',
+      },
+    ];
+    for (const env of invalidCases) {
+      expect(() => parseRuntimeConfig(env)).toThrow(ConfigError);
+    }
+
+    // Local mode ignores cloud vision env vars (even malformed/half-configured) and keeps LocalChromiumRenderer
+    const localWithVision = parseRuntimeConfig({
+      OPEN_CANVAS_VISION_URL: 'not-a-url',
+      OPEN_CANVAS_VISION_TOKEN: 'bad\ntoken',
+    });
+    expect(localWithVision.vision).toBeNull();
+    expect(localWithVision.capabilities).toEqual({
+      localFs: true,
+      chromiumVision: true,
+      liveLocalhostSnapshot: true,
+      cloudCsp: false,
+    });
+    expect(createDefaultScreenshotRenderer(localWithVision)).toBeInstanceOf(LocalChromiumRenderer);
   });
 });
