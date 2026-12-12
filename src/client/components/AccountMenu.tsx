@@ -7,6 +7,7 @@ export interface AccountMenuProps {
   workspace?: AuthWorkspace | null;
   usage: WorkspaceUsage | null;
   proUpgradeUrl?: string | null;
+  chromiumVisionEnabled?: boolean;
   onOpenAgentTokens: () => void;
   onLogout: () => Promise<void>;
   workspaceSwitcher?: ReactNode;
@@ -21,6 +22,7 @@ export function AccountMenu({
   workspace,
   usage,
   proUpgradeUrl = null,
+  chromiumVisionEnabled = false,
   onOpenAgentTokens,
   onLogout,
   workspaceSwitcher = null,
@@ -111,7 +113,7 @@ export function AccountMenu({
             )}
           </div>
 
-          {usage && (
+          {(usage || (plan === 'pro' && chromiumVisionEnabled)) && (
             <div
               data-testid="account-usage-summary"
               className="rounded-xl p-2.5 space-y-1 text-[11.5px]"
@@ -120,18 +122,38 @@ export function AccountMenu({
                 border: '1px solid var(--oc-border)',
               }}
             >
-              <div className="flex items-center justify-between">
-                <span style={{ color: 'var(--oc-text-muted)' }}>Boards</span>
-                <span className="oc-font-mono font-medium">
-                  {usage.boards} / {usage.maxBoards}
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span style={{ color: 'var(--oc-text-muted)' }}>Assets</span>
-                <span className="oc-font-mono font-medium">
-                  {formatMb(usage.assetBytes)} / {formatMb(usage.maxAssetBytes)} MB
-                </span>
-              </div>
+              {usage && (
+                <>
+                  <div className="flex items-center justify-between">
+                    <span style={{ color: 'var(--oc-text-muted)' }}>Boards</span>
+                    <span className="oc-font-mono font-medium">
+                      {usage.boards} / {usage.maxBoards}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span style={{ color: 'var(--oc-text-muted)' }}>Assets</span>
+                    <span className="oc-font-mono font-medium">
+                      {formatMb(usage.assetBytes)} / {formatMb(usage.maxAssetBytes)} MB
+                    </span>
+                  </div>
+                </>
+              )}
+              {plan === 'pro' && chromiumVisionEnabled && (
+                <div
+                  data-testid="account-vision-status"
+                  className={
+                    usage
+                      ? 'flex items-center justify-between pt-1 mt-1'
+                      : 'flex items-center justify-between'
+                  }
+                  style={usage ? { borderTop: '1px solid var(--oc-border)' } : undefined}
+                >
+                  <span style={{ color: 'var(--oc-text-muted)' }}>Cloud AI Vision</span>
+                  <span className="font-medium" style={{ color: 'var(--oc-accent)' }}>
+                    Enabled
+                  </span>
+                </div>
+              )}
             </div>
           )}
 
@@ -176,7 +198,9 @@ export function AccountMenu({
                   className="text-[11px] leading-snug px-1"
                   style={{ color: 'var(--oc-text-muted)' }}
                 >
-                  Pro upgrades coming soon (100 boards, 5 GB assets).
+                  {chromiumVisionEnabled
+                    ? 'Pro upgrades coming soon (100 boards, 5 GB assets, Cloud AI Vision).'
+                    : 'Pro upgrades coming soon (100 boards, 5 GB assets).'}
                 </p>
               )}
             </div>
