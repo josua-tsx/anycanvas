@@ -13,6 +13,7 @@ import {
   LOCAL_WORKSPACE_ID,
   StoreError,
   type WorkspacePlan,
+  type WorkspaceRole,
 } from '../../shared/types.js';
 import type { AgentActivityTracker } from '../agent-activity.js';
 import { type AssetStore, LocalDiskAssetStore } from '../asset-store.js';
@@ -33,6 +34,7 @@ import {
   type ScreenshotRenderer,
 } from '../screenshot-renderer.js';
 import type { CanvasStore } from '../store/canvas-store.js';
+import type { VisionWorkspaceContext } from '../vision-access.js';
 import type { RuntimeWorkspaceKind } from '../workspace-quota.js';
 
 export interface CanvasMcpDeps {
@@ -42,6 +44,7 @@ export interface CanvasMcpDeps {
   workspaceId?: string;
   workspaceKind?: RuntimeWorkspaceKind;
   workspacePlan?: WorkspacePlan;
+  workspaceRole?: WorkspaceRole;
   assetStore?: AssetStore;
   screenshotRenderer?: ScreenshotRenderer;
   getBaseUrl?: () => string;
@@ -57,6 +60,7 @@ export interface ResolvedCanvasMcpDeps {
   workspaceId: string;
   workspaceKind: RuntimeWorkspaceKind;
   workspacePlan: WorkspacePlan;
+  workspaceRole: WorkspaceRole;
   assetStore: AssetStore;
   screenshotRenderer: ScreenshotRenderer;
   getBaseUrl: () => string;
@@ -86,6 +90,7 @@ export function resolveMcpDeps(storeOrDeps: CanvasStore | CanvasMcpDeps): Resolv
     workspaceId: deps.workspaceId ?? LOCAL_WORKSPACE_ID,
     workspaceKind: deps.workspaceKind ?? (runtimeConfig.mode === 'cloud' ? 'personal' : 'local'),
     workspacePlan: deps.workspacePlan ?? 'free',
+    workspaceRole: deps.workspaceRole ?? 'owner',
     assetStore:
       deps.assetStore ?? new LocalDiskAssetStore(join(homedir(), '.open-canvas', 'assets')),
     screenshotRenderer: deps.screenshotRenderer ?? createDefaultScreenshotRenderer(runtimeConfig),
@@ -213,6 +218,15 @@ function computeActionableNextAction(
   return undefined;
 }
 
+export function buildMcpVisionContext(deps: ResolvedCanvasMcpDeps): VisionWorkspaceContext {
+  return {
+    workspaceId: deps.workspaceId,
+    workspaceKind: deps.workspaceKind,
+    workspacePlan: deps.workspacePlan,
+    workspaceRole: deps.workspaceRole,
+  };
+}
+
 export async function buildArtboardWriteResponse(
   deps: ResolvedCanvasMcpDeps,
   params: {
@@ -242,6 +256,9 @@ export async function buildArtboardWriteResponse(
         fullPage: false,
         fullRes,
         timeoutMs: AUTO_SCREENSHOT_TIMEOUT_MS,
+        assetStore: deps.assetStore,
+        visionContext: buildMcpVisionContext(deps),
+        visionRateLimiter: deps.rateLimiter,
       },
       undefined,
       deps.runtimeConfig,

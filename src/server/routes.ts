@@ -5,6 +5,7 @@ import type { AgentActivityTracker } from './agent-activity.js';
 import { type AssetStore, LocalDiskAssetStore } from './asset-store.js';
 import { getRequestPrincipal } from './auth-middleware.js';
 import type { SqliteAuthStore } from './auth-store.js';
+import type { SlidingWindowRateLimiter } from './rate-limit.js';
 import { mountArtboardRoutes } from './routes/artboards.js';
 import { mountAssetRoutes } from './routes/assets.js';
 import { mountBoardRoutes } from './routes/boards.js';
@@ -36,6 +37,7 @@ export function mountApiRoutes(
   runtimeConfig: ServerRuntimeConfig = createDefaultLocalRuntimeConfig(),
   authStore?: SqliteAuthStore,
   onWorkspaceSessionsChanged?: (sessionIds: readonly string[]) => void,
+  rateLimiter?: SlidingWindowRateLimiter,
 ): void {
   const deps: ApiRouteDeps = {
     store,
@@ -46,6 +48,7 @@ export function mountApiRoutes(
     agentActivity,
     runtimeConfig,
     authStore,
+    rateLimiter,
     startedAt: new Date().toISOString(),
     onWorkspaceSessionsChanged,
   };

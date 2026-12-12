@@ -503,4 +503,90 @@ describe('Cloud runtime config, healthcheck, and mode-aware security (AC-1, AC-7
     expect(existsSync(customDbPath)).toBe(true);
     expect(handle.runtimeConfig.dbPath).toBe(customDbPath);
   });
+
+  it('exposes chromiumVision=true while keeping live-snapshot disabled when cloud vision is configured (AC-1)', async () => {
+    await expect(
+      startCanvasServer({
+        port: 0,
+        host: '127.0.0.1',
+        dbPath: join(tempDir, 'half-vision.db'),
+        env: {
+          OPEN_CANVAS_MODE: 'cloud',
+          OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com',
+          OPEN_CANVAS_VISION_URL: 'http://open-canvas-vision:4322',
+          ...CLOUD_TEST_OAUTH_ENV,
+        },
+      }),
+    ).rejects.toBeInstanceOf(ConfigError);
+
+    const cloudHandle = await startCanvasServer({
+      port: 0,
+      host: '127.0.0.1',
+      dbPath: join(tempDir, 'cloud-vision.db'),
+      env: {
+        OPEN_CANVAS_MODE: 'cloud',
+        OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com',
+        OPEN_CANVAS_VISION_URL: 'http://open-canvas-vision:4322',
+        OPEN_CANVAS_VISION_TOKEN: 'vision-test-secret',
+        ...CLOUD_TEST_OAUTH_ENV,
+      },
+    });
+    handles.push(cloudHandle);
+
+    const { cookieHeader } = createCloudTestSession(cloudHandle.authStore, {
+      providerUserId: 'cloud-vision-user',
+      email: 'vision@example.com',
+      name: 'Vision User',
+    });
+
+    const runtimeRes = await rawRequest(cloudHandle.port, {
+      method: 'GET',
+      path: '/api/runtime',
+      headers: { Host: 'app.example.com' },
+    });
+    expect(runtimeRes.status).toBe(200);
+    expect(JSON.parse(runtimeRes.body).capabilities).toEqual({
+      localFs: false,
+      chromiumVision: true,
+      liveLocalhostSnapshot: false,
+      cloudCsp: true,
+    });
+
+    const liveRes = await rawRequest(cloudHandle.port, {
+      method: 'POST',
+      path: '/api/live-snapshot',
+      headers: {
+        Host: 'app.example.com',
+        Origin: 'https://app.example.com',
+        Cookie: cookieHeader,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ url: 'https://example.com', width: 1280, height: 800 }),
+    });
+    expect(liveRes.status).toBe(403);
+    expect(JSON.parse(liveRes.body).code).toBe('CLOUD_CAPABILITY_DISABLED');
+
+    // Local mode ignores malformed/half-configured cloud vision env vars
+    const localHandle = await startCanvasServer({
+      port: 0,
+      dbPath: join(tempDir, 'local-vision-ignored.db'),
+      env: {
+        OPEN_CANVAS_VISION_URL: 'not-a-url',
+      },
+    });
+    handles.push(localHandle);
+
+    const localRuntime = await rawRequest(localHandle.port, {
+      method: 'GET',
+      path: '/api/runtime',
+      headers: { Host: `127.0.0.1:${localHandle.port}` },
+    });
+    expect(localRuntime.status).toBe(200);
+    expect(JSON.parse(localRuntime.body).capabilities).toEqual({
+      localFs: true,
+      chromiumVision: true,
+      liveLocalhostSnapshot: true,
+      cloudCsp: false,
+    });
+  });
 });

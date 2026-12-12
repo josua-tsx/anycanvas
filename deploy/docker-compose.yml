@@ -44,6 +44,32 @@ services:
       open-canvas:
         condition: service_healthy
 
+  open-canvas-vision:
+    image: ${OPEN_CANVAS_VISION_IMAGE:-ghcr.io/josua-tsx/open-canvas-vision:latest}
+    build:
+      context: ..
+      dockerfile: Dockerfile.vision
+    profiles: ["vision"]
+    restart: unless-stopped
+    expose:
+      - "4322"
+    environment:
+      - PORT=4322
+      - HOST=0.0.0.0
+      - OPEN_CANVAS_VISION_TOKEN=${OPEN_CANVAS_VISION_TOKEN:?OPEN_CANVAS_VISION_TOKEN is required when COMPOSE_PROFILES includes vision}
+      - OPEN_CANVAS_VISION_MAX_CONCURRENCY=${OPEN_CANVAS_VISION_MAX_CONCURRENCY:-2}
+    mem_limit: 1536m
+    shm_size: 256m
+    cpus: "1.5"
+    pids_limit: 256
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=256m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
 volumes:
   open_canvas_data:
   caddy_data:

@@ -31,6 +31,7 @@ export interface CanvasTopBarProps {
   auth?: AuthState;
   oauthProviders?: OAuthProvider[];
   proUpgradeUrl?: string | null;
+  chromiumVisionEnabled?: boolean;
   onOpenAgentTokens?: () => void;
   presenceUsers?: BoardPresenceUser[];
 }
@@ -56,6 +57,7 @@ export function CanvasTopBar({
   auth,
   oauthProviders = [],
   proUpgradeUrl = null,
+  chromiumVisionEnabled = false,
   onOpenAgentTokens,
   presenceUsers = [],
 }: CanvasTopBarProps) {
@@ -291,6 +293,7 @@ export function CanvasTopBar({
                 workspace={auth.workspace}
                 usage={auth.usage}
                 proUpgradeUrl={proUpgradeUrl}
+                chromiumVisionEnabled={chromiumVisionEnabled}
                 onOpenAgentTokens={onOpenAgentTokens}
                 onLogout={auth.logout}
                 workspaceSwitcher={<WorkspaceSwitcher auth={auth} variant="menu" />}

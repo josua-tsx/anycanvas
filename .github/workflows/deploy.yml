@@ -19,6 +19,7 @@ concurrency:
 
 env:
   IMAGE_NAME: ghcr.io/josua-tsx/open-canvas
+  VISION_IMAGE_NAME: ghcr.io/josua-tsx/open-canvas-vision
 
 jobs:
   build:
@@ -31,6 +32,7 @@ jobs:
       packages: write
     outputs:
       image_ref: ${{ steps.meta.outputs.image_ref }}
+      vision_image_ref: ${{ steps.meta.outputs.vision_image_ref }}
 
     steps:
       - name: Checkout verified commit
@@ -51,6 +53,7 @@ jobs:
           fi
           echo "sha=${TARGET_SHA}" >> "$GITHUB_OUTPUT"
           echo "image_ref=${IMAGE_NAME}:${TARGET_SHA}" >> "$GITHUB_OUTPUT"
+          echo "vision_image_ref=${VISION_IMAGE_NAME}:${TARGET_SHA}" >> "$GITHUB_OUTPUT"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -73,6 +76,19 @@ jobs:
             ${{ env.IMAGE_NAME }}:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Build and push linux/amd64 vision sidecar image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.vision
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.vision_image_ref }}
+            ${{ env.VISION_IMAGE_NAME }}:latest
+          cache-from: type=gha,scope=vision
+          cache-to: type=gha,mode=max,scope=vision
 
   deploy:
     needs: build
@@ -99,6 +115,7 @@ jobs:
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
           VPS_SSH_KNOWN_HOSTS: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
           BUILD_IMAGE_REF: ${{ needs.build.outputs.image_ref }}
+          BUILD_VISION_IMAGE_REF: ${{ needs.build.outputs.vision_image_ref }}
           INPUT_IMAGE_TAG: ${{ inputs.image_tag }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GHCR_ACTOR: ${{ github.actor }}
@@ -114,12 +131,14 @@ jobs:
 
           if [[ -n "$BUILD_IMAGE_REF" ]]; then
             TARGET_IMAGE="$BUILD_IMAGE_REF"
+            TARGET_VISION_IMAGE="$BUILD_VISION_IMAGE_REF"
           else
             if ! [[ "$INPUT_IMAGE_TAG" =~ ^[A-Za-z0-9._-]+$ ]]; then
               echo "ERROR: Invalid image_tag format: $INPUT_IMAGE_TAG" >&2
               exit 1
             fi
             TARGET_IMAGE="${IMAGE_NAME}:${INPUT_IMAGE_TAG}"
+            TARGET_VISION_IMAGE="${VISION_IMAGE_NAME}:${INPUT_IMAGE_TAG}"
           fi
 
           SSH_PORT="${VPS_PORT:-22}"
@@ -148,4 +167,4 @@ jobs:
             "mkdir -p /opt/open-canvas && tar -xf - -C /opt/open-canvas && chmod +x /opt/open-canvas/deploy/*.sh"
 
           printf '%s\n' "$GHCR_TOKEN" | ssh "${SSH_OPTS[@]}" "${VPS_USER}@${VPS_HOST}" \
-            "/opt/open-canvas/deploy/deploy-release.sh --image '$TARGET_IMAGE' --ghcr-user '$GHCR_ACTOR'"
+            "/opt/open-canvas/deploy/deploy-release.sh --image '$TARGET_IMAGE' --vision-image '$TARGET_VISION_IMAGE' --ghcr-user '$GHCR_ACTOR'"

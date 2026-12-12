@@ -57,7 +57,7 @@ function makeSandbox(): {
 
   const fakeDocker = `#!/usr/bin/env bash
 set -euo pipefail
-echo "DOCKER|cwd=$(pwd)|env_file=\${OPEN_CANVAS_ENV_FILE:-}|domain=\${OPEN_CANVAS_DOMAIN:-}|image=\${OPEN_CANVAS_IMAGE:-}|docker_config=\${DOCKER_CONFIG:-}|args=$*" >> "${logFile}"
+echo "DOCKER|cwd=$(pwd)|env_file=\${OPEN_CANVAS_ENV_FILE:-}|domain=\${OPEN_CANVAS_DOMAIN:-}|image=\${OPEN_CANVAS_IMAGE:-}|vision_image=\${OPEN_CANVAS_VISION_IMAGE:-}|compose_profiles=\${COMPOSE_PROFILES-__UNSET__}|docker_config=\${DOCKER_CONFIG:-}|args=$*" >> "${logFile}"
 
 if [[ "\${1:-}" == "login" ]]; then
   cat >/dev/null
@@ -73,10 +73,22 @@ if [[ "\${1:-}" == "inspect" ]]; then
     exit 1
   fi
   if [[ "$*" == *"{{.Image}}"* ]]; then
-    echo "sha256:oldimageid123"
+    if [[ "$*" == *"cid-vision-1"* ]]; then
+      echo "sha256:oldvisionimageid123"
+    else
+      echo "sha256:oldimageid123"
+    fi
     exit 0
   fi
   if [[ "$*" == *".State.Health"* ]]; then
+    if [[ "$*" == *"cid-vision-1"* ]]; then
+      if [[ "\${FAKE_VISION_HEALTH_UNHEALTHY:-0}" == "1" ]] && [[ "\${OPEN_CANVAS_VISION_IMAGE:-}" == *":newsha"* ]]; then
+        echo "unhealthy"
+        exit 0
+      fi
+      echo "healthy"
+      exit 0
+    fi
     if [[ "\${FAKE_HEALTH_UNHEALTHY:-0}" == "1" ]] && [[ "\${OPEN_CANVAS_IMAGE:-}" == *":newsha"* ]]; then
       echo "unhealthy"
       exit 0
@@ -89,6 +101,8 @@ fi
 if [[ "\${1:-}" == "image" && "\${2:-}" == "inspect" ]]; then
   if [[ "\${FAKE_NO_REPO_DIGEST:-0}" == "1" ]]; then
     echo ""
+  elif [[ "$*" == *"oldvisionimageid123"* ]]; then
+    echo "ghcr.io/josua-tsx/open-canvas-vision@sha256:oldvisiondigest999"
   else
     echo "ghcr.io/josua-tsx/open-canvas@sha256:olddigest999"
   fi
@@ -116,6 +130,13 @@ if [[ "\${1:-}" == "compose" ]]; then
   subcmd="\${1:-}"
   case "$subcmd" in
     ps)
+      if [[ "$*" == *"open-canvas-vision"* ]]; then
+        if [[ "\${FAKE_VISION_PRIOR_MISSING:-0}" == "1" || "\${FAKE_PRIOR_CONTAINER_MISSING:-0}" == "1" ]]; then
+          exit 0
+        fi
+        echo "cid-vision-1"
+        exit 0
+      fi
       if [[ "\${FAKE_PRIOR_CONTAINER_MISSING:-0}" == "1" ]]; then
         exit 0
       fi
@@ -130,6 +151,10 @@ if [[ "\${1:-}" == "compose" ]]; then
         echo "pull failed" >&2
         exit 1
       fi
+      if [[ "$*" == *"open-canvas-vision"* && "\${FAKE_VISION_PULL_FAIL:-0}" == "1" ]]; then
+        echo "vision pull failed" >&2
+        exit 1
+      fi
       exit 0
       ;;
     up)
@@ -139,8 +164,11 @@ if [[ "\${1:-}" == "compose" ]]; then
       fi
       exit 0
       ;;
+    rm)
+      exit 0
+      ;;
     logs)
-      echo "simulated container log line"
+      echo "simulated container log line ($*)"
       exit 0
       ;;
   esac
@@ -465,4 +493,226 @@ describe('deploy/deploy-release.sh (AC-2, AC-4)', () => {
       'LAST_GOOD_IMAGE=ghcr.io/josua-tsx/open-canvas:newsha',
     );
   }, 15000);
+
+  it('validates OPEN_CANVAS_VISION_URL and OPEN_CANVAS_VISION_TOKEN when COMPOSE_PROFILES includes vision (AC-6)', () => {
+    const sb = makeSandbox();
+    writeFileSync(
+      sb.envFile,
+      [
+        'OPEN_CANVAS_DOMAIN=canvas.example.com',
+        'OPEN_CANVAS_PUBLIC_URL=https://canvas.example.com',
+        'COMPOSE_PROFILES=backups,vision',
+        'LITESTREAM_BUCKET=b',
+        'LITESTREAM_ENDPOINT=https://r2.example.com',
+        'LITESTREAM_REGION=auto',
+        'LITESTREAM_ACCESS_KEY_ID=key',
+        'LITESTREAM_SECRET_ACCESS_KEY=secret',
+        'OPEN_CANVAS_VISION_URL=http://open-canvas-vision:4322',
+      ].join('\n'),
+      'utf8',
+    );
+
+    const res = runRelease(sb, [
+      '--image',
+      'ghcr.io/josua-tsx/open-canvas:newsha',
+      '--env-file',
+      sb.envFile,
+      '--compose-file',
+      sb.composeFile,
+    ]);
+    expect(res.status).not.toBe(0);
+    expect(res.stderr).toMatch(/OPEN_CANVAS_VISION_TOKEN/);
+    expect(existsSync(sb.logFile)).toBe(false);
+  });
+
+  it('pulls, deploys, healthchecks, and records LAST_GOOD_VISION_IMAGE when vision profile is active (AC-6)', () => {
+    const sb = makeSandbox();
+    writeFileSync(
+      sb.envFile,
+      [
+        'OPEN_CANVAS_DOMAIN=canvas.example.com',
+        'OPEN_CANVAS_PUBLIC_URL=https://canvas.example.com',
+        'COMPOSE_PROFILES=backups,vision',
+        'LITESTREAM_BUCKET=b',
+        'LITESTREAM_ENDPOINT=https://r2.example.com',
+        'LITESTREAM_REGION=auto',
+        'LITESTREAM_ACCESS_KEY_ID=key',
+        'LITESTREAM_SECRET_ACCESS_KEY=secret',
+        'OPEN_CANVAS_VISION_URL=http://open-canvas-vision:4322',
+        'OPEN_CANVAS_VISION_TOKEN=vision-secret-123',
+      ].join('\n'),
+      'utf8',
+    );
+
+    const res = runRelease(sb, [
+      '--image',
+      'ghcr.io/josua-tsx/open-canvas:newsha',
+      '--vision-image',
+      'ghcr.io/josua-tsx/open-canvas-vision:newsha',
+      '--env-file',
+      sb.envFile,
+      '--compose-file',
+      sb.composeFile,
+      '--state-file',
+      sb.stateFile,
+      '--lock-file',
+      sb.lockFile,
+      '--health-timeout',
+      '3',
+      '--health-interval',
+      '1',
+      '--skip-external-health',
+    ]);
+
+    expect(res.status).toBe(0);
+    const log = readFileSync(sb.logFile, 'utf8');
+    expect(log).toContain('--profile backups --profile vision');
+    expect(log).toContain('pull open-canvas-vision');
+    expect(log).toContain('up -d --no-build --no-deps open-canvas-vision');
+
+    const state = readFileSync(sb.stateFile, 'utf8');
+    expect(state).toContain('LAST_GOOD_IMAGE=ghcr.io/josua-tsx/open-canvas:newsha');
+    expect(state).toContain('LAST_GOOD_VISION_IMAGE=ghcr.io/josua-tsx/open-canvas-vision:newsha');
+  });
+
+  it('aborts cleanly before compose up when pulling open-canvas-vision fails (AC-6)', () => {
+    const sb = makeSandbox();
+    writeFileSync(
+      sb.envFile,
+      [
+        'OPEN_CANVAS_DOMAIN=canvas.example.com',
+        'OPEN_CANVAS_PUBLIC_URL=https://canvas.example.com',
+        'COMPOSE_PROFILES=vision',
+        'OPEN_CANVAS_VISION_URL=http://open-canvas-vision:4322',
+        'OPEN_CANVAS_VISION_TOKEN=vision-secret-123',
+      ].join('\n'),
+      'utf8',
+    );
+
+    const res = runRelease(
+      sb,
+      [
+        '--image',
+        'ghcr.io/josua-tsx/open-canvas:newsha',
+        '--vision-image',
+        'ghcr.io/josua-tsx/open-canvas-vision:newsha',
+        '--env-file',
+        sb.envFile,
+        '--compose-file',
+        sb.composeFile,
+        '--state-file',
+        sb.stateFile,
+        '--lock-file',
+        sb.lockFile,
+        '--skip-external-health',
+      ],
+      { FAKE_VISION_PULL_FAIL: '1' },
+    );
+
+    expect(res.status).not.toBe(0);
+    const log = readFileSync(sb.logFile, 'utf8');
+    expect(log).toContain('pull open-canvas-vision');
+    expect(log).not.toContain('up -d');
+  });
+
+  it('rolls back both open-canvas and open-canvas-vision on steady-state vision healthcheck failure (AC-6)', () => {
+    const sb = makeSandbox();
+    writeFileSync(
+      sb.envFile,
+      [
+        'OPEN_CANVAS_DOMAIN=canvas.example.com',
+        'OPEN_CANVAS_PUBLIC_URL=https://canvas.example.com',
+        'COMPOSE_PROFILES=vision',
+        'OPEN_CANVAS_VISION_URL=http://open-canvas-vision:4322',
+        'OPEN_CANVAS_VISION_TOKEN=vision-secret-123',
+      ].join('\n'),
+      'utf8',
+    );
+
+    const res = runRelease(
+      sb,
+      [
+        '--image',
+        'ghcr.io/josua-tsx/open-canvas:newsha',
+        '--vision-image',
+        'ghcr.io/josua-tsx/open-canvas-vision:newsha',
+        '--env-file',
+        sb.envFile,
+        '--compose-file',
+        sb.composeFile,
+        '--state-file',
+        sb.stateFile,
+        '--lock-file',
+        sb.lockFile,
+        '--health-timeout',
+        '2',
+        '--health-interval',
+        '1',
+        '--skip-external-health',
+      ],
+      { FAKE_VISION_HEALTH_UNHEALTHY: '1' },
+    );
+
+    expect(res.status).not.toBe(0);
+    expect(res.stderr).toContain('logs --tail=100 open-canvas');
+    expect(res.stderr).toContain('logs --tail=100 open-canvas-vision');
+
+    const log = readFileSync(sb.logFile, 'utf8');
+    expect(log).toContain('image=ghcr.io/josua-tsx/open-canvas@sha256:olddigest999');
+    expect(log).toContain(
+      'vision_image=ghcr.io/josua-tsx/open-canvas-vision@sha256:oldvisiondigest999',
+    );
+  });
+
+  it('stops and removes failed first-time open-canvas-vision container while restoring open-canvas (AC-6)', () => {
+    const sb = makeSandbox();
+    writeFileSync(
+      sb.envFile,
+      [
+        'OPEN_CANVAS_DOMAIN=canvas.example.com',
+        'OPEN_CANVAS_PUBLIC_URL=https://canvas.example.com',
+        'COMPOSE_PROFILES=backups,vision',
+        'LITESTREAM_BUCKET=b',
+        'LITESTREAM_ENDPOINT=https://r2.example.com',
+        'LITESTREAM_REGION=auto',
+        'LITESTREAM_ACCESS_KEY_ID=key',
+        'LITESTREAM_SECRET_ACCESS_KEY=secret',
+        'OPEN_CANVAS_VISION_URL=http://open-canvas-vision:4322',
+        'OPEN_CANVAS_VISION_TOKEN=vision-secret-123',
+      ].join('\n'),
+      'utf8',
+    );
+
+    const res = runRelease(
+      sb,
+      [
+        '--image',
+        'ghcr.io/josua-tsx/open-canvas:newsha',
+        '--vision-image',
+        'ghcr.io/josua-tsx/open-canvas-vision:newsha',
+        '--env-file',
+        sb.envFile,
+        '--compose-file',
+        sb.composeFile,
+        '--state-file',
+        sb.stateFile,
+        '--lock-file',
+        sb.lockFile,
+        '--health-timeout',
+        '2',
+        '--health-interval',
+        '1',
+        '--skip-external-health',
+      ],
+      { FAKE_VISION_HEALTH_UNHEALTHY: '1', FAKE_VISION_PRIOR_MISSING: '1' },
+    );
+
+    expect(res.status).not.toBe(0);
+    const log = readFileSync(sb.logFile, 'utf8');
+    expect(log).toContain('rm -sf open-canvas-vision');
+    // Final rollback up should run with backups profile only (not vision) and override COMPOSE_PROFILES
+    expect(log).toContain('compose_profiles=backups|');
+    expect(log).toContain('--profile backups up -d --no-build');
+    expect(log).toContain('image=ghcr.io/josua-tsx/open-canvas@sha256:olddigest999');
+  });
 });

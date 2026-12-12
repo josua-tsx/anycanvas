@@ -41,13 +41,22 @@ import { AssetError, decodeBase64DataUrl } from './assets.js';
 import { scanCodebaseDesignSystem } from './codebase-scanner.js';
 import { readValidatedUtf8TextFile } from './design-md-file.js';
 import { extractPdfText } from './pdf.js';
+import type { SlidingWindowRateLimiter } from './rate-limit.js';
 import { assertCapability, type ServerRuntimeConfig } from './runtime-config.js';
 import {
   DEFAULT_CHECKPOINT_MAX_WIDTH,
   DEFAULT_JPEG_QUALITY,
+  type InlineCaptureAsset,
   type ScreenshotRenderer,
 } from './screenshot-renderer.js';
 import type { CanvasStore } from './store/canvas-store.js';
+import { VIRTUAL_VISION_ORIGIN } from './vision/chromium-engine.js';
+import {
+  collectInlineCaptureAssets,
+  resolveVisionAccess,
+  rewriteConfiguredAssetOriginsForVision,
+  type VisionWorkspaceContext,
+} from './vision-access.js';
 import { putWorkspaceAsset, type WorkspaceAssetQuotaContext } from './workspace-quota.js';
 
 const IMAGE_EXT_MAP: Record<string, { ext: SupportedBinaryExt; mime: string }> = {
@@ -529,6 +538,10 @@ export async function ingestBoardReference(
   input: { dataUrl?: unknown; text?: unknown; filename?: unknown; role?: unknown },
   runtimeConfig?: ServerRuntimeConfig,
   quota?: WorkspaceAssetQuotaContext,
+  visionOptions?: {
+    visionContext?: VisionWorkspaceContext;
+    visionRateLimiter?: SlidingWindowRateLimiter;
+  },
 ): Promise<BoardReference> {
   const board = await store.getBoard(boardId);
   if (!board) {
@@ -649,10 +662,14 @@ export async function ingestBoardReference(
     let statusNote: string | null = null;
 
     try {
-      if (runtimeConfig && !runtimeConfig.capabilities.chromiumVision) {
+      const visionAccess = resolveVisionAccess(
+        runtimeConfig,
+        visionOptions?.visionContext,
+        visionOptions?.visionRateLimiter,
+      );
+      if (!visionAccess.allowed) {
         status = 'degraded';
-        statusNote =
-          'Headless Chromium vision is disabled in cloud mode; stored extracted PDF text only.';
+        statusNote = `${visionAccess.reason} Stored extracted PDF text only.`;
       } else {
         const available = await screenshotRenderer.isAvailable();
         if (!available) {
@@ -770,6 +787,9 @@ export interface CaptureArtboardOptions {
   fullPage?: boolean;
   fullRes?: boolean;
   timeoutMs?: number;
+  assetStore?: AssetStore;
+  visionContext?: VisionWorkspaceContext;
+  visionRateLimiter?: SlidingWindowRateLimiter;
 }
 
 export interface CaptureArtboardResult {
@@ -797,7 +817,11 @@ export async function captureArtboardScreenshot(
   const boardFonts = await store.listBoardFonts(artboard.boardId);
   const staticReport = auditArtboardStatic(artboard, boardTokensCss);
 
-  const opts: Required<Omit<CaptureArtboardOptions, 'timeoutMs'>> & { timeoutMs?: number } =
+  const opts: Required<
+    Omit<CaptureArtboardOptions, 'timeoutMs' | 'assetStore' | 'visionContext' | 'visionRateLimiter'>
+  > & {
+    timeoutMs?: number;
+  } =
     typeof optionsOrFullPage === 'boolean'
       ? {
           includeScreenshot: true,
@@ -818,31 +842,61 @@ export async function captureArtboardScreenshot(
     return { report: staticReport };
   }
 
-  if (runtimeConfig && !runtimeConfig.capabilities.chromiumVision) {
+  const visionOptions =
+    typeof optionsOrFullPage === 'object'
+      ? {
+          visionContext: optionsOrFullPage.visionContext,
+          visionRateLimiter: optionsOrFullPage.visionRateLimiter,
+        }
+      : undefined;
+  const visionAccess = resolveVisionAccess(
+    runtimeConfig,
+    visionOptions?.visionContext,
+    visionOptions?.visionRateLimiter,
+  );
+  if (!visionAccess.allowed) {
     return {
       report: {
         ...staticReport,
         mode: 'static_fallback',
-        fallbackReason: 'Headless Chromium vision is disabled in cloud mode.',
+        fallbackReason: visionAccess.reason,
       },
     };
   }
 
-  const serverOrigin = getBaseUrl();
-  const srcdoc = renderArtboardDocument({
+  const isRemoteVision = runtimeConfig?.mode === 'cloud' && runtimeConfig.vision !== null;
+  const serverOrigin = isRemoteVision ? VIRTUAL_VISION_ORIGIN : getBaseUrl();
+  const renderedSrcdoc = renderArtboardDocument({
     artboard,
     boardTokensCss,
     boardFonts,
     vendorBaseUrl: serverOrigin,
-    assetBaseUrl: runtimeConfig?.assetBaseUrl,
+    assetBaseUrl: isRemoteVision ? VIRTUAL_VISION_ORIGIN : runtimeConfig?.assetBaseUrl,
     cloudCsp: runtimeConfig?.capabilities.cloudCsp,
     pauseAnimations: true,
   });
 
+  let captureHtmlInput = renderedSrcdoc;
+  let inlineAssets: Record<string, InlineCaptureAsset> | undefined;
+  if (isRemoteVision) {
+    if (typeof optionsOrFullPage === 'object' && optionsOrFullPage.assetStore) {
+      const collected = await collectInlineCaptureAssets(
+        renderedSrcdoc,
+        optionsOrFullPage.assetStore,
+        runtimeConfig,
+      );
+      captureHtmlInput = collected.html;
+      inlineAssets = collected.assets;
+    } else {
+      captureHtmlInput = rewriteConfiguredAssetOriginsForVision(renderedSrcdoc, runtimeConfig);
+      inlineAssets = {};
+    }
+  }
+
   let result: Awaited<ReturnType<typeof screenshotRenderer.captureHtml>>;
   try {
     result = await screenshotRenderer.captureHtml({
-      html: srcdoc,
+      html: captureHtmlInput,
       width: artboard.width,
       height: artboard.height,
       fullPage: opts.fullPage,
@@ -850,6 +904,7 @@ export async function captureArtboardScreenshot(
       timeoutMs: opts.timeoutMs,
       includeScreenshot: opts.includeScreenshot,
       domAudit: opts.domAudit,
+      ...(inlineAssets !== undefined ? { assets: inlineAssets } : {}),
       ...(opts.includeScreenshot
         ? opts.fullRes
           ? { format: 'png' as const }

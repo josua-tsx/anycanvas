@@ -44,6 +44,8 @@ describe('deploy container and compose configuration (AC-2, AC-4)', () => {
       'OPEN_CANVAS_DOMAIN',
       'OPEN_CANVAS_IMAGE',
       'OPEN_CANVAS_ENV_FILE',
+      'OPEN_CANVAS_VISION_IMAGE',
+      'OPEN_CANVAS_VISION_MAX_CONCURRENCY',
     ]);
     const documentedVars = Array.from(
       envExample.matchAll(/^(?:#\s*)?(OPEN_CANVAS_[A-Z0-9_]+)=/gm),
@@ -59,5 +61,36 @@ describe('deploy container and compose configuration (AC-2, AC-4)', () => {
       unknownVars,
       `Documented env vars in .env.cloud.example are not read in src/server/runtime-config.ts or src/server/index.ts: ${unknownVars.join(', ')}`,
     ).toEqual([]);
+  });
+
+  it('configures Dockerfile.vision, hardened open-canvas-vision compose service, and vision env docs (AC-6)', () => {
+    const dockerfileVision = readFileSync(join(REPO_ROOT, 'Dockerfile.vision'), 'utf8');
+    expect(dockerfileVision).toContain('ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright');
+    expect(dockerfileVision).toContain('playwright-core install --with-deps chromium');
+    expect(dockerfileVision).toContain('chmod -R a+rX /ms-playwright');
+    expect(dockerfileVision).toContain('ENV HOME=/tmp');
+    expect(dockerfileVision).toContain('USER node');
+    expect(dockerfileVision).toContain('http://127.0.0.1:4322/health');
+    expect(dockerfileVision).toContain('CMD ["node", "dist/server/vision/index.js"]');
+
+    const compose = readFileSync(join(REPO_ROOT, 'deploy', 'docker-compose.yml'), 'utf8');
+    expect(compose).toContain('open-canvas-vision:');
+    expect(compose).toContain(
+      `\${OPEN_CANVAS_VISION_IMAGE:-ghcr.io/josua-tsx/open-canvas-vision:latest}`,
+    );
+    expect(compose).toContain('dockerfile: Dockerfile.vision');
+    expect(compose).toContain('profiles: ["vision"]');
+    expect(compose).toContain('mem_limit: 1536m');
+    expect(compose).toContain('shm_size: 256m');
+    expect(compose).toContain('cpus: "1.5"');
+    expect(compose).toContain('pids_limit: 256');
+    expect(compose).toContain('read_only: true');
+    expect(compose).toContain('/tmp:rw,noexec,nosuid,size=256m');
+    expect(compose).toContain('no-new-privileges:true');
+
+    const envExample = readFileSync(join(REPO_ROOT, '.env.cloud.example'), 'utf8');
+    expect(envExample).toContain('# COMPOSE_PROFILES=vision');
+    expect(envExample).toContain('# OPEN_CANVAS_VISION_URL=');
+    expect(envExample).toContain('# OPEN_CANVAS_VISION_TOKEN=');
   });
 });

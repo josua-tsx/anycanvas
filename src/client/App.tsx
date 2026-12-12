@@ -1410,9 +1410,7 @@ export function App({
         }
         onCopyFeedbackPrompt={() => void handleCopyFeedbackPrompt()}
         onExportHandoffZip={() => {
-          if (!activeBoard) {
-            return;
-          }
+          if (!activeBoard) return;
           const params = new URLSearchParams();
           if (selectedArtboardIds.length > 0) {
             params.set('artboardIds', selectedArtboardIds.join(','));
@@ -1430,6 +1428,7 @@ export function App({
         auth={auth}
         oauthProviders={runtimeConfig.auth?.providers ?? []}
         proUpgradeUrl={runtimeConfig.plans?.proUpgradeUrl ?? null}
+        chromiumVisionEnabled={runtimeConfig.capabilities.chromiumVision}
         onOpenAgentTokens={() => guardedSetRightDrawer('connect-agent')}
         presenceUsers={presenceUsers}
       />

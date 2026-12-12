@@ -7,6 +7,7 @@ import { buildHandoffBundle } from '../handoff.js';
 import { uploadBinaryAsset } from '../quality-service.js';
 import { createWorkspaceAssetQuotaContext } from '../workspace-quota.js';
 import {
+  buildMcpVisionContext,
   errorResult,
   okResult,
   projectBoardSummary,
@@ -436,6 +437,9 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
             getBaseUrl,
             previewFormat: 'jpeg',
             quota,
+            runtimeConfig: deps.runtimeConfig,
+            visionContext: buildMcpVisionContext(deps),
+            visionRateLimiter: deps.rateLimiter,
           },
         );
         const { payload, previewImages } = bundle;

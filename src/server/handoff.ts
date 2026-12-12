@@ -12,8 +12,11 @@ import type { AssetStore } from './asset-store.js';
 import { extractHandoffAssets } from './handoff-assets.js';
 import { assignArtboardFilenames } from './handoff-zip.js';
 import { captureArtboardScreenshot } from './quality-service.js';
+import type { SlidingWindowRateLimiter } from './rate-limit.js';
+import type { ServerRuntimeConfig } from './runtime-config.js';
 import type { ScreenshotRenderer } from './screenshot-renderer.js';
 import type { CanvasStore } from './store/canvas-store.js';
+import { checkVisionEligibility, type VisionWorkspaceContext } from './vision-access.js';
 import type { WorkspaceAssetQuotaContext } from './workspace-quota.js';
 
 export const MAX_HANDOFF_PREVIEWS = 8;
@@ -35,6 +38,9 @@ export interface BuildHandoffDeps {
   previewFormat?: 'jpeg' | 'png';
   quota?: WorkspaceAssetQuotaContext;
   readOnlyAssets?: boolean;
+  runtimeConfig?: ServerRuntimeConfig;
+  visionContext?: VisionWorkspaceContext;
+  visionRateLimiter?: SlidingWindowRateLimiter;
 }
 
 export interface HandoffBundleResult {
@@ -225,7 +231,10 @@ export async function buildHandoffBundle(
   if (input.includePreviews === true) {
     previews = [];
     const renderer = deps.screenshotRenderer;
-    if (!renderer || !(await renderer.isAvailable())) {
+    const eligibility = checkVisionEligibility(deps.runtimeConfig, deps.visionContext);
+    if (!eligibility.allowed) {
+      warnings.push(eligibility.reason);
+    } else if (!renderer || !(await renderer.isAvailable())) {
       warnings.push('Headless Chromium is unavailable; visual previews were skipped.');
     } else {
       const previewFormat = deps.previewFormat ?? 'jpeg';
@@ -267,7 +276,12 @@ export async function buildHandoffBundle(
               fullPage: false,
               fullRes: previewFormat === 'png',
               timeoutMs,
+              assetStore: deps.assetStore,
+              visionContext: deps.visionContext,
+              visionRateLimiter: deps.visionRateLimiter,
             },
+            undefined,
+            deps.runtimeConfig,
           );
           if (captured.imageBytes && captured.mimeType) {
             const slugBase = entry.filename.replace(/\.html$/i, '');
@@ -284,9 +298,14 @@ export async function buildHandoffBundle(
               mimeType: captured.mimeType,
             });
           } else {
-            warnings.push(
-              `Preview unavailable for "${entry.artboard.title}": ${captured.report.fallbackReason ?? 'capture skipped'}.`,
-            );
+            const fallbackMsg = `Preview unavailable for "${entry.artboard.title}": ${captured.report.fallbackReason ?? 'capture skipped'}.`;
+            warnings.push(fallbackMsg);
+            if (
+              deps.runtimeConfig?.mode === 'cloud' &&
+              captured.report.mode === 'static_fallback'
+            ) {
+              break;
+            }
           }
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);

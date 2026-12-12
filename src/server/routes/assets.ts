@@ -18,7 +18,7 @@ import {
 } from './context.js';
 
 export function mountAssetRoutes(app: Hono, deps: ApiRouteDeps): void {
-  const { store, assetStore, screenshotRenderer, runtimeConfig, authStore } = deps;
+  const { store, assetStore, screenshotRenderer, runtimeConfig, authStore, rateLimiter } = deps;
 
   app.post('/api/assets', async (c) => {
     try {
@@ -81,7 +81,7 @@ export function mountAssetRoutes(app: Hono, deps: ApiRouteDeps): void {
 
   app.post('/api/boards/:boardId/references', async (c) => {
     try {
-      const { workspaceId, workspaceKind, workspacePlan } = getRequestPrincipal(c);
+      const { workspaceId, workspaceKind, workspacePlan, workspaceRole } = getRequestPrincipal(c);
       assertWorkspaceRole(getRequestPrincipal(c), ['owner', 'editor']);
       const boardId = c.req.param('boardId');
       await store.assertEntityInWorkspace('board', boardId, workspaceId);
@@ -106,6 +106,15 @@ export function mountAssetRoutes(app: Hono, deps: ApiRouteDeps): void {
         body,
         runtimeConfig,
         quota,
+        {
+          visionContext: {
+            workspaceId,
+            workspaceKind,
+            workspacePlan,
+            workspaceRole,
+          },
+          visionRateLimiter: rateLimiter,
+        },
       );
       return c.json({ reference }, 201);
     } catch (err) {
