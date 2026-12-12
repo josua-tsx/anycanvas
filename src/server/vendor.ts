@@ -65,6 +65,34 @@ function loadVendorFontAsset(filename: string): Uint8Array<ArrayBuffer> | null {
   return content;
 }
 
+export interface ResolvedVendorAsset {
+  content: Uint8Array<ArrayBuffer>;
+  contentType: string;
+}
+
+/**
+ * Resolves a cached `/vendor/*` or `/vendor/fonts/*` asset by URL pathname.
+ */
+export function resolveVendorAsset(pathname: string): ResolvedVendorAsset | null {
+  if (pathname.startsWith('/vendor/fonts/')) {
+    const filename = pathname.slice('/vendor/fonts/'.length);
+    if (!filename || filename.includes('/')) {
+      return null;
+    }
+    const content = loadVendorFontAsset(filename);
+    return content ? { content, contentType: 'font/woff2' } : null;
+  }
+  if (pathname.startsWith('/vendor/')) {
+    const filename = pathname.slice('/vendor/'.length);
+    if (!filename || filename.includes('/')) {
+      return null;
+    }
+    const content = loadVendorAsset(filename);
+    return content ? { content, contentType: 'application/javascript; charset=utf-8' } : null;
+  }
+  return null;
+}
+
 /**
  * Creates a Hono router serving local `/vendor/*` bundles over CORS.
  * Exempts `GET`/`HEAD` requests from `Origin: null` and `Sec-Fetch-Site: cross-site`
