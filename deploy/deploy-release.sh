@@ -4,6 +4,7 @@ set -euo pipefail
 # Deterministic VPS release & automatic rollback runner for Open Canvas Cloud.
 
 TARGET_IMAGE=""
+TARGET_VISION_IMAGE=""
 GHCR_USER=""
 ENV_FILE="/opt/open-canvas/.env.cloud"
 COMPOSE_FILE=""
@@ -32,6 +33,7 @@ Usage: deploy-release.sh --image <ghcr_image_ref> [options]
 
 Options:
   --image <ref>              Target container image reference (required)
+  --vision-image <ref>       Target vision sidecar image reference (optional)
   --ghcr-user <actor>        GHCR username; reads registry token from stdin
   --env-file <path>          Path to .env.cloud (default: /opt/open-canvas/.env.cloud)
   --compose-file <path>      Path to docker-compose.yml (default: <env-dir>/deploy/docker-compose.yml)
@@ -48,6 +50,10 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --image)
       TARGET_IMAGE="${2:-}"
+      shift 2
+      ;;
+    --vision-image)
+      TARGET_VISION_IMAGE="${2:-}"
       shift 2
       ;;
     --ghcr-user)
@@ -190,6 +196,9 @@ trim_ws() {
 ENV_OPEN_CANVAS_DOMAIN=""
 ENV_OPEN_CANVAS_PUBLIC_URL=""
 ENV_COMPOSE_PROFILES=""
+ENV_OPEN_CANVAS_VISION_URL=""
+ENV_OPEN_CANVAS_VISION_TOKEN=""
+ENV_OPEN_CANVAS_VISION_IMAGE=""
 ENV_LITESTREAM_BUCKET=""
 ENV_LITESTREAM_ENDPOINT=""
 ENV_LITESTREAM_REGION=""
@@ -224,6 +233,9 @@ while IFS= read -r raw_line || [[ -n "$raw_line" ]]; do
     OPEN_CANVAS_DOMAIN) ENV_OPEN_CANVAS_DOMAIN="$val" ;;
     OPEN_CANVAS_PUBLIC_URL) ENV_OPEN_CANVAS_PUBLIC_URL="$val" ;;
     COMPOSE_PROFILES) ENV_COMPOSE_PROFILES="$val" ;;
+    OPEN_CANVAS_VISION_URL) ENV_OPEN_CANVAS_VISION_URL="$val" ;;
+    OPEN_CANVAS_VISION_TOKEN) ENV_OPEN_CANVAS_VISION_TOKEN="$val" ;;
+    OPEN_CANVAS_VISION_IMAGE) ENV_OPEN_CANVAS_VISION_IMAGE="$val" ;;
     LITESTREAM_BUCKET) ENV_LITESTREAM_BUCKET="$val" ;;
     LITESTREAM_ENDPOINT) ENV_LITESTREAM_ENDPOINT="$val" ;;
     LITESTREAM_REGION) ENV_LITESTREAM_REGION="$val" ;;
@@ -242,7 +254,9 @@ if [[ -z "$ENV_OPEN_CANVAS_PUBLIC_URL" ]]; then
 fi
 
 COMPOSE_PROFILE_ARGS=()
+NON_VISION_PROFILE_ARGS=()
 BACKUPS_PROFILE_ACTIVE=0
+VISION_PROFILE_ACTIVE=0
 if [[ -n "$ENV_COMPOSE_PROFILES" ]]; then
   IFS=',' read -r -a raw_profiles <<< "$ENV_COMPOSE_PROFILES"
   for raw_p in "${raw_profiles[@]}"; do
@@ -251,6 +265,11 @@ if [[ -n "$ENV_COMPOSE_PROFILES" ]]; then
       COMPOSE_PROFILE_ARGS+=("--profile" "$p")
       if [[ "$p" == "backups" ]]; then
         BACKUPS_PROFILE_ACTIVE=1
+      fi
+      if [[ "$p" == "vision" ]]; then
+        VISION_PROFILE_ACTIVE=1
+      else
+        NON_VISION_PROFILE_ARGS+=("--profile" "$p")
       fi
     fi
   done
@@ -269,6 +288,24 @@ if [[ "$BACKUPS_PROFILE_ACTIVE" -eq 1 ]]; then
   fi
 fi
 
+if [[ "$VISION_PROFILE_ACTIVE" -eq 1 ]]; then
+  missing_vision=""
+  [[ -z "$ENV_OPEN_CANVAS_VISION_URL" ]] && missing_vision="$missing_vision OPEN_CANVAS_VISION_URL"
+  [[ -z "$ENV_OPEN_CANVAS_VISION_TOKEN" ]] && missing_vision="$missing_vision OPEN_CANVAS_VISION_TOKEN"
+  if [[ -n "$missing_vision" ]]; then
+    echo "ERROR: COMPOSE_PROFILES=vision requires:${missing_vision}" >&2
+    exit 1
+  fi
+  if [[ -z "$TARGET_VISION_IMAGE" ]]; then
+    if [[ -n "$ENV_OPEN_CANVAS_VISION_IMAGE" ]]; then
+      TARGET_VISION_IMAGE="$ENV_OPEN_CANVAS_VISION_IMAGE"
+    else
+      TARGET_VISION_IMAGE="ghcr.io/josua-tsx/open-canvas-vision:latest"
+    fi
+  fi
+  export OPEN_CANVAS_VISION_IMAGE="$TARGET_VISION_IMAGE"
+fi
+
 export OPEN_CANVAS_ENV_FILE="$ENV_FILE"
 export OPEN_CANVAS_DOMAIN="$ENV_OPEN_CANVAS_DOMAIN"
 export OPEN_CANVAS_IMAGE="$TARGET_IMAGE"
@@ -277,29 +314,40 @@ run_compose() {
   docker compose -f "$COMPOSE_FILE" --env-file "$OPEN_CANVAS_ENV_FILE" ${COMPOSE_PROFILE_ARGS[@]+"${COMPOSE_PROFILE_ARGS[@]}"} "$@"
 }
 
-# 3. Capture immutable prior image reference BEFORE docker pull.
-PREVIOUS_IMAGE=""
-PRIOR_CID="$(run_compose ps -q open-canvas 2>/dev/null | head -n 1 || true)"
-if [[ -n "$PRIOR_CID" ]]; then
-  PRIOR_IMG_ID="$(docker inspect --format '{{.Image}}' "$PRIOR_CID" 2>/dev/null || true)"
-  if [[ -n "$PRIOR_IMG_ID" ]]; then
-    PRIOR_DIGEST="$(docker image inspect --format '{{if .RepoDigests}}{{index .RepoDigests 0}}{{end}}' "$PRIOR_IMG_ID" 2>/dev/null || true)"
-    if [[ -n "$PRIOR_DIGEST" ]]; then
-      PREVIOUS_IMAGE="$PRIOR_DIGEST"
-    else
-      PREVIOUS_IMAGE="$PRIOR_IMG_ID"
+# 3. Capture immutable prior image references BEFORE docker pull.
+capture_prior_image() {
+  local service="$1"
+  local state_key="$2"
+  local cid img_id digest found=""
+  cid="$(run_compose ps -q "$service" 2>/dev/null | head -n 1 || true)"
+  if [[ -n "$cid" ]]; then
+    img_id="$(docker inspect --format '{{.Image}}' "$cid" 2>/dev/null || true)"
+    if [[ -n "$img_id" ]]; then
+      digest="$(docker image inspect --format '{{if .RepoDigests}}{{index .RepoDigests 0}}{{end}}' "$img_id" 2>/dev/null || true)"
+      if [[ -n "$digest" ]]; then
+        found="$digest"
+      else
+        found="$img_id"
+      fi
     fi
   fi
-fi
 
-if [[ -z "$PREVIOUS_IMAGE" && -f "$STATE_FILE" ]]; then
-  while IFS= read -r state_line || [[ -n "$state_line" ]]; do
-    state_line="${state_line%$'\r'}"
-    if [[ "$state_line" == LAST_GOOD_IMAGE=* ]]; then
-      PREVIOUS_IMAGE="${state_line#LAST_GOOD_IMAGE=}"
-      break
-    fi
-  done < "$STATE_FILE"
+  if [[ -z "$found" && -f "$STATE_FILE" ]]; then
+    while IFS= read -r state_line || [[ -n "$state_line" ]]; do
+      state_line="${state_line%$'\r'}"
+      if [[ "$state_line" == "${state_key}="* ]]; then
+        found="${state_line#"${state_key}="}"
+        break
+      fi
+    done < "$STATE_FILE"
+  fi
+  printf '%s' "$found"
+}
+
+PREVIOUS_IMAGE="$(capture_prior_image open-canvas LAST_GOOD_IMAGE)"
+PREVIOUS_VISION_IMAGE=""
+if [[ "$VISION_PROFILE_ACTIVE" -eq 1 ]]; then
+  PREVIOUS_VISION_IMAGE="$(capture_prior_image open-canvas-vision LAST_GOOD_VISION_IMAGE)"
 fi
 
 # 4. Isolated ephemeral GHCR auth & pull (never touches ~/.docker/config.json).
@@ -317,12 +365,17 @@ fi
 
 echo "Pulling target image: $TARGET_IMAGE"
 run_compose pull open-canvas
+if [[ "$VISION_PROFILE_ACTIVE" -eq 1 ]]; then
+  echo "Pulling target vision image: $TARGET_VISION_IMAGE"
+  run_compose pull open-canvas-vision
+fi
 
 wait_for_container_healthy() {
+  local service="$1"
   local elapsed=0
   local cid status
   while [[ "$elapsed" -lt "$HEALTH_TIMEOUT" ]]; do
-    cid="$(run_compose ps -q open-canvas 2>/dev/null | head -n 1 || true)"
+    cid="$(run_compose ps -q "$service" 2>/dev/null | head -n 1 || true)"
     if [[ -n "$cid" ]]; then
       status="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$cid" 2>/dev/null || true)"
       if [[ "$status" == "healthy" ]]; then
@@ -361,8 +414,16 @@ deploy_and_verify() {
   if ! run_compose up -d --no-build --no-deps open-canvas; then
     return 1
   fi
-  if ! wait_for_container_healthy; then
+  if ! wait_for_container_healthy open-canvas; then
     return 1
+  fi
+  if [[ "$VISION_PROFILE_ACTIVE" -eq 1 ]]; then
+    if ! run_compose up -d --no-build --no-deps open-canvas-vision; then
+      return 1
+    fi
+    if ! wait_for_container_healthy open-canvas-vision; then
+      return 1
+    fi
   fi
   if ! run_compose up -d --no-build; then
     return 1
@@ -377,10 +438,24 @@ deploy_and_verify() {
 if ! deploy_and_verify; then
   echo "ERROR: Deployment verification failed for $TARGET_IMAGE. Capturing last 100 log lines:" >&2
   run_compose logs --tail=100 open-canvas >&2 || true
+  if [[ "$VISION_PROFILE_ACTIVE" -eq 1 ]]; then
+    run_compose logs --tail=100 open-canvas-vision >&2 || true
+  fi
 
   if [[ -n "$PREVIOUS_IMAGE" ]]; then
     echo "Rolling back to previous image: $PREVIOUS_IMAGE" >&2
     export OPEN_CANVAS_IMAGE="$PREVIOUS_IMAGE"
+    if [[ "$VISION_PROFILE_ACTIVE" -eq 1 ]]; then
+      if [[ -n "$PREVIOUS_VISION_IMAGE" ]]; then
+        echo "Rolling back vision sidecar to previous image: $PREVIOUS_VISION_IMAGE" >&2
+        export OPEN_CANVAS_VISION_IMAGE="$PREVIOUS_VISION_IMAGE"
+      else
+        echo "Stopping and removing failed first-time open-canvas-vision container." >&2
+        run_compose rm -sf open-canvas-vision >&2 || true
+        VISION_PROFILE_ACTIVE=0
+        COMPOSE_PROFILE_ARGS=(${NON_VISION_PROFILE_ARGS[@]+"${NON_VISION_PROFILE_ARGS[@]}"})
+      fi
+    fi
     if deploy_and_verify; then
       echo "Rollback to $PREVIOUS_IMAGE succeeded and passed health checks." >&2
     else
@@ -392,9 +467,14 @@ if ! deploy_and_verify; then
   exit 1
 fi
 
-# 6. Persist LAST_GOOD_IMAGE atomically and prune stale images (>168h).
+# 6. Persist LAST_GOOD_IMAGE (and LAST_GOOD_VISION_IMAGE) atomically and prune stale images (>168h).
 STATE_TMP="${STATE_FILE}.tmp.$$"
-printf 'LAST_GOOD_IMAGE=%s\n' "$TARGET_IMAGE" > "$STATE_TMP"
+{
+  printf 'LAST_GOOD_IMAGE=%s\n' "$TARGET_IMAGE"
+  if [[ "$VISION_PROFILE_ACTIVE" -eq 1 ]]; then
+    printf 'LAST_GOOD_VISION_IMAGE=%s\n' "$TARGET_VISION_IMAGE"
+  fi
+} > "$STATE_TMP"
 mv "$STATE_TMP" "$STATE_FILE"
 
 docker image prune -a -f --filter "until=168h" || true

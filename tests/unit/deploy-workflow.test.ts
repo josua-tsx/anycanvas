@@ -46,5 +46,11 @@ describe('CI and Deploy GitHub Actions workflows (AC-3)', () => {
     expect(deploy).toContain('tar -cf - deploy | ssh');
     expect(deploy).toContain('printf \'%s\\n\' "$GHCR_TOKEN" | ssh');
     expect(deploy).toContain('^[A-Za-z0-9._-]+$');
+
+    // Vision sidecar image build + paired --vision-image release argument (AC-6)
+    expect(deploy).toContain('VISION_IMAGE_NAME: ghcr.io/josua-tsx/open-canvas-vision');
+    expect(deploy).toContain('file: Dockerfile.vision');
+    expect(deploy).toContain('vision_image_ref');
+    expect(deploy).toContain("--vision-image '$TARGET_VISION_IMAGE'");
   });
 });
