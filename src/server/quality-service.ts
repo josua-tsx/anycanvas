@@ -45,9 +45,15 @@ import { assertCapability, type ServerRuntimeConfig } from './runtime-config.js'
 import {
   DEFAULT_CHECKPOINT_MAX_WIDTH,
   DEFAULT_JPEG_QUALITY,
+  type InlineCaptureAsset,
   type ScreenshotRenderer,
 } from './screenshot-renderer.js';
 import type { CanvasStore } from './store/canvas-store.js';
+import { VIRTUAL_VISION_ORIGIN } from './vision/chromium-engine.js';
+import {
+  collectInlineCaptureAssets,
+  rewriteConfiguredAssetOriginsForVision,
+} from './vision-access.js';
 import { putWorkspaceAsset, type WorkspaceAssetQuotaContext } from './workspace-quota.js';
 
 const IMAGE_EXT_MAP: Record<string, { ext: SupportedBinaryExt; mime: string }> = {
@@ -770,6 +776,7 @@ export interface CaptureArtboardOptions {
   fullPage?: boolean;
   fullRes?: boolean;
   timeoutMs?: number;
+  assetStore?: AssetStore;
 }
 
 export interface CaptureArtboardResult {
@@ -797,7 +804,9 @@ export async function captureArtboardScreenshot(
   const boardFonts = await store.listBoardFonts(artboard.boardId);
   const staticReport = auditArtboardStatic(artboard, boardTokensCss);
 
-  const opts: Required<Omit<CaptureArtboardOptions, 'timeoutMs'>> & { timeoutMs?: number } =
+  const opts: Required<Omit<CaptureArtboardOptions, 'timeoutMs' | 'assetStore'>> & {
+    timeoutMs?: number;
+  } =
     typeof optionsOrFullPage === 'boolean'
       ? {
           includeScreenshot: true,
@@ -828,21 +837,39 @@ export async function captureArtboardScreenshot(
     };
   }
 
-  const serverOrigin = getBaseUrl();
-  const srcdoc = renderArtboardDocument({
+  const isRemoteVision = runtimeConfig?.mode === 'cloud' && runtimeConfig.vision !== null;
+  const serverOrigin = isRemoteVision ? VIRTUAL_VISION_ORIGIN : getBaseUrl();
+  const renderedSrcdoc = renderArtboardDocument({
     artboard,
     boardTokensCss,
     boardFonts,
     vendorBaseUrl: serverOrigin,
-    assetBaseUrl: runtimeConfig?.assetBaseUrl,
+    assetBaseUrl: isRemoteVision ? VIRTUAL_VISION_ORIGIN : runtimeConfig?.assetBaseUrl,
     cloudCsp: runtimeConfig?.capabilities.cloudCsp,
     pauseAnimations: true,
   });
 
+  let captureHtmlInput = renderedSrcdoc;
+  let inlineAssets: Record<string, InlineCaptureAsset> | undefined;
+  if (isRemoteVision) {
+    if (typeof optionsOrFullPage === 'object' && optionsOrFullPage.assetStore) {
+      const collected = await collectInlineCaptureAssets(
+        renderedSrcdoc,
+        optionsOrFullPage.assetStore,
+        runtimeConfig,
+      );
+      captureHtmlInput = collected.html;
+      inlineAssets = collected.assets;
+    } else {
+      captureHtmlInput = rewriteConfiguredAssetOriginsForVision(renderedSrcdoc, runtimeConfig);
+      inlineAssets = {};
+    }
+  }
+
   let result: Awaited<ReturnType<typeof screenshotRenderer.captureHtml>>;
   try {
     result = await screenshotRenderer.captureHtml({
-      html: srcdoc,
+      html: captureHtmlInput,
       width: artboard.width,
       height: artboard.height,
       fullPage: opts.fullPage,
@@ -850,6 +877,7 @@ export async function captureArtboardScreenshot(
       timeoutMs: opts.timeoutMs,
       includeScreenshot: opts.includeScreenshot,
       domAudit: opts.domAudit,
+      ...(inlineAssets !== undefined ? { assets: inlineAssets } : {}),
       ...(opts.includeScreenshot
         ? opts.fullRes
           ? { format: 'png' as const }

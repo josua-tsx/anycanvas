@@ -1,6 +1,13 @@
+import { mkdtempSync, rmSync } from 'node:fs';
 import http from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { LocalDiskAssetStore } from '../../src/server/asset-store.js';
+import { captureArtboardScreenshot } from '../../src/server/quality-service.js';
 import { RemoteVisionRenderer } from '../../src/server/remote-vision-renderer.js';
+import { parseRuntimeConfig } from '../../src/server/runtime-config.js';
+import { SqliteCanvasStore } from '../../src/server/store/sqlite-canvas-store.js';
 import { resolveVendorAsset } from '../../src/server/vendor.js';
 import {
   ChromiumEngine,
@@ -17,6 +24,7 @@ import { MAX_SCREENSHOT_HEIGHT_PX } from '../../src/shared/types.js';
 
 const handles: VisionServerHandle[] = [];
 const httpServers: http.Server[] = [];
+const tempDirs: string[] = [];
 
 afterEach(async () => {
   while (handles.length > 0) {
@@ -26,6 +34,12 @@ afterEach(async () => {
     const s = httpServers.pop();
     if (s) {
       await new Promise<void>((resolve) => s.close(() => resolve()));
+    }
+  }
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir) {
+      rmSync(dir, { recursive: true, force: true });
     }
   }
 });
@@ -353,5 +367,174 @@ describe('open-canvas-vision sidecar HTTP contract (AC-2)', () => {
     expect(pdfPages).toHaveLength(1);
     expect(pdfPages[0]![0]).toBe(0xff);
     expect(pdfPages[0]![1]).toBe(0xd8);
+  });
+
+  it('captures relative + R2 absolute /oc-assets/* and custom boardFonts inline with zero callbacks to app/R2 (AC-4)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'oc-vision-ac4-'));
+    tempDirs.push(dir);
+    const store = new SqliteCanvasStore(join(dir, 'canvas.db'));
+    const assetStore = new LocalDiskAssetStore(join(dir, 'assets'));
+
+    let unexpectedCallbacks = 0;
+    const trapServer = http.createServer((_req, res) => {
+      unexpectedCallbacks += 1;
+      res.writeHead(404);
+      res.end();
+    });
+    await new Promise<void>((resolve) => trapServer.listen(0, '127.0.0.1', resolve));
+    httpServers.push(trapServer);
+    const trapAddr = trapServer.address();
+    const trapPort = typeof trapAddr === 'object' && trapAddr ? trapAddr.port : 0;
+
+    try {
+      const storedImgA = await assetStore.put(TINY_PNG_BYTES, 'image/png', 'png');
+      const storedImgB = await assetStore.put(
+        Buffer.concat([TINY_PNG_BYTES, Buffer.from('r2-variant')]),
+        'image/png',
+        'png',
+      );
+      const storedFont = await assetStore.put(
+        Buffer.from('wOF2dummy-font-bytes'),
+        'font/woff2',
+        'woff2',
+      );
+
+      const board = await store.createBoard({ name: 'AC-4 Board' });
+      await store.createBoardFont({
+        boardId: board.id,
+        family: 'CustomDisplay',
+        format: 'woff2',
+        weight: '400',
+        style: 'normal',
+        assetKey: storedFont.assetKey,
+        bytes: storedFont.bytes,
+      });
+
+      const r2Origin = `http://127.0.0.1:${trapPort}`;
+      const artboard = await store.createArtboard({
+        boardId: board.id,
+        title: 'Asset Capture',
+        viewportPreset: 'desktop',
+        width: 800,
+        height: 600,
+        html: `<div>
+          <img id="rel" src="/oc-assets/${storedImgA.assetKey}" width="16" height="16" alt="rel" />
+          <img id="r2" src="${r2Origin}/oc-assets/${storedImgB.assetKey}" width="16" height="16" alt="r2" />
+          <img id="evil" src="https://evil.example/oc-assets/${storedImgA.assetKey}" width="16" height="16" alt="evil" />
+        </div>`,
+      });
+
+      let seenAssets: Record<string, { mimeType: string; base64: string }> | undefined;
+      let seenHtml = '';
+      const stubEngine: VisionEngineLike = {
+        checkExecutable: async () => true,
+        getStats: () => ({ activeRenders: 0, rendersSinceLaunch: 0 }),
+        captureHtml: async (input) => {
+          seenAssets = input.assets;
+          seenHtml = input.html;
+          return {
+            mode: 'chromium',
+            imageBytes: new Uint8Array([255, 216, 255]),
+            mimeType: 'image/jpeg',
+            domMetrics: {
+              horizontalOverflowPx: 0,
+              clippedSelectors: [],
+              lowContrastSelectors: [],
+              brokenImages: [],
+              runtimeErrors: [],
+            },
+          };
+        },
+        renderPdfPages: async () => [],
+        close: async () => {},
+      };
+
+      const sidecar = await startVisionServer({
+        port: 0,
+        host: '127.0.0.1',
+        token: 'ac4-secret',
+        engine: stubEngine,
+      });
+      handles.push(sidecar);
+
+      const runtimeConfig = parseRuntimeConfig({
+        OPEN_CANVAS_MODE: 'cloud',
+        OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com',
+        OPEN_CANVAS_ASSET_PUBLIC_URL: r2Origin,
+        OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
+        OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
+        OPEN_CANVAS_VISION_URL: sidecar.url,
+        OPEN_CANVAS_VISION_TOKEN: 'ac4-secret',
+      });
+      const renderer = new RemoteVisionRenderer(runtimeConfig.vision!);
+
+      const res = await captureArtboardScreenshot(
+        store,
+        renderer,
+        () => r2Origin,
+        artboard.id,
+        {
+          includeScreenshot: true,
+          domAudit: true,
+          fullPage: false,
+          fullRes: false,
+          assetStore,
+        },
+        undefined,
+        runtimeConfig,
+      );
+
+      expect(res.report.mode).toBe('chromium');
+      expect(unexpectedCallbacks).toBe(0);
+      expect(Object.keys(seenAssets ?? {}).sort()).toEqual(
+        [storedFont.assetKey, storedImgA.assetKey, storedImgB.assetKey].sort(),
+      );
+      expect(seenHtml).toContain(`${VIRTUAL_VISION_ORIGIN}/oc-assets/${storedImgA.assetKey}`);
+      expect(seenHtml).toContain(`${VIRTUAL_VISION_ORIGIN}/oc-assets/${storedImgB.assetKey}`);
+      expect(seenHtml).toContain(`${VIRTUAL_VISION_ORIGIN}/oc-assets/${storedFont.assetKey}`);
+      expect(seenHtml).toContain(`https://evil.example/oc-assets/${storedImgA.assetKey}`);
+
+      // Also verify end-to-end with real Chromium when installed
+      if (await checkChromiumExecutable()) {
+        const realSidecar = await startVisionServer({
+          port: 0,
+          host: '127.0.0.1',
+          token: 'ac4-real-secret',
+          engine: new ChromiumEngine({
+            maxConcurrency: 2,
+            maxRendersBeforeRecycle: 100,
+            vendorResolver: resolveVendorAsset,
+          }),
+        });
+        handles.push(realSidecar);
+
+        const realConfig = parseRuntimeConfig({
+          OPEN_CANVAS_MODE: 'cloud',
+          OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com',
+          OPEN_CANVAS_ASSET_PUBLIC_URL: r2Origin,
+          OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
+          OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
+          OPEN_CANVAS_VISION_URL: realSidecar.url,
+          OPEN_CANVAS_VISION_TOKEN: 'ac4-real-secret',
+        });
+        const realCapture = await captureArtboardScreenshot(
+          store,
+          new RemoteVisionRenderer(realConfig.vision!),
+          () => r2Origin,
+          artboard.id,
+          { includeScreenshot: true, domAudit: true, fullPage: false, fullRes: false, assetStore },
+          undefined,
+          realConfig,
+        );
+        expect(realCapture.report.mode).toBe('chromium');
+        expect(unexpectedCallbacks).toBe(0);
+        // rel and r2 loaded from inline memory; only evil.example was blocked
+        const brokenIssues = realCapture.report.issues.filter((i) => i.ruleId === 'BROKEN_IMAGE');
+        expect(brokenIssues).toHaveLength(1);
+        expect(brokenIssues[0]?.message).toContain('https://evil.example/oc-assets/');
+      }
+    } finally {
+      store.close();
+    }
   });
 });
