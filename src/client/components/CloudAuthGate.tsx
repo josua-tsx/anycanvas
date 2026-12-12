@@ -1,23 +1,27 @@
+import { useState } from 'react';
 import { App } from '../App.js';
 import { useAuth } from '../hooks/useAuth.js';
 import { useRuntimeConfig } from '../hooks/useRuntimeConfig.js';
 import { CloudSignInScreen } from './CloudSignInScreen.js';
+import { InviteAcceptScreen } from './InviteAcceptScreen.js';
 import { SharedBoardViewer } from './SharedBoardViewer.js';
 
 const SHARE_PATH_RE = /^\/s\/([A-Za-z0-9_-]+)\/?$/;
+const INVITE_PATH_RE = /^\/invite\/([^/]+)\/?$/;
 
-function extractShareTokenFromPathname(): string | null {
+function pathToken(pattern: RegExp): string | null {
   if (typeof window === 'undefined') {
     return null;
   }
-  const match = SHARE_PATH_RE.exec(window.location.pathname);
-  return match?.[1] ?? null;
+  return pattern.exec(window.location.pathname)?.[1] ?? null;
 }
 
 export function CloudAuthGate() {
-  const shareToken = extractShareTokenFromPathname();
+  const [inviteDismissed, setInviteDismissed] = useState(false);
+  const shareToken = pathToken(SHARE_PATH_RE);
+  const inviteToken = inviteDismissed ? null : pathToken(INVITE_PATH_RE);
   const { config: runtimeConfig, ready: runtimeConfigReady } = useRuntimeConfig();
-  const auth = useAuth(runtimeConfig, runtimeConfigReady, !shareToken);
+  const auth = useAuth(runtimeConfig, runtimeConfigReady, !shareToken, !inviteToken);
 
   if (!runtimeConfigReady || (!shareToken && auth.required && auth.status === 'loading')) {
     return (
@@ -36,6 +40,21 @@ export function CloudAuthGate() {
 
   if (shareToken) {
     return <SharedBoardViewer token={shareToken} runtimeConfig={runtimeConfig} />;
+  }
+
+  if (inviteToken) {
+    return (
+      <InviteAcceptScreen
+        token={inviteToken}
+        auth={auth}
+        providers={runtimeConfig.auth?.providers ?? []}
+        onJoined={async () => {
+          window.history.replaceState({}, '', '/');
+          setInviteDismissed(true);
+          await auth.refresh();
+        }}
+      />
+    );
   }
 
   if (auth.required && auth.status === 'unauthenticated') {

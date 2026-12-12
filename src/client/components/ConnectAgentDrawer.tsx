@@ -1,6 +1,6 @@
 import { Activity, Check, ClipboardCopy, Download, Plug, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import type { AgentActivitySnapshot, OAuthProvider } from '../../shared/types.js';
+import type { AgentActivitySnapshot, OAuthProvider, WorkspaceRole } from '../../shared/types.js';
 import { buildAgentConfigs, buildOpenCanvasSkillMd } from '../lib/agent-snippets.js';
 import { CloudTokensSection } from './CloudTokensSection.js';
 
@@ -14,6 +14,7 @@ export interface ConnectAgentDrawerProps {
   oauthProviders?: OAuthProvider[];
   onRefreshAuth?: () => Promise<void>;
   onClose: () => void;
+  workspaceRole?: WorkspaceRole | null;
 }
 
 type HubTab = 'activity' | 'setup';
@@ -55,6 +56,7 @@ export function ConnectAgentDrawer({
   oauthProviders = [],
   onRefreshAuth,
   onClose,
+  workspaceRole = null,
 }: ConnectAgentDrawerProps) {
   const [createdBearerToken, setCreatedBearerToken] = useState<string | null>(null);
   const configs = useMemo(
@@ -342,7 +344,16 @@ export function ConnectAgentDrawer({
         </div>
       ) : (
         <div className="flex-1 overflow-y-auto p-4 space-y-5">
-          {cloudAuthEnabled && (
+          {cloudAuthEnabled && workspaceRole === 'viewer' && (
+            <p
+              data-testid="viewer-token-notice"
+              className="text-[12px] leading-relaxed"
+              style={{ color: 'var(--oc-text-muted)' }}
+            >
+              Viewers can review this workspace. Ask an editor for an MCP token.
+            </p>
+          )}
+          {cloudAuthEnabled && workspaceRole !== 'viewer' && (
             <CloudTokensSection
               isGuest={isGuest}
               lifetimeTokensCreated={lifetimeTokensCreated}

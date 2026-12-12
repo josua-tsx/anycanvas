@@ -1,6 +1,6 @@
 import type { Hono } from 'hono';
 import type { CreateFlowInput, UpdateFlowInput } from '../../shared/types.js';
-import { getRequestPrincipal } from '../auth-middleware.js';
+import { assertWorkspaceRole, getRequestPrincipal } from '../auth-middleware.js';
 import { type ApiRouteDeps, handleError, readJsonBody } from './context.js';
 
 export function mountFlowRoutes(app: Hono, deps: ApiRouteDeps): void {
@@ -21,6 +21,7 @@ export function mountFlowRoutes(app: Hono, deps: ApiRouteDeps): void {
   app.post('/api/boards/:boardId/flows', async (c) => {
     try {
       const { workspaceId } = getRequestPrincipal(c);
+      assertWorkspaceRole(getRequestPrincipal(c), ['owner', 'editor']);
       const boardId = c.req.param('boardId');
       await store.assertEntityInWorkspace('board', boardId, workspaceId);
       const body = await readJsonBody<Omit<CreateFlowInput, 'boardId'>>(c);
@@ -43,6 +44,7 @@ export function mountFlowRoutes(app: Hono, deps: ApiRouteDeps): void {
   app.patch('/api/flows/:flowId', async (c) => {
     try {
       const { workspaceId } = getRequestPrincipal(c);
+      assertWorkspaceRole(getRequestPrincipal(c), ['owner', 'editor']);
       const flowId = c.req.param('flowId');
       await store.assertEntityInWorkspace('flow', flowId, workspaceId);
       const body = await readJsonBody<Record<string, unknown>>(c);
@@ -59,6 +61,7 @@ export function mountFlowRoutes(app: Hono, deps: ApiRouteDeps): void {
   app.delete('/api/flows/:flowId', async (c) => {
     try {
       const { workspaceId } = getRequestPrincipal(c);
+      assertWorkspaceRole(getRequestPrincipal(c), ['owner', 'editor']);
       const flowId = c.req.param('flowId');
       await store.assertEntityInWorkspace('flow', flowId, workspaceId);
       await store.deleteFlow(flowId);

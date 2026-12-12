@@ -15,6 +15,7 @@ const PUBLIC_API_ROUTES = new Set([
   '/api/design-presets',
   '/api/shares/:token',
   '/api/shares/:token/comments',
+  '/api/invites/:token',
 ]);
 
 const ROUTE_PATTERN = /\bapp\.(get|post|patch|put|delete)\(\s*['"`]([^'"`]+)['"`]/g;
@@ -35,34 +36,61 @@ function collectRouteFiles(): Array<{ label: string; path: string; isRegistrar: 
   ];
 }
 
+function collectPrivateApiHandlers(): Array<{
+  label: string;
+  method: string;
+  routePath: string;
+  handlerSlice: string;
+}> {
+  const handlers = [];
+  for (const file of collectRouteFiles()) {
+    const source = readFileSync(file.path, 'utf8');
+    const matches = Array.from(source.matchAll(ROUTE_PATTERN));
+
+    for (let i = 0; i < matches.length; i++) {
+      const match = matches[i]!;
+      const routePath = match[2]!;
+      if (!routePath.startsWith('/api/') || PUBLIC_API_ROUTES.has(routePath)) {
+        continue;
+      }
+      const startIdx = match.index ?? 0;
+      const endIdx =
+        i + 1 < matches.length ? (matches[i + 1]!.index ?? source.length) : source.length;
+      handlers.push({
+        label: file.label,
+        method: match[1]!.toUpperCase(),
+        routePath,
+        handlerSlice: source.slice(startIdx, endIdx),
+      });
+    }
+  }
+  return handlers;
+}
+
 describe('route-tenancy guardrail', () => {
   it('ensures every non-public /api/* route calls getRequestPrincipal(c)', () => {
-    const violations: string[] = [];
+    const violations = collectPrivateApiHandlers()
+      .filter((handler) => !handler.handlerSlice.includes('getRequestPrincipal('))
+      .map(
+        ({ label, method, routePath }) =>
+          `Route "${method} ${routePath}" in ${label} must call getRequestPrincipal(c) and scope by workspaceId (or add truly public read-only routes to PUBLIC_API_ROUTES in tests/unit/route-tenancy-guardrail.test.ts).`,
+      );
 
-    for (const file of collectRouteFiles()) {
-      const source = readFileSync(file.path, 'utf8');
-      const matches = Array.from(source.matchAll(ROUTE_PATTERN));
+    expect(violations).toEqual([]);
+  });
 
-      for (let i = 0; i < matches.length; i++) {
-        const match = matches[i]!;
-        const method = match[1]!.toUpperCase();
-        const routePath = match[2]!;
-        if (!routePath.startsWith('/api/') || PUBLIC_API_ROUTES.has(routePath)) {
-          continue;
-        }
-        const startIdx = match.index ?? 0;
-        const endIdx =
-          i + 1 < matches.length ? (matches[i + 1]!.index ?? source.length) : source.length;
-        const handlerSlice = source.slice(startIdx, endIdx);
+  it('ensures every board share admin route restricts workspace roles', () => {
+    const shareHandlers = collectPrivateApiHandlers().filter(({ routePath }) =>
+      routePath.startsWith('/api/boards/:boardId/share'),
+    );
+    const violations = shareHandlers
+      .filter((handler) => !handler.handlerSlice.includes('assertWorkspaceRole('))
+      .map(
+        ({ label, method, routePath }) =>
+          `Route "${method} ${routePath}" in ${label} exposes or changes a share token and must call assertWorkspaceRole(principal, ['owner', 'editor']) right after getRequestPrincipal(c).`,
+      );
 
-        if (!handlerSlice.includes('getRequestPrincipal(')) {
-          violations.push(
-            `Route "${method} ${routePath}" in ${file.label} must call getRequestPrincipal(c) and scope by workspaceId (or add truly public read-only routes to PUBLIC_API_ROUTES in tests/unit/route-tenancy-guardrail.test.ts).`,
-          );
-        }
-      }
-    }
-
+    expect(shareHandlers.length).toBeGreaterThan(0);
     expect(violations).toEqual([]);
   });
 

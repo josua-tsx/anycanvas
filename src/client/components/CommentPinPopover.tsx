@@ -1,6 +1,6 @@
 import { CheckCircle2, ClipboardCopy, Trash2, X } from 'lucide-react';
 import { type FormEvent, useEffect, useState } from 'react';
-import type { Comment, CommentTag } from '../../shared/types.js';
+import type { Comment, CommentTag, WorkspaceRole } from '../../shared/types.js';
 import { CloudEmblem } from './CloudEmblem.js';
 import type { PendingCommentPick } from './CommentsPanel.js';
 
@@ -18,6 +18,8 @@ export interface CommentPinPopoverProps {
   onCopyPrompt: (comment: Comment) => void | Promise<void>;
   onDelete: (commentId: string) => void | Promise<void>;
   onClose: () => void;
+  actorRole?: WorkspaceRole | null;
+  actorUserId?: string | null;
 }
 
 function formatRelativeTime(iso: string): string {
@@ -49,6 +51,8 @@ export function CommentPinPopover({
   onCopyPrompt,
   onDelete,
   onClose,
+  actorRole = null,
+  actorUserId = null,
 }: CommentPinPopoverProps) {
   const [body, setBody] = useState('');
   const [selectedTag, setSelectedTag] = useState<CommentTag | null>(null);
@@ -217,6 +221,19 @@ export function CommentPinPopover({
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0 flex items-center gap-1.5">
           <span className="text-[11px] font-semibold truncate">{artboardTitle}</span>
+          {comment.authorType === 'member' && comment.authorName && (
+            <span
+              data-testid="pin-member-badge"
+              className="px-1.5 py-0.5 rounded text-[9.5px] font-medium truncate max-w-[110px]"
+              style={{
+                background: 'var(--oc-surface-2)',
+                color: 'var(--oc-text-muted)',
+                border: '1px solid var(--oc-border)',
+              }}
+            >
+              {comment.authorName} · Member
+            </span>
+          )}
           {comment.authorType === 'stakeholder' && comment.authorName && (
             <span
               data-testid="pin-stakeholder-badge"
@@ -243,18 +260,19 @@ export function CommentPinPopover({
           </span>
         </div>
         <div className="flex items-center gap-0.5 shrink-0">
-          {comment.status === 'open' && (
-            <button
-              type="button"
-              title="Resolve comment"
-              aria-label="Resolve pinned comment"
-              onClick={() => void onResolve(comment.id)}
-              className="p-1 rounded hover:bg-white/10 cursor-pointer"
-              style={{ color: 'var(--oc-success)' }}
-            >
-              <CheckCircle2 className="w-3.5 h-3.5" />
-            </button>
-          )}
+          {comment.status === 'open' &&
+            (actorRole !== 'viewer' || comment.authorUserId === actorUserId) && (
+              <button
+                type="button"
+                title="Resolve comment"
+                aria-label="Resolve pinned comment"
+                onClick={() => void onResolve(comment.id)}
+                className="p-1 rounded hover:bg-white/10 cursor-pointer"
+                style={{ color: 'var(--oc-success)' }}
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+              </button>
+            )}
           <button
             type="button"
             title="Copy prompt for this comment"
@@ -265,16 +283,18 @@ export function CommentPinPopover({
           >
             <ClipboardCopy className="w-3.5 h-3.5" />
           </button>
-          <button
-            type="button"
-            title="Delete comment"
-            aria-label="Delete pinned comment"
-            onClick={() => void onDelete(comment.id)}
-            className="p-1 rounded hover:bg-white/10 cursor-pointer"
-            style={{ color: 'var(--oc-text-muted)' }}
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
+          {(actorRole !== 'viewer' || comment.authorUserId === actorUserId) && (
+            <button
+              type="button"
+              title="Delete comment"
+              aria-label="Delete pinned comment"
+              onClick={() => void onDelete(comment.id)}
+              className="p-1 rounded hover:bg-white/10 cursor-pointer"
+              style={{ color: 'var(--oc-text-muted)' }}
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          )}
           <button
             type="button"
             aria-label="Close comment popover"

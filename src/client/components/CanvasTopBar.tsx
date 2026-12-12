@@ -1,12 +1,14 @@
 import { Check, ChevronDown, ClipboardCopy, Columns2, Download, PanelLeftOpen } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import type { Board, OAuthProvider } from '../../shared/types.js';
+import type { Board, BoardPresenceUser, OAuthProvider } from '../../shared/types.js';
 import type { AuthState } from '../hooks/useAuth.js';
 import { AccountMenu } from './AccountMenu.js';
 import { BoardSwitcherMenu } from './BoardSwitcherMenu.js';
 import { CloudEmblem } from './CloudEmblem.js';
 import { GuestStatusMenu } from './GuestStatusMenu.js';
+import { PresenceAvatarStack } from './PresenceAvatarStack.js';
 import { SharePopover } from './SharePopover.js';
+import { WorkspaceSwitcher } from './WorkspaceSwitcher.js';
 
 export interface CanvasTopBarProps {
   boards: Board[];
@@ -30,6 +32,7 @@ export interface CanvasTopBarProps {
   oauthProviders?: OAuthProvider[];
   proUpgradeUrl?: string | null;
   onOpenAgentTokens?: () => void;
+  presenceUsers?: BoardPresenceUser[];
 }
 
 export function CanvasTopBar({
@@ -54,6 +57,7 @@ export function CanvasTopBar({
   oauthProviders = [],
   proUpgradeUrl = null,
   onOpenAgentTokens,
+  presenceUsers = [],
 }: CanvasTopBarProps) {
   const [handoffMenuOpen, setHandoffMenuOpen] = useState(false);
   const handoffMenuRef = useRef<HTMLDivElement | null>(null);
@@ -91,6 +95,7 @@ export function CanvasTopBar({
           style={{ color: 'var(--oc-text)' }}
         >
           <CloudEmblem size={18} />
+          {auth && <WorkspaceSwitcher auth={auth} variant="pill" />}
           <button
             type="button"
             aria-label="Expand sidebar"
@@ -122,6 +127,9 @@ export function CanvasTopBar({
           color: 'var(--oc-text)',
         }}
       >
+        {auth?.workspace?.kind === 'team' && (
+          <PresenceAvatarStack users={presenceUsers} selfUserId={auth.user?.id ?? null} />
+        )}
         <div
           role="group"
           aria-label="Workspace mode"
@@ -255,7 +263,7 @@ export function CanvasTopBar({
             </div>
           </>
         )}
-        {auth?.required && activeBoard && workspaceMode === 'design' && (
+        {auth?.required && auth.role !== 'viewer' && activeBoard && workspaceMode === 'design' && (
           <>
             <span className="w-px h-4 mx-0.5" style={{ background: 'var(--oc-border)' }} />
             <SharePopover
@@ -285,6 +293,7 @@ export function CanvasTopBar({
                 proUpgradeUrl={proUpgradeUrl}
                 onOpenAgentTokens={onOpenAgentTokens}
                 onLogout={auth.logout}
+                workspaceSwitcher={<WorkspaceSwitcher auth={auth} variant="menu" />}
               />
             )}
           </>

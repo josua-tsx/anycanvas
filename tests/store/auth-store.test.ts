@@ -233,7 +233,7 @@ describe('SqliteAuthStore & workspace migration', () => {
       provider: 'github',
       nonce: 'nonce-1',
     });
-    expect(consumed).toEqual({ codeVerifier: 'verifier-1' });
+    expect(consumed).toEqual({ codeVerifier: 'verifier-1', returnTo: null });
 
     // Replay fails
     expect(
@@ -383,14 +383,17 @@ describe('SqliteAuthStore & workspace migration', () => {
       }),
     ).toThrow(StoreError);
 
-    const listed = authStore.listPersonalAccessTokens(user.id);
+    const listed = authStore.listPersonalAccessTokens({
+      workspaceId: workspace.id,
+      userId: user.id,
+    });
     expect(listed).toHaveLength(2);
 
     // First verify sets last_used_at
     const v1 = authStore.verifyPersonalAccessToken(pat1.token);
     expect(v1?.workspaceId).toBe(workspace.id);
     const firstUsedAt = authStore
-      .listPersonalAccessTokens(user.id)
+      .listPersonalAccessTokens({ workspaceId: workspace.id, userId: user.id })
       .find((t) => t.id === pat1.summary.id)?.lastUsedAt;
     expect(firstUsedAt).not.toBeNull();
 
@@ -398,7 +401,7 @@ describe('SqliteAuthStore & workspace migration', () => {
     nowMs += 30_000;
     authStore.verifyPersonalAccessToken(pat1.token);
     const throttledUsedAt = authStore
-      .listPersonalAccessTokens(user.id)
+      .listPersonalAccessTokens({ workspaceId: workspace.id, userId: user.id })
       .find((t) => t.id === pat1.summary.id)?.lastUsedAt;
     expect(throttledUsedAt).toBe(firstUsedAt);
 
@@ -406,15 +409,29 @@ describe('SqliteAuthStore & workspace migration', () => {
     nowMs += 31_000;
     authStore.verifyPersonalAccessToken(pat1.token);
     const updatedUsedAt = authStore
-      .listPersonalAccessTokens(user.id)
+      .listPersonalAccessTokens({ workspaceId: workspace.id, userId: user.id })
       .find((t) => t.id === pat1.summary.id)?.lastUsedAt;
     expect(updatedUsedAt).not.toBe(firstUsedAt);
 
     // Cannot revoke another user's PAT
-    expect(authStore.revokePersonalAccessToken(other.user.id, pat1.summary.id)).toBe(false);
-    expect(authStore.revokePersonalAccessToken(user.id, pat1.summary.id)).toBe(true);
+    expect(
+      authStore.revokePersonalAccessToken({
+        workspaceId: workspace.id,
+        tokenId: pat1.summary.id,
+        userId: other.user.id,
+      }),
+    ).toBe(false);
+    expect(
+      authStore.revokePersonalAccessToken({
+        workspaceId: workspace.id,
+        tokenId: pat1.summary.id,
+        userId: user.id,
+      }),
+    ).toBe(true);
     expect(authStore.verifyPersonalAccessToken(pat1.token)).toBeNull();
-    expect(authStore.listPersonalAccessTokens(user.id)).toHaveLength(1);
+    expect(
+      authStore.listPersonalAccessTokens({ workspaceId: workspace.id, userId: user.id }),
+    ).toHaveLength(1);
   });
 
   it('tracks workspace_assets deduplicated per workspace', () => {
@@ -568,7 +585,13 @@ describe('SqliteAuthStore & workspace migration', () => {
     ).toThrowError(/Sign in with GitHub or Google/);
 
     // Revoke 1st token — 2nd mint still throws QUOTA_EXCEEDED
-    expect(authStore.revokePersonalAccessToken(guest.user.id, pat.summary.id)).toBe(true);
+    expect(
+      authStore.revokePersonalAccessToken({
+        workspaceId: guest.workspace.id,
+        tokenId: pat.summary.id,
+        userId: guest.user.id,
+      }),
+    ).toBe(true);
     const usageAfterRevoke = authStore.getWorkspaceUsage(guest.user.id, guest.workspace.id, {
       maxBoards: 1,
       maxArtboards: 8,
@@ -637,7 +660,10 @@ describe('SqliteAuthStore & workspace migration', () => {
     expect(boards.map((b) => b.id)).toEqual([guestBoard.id]);
 
     // Active PAT has expiresAt cleared and still works past 24h
-    const listedPats = authStore.listPersonalAccessTokens(upgraded.user.id);
+    const listedPats = authStore.listPersonalAccessTokens({
+      workspaceId: upgraded.workspace.id,
+      userId: upgraded.user.id,
+    });
     expect(listedPats[0]?.expiresAt).toBeNull();
     nowMs += 48 * 60 * 60 * 1000;
     expect(authStore.verifyPersonalAccessToken(pat.token)).toEqual({

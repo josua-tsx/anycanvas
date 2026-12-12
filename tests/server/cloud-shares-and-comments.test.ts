@@ -390,7 +390,7 @@ describe('cloud shares, stakeholder commenting & MCP attribution (AC-2, AC-3)', 
     expect(rlHit.status).toBe(429);
     expect(Number(rlHit.headers['retry-after'])).toBeGreaterThan(0);
 
-    // Owner comment route pins authorType='owner'
+    // Owner comment route pins the signed-in author and ignores a spoofed body.
     const ownerComment = await httpJson(
       s.port,
       'POST',
@@ -408,7 +408,9 @@ describe('cloud shares, stakeholder commenting & MCP attribution (AC-2, AC-3)', 
     );
     expect(ownerComment.status).toBe(201);
     expect((ownerComment.json.comment as { authorType: string }).authorType).toBe('owner');
-    expect((ownerComment.json.comment as { authorName: string | null }).authorName).toBeNull();
+    expect((ownerComment.json.comment as { authorName: string | null }).authorName).toBe(
+      'Owner Name',
+    );
 
     // MCP get_board_feedback surfaces stakeholder attribution
     const patRes = await httpJson(

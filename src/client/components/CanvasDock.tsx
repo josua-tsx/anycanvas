@@ -94,6 +94,7 @@ export interface CanvasDockProps {
   onOpenQuickTour: () => void;
   onToggleGlobalAnimations: () => void;
   onToggleFlowArrows: () => void;
+  readOnly?: boolean;
 }
 
 export function CanvasDock({
@@ -126,6 +127,7 @@ export function CanvasDock({
   onOpenQuickTour,
   onToggleGlobalAnimations,
   onToggleFlowArrows,
+  readOnly = false,
 }: CanvasDockProps) {
   const [hoveredTip, setHoveredTip] = useState<{
     id: string;
@@ -156,7 +158,16 @@ export function CanvasDock({
     return () => window.removeEventListener('pointerdown', onPointerDown);
   }, [radialOpen, zoomOpen, helpOpen, onSetActiveFloatingMenu]);
 
-  const activeToolIndex = DOCK_TOOL_ITEMS.findIndex((item) => item.id === toolMode);
+  const dockTools = readOnly
+    ? DOCK_TOOL_ITEMS.filter(
+        (item) =>
+          item.id === 'select' ||
+          item.id === 'hand' ||
+          item.id === 'comment' ||
+          item.id === 'interact',
+      )
+    : DOCK_TOOL_ITEMS;
+  const activeToolIndex = dockTools.findIndex((item) => item.id === toolMode);
   const btnSizePx = isCompact ? 24 : 34;
   const btnGapPx = isCompact ? 1 : 2;
 
@@ -198,7 +209,7 @@ export function CanvasDock({
               }}
             />
           )}
-          {DOCK_TOOL_ITEMS.map((item) => {
+          {dockTools.map((item) => {
             const Icon = item.icon;
             const isActive = toolMode === item.id;
             const disabled = !hasActiveBoard;
@@ -247,108 +258,114 @@ export function CanvasDock({
 
         <span className="w-px h-4 mx-0.5 shrink-0" style={{ background: 'var(--oc-border)' }} />
 
-        {/* Integrated Spring Radial "+" Quick-Add Orb */}
-        <div className="relative">
-          <button
-            type="button"
-            data-testid="dock-radial-add-btn"
-            aria-label="Quick add screen or image"
-            aria-expanded={radialOpen}
-            disabled={!hasActiveBoard}
-            onClick={() => onSetActiveFloatingMenu(radialOpen ? 'none' : 'radial-add')}
-            onMouseEnter={() => setHoveredTip({ id: 'radial-add', label: 'Add Screen' })}
-            onMouseLeave={() => setHoveredTip((prev) => (prev?.id === 'radial-add' ? null : prev))}
-            className="inline-flex items-center justify-center rounded-full cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed transition-transform duration-200"
-            style={{
-              width: `${btnSizePx}px`,
-              height: `${btnSizePx}px`,
-              background: radialOpen ? 'var(--oc-brand)' : 'var(--oc-orb)',
-              color: radialOpen ? '#ffffff' : 'var(--oc-text)',
-              transform: radialOpen ? 'rotate(45deg)' : 'rotate(0deg)',
-              transitionTimingFunction: 'var(--oc-ease-spring)',
-            }}
-          >
-            <Plus className={isCompact ? 'w-3.5 h-3.5' : 'w-4 h-4'} />
-          </button>
+        {!readOnly && (
+          <>
+            {/* Integrated Spring Radial "+" Quick-Add Orb */}
+            <div className="relative">
+              <button
+                type="button"
+                data-testid="dock-radial-add-btn"
+                aria-label="Quick add screen or image"
+                aria-expanded={radialOpen}
+                disabled={!hasActiveBoard}
+                onClick={() => onSetActiveFloatingMenu(radialOpen ? 'none' : 'radial-add')}
+                onMouseEnter={() => setHoveredTip({ id: 'radial-add', label: 'Add Screen' })}
+                onMouseLeave={() =>
+                  setHoveredTip((prev) => (prev?.id === 'radial-add' ? null : prev))
+                }
+                className="inline-flex items-center justify-center rounded-full cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed transition-transform duration-200"
+                style={{
+                  width: `${btnSizePx}px`,
+                  height: `${btnSizePx}px`,
+                  background: radialOpen ? 'var(--oc-brand)' : 'var(--oc-orb)',
+                  color: radialOpen ? '#ffffff' : 'var(--oc-text)',
+                  transform: radialOpen ? 'rotate(45deg)' : 'rotate(0deg)',
+                  transitionTimingFunction: 'var(--oc-ease-spring)',
+                }}
+              >
+                <Plus className={isCompact ? 'w-3.5 h-3.5' : 'w-4 h-4'} />
+              </button>
 
-          {hoveredTip?.id === 'radial-add' && !radialOpen && (
-            <div
-              role="tooltip"
-              className="oc-dock-tooltip oc-pop-in pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-2.5 px-2.5 py-1 rounded-full whitespace-nowrap text-[11px] font-medium z-50"
-            >
-              Add Screen
+              {hoveredTip?.id === 'radial-add' && !radialOpen && (
+                <div
+                  role="tooltip"
+                  className="oc-dock-tooltip oc-pop-in pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-2.5 px-2.5 py-1 rounded-full whitespace-nowrap text-[11px] font-medium z-50"
+                >
+                  Add Screen
+                </div>
+              )}
+
+              {radialOpen && (
+                <div
+                  data-testid="dock-radial-arc"
+                  className="absolute left-1/2 top-1/2 pointer-events-none z-50"
+                >
+                  {RADIAL_ADD_ITEMS.map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        data-testid={`radial-add-${item.id}`}
+                        aria-label={item.label}
+                        onClick={() => {
+                          if (item.preset) {
+                            onCreatePresetArtboard(item.preset);
+                          } else {
+                            onTriggerUploadImage();
+                          }
+                          onSetActiveFloatingMenu('none');
+                        }}
+                        className="oc-pop-in pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 h-9 px-3 rounded-full border flex items-center gap-1.5 text-[11.5px] font-semibold whitespace-nowrap cursor-pointer hover:scale-105 transition-transform"
+                        style={{
+                          left: `${item.offsetX}px`,
+                          top: `${item.offsetY}px`,
+                          background: 'var(--oc-surface)',
+                          borderColor: 'var(--oc-border-strong)',
+                          boxShadow: 'var(--oc-shadow)',
+                          color: 'var(--oc-text)',
+                        }}
+                      >
+                        <Icon className="w-3.5 h-3.5" style={{ color: 'var(--oc-accent)' }} />
+                        <span>{item.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
-          )}
 
-          {radialOpen && (
-            <div
-              data-testid="dock-radial-arc"
-              className="absolute left-1/2 top-1/2 pointer-events-none z-50"
-            >
-              {RADIAL_ADD_ITEMS.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    data-testid={`radial-add-${item.id}`}
-                    aria-label={item.label}
-                    onClick={() => {
-                      if (item.preset) {
-                        onCreatePresetArtboard(item.preset);
-                      } else {
-                        onTriggerUploadImage();
-                      }
-                      onSetActiveFloatingMenu('none');
-                    }}
-                    className="oc-pop-in pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 h-9 px-3 rounded-full border flex items-center gap-1.5 text-[11.5px] font-semibold whitespace-nowrap cursor-pointer hover:scale-105 transition-transform"
-                    style={{
-                      left: `${item.offsetX}px`,
-                      top: `${item.offsetY}px`,
-                      background: 'var(--oc-surface)',
-                      borderColor: 'var(--oc-border-strong)',
-                      boxShadow: 'var(--oc-shadow)',
-                      color: 'var(--oc-text)',
-                    }}
-                  >
-                    <Icon className="w-3.5 h-3.5" style={{ color: 'var(--oc-accent)' }} />
-                    <span>{item.label}</span>
-                  </button>
-                );
-              })}
+            <span className="w-px h-4 mx-0.5 shrink-0" style={{ background: 'var(--oc-border)' }} />
+
+            {/* Undo / Redo */}
+            <div className="flex items-center" style={{ gap: `${btnGapPx}px` }}>
+              <button
+                type="button"
+                aria-label="Undo"
+                disabled={!hasActiveBoard || !canUndo}
+                onClick={onUndo}
+                onMouseEnter={() => setHoveredTip({ id: 'undo', label: 'Undo', shortcut: '⌘Z' })}
+                onMouseLeave={() => setHoveredTip((prev) => (prev?.id === 'undo' ? null : prev))}
+                className="oc-dock-btn disabled:opacity-30 disabled:cursor-not-allowed"
+                style={{ width: `${btnSizePx}px`, height: `${btnSizePx}px` }}
+              >
+                <Undo2 className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                aria-label="Redo"
+                disabled={!hasActiveBoard || !canRedo}
+                onClick={onRedo}
+                onMouseEnter={() => setHoveredTip({ id: 'redo', label: 'Redo', shortcut: '⇧⌘Z' })}
+                onMouseLeave={() => setHoveredTip((prev) => (prev?.id === 'redo' ? null : prev))}
+                className="oc-dock-btn disabled:opacity-30 disabled:cursor-not-allowed"
+                style={{ width: `${btnSizePx}px`, height: `${btnSizePx}px` }}
+              >
+                <Redo2 className="w-3.5 h-3.5" />
+              </button>
             </div>
-          )}
-        </div>
-
-        <span className="w-px h-4 mx-0.5 shrink-0" style={{ background: 'var(--oc-border)' }} />
-
-        {/* Undo / Redo */}
-        <div className="flex items-center" style={{ gap: `${btnGapPx}px` }}>
-          <button
-            type="button"
-            aria-label="Undo"
-            disabled={!hasActiveBoard || !canUndo}
-            onClick={onUndo}
-            onMouseEnter={() => setHoveredTip({ id: 'undo', label: 'Undo', shortcut: '⌘Z' })}
-            onMouseLeave={() => setHoveredTip((prev) => (prev?.id === 'undo' ? null : prev))}
-            className="oc-dock-btn disabled:opacity-30 disabled:cursor-not-allowed"
-            style={{ width: `${btnSizePx}px`, height: `${btnSizePx}px` }}
-          >
-            <Undo2 className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            aria-label="Redo"
-            disabled={!hasActiveBoard || !canRedo}
-            onClick={onRedo}
-            onMouseEnter={() => setHoveredTip({ id: 'redo', label: 'Redo', shortcut: '⇧⌘Z' })}
-            onMouseLeave={() => setHoveredTip((prev) => (prev?.id === 'redo' ? null : prev))}
-            className="oc-dock-btn disabled:opacity-30 disabled:cursor-not-allowed"
-            style={{ width: `${btnSizePx}px`, height: `${btnSizePx}px` }}
-          >
-            <Redo2 className="w-3.5 h-3.5" />
-          </button>
-        </div>
+          </>
+        )}
 
         <span className="w-px h-4 mx-0.5 shrink-0" style={{ background: 'var(--oc-border)' }} />
 

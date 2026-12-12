@@ -51,6 +51,7 @@ import { useContextMenus } from './hooks/useContextMenus.js';
 import { useFlowWiring } from './hooks/useFlowWiring.js';
 import { useIframeBridge } from './hooks/useIframeBridge.js';
 import { useInspectDrawerState } from './hooks/useInspectDrawerState.js';
+import { useReportPresenceEditing } from './hooks/usePresence.js';
 import { DEFAULT_LOCAL_RUNTIME_CONFIG } from './hooks/useRuntimeConfig.js';
 import { useStudioModals } from './hooks/useStudioModals.js';
 import { useWorkspaceChrome } from './hooks/useWorkspaceChrome.js';
@@ -404,6 +405,8 @@ export function App({
     loadSections,
     loadComments,
     loadVersions,
+    presenceUsers,
+    setPresenceEditing,
   } = useBoardSync({
     activeBoardId,
     artboards,
@@ -442,6 +445,10 @@ export function App({
     setMcpHighlightedArtboardId,
     cloudMode: runtimeConfig.mode === 'cloud',
     onUnauthorized: auth?.markUnauthenticated,
+    onWorkspaceChanged: () => void auth?.refresh(),
+    workspaceId: auth?.workspace?.id ?? null,
+    workspaceKind: auth?.workspace?.kind ?? null,
+    workspaceRole: auth?.role ?? null,
     onBoardChanged: (boardId) => {
       setBoardMeta(
         boardId ? loadBoardMeta(boardId) : { lockedIds: [], sections: [], textNotes: [] },
@@ -709,6 +716,14 @@ export function App({
     },
   });
   cancelDragRef.current = cancelDrag;
+  useReportPresenceEditing(
+    setPresenceEditing,
+    auth?.role,
+    dragState,
+    tweakArtboardId,
+    rightDrawer,
+    selectedArtboardIds,
+  );
 
   const { openArtboardContextMenu, handleCanvasContextMenu } = useContextMenus({
     activeBoardIdRef,
@@ -1083,6 +1098,9 @@ export function App({
                     selectedArtboardIds.length === 1 && selectedArtboardIds[0] === artboard.id
                   }
                   isLocked={lockedSet.has(artboard.id)}
+                  readOnly={auth?.role === 'viewer'}
+                  presenceUsers={presenceUsers}
+                  presenceSelfId={auth?.user?.id ?? null}
                   isDecided={artboard.status === 'decided'}
                   isPrototypeStart={activeBoard.prototypeStartArtboardId === artboard.id}
                   isSelectedForCompare={compareIds.includes(artboard.id)}
@@ -1297,6 +1315,8 @@ export function App({
           onCancelPendingComment={() => setPendingCommentPick(null)}
           onClosePinPopover={() => setActivePinCommentId(null)}
           onCopySingleCommentPrompt={handleCopySingleCommentPrompt}
+          actorRole={auth?.role ?? null}
+          actorUserId={auth?.user?.id ?? null}
           onDismissOnboarding={dismissOnboarding}
           onOpenDesignSystem={(tab = 'sources') => {
             setDesignSystemTab(tab);
@@ -1362,6 +1382,7 @@ export function App({
           }}
           onToggleGlobalAnimations={() => setGlobalPlayAnimations((v) => !v)}
           onToggleFlowArrows={toggleFlowArrows}
+          readOnly={auth?.role === 'viewer'}
         />
       )}
 
@@ -1410,6 +1431,7 @@ export function App({
         oauthProviders={runtimeConfig.auth?.providers ?? []}
         proUpgradeUrl={runtimeConfig.plans?.proUpgradeUrl ?? null}
         onOpenAgentTokens={() => guardedSetRightDrawer('connect-agent')}
+        presenceUsers={presenceUsers}
       />
 
       {workspaceMode === 'design' && (
@@ -1442,6 +1464,7 @@ export function App({
             await handleRenameArtboardTitle(artboardId, newTitle);
           }}
           onToggleSidebar={toggleSidebar}
+          auth={auth}
           onSelectBoard={guardedSelectBoard}
           onCreateBoard={handleCreateBoard}
           onRenameBoard={handleRenameBoard}
@@ -1511,6 +1534,8 @@ export function App({
             localFsEnabled={runtimeConfig.capabilities.localFs}
             cloudAuthEnabled={auth?.required === true}
             isGuest={auth?.workspace?.kind === 'guest'}
+            workspaceRole={auth?.role ?? null}
+            actorUserId={auth?.user?.id ?? null}
             lifetimeTokensCreated={auth?.usage?.lifetimeTokensCreated}
             oauthProviders={runtimeConfig.auth?.providers ?? []}
             onRefreshAuth={auth?.refresh}

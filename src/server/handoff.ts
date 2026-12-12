@@ -34,6 +34,7 @@ export interface BuildHandoffDeps {
   getBaseUrl?: () => string;
   previewFormat?: 'jpeg' | 'png';
   quota?: WorkspaceAssetQuotaContext;
+  readOnlyAssets?: boolean;
 }
 
 export interface HandoffBundleResult {
@@ -203,7 +204,8 @@ export async function buildHandoffBundle(
     artboards: rawHandoffArtboards,
     assetStore: deps.assetStore,
     warnings,
-    quota: deps.quota,
+    quota: deps.readOnlyAssets ? undefined : deps.quota,
+    readOnlyAssets: deps.readOnlyAssets === true,
   });
 
   const handoffChecklist = [

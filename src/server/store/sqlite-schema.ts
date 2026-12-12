@@ -88,6 +88,7 @@ export interface CommentRow {
   w_pct: number | null;
   h_pct: number | null;
   body: string;
+  author_user_id?: string | null;
   author_name?: string | null;
   author_type?: string;
   status: string;
@@ -242,8 +243,13 @@ export function mapComment(row: CommentRow): Comment {
     wPct: row.w_pct ?? null,
     hPct: row.h_pct ?? null,
     body: row.body,
+    authorUserId: row.author_user_id ?? null,
     authorName: row.author_name ?? null,
-    authorType: (row.author_type === 'stakeholder' ? 'stakeholder' : 'owner') as CommentAuthorType,
+    authorType: (row.author_type === 'stakeholder'
+      ? 'stakeholder'
+      : row.author_type === 'member'
+        ? 'member'
+        : 'owner') as CommentAuthorType,
     status: row.status as CommentStatus,
     createdAt: row.created_at,
     resolvedAt: row.resolved_at,
@@ -453,6 +459,7 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
       x_pct REAL NOT NULL,
       y_pct REAL NOT NULL,
       body TEXT NOT NULL,
+      author_user_id TEXT,
       author_name TEXT,
       author_type TEXT NOT NULL DEFAULT 'owner',
       status TEXT NOT NULL,
@@ -574,7 +581,8 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
       provider TEXT NOT NULL,
       code_verifier TEXT NOT NULL,
       nonce_hash TEXT NOT NULL,
-      expires_at TEXT NOT NULL
+      expires_at TEXT NOT NULL,
+      return_to TEXT
     );
 
     CREATE TABLE IF NOT EXISTS workspaces (
@@ -635,8 +643,38 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
     CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
     CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
     CREATE INDEX IF NOT EXISTS idx_pats_user ON personal_access_tokens(user_id, revoked_at);
+    CREATE INDEX IF NOT EXISTS idx_pats_workspace ON personal_access_tokens(workspace_id, revoked_at);
     CREATE INDEX IF NOT EXISTS idx_workspace_assets_key ON workspace_assets(asset_key);
     CREATE INDEX IF NOT EXISTS idx_board_shares_token ON board_shares(token);
+
+    CREATE TABLE IF NOT EXISTS workspace_members (
+      workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      role TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (workspace_id, user_id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_workspace_members_user ON workspace_members(user_id);
+
+    CREATE TABLE IF NOT EXISTS workspace_invites (
+      id TEXT PRIMARY KEY,
+      workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+      token TEXT NOT NULL UNIQUE,
+      role TEXT NOT NULL,
+      created_by_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      invited_email TEXT,
+      max_uses INTEGER,
+      uses_count INTEGER NOT NULL DEFAULT 0,
+      expires_at TEXT NOT NULL,
+      revoked_at TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_workspace_invites_workspace
+      ON workspace_invites(workspace_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_workspace_invites_token ON workspace_invites(token);
   `);
 
   const boardCols = db.prepare('PRAGMA table_info(boards)').all() as Array<{ name: string }>;
@@ -681,6 +719,16 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
   }
   if (!commentCols.some((c) => c.name === 'author_type')) {
     db.exec("ALTER TABLE comments ADD COLUMN author_type TEXT NOT NULL DEFAULT 'owner';");
+  }
+  if (!commentCols.some((c) => c.name === 'author_user_id')) {
+    db.exec('ALTER TABLE comments ADD COLUMN author_user_id TEXT;');
+  }
+
+  const oauthStateCols = db.prepare('PRAGMA table_info(oauth_states)').all() as Array<{
+    name: string;
+  }>;
+  if (!oauthStateCols.some((column) => column.name === 'return_to')) {
+    db.exec('ALTER TABLE oauth_states ADD COLUMN return_to TEXT;');
   }
 
   const workspaceCols = db.prepare('PRAGMA table_info(workspaces)').all() as Array<{

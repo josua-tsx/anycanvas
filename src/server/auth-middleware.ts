@@ -1,6 +1,12 @@
 import type { IncomingMessage } from 'node:http';
 import type { Context, MiddlewareHandler } from 'hono';
-import { LOCAL_WORKSPACE_ID, type RuntimeMode, type WorkspacePlan } from '../shared/types.js';
+import {
+  LOCAL_WORKSPACE_ID,
+  type RuntimeMode,
+  StoreError,
+  type WorkspacePlan,
+  type WorkspaceRole,
+} from '../shared/types.js';
 import type { SqliteAuthStore } from './auth-store.js';
 import {
   buildCookieHeader,
@@ -19,6 +25,9 @@ export interface RequestPrincipal {
   workspaceId: string;
   workspaceKind: RuntimeWorkspaceKind;
   workspacePlan: WorkspacePlan;
+  workspaceRole: WorkspaceRole;
+  userName: string | null;
+  avatarUrl: string | null;
   authKind: AuthKind;
   sessionId?: string;
   expiresAt?: string;
@@ -31,10 +40,22 @@ export const LOCAL_PRINCIPAL: RequestPrincipal = Object.freeze({
   workspaceId: LOCAL_WORKSPACE_ID,
   workspaceKind: 'local',
   workspacePlan: 'free',
+  workspaceRole: 'owner',
+  userName: null,
+  avatarUrl: null,
   authKind: 'local',
 });
 
 const PRINCIPAL_CONTEXT_KEY = 'openCanvasPrincipal';
+
+export function assertWorkspaceRole(
+  principal: RequestPrincipal,
+  allowedRoles: readonly WorkspaceRole[],
+): void {
+  if (!allowedRoles.includes(principal.workspaceRole)) {
+    throw new StoreError('FORBIDDEN', 'You do not have permission to change this workspace.');
+  }
+}
 
 export function getRequestPrincipal(c: Context): RequestPrincipal {
   const principal = c.get(PRINCIPAL_CONTEXT_KEY) as RequestPrincipal | undefined;
@@ -62,7 +83,13 @@ export function createApiAuthMiddleware(
       return;
     }
 
-    if (PUBLIC_API_PATHS.has(c.req.path) || c.req.path.startsWith('/api/shares/')) {
+    const isInvitePreview =
+      c.req.method.toUpperCase() === 'GET' && /^\/api\/invites\/[^/]+$/.test(c.req.path);
+    if (
+      PUBLIC_API_PATHS.has(c.req.path) ||
+      c.req.path.startsWith('/api/shares/') ||
+      isInvitePreview
+    ) {
       await next();
       return;
     }
@@ -95,6 +122,9 @@ export function createApiAuthMiddleware(
       workspaceId: verified.workspace.id,
       workspaceKind: verified.workspace.kind,
       workspacePlan: verified.workspace.plan,
+      workspaceRole: verified.role,
+      userName: verified.user.name,
+      avatarUrl: verified.user.avatarUrl,
       authKind: 'session',
       sessionId: verified.session.id,
       expiresAt: verified.session.expiresAt,
@@ -134,6 +164,9 @@ export function authenticateWsUpgrade(
       workspaceId: verified.workspace.id,
       workspaceKind: verified.workspace.kind,
       workspacePlan: verified.workspace.plan,
+      workspaceRole: verified.role,
+      userName: verified.user.name,
+      avatarUrl: verified.user.avatarUrl,
       authKind: 'session',
       sessionId: verified.session.id,
       expiresAt: verified.session.expiresAt,
@@ -173,6 +206,14 @@ export function authenticateMcpRequest(
       workspaceId: verified.workspaceId,
       workspaceKind: verified.workspaceKind,
       workspacePlan: verified.workspacePlan,
+      // Source the role from live membership: a PAT minted by an `editor` must not present
+      // as `owner` to any future role check reachable from an MCP tool.
+      workspaceRole:
+        verified.workspaceKind === 'team'
+          ? (authStore.getWorkspaceRole(verified.workspaceId, verified.userId) ?? 'viewer')
+          : 'owner',
+      userName: null,
+      avatarUrl: null,
       authKind: 'pat',
       tokenId: verified.tokenId,
     },

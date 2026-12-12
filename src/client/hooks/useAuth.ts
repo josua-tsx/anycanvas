@@ -4,6 +4,8 @@ import type {
   AuthUser,
   AuthWorkspace,
   PublicRuntimeConfig,
+  WorkspaceRole,
+  WorkspaceSummary,
   WorkspaceUsage,
 } from '../../shared/types.js';
 import * as api from '../lib/api.js';
@@ -16,6 +18,8 @@ export interface AuthState {
   user: AuthUser | null;
   workspace: AuthWorkspace | null;
   usage: WorkspaceUsage | null;
+  role: WorkspaceRole | null;
+  workspaces: WorkspaceSummary[];
   authNotice: string | null;
   refresh: () => Promise<void>;
   logout: () => Promise<void>;
@@ -51,6 +55,7 @@ export function useAuth(
   runtimeConfig: PublicRuntimeConfig,
   runtimeConfigReady: boolean,
   enabled = true,
+  allowGuestBootstrap = true,
 ): AuthState {
   const required = runtimeConfig.auth?.required === true;
   const guestEnabled = runtimeConfig.auth?.guestEnabled === true;
@@ -58,6 +63,8 @@ export function useAuth(
   const [user, setUser] = useState<AuthUser | null>(null);
   const [workspace, setWorkspace] = useState<AuthWorkspace | null>(null);
   const [usage, setUsage] = useState<WorkspaceUsage | null>(null);
+  const [role, setRole] = useState<WorkspaceRole | null>(null);
+  const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([]);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const suppressAutoGuestRef = useRef(false);
   const workspaceKindRef = useRef<AuthWorkspace['kind'] | null>(null);
@@ -67,6 +74,8 @@ export function useAuth(
     setUser(me.user);
     setWorkspace(me.workspace);
     setUsage(me.usage);
+    setRole(me.role);
+    setWorkspaces(me.workspaces);
     setAuthNotice(null);
     setStatus('authenticated');
   }, []);
@@ -76,6 +85,8 @@ export function useAuth(
     setUser(null);
     setWorkspace(null);
     setUsage(null);
+    setRole(null);
+    setWorkspaces([]);
     setAuthNotice(notice);
     setStatus('unauthenticated');
   }, []);
@@ -87,6 +98,8 @@ export function useAuth(
     setUser(null);
     setWorkspace(null);
     setUsage(null);
+    setRole(null);
+    setWorkspaces([]);
     setAuthNotice((prev) =>
       isGuest
         ? 'Your 24-hour guest session expired. Sign in to save your work or start a new guest session.'
@@ -109,7 +122,7 @@ export function useAuth(
         handleMidSessionUnauthorized();
         return;
       }
-      if (guestEnabled && !suppressAutoGuestRef.current) {
+      if (allowGuestBootstrap && guestEnabled && !suppressAutoGuestRef.current) {
         try {
           const guestMe = await createGuestSessionDeduplicated();
           applyAuthenticated(guestMe);
@@ -128,6 +141,7 @@ export function useAuth(
     }
   }, [
     required,
+    allowGuestBootstrap,
     guestEnabled,
     applyAuthenticated,
     applyUnauthenticated,
@@ -195,6 +209,8 @@ export function useAuth(
     user,
     workspace,
     usage,
+    role,
+    workspaces,
     authNotice,
     refresh,
     logout,

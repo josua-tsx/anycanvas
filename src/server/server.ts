@@ -36,7 +36,7 @@ import {
 import type { CanvasStore } from './store/canvas-store.js';
 import { SqliteCanvasStore } from './store/sqlite-canvas-store.js';
 import { mountVendorRoutes } from './vendor.js';
-import { attachWebSocketServer } from './ws.js';
+import { attachWebSocketServer, type PresenceTiming } from './ws.js';
 
 export class PortInUseError extends Error {
   readonly code = 'EADDRINUSE';
@@ -89,6 +89,7 @@ export interface CreateCanvasAppOptions {
   guestIpLimiter?: SlidingWindowRateLimiter;
   seedGuestBoard?: (store: CanvasStore, workspaceId: string) => Promise<unknown>;
   onSessionRevoked?: (sessionId: string) => void;
+  onWorkspaceSessionsChanged?: (sessionIds: readonly string[]) => void;
   assetsDir?: string;
   assetStore?: AssetStore;
   screenshotRenderer?: ScreenshotRenderer;
@@ -235,6 +236,7 @@ export function createCanvasApp(options: CreateCanvasAppOptions): Hono {
     agentActivity,
     runtimeConfig,
     options.authStore,
+    options.onWorkspaceSessionsChanged,
   );
   if (options.mountMcp) {
     options.mountMcp(app);
@@ -269,6 +271,7 @@ export interface StartCanvasServerOptions {
   mountMcp?: (app: Hono) => void;
   runtimeConfig?: ServerRuntimeConfig;
   env?: NodeJS.ProcessEnv;
+  presenceTiming?: PresenceTiming;
 }
 
 export interface CanvasServerHandle {
@@ -321,6 +324,8 @@ export async function startCanvasServer(
     guestIpLimiter: options.guestIpLimiter,
     seedGuestBoard: options.seedGuestBoard,
     onSessionRevoked: (sessionId) => wsHandle?.closeSessionSockets(sessionId),
+    onWorkspaceSessionsChanged: (sessionIds) =>
+      wsHandle?.closeSessionsForWorkspaceChange(sessionIds),
     assetsDir,
     assetStore,
     screenshotRenderer,
@@ -346,7 +351,14 @@ export async function startCanvasServer(
     }
     return requestListener(req, res);
   });
-  wsHandle = attachWebSocketServer(httpServer, store, agentActivity, runtimeConfig, authStore);
+  wsHandle = attachWebSocketServer(
+    httpServer,
+    store,
+    agentActivity,
+    runtimeConfig,
+    authStore,
+    options.presenceTiming,
+  );
   const guestSweeper =
     runtimeConfig.mode === 'cloud'
       ? startGuestSweeper({

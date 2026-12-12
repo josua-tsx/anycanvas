@@ -25,6 +25,7 @@ import {
   VIEWPORT_WIDTHS,
   type ViewportPreset,
 } from '../../shared/types.js';
+import { quotaLimitMessage } from '../quota-messages.js';
 import {
   type ArtboardRow,
   type ArtboardVersionRow,
@@ -87,7 +88,12 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
           if (countRow.cnt >= input.maxBoards) {
             throw new StoreError(
               'QUOTA_EXCEEDED',
-              `Workspace board limit reached (${input.maxBoards} boards max).`,
+              quotaLimitMessage({
+                subject: 'Workspace board',
+                unit: 'boards',
+                current: countRow.cnt,
+                limit: input.maxBoards,
+              }),
             );
           }
         }
@@ -301,7 +307,12 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
           if (countRow.cnt >= input.maxArtboards) {
             throw new StoreError(
               'QUOTA_EXCEEDED',
-              `Board artboard limit reached (${input.maxArtboards} artboards max).`,
+              quotaLimitMessage({
+                subject: 'Board artboard',
+                unit: 'artboards',
+                current: countRow.cnt,
+                limit: input.maxArtboards,
+              }),
             );
           }
         }

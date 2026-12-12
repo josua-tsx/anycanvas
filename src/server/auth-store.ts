@@ -11,9 +11,25 @@ import {
   StoreError,
   type WorkspaceKind,
   type WorkspacePlan,
+  type WorkspaceRole,
+  type WorkspaceSummary,
   type WorkspaceUsage,
 } from '../shared/types.js';
+import {
+  type AddWorkspaceMemberInput,
+  type AuthStoreTeams,
+  type CreateTeamWorkspaceInput,
+  type CreateTeamWorkspaceResult,
+  createAuthStoreTeams,
+  type DeleteTeamWorkspaceInput,
+  type DeleteTeamWorkspaceResult,
+  mapWorkspaceRow,
+  type RenameTeamWorkspaceInput,
+  type SwitchSessionWorkspaceInput,
+  type SwitchSessionWorkspaceResult,
+} from './auth-store-teams.js';
 import { hashOpaqueToken, isLinkableVerifiedEmail, normalizeEmail } from './oauth.js';
+import { quotaLimitMessage } from './quota-messages.js';
 import { initializeSqliteSchema } from './store/sqlite-schema.js';
 
 const require = createRequire(import.meta.url);
@@ -84,6 +100,7 @@ export interface CreateOAuthStateInput {
   codeVerifier: string;
   nonce: string;
   ttlMs: number;
+  returnTo?: string | null;
 }
 
 export interface ConsumeOAuthStateInput {
@@ -127,6 +144,7 @@ export interface VerifiedSessionResult {
   session: SessionRecord;
   user: AuthUser;
   workspace: AuthWorkspace;
+  role: WorkspaceRole;
   refreshed: boolean;
 }
 
@@ -149,16 +167,7 @@ function mapUser(row: UserRow): AuthUser {
 }
 
 function mapWorkspace(row: WorkspaceRow): AuthWorkspace {
-  return {
-    id: row.id,
-    ownerUserId: row.owner_user_id,
-    name: row.name,
-    kind: row.kind === 'guest' ? 'guest' : 'personal',
-    plan: row.plan === 'pro' ? 'pro' : 'free',
-    expiresAt: row.expires_at ?? null,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  };
+  return mapWorkspaceRow(row);
 }
 
 function mapSession(row: SessionRow): SessionRecord {
@@ -172,7 +181,9 @@ function mapSession(row: SessionRow): SessionRecord {
   };
 }
 
-function mapPatSummary(row: PatRow): PersonalAccessTokenSummary {
+function mapPatSummary(
+  row: PatRow & { created_by_name?: string | null },
+): PersonalAccessTokenSummary {
   return {
     id: row.id,
     label: row.label,
@@ -180,6 +191,9 @@ function mapPatSummary(row: PatRow): PersonalAccessTokenSummary {
     createdAt: row.created_at,
     lastUsedAt: row.last_used_at,
     expiresAt: row.expires_at ?? null,
+    ...(row.created_by_name !== undefined
+      ? { createdByUserId: row.user_id, createdByName: row.created_by_name ?? '' }
+      : {}),
   };
 }
 
@@ -200,6 +214,7 @@ export class SqliteAuthStore {
   private readonly db: DatabaseSyncType;
   private readonly ownsDb: boolean;
   private readonly now: () => Date;
+  private readonly teams: AuthStoreTeams;
   private closed = false;
 
   constructor(dbOrPath: string | DatabaseSyncType, options: { now?: () => Date } = {}) {
@@ -219,6 +234,11 @@ export class SqliteAuthStore {
       this.ownsDb = false;
       initializeSqliteSchema(this.db);
     }
+    this.teams = createAuthStoreTeams({
+      db: this.db,
+      withTransaction: (fn) => this.withTransaction(fn),
+      nowIso: () => this.nowIso(),
+    });
   }
 
   nowMs(): number {
@@ -260,14 +280,24 @@ export class SqliteAuthStore {
       this.db.prepare('DELETE FROM oauth_states WHERE expires_at <= ?').run(nowIso);
       this.db
         .prepare(
-          `INSERT INTO oauth_states (state_hash, provider, code_verifier, nonce_hash, expires_at)
-           VALUES (?, ?, ?, ?, ?)`,
+          `INSERT INTO oauth_states (
+           state_hash, provider, code_verifier, nonce_hash, expires_at, return_to
+         ) VALUES (?, ?, ?, ?, ?, ?)`,
         )
-        .run(stateHash, input.provider, input.codeVerifier, nonceHash, expiresAt);
+        .run(
+          stateHash,
+          input.provider,
+          input.codeVerifier,
+          nonceHash,
+          expiresAt,
+          input.returnTo ?? null,
+        );
     });
   }
 
-  consumeOAuthState(input: ConsumeOAuthStateInput): { codeVerifier: string } | null {
+  consumeOAuthState(
+    input: ConsumeOAuthStateInput,
+  ): { codeVerifier: string; returnTo: string | null } | null {
     const nowIso = this.now().toISOString();
     const stateHash = hashOpaqueToken(input.state);
     const expectedNonceHash = hashOpaqueToken(input.nonce);
@@ -276,7 +306,7 @@ export class SqliteAuthStore {
       .prepare(
         `DELETE FROM oauth_states
          WHERE state_hash = ?
-         RETURNING provider, code_verifier, nonce_hash, expires_at`,
+         RETURNING provider, code_verifier, nonce_hash, expires_at, return_to`,
       )
       .get(stateHash) as
       | {
@@ -284,6 +314,7 @@ export class SqliteAuthStore {
           code_verifier: string;
           nonce_hash: string;
           expires_at: string;
+          return_to: string | null;
         }
       | undefined;
 
@@ -299,7 +330,7 @@ export class SqliteAuthStore {
     if (!safeHashMatch(row.nonce_hash, expectedNonceHash)) {
       return null;
     }
-    return { codeVerifier: row.code_verifier };
+    return { codeVerifier: row.code_verifier, returnTo: row.return_to ?? null };
   }
 
   private resolveIncomingGuestSessionTx(
@@ -664,7 +695,12 @@ export class SqliteAuthStore {
     ts: string,
   ): WorkspaceRow {
     const existing = this.db
-      .prepare('SELECT * FROM workspaces WHERE owner_user_id = ? ORDER BY created_at ASC LIMIT 1')
+      .prepare(
+        `SELECT * FROM workspaces
+         WHERE owner_user_id = ? AND kind = 'personal'
+         ORDER BY created_at ASC, rowid ASC
+         LIMIT 1`,
+      )
       .get(userId) as unknown as WorkspaceRow | undefined;
     if (existing) {
       return existing;
@@ -741,9 +777,8 @@ export class SqliteAuthStore {
       return null;
     }
 
-    const isGuest = workspaceRow.kind === 'guest';
     if (
-      isGuest &&
+      workspaceRow.kind === 'guest' &&
       (workspaceRow.expires_at === null || Date.parse(workspaceRow.expires_at) <= nowMs)
     ) {
       if (!readOnly) {
@@ -752,7 +787,39 @@ export class SqliteAuthStore {
       return null;
     }
 
-    let activeRow = row;
+    let resolvedWorkspaceRow = workspaceRow;
+    let role: WorkspaceRole = 'owner';
+    let sessionRow = row;
+    if (workspaceRow.kind === 'team') {
+      const member = this.db
+        .prepare('SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ?')
+        .get(workspaceRow.id, userRow.id) as { role: string } | undefined;
+      if (member?.role === 'owner' || member?.role === 'editor' || member?.role === 'viewer') {
+        role = member.role;
+      } else {
+        const personal = this.db
+          .prepare(
+            `SELECT * FROM workspaces
+             WHERE owner_user_id = ? AND kind = 'personal'
+             ORDER BY created_at ASC, rowid ASC
+             LIMIT 1`,
+          )
+          .get(userRow.id) as unknown as WorkspaceRow | undefined;
+        if (!personal) {
+          return null;
+        }
+        if (!readOnly) {
+          this.db
+            .prepare('UPDATE sessions SET workspace_id = ? WHERE id = ?')
+            .run(personal.id, row.id);
+        }
+        resolvedWorkspaceRow = personal;
+        sessionRow = { ...row, workspace_id: personal.id };
+      }
+    }
+
+    const isGuest = resolvedWorkspaceRow.kind === 'guest';
+    let activeRow = sessionRow;
     let refreshed = false;
     if (!isGuest && !readOnly) {
       const lastRefreshedMs = Date.parse(row.last_refreshed_at);
@@ -766,7 +833,7 @@ export class SqliteAuthStore {
           )
           .run(nextExpiresAt, nowIso, row.id);
         activeRow = {
-          ...row,
+          ...sessionRow,
           expires_at: nextExpiresAt,
           last_refreshed_at: nowIso,
         };
@@ -777,7 +844,8 @@ export class SqliteAuthStore {
     return {
       session: mapSession(activeRow),
       user: mapUser(userRow),
-      workspace: mapWorkspace(workspaceRow),
+      workspace: mapWorkspace(resolvedWorkspaceRow),
+      role,
       refreshed,
     };
   }
@@ -863,13 +931,18 @@ export class SqliteAuthStore {
         const countRow = this.db
           .prepare(
             `SELECT COUNT(*) AS cnt FROM personal_access_tokens
-             WHERE user_id = ? AND revoked_at IS NULL`,
+             WHERE workspace_id = ? AND revoked_at IS NULL`,
           )
-          .get(input.userId) as { cnt: number };
+          .get(input.workspaceId) as { cnt: number };
         if (countRow.cnt >= input.maxTokens) {
           throw new StoreError(
             'QUOTA_EXCEEDED',
-            `Personal Access Token limit reached (${input.maxTokens} active tokens max).`,
+            quotaLimitMessage({
+              subject: 'Personal Access Token',
+              unit: 'active tokens',
+              current: countRow.cnt,
+              limit: input.maxTokens,
+            }),
           );
         }
       }
@@ -893,14 +966,24 @@ export class SqliteAuthStore {
     };
   }
 
-  listPersonalAccessTokens(userId: string): PersonalAccessTokenSummary[] {
+  listPersonalAccessTokens(input: {
+    workspaceId: string;
+    userId: string;
+    allMembers?: boolean;
+  }): PersonalAccessTokenSummary[] {
     const rows = this.db
       .prepare(
-        `SELECT * FROM personal_access_tokens
-         WHERE user_id = ? AND revoked_at IS NULL
-         ORDER BY created_at DESC, rowid DESC`,
+        `SELECT p.*, u.name AS created_by_name
+         FROM personal_access_tokens p
+         INNER JOIN users u ON u.id = p.user_id
+         WHERE p.workspace_id = ?
+           AND p.revoked_at IS NULL
+           AND (p.user_id = ? OR ? = 1)
+         ORDER BY p.created_at DESC, p.rowid DESC`,
       )
-      .all(userId) as unknown as PatRow[];
+      .all(input.workspaceId, input.userId, input.allMembers ? 1 : 0) as unknown as Array<
+      PatRow & { created_by_name: string | null }
+    >;
     return rows.map(mapPatSummary);
   }
 
@@ -936,14 +1019,32 @@ export class SqliteAuthStore {
     if (!workspaceRow) {
       return null;
     }
-    const workspaceKind: WorkspaceKind = workspaceRow.kind === 'guest' ? 'guest' : 'personal';
+    const workspaceKind: WorkspaceKind | null =
+      workspaceRow.kind === 'guest' ||
+      workspaceRow.kind === 'personal' ||
+      workspaceRow.kind === 'team'
+        ? workspaceRow.kind
+        : null;
+    if (!workspaceKind) {
+      return null;
+    }
     const workspacePlan: WorkspacePlan =
-      workspaceKind === 'personal' && workspaceRow.plan === 'pro' ? 'pro' : 'free';
+      (workspaceKind === 'personal' || workspaceKind === 'team') && workspaceRow.plan === 'pro'
+        ? 'pro'
+        : 'free';
     if (
       workspaceKind === 'guest' &&
       (workspaceRow.expires_at === null || Date.parse(workspaceRow.expires_at) <= nowMs)
     ) {
       return null;
+    }
+    if (workspaceKind === 'team') {
+      const member = this.db
+        .prepare('SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ?')
+        .get(row.workspace_id, row.user_id) as { role: string } | undefined;
+      if (member?.role !== 'owner' && member?.role !== 'editor') {
+        return null;
+      }
     }
 
     const lastUsedMs = row.last_used_at ? Date.parse(row.last_used_at) : null;
@@ -962,25 +1063,33 @@ export class SqliteAuthStore {
     };
   }
 
-  revokePersonalAccessToken(userId: string, tokenId: string): boolean {
+  revokePersonalAccessToken(input: {
+    workspaceId: string;
+    tokenId: string;
+    userId: string;
+    anyMember?: boolean;
+  }): boolean {
     const ts = this.now().toISOString();
     const res = this.db
       .prepare(
         `UPDATE personal_access_tokens
          SET revoked_at = ?
-         WHERE id = ? AND user_id = ? AND revoked_at IS NULL`,
+         WHERE id = ?
+           AND workspace_id = ?
+           AND revoked_at IS NULL
+           AND (user_id = ? OR ? = 1)`,
       )
-      .run(ts, tokenId, userId);
+      .run(ts, input.tokenId, input.workspaceId, input.userId, input.anyMember ? 1 : 0);
     return Number(res.changes) > 0;
   }
 
-  countActivePersonalAccessTokens(userId: string): number {
+  countActivePersonalAccessTokens(workspaceId: string): number {
     const row = this.db
       .prepare(
         `SELECT COUNT(*) AS cnt FROM personal_access_tokens
-         WHERE user_id = ? AND revoked_at IS NULL`,
+         WHERE workspace_id = ? AND revoked_at IS NULL`,
       )
-      .get(userId) as { cnt: number };
+      .get(workspaceId) as { cnt: number };
     return row.cnt;
   }
 
@@ -1079,7 +1188,7 @@ export class SqliteAuthStore {
       const ws = this.db
         .prepare('SELECT owner_user_id, kind, plan FROM workspaces WHERE id = ?')
         .get(workspaceId) as { owner_user_id: string; kind: string; plan?: string } | undefined;
-      if (ws?.kind !== 'personal') {
+      if (ws?.kind !== 'personal' && ws?.kind !== 'team') {
         return 'free';
       }
       const nextPlan = this.resolvePlanForOwnerTx(ws.owner_user_id, proEmails);
@@ -1092,11 +1201,34 @@ export class SqliteAuthStore {
     });
   }
 
+  reconcileOwnerWorkspacePlans(ownerUserId: string, proEmails: ReadonlySet<string>): void {
+    const ts = this.now().toISOString();
+    this.withTransaction(() => {
+      const nextPlan = this.resolvePlanForOwnerTx(ownerUserId, proEmails);
+      const rows = this.db
+        .prepare(
+          `SELECT id, plan FROM workspaces
+           WHERE owner_user_id = ? AND kind IN ('personal', 'team')`,
+        )
+        .all(ownerUserId) as Array<{ id: string; plan?: string }>;
+      for (const ws of rows) {
+        if (ws.plan !== nextPlan) {
+          this.db
+            .prepare('UPDATE workspaces SET plan = ?, updated_at = ? WHERE id = ?')
+            .run(nextPlan, ts, ws.id);
+        }
+      }
+    });
+  }
+
   reconcileAllWorkspacePlans(proEmails: ReadonlySet<string>): void {
     const ts = this.now().toISOString();
     this.withTransaction(() => {
       const rows = this.db
-        .prepare("SELECT id, owner_user_id, plan FROM workspaces WHERE kind = 'personal'")
+        .prepare(
+          `SELECT id, owner_user_id, plan FROM workspaces
+           WHERE kind IN ('personal', 'team')`,
+        )
         .all() as Array<{ id: string; owner_user_id: string; plan?: string }>;
       for (const ws of rows) {
         const nextPlan = this.resolvePlanForOwnerTx(ws.owner_user_id, proEmails);
@@ -1190,7 +1322,7 @@ export class SqliteAuthStore {
   }
 
   getWorkspaceUsage(
-    userId: string,
+    _userId: string,
     workspaceId: string,
     limits: { maxBoards: number; maxArtboards: number; maxAssetBytes: number; maxTokens: number },
   ): WorkspaceUsage {
@@ -1204,10 +1336,86 @@ export class SqliteAuthStore {
       maxArtboards: limits.maxArtboards,
       assetBytes: this.getWorkspaceAssetBytes(workspaceId),
       maxAssetBytes: limits.maxAssetBytes,
-      activeTokens: this.countActivePersonalAccessTokens(userId),
+      activeTokens: this.countActivePersonalAccessTokens(workspaceId),
       maxTokens: limits.maxTokens,
       lifetimeTokensCreated: this.countLifetimePersonalAccessTokens(workspaceId),
     };
+  }
+
+  getWorkspaceRole(workspaceId: string, userId: string): WorkspaceRole | null {
+    return this.teams.getWorkspaceRole(workspaceId, userId);
+  }
+
+  assertCanManageTeam(workspaceId: string, userId: string): void {
+    this.teams.assertCanManageTeam(workspaceId, userId);
+  }
+
+  listUserWorkspaces(userId: string): WorkspaceSummary[] {
+    return this.teams.listUserWorkspaces(userId);
+  }
+
+  getUserPersonalWorkspace(userId: string): AuthWorkspace | null {
+    return this.teams.getUserPersonalWorkspace(userId);
+  }
+
+  createTeamWorkspace(input: CreateTeamWorkspaceInput): CreateTeamWorkspaceResult {
+    return this.teams.createTeamWorkspace(input);
+  }
+
+  renameTeamWorkspace(input: RenameTeamWorkspaceInput): AuthWorkspace {
+    return this.teams.renameTeamWorkspace(input);
+  }
+
+  deleteTeamWorkspace(input: DeleteTeamWorkspaceInput): DeleteTeamWorkspaceResult {
+    return this.teams.deleteTeamWorkspace(input);
+  }
+
+  switchSessionWorkspace(input: SwitchSessionWorkspaceInput): SwitchSessionWorkspaceResult {
+    return this.teams.switchSessionWorkspace(input);
+  }
+
+  addWorkspaceMember(input: AddWorkspaceMemberInput): void {
+    this.teams.addWorkspaceMember(input);
+  }
+
+  assertTeamMember(workspaceId: string, userId: string): WorkspaceRole {
+    return this.teams.assertTeamMember(workspaceId, userId);
+  }
+
+  listWorkspaceMembers(workspaceId: string, userId: string) {
+    return this.teams.listWorkspaceMembers(workspaceId, userId);
+  }
+
+  updateWorkspaceMemberRole(input: Parameters<AuthStoreTeams['updateWorkspaceMemberRole']>[0]) {
+    return this.teams.updateWorkspaceMemberRole(input);
+  }
+
+  removeWorkspaceMember(input: Parameters<AuthStoreTeams['removeWorkspaceMember']>[0]) {
+    return this.teams.removeWorkspaceMember(input);
+  }
+
+  leaveTeamWorkspace(input: Parameters<AuthStoreTeams['leaveTeamWorkspace']>[0]) {
+    return this.teams.leaveTeamWorkspace(input);
+  }
+
+  listWorkspaceInvites(workspaceId: string, userId: string) {
+    return this.teams.listWorkspaceInvites(workspaceId, userId);
+  }
+
+  createWorkspaceInvite(input: Parameters<AuthStoreTeams['createWorkspaceInvite']>[0]) {
+    return this.teams.createWorkspaceInvite(input);
+  }
+
+  revokeWorkspaceInvite(input: Parameters<AuthStoreTeams['revokeWorkspaceInvite']>[0]) {
+    return this.teams.revokeWorkspaceInvite(input);
+  }
+
+  getInvitePreview(input: Parameters<AuthStoreTeams['getInvitePreview']>[0]) {
+    return this.teams.getInvitePreview(input);
+  }
+
+  acceptWorkspaceInvite(input: Parameters<AuthStoreTeams['acceptWorkspaceInvite']>[0]) {
+    return this.teams.acceptWorkspaceInvite(input);
   }
 
   close(): void {

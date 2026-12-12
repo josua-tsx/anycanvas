@@ -9,7 +9,13 @@ import {
   useState,
 } from 'react';
 import { renderArtboardDocument } from '../../shared/html-runtime.js';
-import type { Artboard, ArtboardAuditReport, BoardFont, Comment } from '../../shared/types.js';
+import type {
+  Artboard,
+  ArtboardAuditReport,
+  BoardFont,
+  BoardPresenceUser,
+  Comment,
+} from '../../shared/types.js';
 import {
   buildIframeBridgeScript,
   type ResolvedPinPosition,
@@ -57,6 +63,8 @@ export interface ArtboardFrameProps {
   isSingleSelected: boolean;
   isLocked: boolean;
   readOnly?: boolean;
+  presenceUsers?: BoardPresenceUser[];
+  presenceSelfId?: string | null;
   isDecided?: boolean;
   isPrototypeStart?: boolean;
   isSelectedForCompare: boolean;
@@ -111,6 +119,8 @@ export const ArtboardFrame = memo(function ArtboardFrame({
   isSingleSelected,
   isLocked,
   readOnly = false,
+  presenceUsers = [],
+  presenceSelfId = null,
   isDecided = false,
   isPrototypeStart = false,
   isSelectedForCompare,
@@ -152,6 +162,10 @@ export const ArtboardFrame = memo(function ArtboardFrame({
   }, [forceEditingTitle, artboard.title]);
 
   const pinPosMap = useMemo(() => new Map(pinPositions.map((p) => [p.id, p])), [pinPositions]);
+  const presenceEditorName =
+    presenceUsers.find(
+      (user) => user.userId !== presenceSelfId && user.editingArtboardId === artboard.id,
+    )?.name ?? null;
   const srcdoc = useMemo(() => {
     if (isVirtualized) {
       return '';
@@ -309,6 +323,15 @@ export const ArtboardFrame = memo(function ArtboardFrame({
               className="truncate"
             >
               {artboard.title}
+            </span>
+          )}
+          {presenceEditorName && (
+            <span
+              data-testid={`artboard-editing-badge-${artboard.id}`}
+              className="shrink-0 text-[11px] truncate"
+              style={{ color: 'var(--oc-text-muted)' }}
+            >
+              {presenceEditorName} editing
             </span>
           )}
           {isPrototypeStart && (

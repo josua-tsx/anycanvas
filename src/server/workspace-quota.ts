@@ -7,6 +7,7 @@ import {
   type SupportedBinaryExt,
 } from './asset-store.js';
 import type { SqliteAuthStore } from './auth-store.js';
+import { quotaLimitMessage } from './quota-messages.js';
 import type { ServerRuntimeConfig } from './runtime-config.js';
 
 export type RuntimeWorkspaceKind = 'local' | WorkspaceKind;
@@ -33,7 +34,7 @@ export function resolveWorkspaceLimits(
       writesPerMin: runtimeConfig.guest.writesPerMin,
     };
   }
-  if (workspaceKind === 'personal' && workspacePlan === 'pro') {
+  if ((workspaceKind === 'personal' || workspaceKind === 'team') && workspacePlan === 'pro') {
     return {
       maxBoards: runtimeConfig.proQuotas.maxBoardsPerWorkspace,
       maxArtboards: runtimeConfig.proQuotas.maxArtboardsPerBoard,
@@ -113,7 +114,13 @@ export function assertWorkspaceAssetBatchQuota(
   if (currentBytes + pendingBytes > quota.maxAssetBytes) {
     throw new StoreError(
       'QUOTA_EXCEEDED',
-      `Workspace asset storage limit reached (${quota.maxAssetBytes} bytes max).`,
+      quotaLimitMessage({
+        subject: 'Workspace asset storage',
+        unit: 'bytes',
+        current: currentBytes,
+        limit: quota.maxAssetBytes,
+        remedy: 'remove unused assets',
+      }),
     );
   }
 }
@@ -143,7 +150,7 @@ export function formatFreeQuotaUpgradeMessage(
   principal?: { workspaceKind?: string; workspacePlan?: string },
 ): string {
   if (
-    principal?.workspaceKind === 'personal' &&
+    (principal?.workspaceKind === 'personal' || principal?.workspaceKind === 'team') &&
     principal.workspacePlan === 'free' &&
     !message.includes('Upgrade to Pro')
   ) {

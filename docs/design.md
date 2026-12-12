@@ -223,3 +223,4 @@ For the concise cross-release overview, see [docs/features.md](features.md).
 - [Automated Cloud VPS Deployment & Ops Skill](specs/cloud-deploy-automation/spec.md) — `status: shipped`
 - [Cloud Guest Playground & Zero-Signup MCP (Lean Milestone 2B)](specs/cloud-guest-playground/spec.md) — `status: shipped`
 - [Cloud Plans, Shareable Links, Stakeholder Commenting & Asset GC (Milestone 3A)](specs/cloud-plans-sharing/spec.md) — `status: shipped`
+- [Cloud Team Workspaces, RBAC, Invitations & Live Presence (Milestone 3B)](specs/cloud-team-workspaces/spec.md) — `status: shipped`

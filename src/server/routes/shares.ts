@@ -5,7 +5,7 @@ import {
   StoreError,
   type UpdateBoardShareInput,
 } from '../../shared/types.js';
-import { getRequestPrincipal } from '../auth-middleware.js';
+import { assertWorkspaceRole, getRequestPrincipal } from '../auth-middleware.js';
 import { parseCookieHeader, SESSION_COOKIE_NAME } from '../oauth.js';
 import {
   extractClientIp,
@@ -35,10 +35,11 @@ export function mountShareRoutes(app: Hono, deps: ApiRouteDeps): void {
 
   app.get('/api/boards/:boardId/share', async (c) => {
     try {
-      const { workspaceId, workspaceKind } = getRequestPrincipal(c);
-      assertCloudOwner(workspaceKind);
+      const principal = getRequestPrincipal(c);
+      assertWorkspaceRole(principal, ['owner', 'editor']);
+      assertCloudOwner(principal.workspaceKind);
       const boardId = c.req.param('boardId');
-      await store.assertEntityInWorkspace('board', boardId, workspaceId);
+      await store.assertEntityInWorkspace('board', boardId, principal.workspaceId);
       const share = await store.getBoardShare(boardId);
       return c.json({ share });
     } catch (err) {
@@ -49,6 +50,7 @@ export function mountShareRoutes(app: Hono, deps: ApiRouteDeps): void {
   app.put('/api/boards/:boardId/share', async (c) => {
     try {
       const { workspaceId, workspaceKind } = getRequestPrincipal(c);
+      assertWorkspaceRole(getRequestPrincipal(c), ['owner', 'editor']);
       assertCloudOwner(workspaceKind);
       const boardId = c.req.param('boardId');
       await store.assertEntityInWorkspace('board', boardId, workspaceId);
@@ -75,6 +77,7 @@ export function mountShareRoutes(app: Hono, deps: ApiRouteDeps): void {
   app.post('/api/boards/:boardId/share/rotate', async (c) => {
     try {
       const { workspaceId, workspaceKind } = getRequestPrincipal(c);
+      assertWorkspaceRole(getRequestPrincipal(c), ['owner', 'editor']);
       assertCloudOwner(workspaceKind);
       const boardId = c.req.param('boardId');
       await store.assertEntityInWorkspace('board', boardId, workspaceId);
@@ -88,6 +91,7 @@ export function mountShareRoutes(app: Hono, deps: ApiRouteDeps): void {
   app.delete('/api/boards/:boardId/share', async (c) => {
     try {
       const { workspaceId, workspaceKind } = getRequestPrincipal(c);
+      assertWorkspaceRole(getRequestPrincipal(c), ['owner', 'editor']);
       assertCloudOwner(workspaceKind);
       const boardId = c.req.param('boardId');
       await store.assertEntityInWorkspace('board', boardId, workspaceId);
@@ -126,7 +130,7 @@ export function mountShareRoutes(app: Hono, deps: ApiRouteDeps): void {
         const cookies = parseCookieHeader(c.req.header('cookie'));
         const sessionToken = cookies[SESSION_COOKIE_NAME] ?? '';
         const verified = authStore.verifySession(sessionToken, { readOnly: true });
-        if (verified && verified.workspace.kind === 'personal') {
+        if (verified && verified.workspace.kind !== 'guest') {
           viewerName = verified.user.name;
         }
       }
@@ -146,7 +150,7 @@ export function mountShareRoutes(app: Hono, deps: ApiRouteDeps): void {
         flows,
         sections,
         fonts,
-        comments,
+        comments: comments.map((comment) => ({ ...comment, authorUserId: null })),
         viewerName,
       };
       return c.json(payload);

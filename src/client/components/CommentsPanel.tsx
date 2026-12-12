@@ -1,6 +1,6 @@
 import { CheckCheck, CheckCircle2, ClipboardCopy, Trash2, X } from 'lucide-react';
 import { type FormEvent, useMemo, useState } from 'react';
-import type { Comment, CommentTag } from '../../shared/types.js';
+import type { Comment, CommentTag, WorkspaceRole } from '../../shared/types.js';
 
 export interface PendingCommentPick {
   artboardId: string;
@@ -26,6 +26,8 @@ export interface CommentsPanelProps {
   onCopyCommentPrompt?: (comment: Comment) => Promise<void>;
   onDeleteComment: (commentId: string) => Promise<void>;
   onClose: () => void;
+  actorRole?: WorkspaceRole | null;
+  actorUserId?: string | null;
 }
 
 function formatRelativeTime(iso: string): string {
@@ -58,6 +60,8 @@ export function CommentsPanel({
   onCopyCommentPrompt,
   onDeleteComment,
   onClose,
+  actorRole = null,
+  actorUserId = null,
 }: CommentsPanelProps) {
   const [body, setBody] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -121,7 +125,7 @@ export function CommentsPanel({
       <div className="h-9 flex items-center justify-between gap-2 shrink-0">
         <h2 className="text-[13px] font-semibold truncate">Comments</h2>
         <div className="flex items-center gap-1 shrink-0">
-          {openComments.length > 0 && onResolveAll && (
+          {openComments.length > 0 && onResolveAll && actorRole !== 'viewer' && (
             <button
               type="button"
               disabled={resolvingAll}
@@ -305,6 +309,19 @@ export function CommentsPanel({
                       <CheckCircle2 className="w-3 h-3" />
                     </span>
                   )}
+                  {comment.authorType === 'member' && comment.authorName && (
+                    <span
+                      data-testid="comment-member-badge"
+                      className="px-1.5 py-0.5 rounded text-[9.5px] font-medium truncate max-w-[120px]"
+                      style={{
+                        background: 'var(--oc-surface-2)',
+                        color: 'var(--oc-text-muted)',
+                        border: '1px solid var(--oc-border)',
+                      }}
+                    >
+                      {comment.authorName} · Member
+                    </span>
+                  )}
                   {comment.authorType === 'stakeholder' && comment.authorName && (
                     <span
                       data-testid="comment-stakeholder-badge"
@@ -337,7 +354,7 @@ export function CommentsPanel({
                   className="flex items-center gap-0.5 shrink-0"
                   onClick={(e) => e.stopPropagation()}
                 >
-                  {isOpen && (
+                  {isOpen && (actorRole !== 'viewer' || comment.authorUserId === actorUserId) && (
                     <button
                       type="button"
                       title="Resolve comment"
@@ -361,16 +378,18 @@ export function CommentsPanel({
                       <ClipboardCopy className="w-3.5 h-3.5" />
                     </button>
                   )}
-                  <button
-                    type="button"
-                    title="Delete comment"
-                    aria-label="Delete comment"
-                    onClick={() => void onDeleteComment(comment.id)}
-                    className="p-1 rounded hover:bg-white/10 cursor-pointer"
-                    style={{ color: 'var(--oc-text-muted)' }}
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  {(actorRole !== 'viewer' || comment.authorUserId === actorUserId) && (
+                    <button
+                      type="button"
+                      title="Delete comment"
+                      aria-label="Delete comment"
+                      onClick={() => void onDeleteComment(comment.id)}
+                      className="p-1 rounded hover:bg-white/10 cursor-pointer"
+                      style={{ color: 'var(--oc-text-muted)' }}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
 

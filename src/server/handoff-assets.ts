@@ -34,12 +34,14 @@ export async function extractHandoffAssets(input: {
   assetStore?: AssetStore;
   warnings: string[];
   quota?: WorkspaceAssetQuotaContext;
+  readOnlyAssets?: boolean;
 }): Promise<ExtractHandoffAssetsResult> {
   const { assetStore, warnings, quota } = input;
+  const readOnlyAssets = input.readOnlyAssets === true;
   const bySha = new Map<string, { asset: HandoffAsset; refs: Set<string> }>();
   const assetBytes = new Map<string, Uint8Array>();
 
-  if (assetStore && quota) {
+  if (assetStore && quota && !readOnlyAssets) {
     const texts: string[] = [input.boardTokensCss];
     for (const artboard of input.artboards) {
       texts.push(artboard.html);
@@ -109,7 +111,7 @@ export async function extractHandoffAssets(input: {
         if (existing) {
           existing.refs.add(refId);
           url = existing.asset.url;
-        } else if (assetStore) {
+        } else if (assetStore && !readOnlyAssets) {
           const stored = await putWorkspaceAsset(
             assetStore,
             decoded.bytes,
@@ -161,6 +163,9 @@ export async function extractHandoffAssets(input: {
       }
       seenKeys.add(assetKey);
       if (!assetStore) {
+        continue;
+      }
+      if (readOnlyAssets && assetBytes.has(assetKey)) {
         continue;
       }
       const loaded = await assetStore.get(assetKey);

@@ -3,13 +3,14 @@
 Architecture, FR/NFR specs, and invariants live in [docs/design.md](docs/design.md).
 Living feature map lives in [docs/features.md](docs/features.md), and feature specs live in [docs/specs/](docs/specs/).
 UI/UX visual tokens, WCAG AA contrast rules, UX psychology principles, and anti-slop rules (including no decorative mini-dots) live in [docs/ui-ux-principles.md](docs/ui-ux-principles.md).
-Run `pnpm check` (or `pnpm check:local` for the sandbox-safe subset) before completing work.
+Run `pnpm check` (or `pnpm check:local` for the sandbox-safe subset) before completing work. `pnpm lint` fails on formatting alone; `pnpm format` fixes those in place.
 
 ## Non-Obvious Invariants
 
 - **Vite `/assets/*` reservation:** `dist/client/assets/*` is reserved for Vite's client bundle. Mount uploaded binary images under `/oc-assets/:filename` (`src/server/assets.ts`), keeping `GET`/`HEAD` exempt from `Origin: null` checks in `src/server/security.ts`.
 - **Camera transform source of truth:** `cameraRef.current` updates only inside `applyCameraToDom` (`src/client/hooks/useCamera.ts`). Assigning `cameraRef.current = camera` in render causes snap-back flicker during mid-gesture React updates.
 - **Compiled test artifacts:** Always run `pnpm build` after editing `src/client/*` (E2E specs serve `dist/client/`) and `pnpm build:server` after editing `src/server/*` before `pnpm test:server` (`compiled-server-smoke.test.ts` runs `dist/server/index.js`). Any `page.request` mutation against `/api/*` requires `headers: { Origin: server.url }`.
+- **Playwright runs:** The sandbox browser cache has no Chromium. Run E2E, integration, and ad-hoc Playwright scripts with unrestricted permissions and `PLAYWRIGHT_BROWSERS_PATH="$HOME/Library/Caches/ms-playwright"`. Call `suppressQuickTour(page)` from `tests/e2e/helpers.ts` before the first navigation so the Quick Tour modal doesn't block clicks.
 - **MCP `initialize` parity:** `src/mcp/stdio-bridge.ts` handles `initialize` locally so `ServerOptions` / `instructions` changes must update both `src/server/mcp.ts` and `src/mcp/stdio-bridge.ts`.
 - **Post-commit store events:** `SqliteCanvasStore` emits `StoreChangeEvent` notifications strictly post-commit after `withTransaction(...)` so subscribers never observe uncommitted or rolled-back writes.
 - **`node:sqlite` under Vitest:** `node:sqlite` loads via `createRequire(import.meta.url)('node:sqlite')` under Vitest to avoid Vite SSR ESM resolution errors.

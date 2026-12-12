@@ -24,10 +24,11 @@ export const LOCAL_WORKSPACE_ID = 'local';
 
 export type RuntimeMode = 'local' | 'cloud';
 export type OAuthProvider = 'github' | 'google';
-export type WorkspaceKind = 'personal' | 'guest';
+export type WorkspaceKind = 'personal' | 'guest' | 'team';
 export type WorkspacePlan = 'free' | 'pro';
+export type WorkspaceRole = 'owner' | 'editor' | 'viewer';
 export type ShareDefaultMode = 'canvas' | 'prototype';
-export type CommentAuthorType = 'owner' | 'stakeholder';
+export type CommentAuthorType = 'owner' | 'member' | 'stakeholder';
 
 export interface PublicRuntimeAuthConfig {
   required: boolean;
@@ -37,6 +38,10 @@ export interface PublicRuntimeAuthConfig {
 
 export interface PublicRuntimePlansConfig {
   proUpgradeUrl: string | null;
+}
+
+export interface PublicRuntimeInvitesConfig {
+  emailEnabled: boolean;
 }
 
 export interface RuntimeCapabilities {
@@ -52,6 +57,7 @@ export interface PublicRuntimeConfig {
   capabilities: RuntimeCapabilities;
   auth: PublicRuntimeAuthConfig;
   plans: PublicRuntimePlansConfig;
+  invites: PublicRuntimeInvitesConfig;
 }
 
 export interface AuthUser {
@@ -84,10 +90,58 @@ export interface WorkspaceUsage {
   lifetimeTokensCreated: number;
 }
 
+export interface WorkspaceSummary {
+  id: string;
+  name: string;
+  kind: WorkspaceKind;
+  plan: WorkspacePlan;
+  role: WorkspaceRole;
+  memberCount: number;
+}
+
+export interface WorkspaceMember {
+  userId: string;
+  name: string;
+  email: string | null;
+  avatarUrl: string | null;
+  role: WorkspaceRole;
+  joinedAt: string;
+}
+
+export interface WorkspaceInvite {
+  id: string;
+  workspaceId: string;
+  token: string;
+  role: 'editor' | 'viewer';
+  invitedEmail: string | null;
+  maxUses: number | null;
+  usesCount: number;
+  expiresAt: string;
+  createdAt: string;
+}
+
+export type InviteViewerKind = 'anonymous' | 'guest' | 'signed-in';
+
+export interface InvitePreviewResponse {
+  workspaceName: string;
+  role: 'editor' | 'viewer';
+  expiresAt: string;
+  alreadyMember: boolean;
+  viewerKind: InviteViewerKind;
+}
+
+export interface EmailDeliveryStatus {
+  attempted: boolean;
+  sent: boolean;
+  reason?: string;
+}
+
 export interface AuthMeResponse {
   user: AuthUser;
   workspace: AuthWorkspace;
   usage: WorkspaceUsage;
+  role: WorkspaceRole;
+  workspaces: WorkspaceSummary[];
 }
 
 export interface PersonalAccessTokenSummary {
@@ -97,6 +151,8 @@ export interface PersonalAccessTokenSummary {
   createdAt: string;
   lastUsedAt: string | null;
   expiresAt: string | null;
+  createdByUserId?: string;
+  createdByName?: string;
 }
 
 export interface CreatePersonalAccessTokenResponse {
@@ -228,6 +284,7 @@ export interface Comment {
   wPct: number | null;
   hPct: number | null;
   body: string;
+  authorUserId: string | null;
   authorName: string | null;
   authorType: CommentAuthorType;
   status: CommentStatus;
@@ -326,14 +383,35 @@ export interface AgentActivityWsMessage {
   activity: AgentActivitySnapshot;
 }
 
-export type WsServerMessage = StoreWsMessage | AgentActivityWsMessage;
+export interface BoardPresenceUser {
+  userId: string;
+  name: string;
+  avatarUrl: string | null;
+  role: WorkspaceRole;
+  editingArtboardId: string | null;
+}
+
+export interface PresenceStateWsMessage {
+  type: 'presence:state';
+  boardId: string;
+  users: BoardPresenceUser[];
+}
+
+export interface PresenceUpdateWsClientMessage {
+  type: 'presence:update';
+  boardId: string | null;
+  editingArtboardId: string | null;
+}
+
+export type WsServerMessage = StoreWsMessage | AgentActivityWsMessage | PresenceStateWsMessage;
 
 export type StoreErrorCode =
   | 'VALIDATION_ERROR'
   | 'NOT_FOUND'
   | 'PAYLOAD_TOO_LARGE'
   | 'QUOTA_EXCEEDED'
-  | 'RATE_LIMITED';
+  | 'RATE_LIMITED'
+  | 'FORBIDDEN';
 
 export class StoreError extends Error {
   readonly code: StoreErrorCode;
@@ -414,6 +492,7 @@ export interface CreateCommentInput {
   wPct?: number | null;
   hPct?: number | null;
   body: string;
+  authorUserId?: string | null;
   authorName?: string | null;
   authorType?: CommentAuthorType;
   maxOpenComments?: number;

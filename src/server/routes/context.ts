@@ -37,6 +37,7 @@ export interface ApiRouteDeps {
   runtimeConfig: ServerRuntimeConfig;
   authStore?: SqliteAuthStore;
   startedAt: string;
+  onWorkspaceSessionsChanged?: (sessionIds: readonly string[]) => void;
 }
 
 export class InvalidJsonError extends Error {
@@ -133,6 +134,8 @@ export function storeErrorStatus(code: StoreError['code']): ContentfulStatusCode
       return 403;
     case 'RATE_LIMITED':
       return 429;
+    case 'FORBIDDEN':
+      return 403;
   }
 }
 

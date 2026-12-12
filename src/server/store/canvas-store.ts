@@ -76,6 +76,7 @@ export interface CanvasStore {
   revertArtboardVersion(artboardId: string, versionId: string): Promise<Artboard>;
 
   listComments(boardId: string, options?: ListCommentsOptions): Promise<Comment[]>;
+  getComment(commentId: string): Promise<Comment | null>;
   createComment(input: CreateCommentInput): Promise<Comment>;
   resolveComment(commentId: string): Promise<Comment>;
   deleteComment(commentId: string): Promise<void>;
