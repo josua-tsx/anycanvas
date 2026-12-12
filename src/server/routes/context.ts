@@ -11,6 +11,7 @@ import { CodebaseScanError } from '../codebase-scanner.js';
 import { DesignMdFileError } from '../design-md-file.js';
 import { InlineTextPatchError } from '../inline-text-patch.js';
 import { PdfError } from '../pdf.js';
+import type { SlidingWindowRateLimiter } from '../rate-limit.js';
 import { CapabilityDisabledError, type ServerRuntimeConfig } from '../runtime-config.js';
 import type { ScreenshotRenderer } from '../screenshot-renderer.js';
 import type { CanvasStore } from '../store/canvas-store.js';
@@ -36,6 +37,7 @@ export interface ApiRouteDeps {
   agentActivity?: AgentActivityTracker;
   runtimeConfig: ServerRuntimeConfig;
   authStore?: SqliteAuthStore;
+  rateLimiter?: SlidingWindowRateLimiter;
   startedAt: string;
   onWorkspaceSessionsChanged?: (sessionIds: readonly string[]) => void;
 }

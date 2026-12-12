@@ -468,6 +468,12 @@ describe('open-canvas-vision sidecar HTTP contract (AC-2)', () => {
       });
       const renderer = new RemoteVisionRenderer(runtimeConfig.vision!);
 
+      const proVisionContext = {
+        workspaceId: 'ws-ac4-pro',
+        workspaceKind: 'personal' as const,
+        workspacePlan: 'pro' as const,
+        workspaceRole: 'owner' as const,
+      };
       const res = await captureArtboardScreenshot(
         store,
         renderer,
@@ -479,6 +485,7 @@ describe('open-canvas-vision sidecar HTTP contract (AC-2)', () => {
           fullPage: false,
           fullRes: false,
           assetStore,
+          visionContext: proVisionContext,
         },
         undefined,
         runtimeConfig,
@@ -522,7 +529,14 @@ describe('open-canvas-vision sidecar HTTP contract (AC-2)', () => {
           new RemoteVisionRenderer(realConfig.vision!),
           () => r2Origin,
           artboard.id,
-          { includeScreenshot: true, domAudit: true, fullPage: false, fullRes: false, assetStore },
+          {
+            includeScreenshot: true,
+            domAudit: true,
+            fullPage: false,
+            fullRes: false,
+            assetStore,
+            visionContext: proVisionContext,
+          },
           undefined,
           realConfig,
         );

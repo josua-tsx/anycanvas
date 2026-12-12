@@ -9,6 +9,7 @@ import { assertCapability, CapabilityDisabledError } from '../runtime-config.js'
 import type { ScopedEntityKind } from '../store/canvas-store.js';
 import {
   AUTO_SCREENSHOT_TIMEOUT_MS,
+  buildMcpVisionContext,
   loadReferenceVisualBinary,
   type ResolvedCanvasMcpDeps,
 } from './helpers.js';
@@ -271,6 +272,9 @@ export function registerMcpPrompts(server: McpServer, deps: ResolvedCanvasMcpDep
           fullPage: false,
           fullRes: false,
           timeoutMs: AUTO_SCREENSHOT_TIMEOUT_MS,
+          assetStore,
+          visionContext: buildMcpVisionContext(deps),
+          visionRateLimiter: deps.rateLimiter,
         },
         undefined,
         deps.runtimeConfig,

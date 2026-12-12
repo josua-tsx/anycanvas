@@ -237,6 +237,7 @@ export function createCanvasApp(options: CreateCanvasAppOptions): Hono {
     runtimeConfig,
     options.authStore,
     options.onWorkspaceSessionsChanged,
+    rateLimiter,
   );
   if (options.mountMcp) {
     options.mountMcp(app);

@@ -1,10 +1,114 @@
+import type { WorkspacePlan, WorkspaceRole } from '../shared/types.js';
 import { type AssetStore, SAFE_ANY_ASSET_FILENAME_RE } from './asset-store.js';
+import type { SlidingWindowRateLimiter } from './rate-limit.js';
 import type { ServerRuntimeConfig } from './runtime-config.js';
 import type { InlineCaptureAsset } from './screenshot-renderer.js';
 import { VIRTUAL_VISION_ORIGIN } from './vision/chromium-engine.js';
+import type { RuntimeWorkspaceKind } from './workspace-quota.js';
 
 export const MAX_INLINE_CAPTURE_ASSET_BYTES = 5 * 1024 * 1024;
 export const MAX_INLINE_CAPTURE_TOTAL_BYTES = 12 * 1024 * 1024;
+
+export interface VisionWorkspaceContext {
+  workspaceId: string;
+  workspaceKind: RuntimeWorkspaceKind;
+  workspacePlan: WorkspacePlan;
+  workspaceRole?: WorkspaceRole;
+}
+
+export type VisionAccessDecision =
+  | { allowed: true }
+  | {
+      allowed: false;
+      code: 'VISION_DISABLED' | 'FORBIDDEN' | 'PLAN_REQUIRED' | 'RATE_LIMITED';
+      reason: string;
+    };
+
+/**
+ * Read-only check for Cloud AI Vision eligibility (does not consume rate-limit tokens).
+ * Fails closed in cloud mode when `context` is omitted.
+ */
+export function checkVisionEligibility(
+  runtimeConfig?: ServerRuntimeConfig,
+  context?: VisionWorkspaceContext,
+): VisionAccessDecision {
+  if (runtimeConfig?.mode !== 'cloud') {
+    return { allowed: true };
+  }
+  if (!runtimeConfig.capabilities.chromiumVision || runtimeConfig.vision === null) {
+    return {
+      allowed: false,
+      code: 'VISION_DISABLED',
+      reason: 'Headless Chromium vision is disabled in cloud mode.',
+    };
+  }
+  if (!context) {
+    return {
+      allowed: false,
+      code: 'FORBIDDEN',
+      reason: 'Workspace context is required for cloud Chromium vision.',
+    };
+  }
+  if (context.workspaceKind === 'guest') {
+    return {
+      allowed: false,
+      code: 'PLAN_REQUIRED',
+      reason: 'Sign in and upgrade to Pro to enable Cloud AI Vision renders.',
+    };
+  }
+  if (
+    (context.workspaceKind === 'personal' || context.workspaceKind === 'team') &&
+    context.workspacePlan === 'pro'
+  ) {
+    return { allowed: true };
+  }
+  if (
+    context.workspaceKind === 'team' &&
+    context.workspaceRole !== undefined &&
+    context.workspaceRole !== 'owner'
+  ) {
+    return {
+      allowed: false,
+      code: 'PLAN_REQUIRED',
+      reason:
+        'Cloud AI Vision requires a Pro team workspace. Ask the team owner to upgrade to Pro.',
+    };
+  }
+  return {
+    allowed: false,
+    code: 'PLAN_REQUIRED',
+    reason:
+      'Cloud AI Vision requires a Pro plan. Upgrade to Pro to enable rendered screenshots, WCAG DOM audits, and PDF previews.',
+  };
+}
+
+/**
+ * Verifies Cloud AI Vision eligibility and consumes one per-workspace Vision rate-limit token.
+ */
+export function resolveVisionAccess(
+  runtimeConfig?: ServerRuntimeConfig,
+  context?: VisionWorkspaceContext,
+  rateLimiter?: SlidingWindowRateLimiter,
+): VisionAccessDecision {
+  const eligibility = checkVisionEligibility(runtimeConfig, context);
+  if (!eligibility.allowed) {
+    return eligibility;
+  }
+  if (runtimeConfig?.mode === 'cloud' && runtimeConfig.vision && context && rateLimiter) {
+    const rl = rateLimiter.consume(
+      `vision:${context.workspaceId}`,
+      runtimeConfig.vision.rateLimitPerMin,
+    );
+    if (!rl.allowed) {
+      return {
+        allowed: false,
+        code: 'RATE_LIMITED',
+        reason: `Cloud AI Vision rate limit exceeded (${runtimeConfig.vision.rateLimitPerMin}/min). Try again in ${rl.retryAfterSec}s.`,
+      };
+    }
+  }
+  return { allowed: true };
+}
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

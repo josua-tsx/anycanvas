@@ -22,7 +22,8 @@ import { createWorkspaceAssetQuotaContext, resolveWorkspaceLimits } from '../wor
 import { type ApiRouteDeps, handleError, readJsonBody } from './context.js';
 
 export function mountBoardRoutes(app: Hono, deps: ApiRouteDeps): void {
-  const { store, getPort, assetStore, screenshotRenderer, runtimeConfig, authStore } = deps;
+  const { store, getPort, assetStore, screenshotRenderer, runtimeConfig, authStore, rateLimiter } =
+    deps;
 
   app.get('/api/boards', async (c) => {
     try {
@@ -196,7 +197,8 @@ export function mountBoardRoutes(app: Hono, deps: ApiRouteDeps): void {
           await store.assertEntityInWorkspace('artboard', id, workspaceId);
         }
       }
-      const readOnlyAssets = getRequestPrincipal(c).workspaceRole === 'viewer';
+      const principal = getRequestPrincipal(c);
+      const readOnlyAssets = principal.workspaceRole === 'viewer';
       const quota = readOnlyAssets
         ? undefined
         : createWorkspaceAssetQuotaContext(
@@ -204,7 +206,7 @@ export function mountBoardRoutes(app: Hono, deps: ApiRouteDeps): void {
             authStore,
             workspaceId,
             workspaceKind,
-            getRequestPrincipal(c).workspacePlan,
+            principal.workspacePlan,
           );
       const bundle = await buildHandoffBundle(
         store,
@@ -218,10 +220,18 @@ export function mountBoardRoutes(app: Hono, deps: ApiRouteDeps): void {
         {
           assetStore,
           screenshotRenderer,
-          getBaseUrl: () => `http://127.0.0.1:${getPort()}`,
+          getBaseUrl: () => runtimeConfig.publicOrigin ?? `http://127.0.0.1:${getPort()}`,
           previewFormat: 'png',
           quota,
           readOnlyAssets,
+          runtimeConfig,
+          visionContext: {
+            workspaceId,
+            workspaceKind,
+            workspacePlan: principal.workspacePlan,
+            workspaceRole: principal.workspaceRole,
+          },
+          visionRateLimiter: rateLimiter,
         },
       );
       const zipBytes = buildHandoffZip(bundle.payload, {

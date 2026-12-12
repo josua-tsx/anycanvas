@@ -14,6 +14,7 @@ import { validateArtboardStatus } from '../store/store-validators.js';
 import { resolveWorkspaceLimits } from '../workspace-quota.js';
 import {
   buildArtboardWriteResponse,
+  buildMcpVisionContext,
   errorResult,
   INSPECT_SCREENSHOT_TIMEOUT_MS,
   okResult,
@@ -424,6 +425,9 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
             fullPage: fullPage ?? false,
             fullRes: fullRes ?? false,
             timeoutMs: INSPECT_SCREENSHOT_TIMEOUT_MS,
+            assetStore: deps.assetStore,
+            visionContext: buildMcpVisionContext(deps),
+            visionRateLimiter: deps.rateLimiter,
           },
           undefined,
           deps.runtimeConfig,

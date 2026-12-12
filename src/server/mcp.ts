@@ -127,6 +127,7 @@ export function mountMcpRoutes(app: Hono, storeOrDeps: CanvasStore | CanvasMcpDe
       workspaceId: auth.principal.workspaceId,
       workspaceKind: auth.principal.workspaceKind,
       workspacePlan: auth.principal.workspacePlan,
+      workspaceRole: auth.principal.workspaceRole,
       requestClientName: clientName,
     });
     const transport = new WebStandardStreamableHTTPServerTransport({
