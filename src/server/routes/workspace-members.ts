@@ -194,8 +194,10 @@ export function mountWorkspaceMemberRoutes(app: Hono, deps: ApiRouteDeps): void 
           role: readInviteRole(body.role),
           email,
           expiresInDays: readExpiresInDays(body.expiresInDays, runtimeConfig.teams.inviteTtlDays),
-          emailCap:
-            email && emailConfig ? runtimeConfig.teams.emailInvitesPerWorkspacePerHour : null,
+          // The cap counts every row carrying `invited_email`, so it must apply even when
+          // Resend is unconfigured — otherwise those invites pre-exhaust the window the
+          // moment delivery is switched on.
+          emailCap: email ? runtimeConfig.teams.emailInvitesPerWorkspacePerHour : null,
         });
       } catch (err) {
         if (err instanceof InviteRateLimitError) {

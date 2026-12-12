@@ -206,7 +206,12 @@ export function authenticateMcpRequest(
       workspaceId: verified.workspaceId,
       workspaceKind: verified.workspaceKind,
       workspacePlan: verified.workspacePlan,
-      workspaceRole: 'owner',
+      // Source the role from live membership: a PAT minted by an `editor` must not present
+      // as `owner` to any future role check reachable from an MCP tool.
+      workspaceRole:
+        verified.workspaceKind === 'team'
+          ? (authStore.getWorkspaceRole(verified.workspaceId, verified.userId) ?? 'viewer')
+          : 'owner',
       userName: null,
       avatarUrl: null,
       authKind: 'pat',

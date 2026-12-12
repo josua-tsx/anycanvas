@@ -29,6 +29,7 @@ import {
   type SwitchSessionWorkspaceResult,
 } from './auth-store-teams.js';
 import { hashOpaqueToken, isLinkableVerifiedEmail, normalizeEmail } from './oauth.js';
+import { quotaLimitMessage } from './quota-messages.js';
 import { initializeSqliteSchema } from './store/sqlite-schema.js';
 
 const require = createRequire(import.meta.url);
@@ -936,7 +937,12 @@ export class SqliteAuthStore {
         if (countRow.cnt >= input.maxTokens) {
           throw new StoreError(
             'QUOTA_EXCEEDED',
-            `Personal Access Token limit reached (${input.maxTokens} active tokens max).`,
+            quotaLimitMessage({
+              subject: 'Personal Access Token',
+              unit: 'active tokens',
+              current: countRow.cnt,
+              limit: input.maxTokens,
+            }),
           );
         }
       }

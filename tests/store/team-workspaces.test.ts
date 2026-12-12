@@ -5,7 +5,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { reconcileWorkspaceAssets } from '../../src/server/asset-gc.js';
 import type { AssetStore } from '../../src/server/asset-store.js';
 import { SqliteAuthStore } from '../../src/server/auth-store.js';
+import { parseRuntimeConfig } from '../../src/server/runtime-config.js';
 import { SqliteCanvasStore } from '../../src/server/store/sqlite-canvas-store.js';
+import { resolveWorkspaceLimits } from '../../src/server/workspace-quota.js';
 import { StoreError } from '../../src/shared/types.js';
 
 let tempDir = '';
@@ -468,5 +470,156 @@ describe('team workspace store', () => {
     expect(deletedObjects).toEqual([teamOnlyKey]);
     expect(authStore.listWorkspaceAssetKeys(team.workspace.id)).toEqual([]);
     expect(authStore.hasWorkspaceAsset(alice.workspace.id, sharedKey)).toBe(true);
+  });
+
+  it("applies the owner's plan to team members' limits without touching existing content", async () => {
+    const runtimeConfig = parseRuntimeConfig({
+      OPEN_CANVAS_MODE: 'cloud',
+      OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com',
+      OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
+      OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
+      OPEN_CANVAS_PRO_EMAILS: 'alice@example.com',
+    });
+    const alice = signIn('gh-alice', 'alice@example.com', 'Alice');
+    const bob = signIn('gh-bob', 'bob@example.com', 'Bob');
+    promote(alice.user.id);
+    const session = authStore.createSession({
+      userId: alice.user.id,
+      workspaceId: alice.workspace.id,
+    });
+    const team = authStore.createTeamWorkspace({
+      userId: alice.user.id,
+      sessionId: session.session.id,
+      name: 'Studio',
+      maxTeams: 5,
+    });
+    authStore.addWorkspaceMember({
+      workspaceId: team.workspace.id,
+      userId: bob.user.id,
+      role: 'editor',
+    });
+
+    const teamPlan = (userId: string) =>
+      authStore.listUserWorkspaces(userId).find((w) => w.id === team.workspace.id)?.plan ?? 'free';
+    const teamLimits = (userId: string) =>
+      resolveWorkspaceLimits(runtimeConfig, 'team', teamPlan(userId));
+
+    // Pro ceilings apply to the owner and to every member alike.
+    const freeMaxBoards = runtimeConfig.quotas.maxBoardsPerWorkspace;
+    expect(teamLimits(alice.user.id).maxBoards).toBe(runtimeConfig.proQuotas.maxBoardsPerWorkspace);
+    expect(teamLimits(bob.user.id).maxBoards).toBe(runtimeConfig.proQuotas.maxBoardsPerWorkspace);
+
+    // Build the team past the Free ceiling while the owner is still Pro.
+    const overFreeCeiling = freeMaxBoards + 1;
+    for (let index = 0; index < overFreeCeiling; index += 1) {
+      await canvasStore.createBoard({
+        name: `Board ${index}`,
+        workspaceId: team.workspace.id,
+        maxBoards: teamLimits(alice.user.id).maxBoards,
+      });
+    }
+
+    authStore.reconcileOwnerWorkspacePlans(alice.user.id, new Set());
+
+    // Members inherit the downgraded ceilings...
+    expect(teamPlan(bob.user.id)).toBe('free');
+    expect(teamLimits(bob.user.id).maxBoards).toBe(freeMaxBoards);
+    expect(teamLimits(bob.user.id).maxPats).toBe(runtimeConfig.quotas.maxPatsPerUser);
+
+    // ...but nothing is removed: every board created under Pro stays listed and editable.
+    const boards = await canvasStore.listBoards(team.workspace.id);
+    expect(boards).toHaveLength(overFreeCeiling);
+    const renamed = await canvasStore.updateBoard(boards[0]!.id, { name: 'Still editable' });
+    expect(renamed.name).toBe('Still editable');
+
+    // Creating more is refused, and the message says the workspace is already over the
+    // ceiling rather than implying the existing boards are gone.
+    let message = '';
+    try {
+      await canvasStore.createBoard({
+        name: 'One too many',
+        workspaceId: team.workspace.id,
+        maxBoards: teamLimits(bob.user.id).maxBoards,
+      });
+      expect.unreachable('expected QUOTA_EXCEEDED');
+    } catch (err) {
+      expect(err).toBeInstanceOf(StoreError);
+      expect((err as StoreError).code).toBe('QUOTA_EXCEEDED');
+      message = (err as StoreError).message;
+    }
+    expect(message).toContain(`already has ${overFreeCeiling}`);
+    expect(message).toContain('Existing content stays editable');
+    expect(message).not.toContain('limit reached');
+
+    // Re-upgrading the owner restores Pro ceilings for the whole team.
+    authStore.reconcileOwnerWorkspacePlans(alice.user.id, new Set(['alice@example.com']));
+    expect(teamPlan(bob.user.id)).toBe('pro');
+    const extra = await canvasStore.createBoard({
+      name: 'Back under Pro',
+      workspaceId: team.workspace.id,
+      maxBoards: teamLimits(bob.user.id).maxBoards,
+    });
+    expect(extra.id).toBeTruthy();
+  });
+
+  it('rejects CR/LF and control characters in team names on create and rename', () => {
+    const alice = signIn('gh-alice', 'alice@example.com', 'Alice');
+    promote(alice.user.id);
+    const aliceSession = authStore.createSession({
+      userId: alice.user.id,
+      workspaceId: alice.workspace.id,
+    });
+
+    // The name is interpolated into the Resend invite `subject` header, so interior control
+    // characters must never reach a mail header even though `trim()` leaves them intact.
+    const injected = [
+      'Studio\r\nBcc: victim@example.com',
+      'Studio\nSubject: spoofed',
+      'Studio\rWest',
+      'Studio\u0000West',
+      'Studio\u007fWest',
+      'Studio\u009fWest',
+    ];
+    for (const name of injected) {
+      expectCode(
+        () =>
+          authStore.createTeamWorkspace({
+            userId: alice.user.id,
+            sessionId: aliceSession.session.id,
+            name,
+            maxTeams: 5,
+          }),
+        'VALIDATION_ERROR',
+      );
+    }
+
+    const team = authStore.createTeamWorkspace({
+      userId: alice.user.id,
+      sessionId: aliceSession.session.id,
+      name: 'Studio',
+      maxTeams: 5,
+    });
+    for (const name of injected) {
+      expectCode(
+        () =>
+          authStore.renameTeamWorkspace({
+            workspaceId: team.workspace.id,
+            userId: alice.user.id,
+            name,
+          }),
+        'VALIDATION_ERROR',
+      );
+    }
+    expect(authStore.listUserWorkspaces(alice.user.id).find((w) => w.kind === 'team')?.name).toBe(
+      'Studio',
+    );
+
+    // Leading/trailing whitespace still trims, and non-ASCII names stay allowed.
+    const renamed = authStore.renameTeamWorkspace({
+      workspaceId: team.workspace.id,
+      userId: alice.user.id,
+      name: '  Studio \u0631\u0634\u064a\u062f \u2014 Caf\u00e9  ',
+    });
+    expect(renamed.name).toBe('Studio \u0631\u0634\u064a\u062f \u2014 Caf\u00e9');
   });
 });

@@ -12,12 +12,20 @@ import {
 import type { AgentActivityTracker } from './agent-activity.js';
 import { authenticateWsUpgrade } from './auth-middleware.js';
 import type { SqliteAuthStore } from './auth-store.js';
+import { SlidingWindowRateLimiter } from './rate-limit.js';
 import { createDefaultLocalRuntimeConfig, type ServerRuntimeConfig } from './runtime-config.js';
 import { validateWsUpgradeRequest } from './security.js';
 import type { CanvasStore } from './store/canvas-store.js';
 import type { RuntimeWorkspaceKind } from './workspace-quota.js';
 
 const PRESENCE_MAX_BYTES = 1024;
+const PRESENCE_RATE_WINDOW_MS = 60_000;
+/**
+ * Per-socket inbound `presence:update` budget. The 20s heartbeat only needs 3/min, but
+ * `setPresenceEditing` fires unthrottled on every drag/resize/inspect transition, so the
+ * ceiling leaves room for human interaction bursts while still bounding fan-out amplification.
+ */
+const PRESENCE_MAX_PER_WINDOW = 60;
 const DEFAULT_PRESENCE_TIMEOUT_MS = 45_000;
 const DEFAULT_PRESENCE_SWEEP_MS = 15_000;
 
@@ -92,6 +100,10 @@ export function attachWebSocketServer(
   const now = presenceTiming?.now ?? (() => Date.now());
   const timeoutMs = presenceTiming?.timeoutMs ?? DEFAULT_PRESENCE_TIMEOUT_MS;
   const sweepMs = presenceTiming?.sweepMs ?? DEFAULT_PRESENCE_SWEEP_MS;
+  const presenceLimiter = new SlidingWindowRateLimiter({
+    windowMs: PRESENCE_RATE_WINDOW_MS,
+    now,
+  });
 
   const visibleOnBoard = (meta: WsClientMeta, workspaceId: string, boardId: string): boolean => {
     const nowMs = now();
@@ -237,6 +249,10 @@ export function attachWebSocketServer(
     if (runtimeConfig.mode !== 'cloud' || meta.workspaceKind !== 'team') {
       return;
     }
+    const presenceKey = meta.sessionId ?? meta.userId;
+    if (!presenceLimiter.consume(`presence:${presenceKey}`, PRESENCE_MAX_PER_WINDOW).allowed) {
+      return;
+    }
     if (!(body.boardId === null || typeof body.boardId === 'string')) {
       return;
     }
@@ -344,12 +360,19 @@ export function attachWebSocketServer(
 
       wss.handleUpgrade(req, socket, head, (ws) => {
         clients.set(ws, meta);
-        let presenceChain = Promise.resolve();
+        let presenceInFlight = false;
         ws.on('message', (data) => {
+          // Drop rather than queue: an unbounded promise chain lets one socket bank work.
+          if (presenceInFlight) {
+            return;
+          }
           const raw = messageBytes(data);
-          presenceChain = presenceChain
-            .then(() => handlePresenceUpdate(ws, meta, raw))
-            .catch(() => {});
+          presenceInFlight = true;
+          void handlePresenceUpdate(ws, meta, raw)
+            .catch(() => {})
+            .finally(() => {
+              presenceInFlight = false;
+            });
         });
         ws.on('close', () => {
           releaseClient(ws);

@@ -495,6 +495,71 @@ describe('team invites and membership HTTP', () => {
     expect(listed.json.invites).toHaveLength(1);
   });
 
+  it('applies the hourly email cap when Resend is unconfigured and reports not_configured', async () => {
+    // No OPEN_CANVAS_RESEND_API_KEY / OPEN_CANVAS_EMAIL_FROM: delivery is off, but the cap
+    // counts rows by `invited_email IS NOT NULL`, so skipping it here would let these invites
+    // pre-exhaust the window the moment Resend is switched on.
+    const handle = await boot('email-unconfigured', {
+      OPEN_CANVAS_EMAIL_INVITES_PER_HOUR: '1',
+    });
+    const owner = signIn(handle, 'alice', 'alice@example.com');
+    const created = await requestJson(handle.port, 'POST', '/api/workspaces', cloudHeaders(owner), {
+      name: 'Studio',
+    });
+    const teamId = String(asRecord(created.json.workspace).id);
+
+    const runtime = await requestJson(handle.port, 'GET', '/api/runtime', cloudHeaders(owner));
+    expect(asRecord(runtime.json.invites).emailEnabled).toBe(false);
+
+    // The field is accepted rather than rejected, and the token is still single-use.
+    const first = await requestJson(
+      handle.port,
+      'POST',
+      `/api/workspaces/${teamId}/invites`,
+      cloudHeaders(owner),
+      { role: 'viewer', email: 'one@example.com' },
+    );
+    expect(first.status).toBe(201);
+    expect(first.json.emailDelivery).toEqual({
+      attempted: false,
+      sent: false,
+      reason: 'not_configured',
+    });
+    expect(String(first.json.inviteUrl)).toContain('/invite/');
+    expect(asRecord(first.json.invite).maxUses).toBe(1);
+
+    // Second emailed invite is capped exactly as it would be with Resend configured.
+    const second = await requestJson(
+      handle.port,
+      'POST',
+      `/api/workspaces/${teamId}/invites`,
+      cloudHeaders(owner),
+      { role: 'viewer', email: 'two@example.com' },
+    );
+    expect(second.status).toBe(429);
+    expect(second.json.code).toBe('RATE_LIMITED');
+    expect(Number(second.headers['retry-after'])).toBeGreaterThan(0);
+
+    // Link invites carry no `invited_email`, so they stay outside the cap.
+    const link = await requestJson(
+      handle.port,
+      'POST',
+      `/api/workspaces/${teamId}/invites`,
+      cloudHeaders(owner),
+      { role: 'editor' },
+    );
+    expect(link.status).toBe(201);
+    expect(link.json.emailDelivery).toBeUndefined();
+
+    const listed = await requestJson(
+      handle.port,
+      'GET',
+      `/api/workspaces/${teamId}/invites`,
+      cloudHeaders(owner),
+    );
+    expect(listed.json.invites).toHaveLength(2);
+  });
+
   it('demotes, removes, and lets a member leave, closing team sockets with 4409', async () => {
     const handle = await boot('members');
     const alice = signIn(handle, 'alice', 'alice@example.com');

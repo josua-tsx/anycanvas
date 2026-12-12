@@ -464,6 +464,84 @@ describe('team board presence', () => {
     bobSock.ws.close();
   });
 
+  it('rate-limits inbound presence per socket and drops bursts instead of queueing them', async () => {
+    const handle = await boot('rate-limit');
+    const alice = signIn(handle, 'alice', 'alice@example.com', 'Alice');
+    const bob = signIn(handle, 'bob', 'bob@example.com', 'Bob');
+    const team = handle.authStore.createTeamWorkspace({
+      userId: alice.user.id,
+      sessionId: alice.sessionId,
+      name: 'Studio',
+      maxTeams: 5,
+    });
+    handle.authStore.addWorkspaceMember({
+      workspaceId: team.workspace.id,
+      userId: bob.user.id,
+      role: 'editor',
+    });
+    handle.authStore.switchSessionWorkspace({
+      sessionId: bob.sessionId,
+      userId: bob.user.id,
+      workspaceId: team.workspace.id,
+    });
+    const board = await handle.store.createBoard({
+      name: 'Home',
+      workspaceId: team.workspace.id,
+    });
+    const aliceSock = await connectWs(handle.port, alice.cookieHeader);
+    const bobSock = await connectWs(handle.port, bob.cookieHeader);
+    sendPresence(aliceSock.ws, board.id, null);
+    sendPresence(bobSock.ws, board.id, 'art-0');
+    await waitForPresence(aliceSock.messages, board.id, (message) => message.users.length === 2);
+
+    // A single-tick burst is dropped, not queued: without the in-flight cap every frame would
+    // eventually land its own broadcast.
+    const burstBefore = aliceSock.messages.filter(
+      (message) => message.type === 'presence:state',
+    ).length;
+    for (let index = 0; index < 30; index += 1) {
+      sendPresence(bobSock.ws, board.id, `burst-${index}`);
+    }
+    await settle();
+    const burstBroadcasts =
+      aliceSock.messages.filter((message) => message.type === 'presence:state').length -
+      burstBefore;
+    expect(burstBroadcasts).toBeLessThan(30);
+
+    // Exhaust the per-socket budget with sequential frames, each one allowed to complete.
+    for (let index = 0; index < 90; index += 1) {
+      sendPresence(bobSock.ws, board.id, `art-${index % 2}`);
+      await new Promise((resolve) => setTimeout(resolve, 2));
+    }
+    await settle();
+
+    // Over budget: a state-changing frame is dropped silently, with no close and no error frame.
+    sendPresence(bobSock.ws, board.id, 'blocked-art');
+    await settle();
+    expect(bobSock.ws.readyState).toBe(WebSocket.OPEN);
+    expect(
+      latestPresence(aliceSock.messages, board.id)?.users.find(
+        (user) => user.userId === bob.user.id,
+      )?.editingArtboardId,
+    ).not.toBe('blocked-art');
+
+    // Only the window rolling over restores the budget, which is what proves the limiter --
+    // and not any other guard -- dropped the frame above.
+    nowMs += 60_000;
+    sendPresence(bobSock.ws, board.id, 'allowed-art');
+    const recovered = await waitForPresence(aliceSock.messages, board.id, (message) =>
+      message.users.some(
+        (user) => user.userId === bob.user.id && user.editingArtboardId === 'allowed-art',
+      ),
+    );
+    expect(recovered.users.find((user) => user.userId === bob.user.id)?.editingArtboardId).toBe(
+      'allowed-art',
+    );
+
+    aliceSock.ws.close();
+    bobSock.ws.close();
+  });
+
   it('ignores presence updates outside cloud team workspaces', async () => {
     tempDir = mkdtempSync(join(tmpdir(), 'oc-team-presence-local-'));
     const handle = await startCanvasServer({

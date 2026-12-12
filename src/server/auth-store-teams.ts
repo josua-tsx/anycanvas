@@ -120,12 +120,31 @@ export function mapWorkspaceRow(row: WorkspaceTableRow): AuthWorkspace {
   };
 }
 
+/** True when `value` contains a C0 or C1 control character (CR/LF included). */
+function hasControlCharacter(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function normalizeTeamName(name: string): string {
   const trimmed = name.trim();
   if (trimmed.length < 1 || trimmed.length > MAX_TEAM_NAME_LENGTH) {
     throw new StoreError(
       'VALIDATION_ERROR',
       `Workspace name must be between 1 and ${MAX_TEAM_NAME_LENGTH} characters.`,
+    );
+  }
+  // The name is interpolated into the Resend invite `subject` header, so interior CR/LF and
+  // other control characters (which survive `trim()`) are rejected at the write boundary.
+  if (hasControlCharacter(trimmed)) {
+    throw new StoreError(
+      'VALIDATION_ERROR',
+      'Workspace name must not contain line breaks or control characters.',
     );
   }
   return trimmed;

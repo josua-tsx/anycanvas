@@ -30,6 +30,10 @@ export function AccountMenu({
   const [upgradeNotice, setUpgradeNotice] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const plan = workspace?.plan === 'pro' ? 'pro' : 'free';
+  // A team's plan follows its owner's, so a member buying Pro would only upgrade their own
+  // personal workspace. Point them at the owner instead of a self-serve CTA.
+  const needsOwnerUpgrade =
+    plan === 'free' && workspace?.kind === 'team' && workspace.ownerUserId !== user.id;
 
   useEffect(() => {
     if (!open) {
@@ -131,7 +135,17 @@ export function AccountMenu({
             </div>
           )}
 
-          {plan === 'free' && (
+          {needsOwnerUpgrade && (
+            <p
+              data-testid="account-upgrade-owner-only"
+              className="text-[11px] leading-snug px-1"
+              style={{ color: 'var(--oc-text-muted)' }}
+            >
+              This team is on Free. Its owner can upgrade to Pro to raise limits for everyone.
+            </p>
+          )}
+
+          {plan === 'free' && !needsOwnerUpgrade && (
             <div className="space-y-1.5">
               {proUpgradeUrl ? (
                 <a
