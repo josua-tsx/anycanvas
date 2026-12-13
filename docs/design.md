@@ -225,3 +225,4 @@ For the concise cross-release overview, see [docs/features.md](features.md).
 - [Cloud Plans, Shareable Links, Stakeholder Commenting & Asset GC (Milestone 3A)](specs/cloud-plans-sharing/spec.md) — `status: shipped`
 - [Cloud Team Workspaces, RBAC, Invitations & Live Presence (Milestone 3B)](specs/cloud-team-workspaces/spec.md) — `status: shipped`
 - [Cloud Vision Sidecar (Milestone 4)](specs/cloud-vision-sidecar/spec.md) — `status: shipped`
+- [Smart Handoff](specs/smart-handoff/spec.md) — `status: shipped`

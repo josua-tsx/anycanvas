@@ -3,7 +3,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { strFromU8, unzipSync } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { buildHandoffPayload } from '../../src/server/handoff.js';
+import {
+  buildHandoffBundle,
+  buildHandoffPayload,
+  MAX_HANDOFF_PREVIEWS,
+} from '../../src/server/handoff.js';
 import { buildHandoffZip } from '../../src/server/handoff-zip.js';
 import { createCanvasApp } from '../../src/server/server.js';
 import { SqliteCanvasStore } from '../../src/server/store/sqlite-canvas-store.js';
@@ -113,5 +117,113 @@ describe('Handoff .zip archive builder & endpoint (FR-13)', () => {
       'pricing-plans.html',
       'tokens.css',
     ]);
+  });
+
+  it('records preview reasons under disabled renderer, 9-screen cap, and concurrent revision change', async () => {
+    const board = await store.createBoard({ name: 'Preview Coverage' });
+    const screens: Awaited<ReturnType<typeof store.createArtboard>>[] = [];
+    for (let i = 0; i < MAX_HANDOFF_PREVIEWS + 1; i += 1) {
+      screens.push(
+        await store.createArtboard({
+          boardId: board.id,
+          title: `Screen ${i + 1}`,
+          x: i * 400,
+          y: 0,
+          html: `<main>Screen ${i + 1}</main>`,
+          status: 'decided',
+        }),
+      );
+    }
+
+    // 1. Disabled renderer marks every artboard with preview.reason
+    const disabledBundle = await buildHandoffBundle(
+      store,
+      { boardId: board.id, includePreviews: true },
+      {
+        screenshotRenderer: {
+          isAvailable: async () => false,
+          captureHtml: async () => ({ mode: 'static_fallback', fallbackReason: 'disabled' }),
+          renderPdfPages: async () => [],
+          close: async () => {},
+        },
+      },
+    );
+    expect(disabledBundle.payload.artboards.every((a) => Boolean(a.preview?.reason))).toBe(true);
+    expect(disabledBundle.payload.artboards.every((a) => !a.preview?.filename)).toBe(true);
+
+    // 2. 9 screens: first 8 get preview.filename, 9th gets preview.reason
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const capBundle = await buildHandoffBundle(
+      store,
+      { boardId: board.id, includePreviews: true },
+      {
+        screenshotRenderer: {
+          isAvailable: async () => true,
+          captureHtml: async () => ({
+            mode: 'chromium',
+            imageBytes: pngBytes,
+            mimeType: 'image/png',
+          }),
+          renderPdfPages: async () => [],
+          close: async () => {},
+        },
+      },
+    );
+    expect(capBundle.payload.artboards.slice(0, 8).every((a) => Boolean(a.preview?.filename))).toBe(
+      true,
+    );
+    expect(capBundle.payload.artboards[8]?.preview?.filename).toBeUndefined();
+    expect(capBundle.payload.artboards[8]?.preview?.reason).toMatch(/cap/i);
+
+    const zipFiles = unzipSync(
+      buildHandoffZip(capBundle.payload, {
+        assetBytes: capBundle.assetBytes,
+        previewImages: capBundle.previewImages,
+      }),
+    );
+    const manifest = JSON.parse(strFromU8(zipFiles['manifest.json']!)) as {
+      artboards: Array<{
+        id: string;
+        role: string;
+        versionId: string;
+        width: number;
+        height: number;
+        viewportPreset: string;
+        preview?: { filename?: string; reason?: string };
+      }>;
+    };
+    expect(manifest.artboards[8]?.preview?.reason).toMatch(/cap/i);
+    expect(manifest.artboards[0]?.role).toBe('target');
+    expect(manifest.artboards[0]?.versionId).toBe(screens[0]!.currentVersionId);
+
+    // 3. Concurrent edit during capture skips stale preview with refresh warning
+    let mutated = false;
+    const staleBundle = await buildHandoffBundle(
+      store,
+      { boardId: board.id, artboardIds: [screens[0]!.id], includePreviews: true },
+      {
+        screenshotRenderer: {
+          isAvailable: async () => true,
+          captureHtml: async () => {
+            if (!mutated) {
+              mutated = true;
+              await store.updateArtboardLayout(screens[0]!.id, { width: 1024 });
+            }
+            return {
+              mode: 'chromium',
+              imageBytes: pngBytes,
+              mimeType: 'image/png',
+            };
+          },
+          renderPdfPages: async () => [],
+          close: async () => {},
+        },
+      },
+    );
+    expect(staleBundle.payload.artboards[0]?.preview?.filename).toBeUndefined();
+    expect(staleBundle.payload.artboards[0]?.preview?.reason).toMatch(
+      /changed during preview capture/i,
+    );
+    expect(staleBundle.payload.warnings.some((w) => /stale preview/i.test(w))).toBe(true);
   });
 });

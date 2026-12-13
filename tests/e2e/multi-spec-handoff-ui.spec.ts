@@ -63,8 +63,8 @@ test('AC-7: Handoff split button copies Implement Prompt by scope precedence, Se
   };
 
   const a1 = await createArtboard({ title: 'Login', x: 60, y: 60, status: 'decided' });
-  const b1 = await createArtboard({ title: 'Feed', x: 1260, y: 60, status: 'decided' });
-  const b2 = await createArtboard({ title: 'Settings', x: 1700, y: 60, status: 'decided' });
+  await createArtboard({ title: 'Feed', x: 1260, y: 60, status: 'decided' });
+  await createArtboard({ title: 'Settings', x: 1700, y: 60, status: 'decided' });
   await createArtboard({ title: 'Feed Alt', x: 2050, y: 60, status: 'draft' });
 
   await suppressQuickTour(page);
@@ -81,9 +81,7 @@ test('AC-7: Handoff split button copies Implement Prompt by scope precedence, Se
   expect(clipboardText).toContain(
     `export_handoff({ boardId: "${board.id}", includePreviews: true })`,
   );
-  expect(clipboardText).toContain('Login');
-  expect(clipboardText).toContain('Feed');
-  expect(clipboardText).toContain('Settings');
+  expect(clipboardText).toContain('3 Decided');
   expect(clipboardText).not.toContain('Feed Alt');
 
   // 2. Section Pill Header 1-click Handoff -> Spec B (2 Decided)
@@ -93,8 +91,7 @@ test('AC-7: Handoff split button copies Implement Prompt by scope precedence, Se
   );
   clipboardText = await page.evaluate(() => navigator.clipboard.readText());
   expect(clipboardText).toContain(`sectionId: "${secB.id}"`);
-  expect(clipboardText).toContain(b1.id);
-  expect(clipboardText).toContain(b2.id);
+  expect(clipboardText).toContain('Section "Spec B" (2 Decided)');
 
   // 3. Sidebar Section 1-click Handoff -> Spec A (1 Decided)
   await page.getByTestId(`sidebar-handoff-section-${secA.id}`).click({ force: true });
@@ -103,7 +100,7 @@ test('AC-7: Handoff split button copies Implement Prompt by scope precedence, Se
   );
   clipboardText = await page.evaluate(() => navigator.clipboard.readText());
   expect(clipboardText).toContain(`sectionId: "${secA.id}"`);
-  expect(clipboardText).toContain(a1.id);
+  expect(clipboardText).toContain('Section "Spec A" (1 Decided)');
 
   // 4. Selecting an artboard: Handoff primary scopes to selection, SelectionActionBar Prompt stays feedback
   await page.getByTestId(`outline-artboard-${a1.id}`).click();
@@ -132,4 +129,24 @@ test('AC-7: Handoff split button copies Implement Prompt by scope precedence, Se
   await page.getByTestId('handoff-export-zip-btn').click();
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toContain('handoff.zip');
+});
+
+test('Smart Handoff: empty board warns without overwriting clipboard', async ({ page }) => {
+  const bRes = await page.request.post(`${server.url}/api/boards`, {
+    headers: { Origin: server.url },
+    data: { name: 'Empty Studio' },
+  });
+  const { board } = (await bRes.json()) as { board: Board };
+
+  await suppressQuickTour(page);
+  await page.goto(`${server.url}/#board=${board.id}`);
+  await expect(page.getByTestId('active-board-title')).toHaveText('Empty Studio');
+
+  await page.evaluate(() => navigator.clipboard.writeText('PRESERVED_CLIPBOARD'));
+  await page.getByTestId('handoff-primary-cta').click();
+  await expect(page.getByTestId('canvas-toast')).toContainText(
+    'No screens to hand off on "Empty Studio"',
+  );
+  const clipboardText = await page.evaluate(() => navigator.clipboard.readText());
+  expect(clipboardText).toBe('PRESERVED_CLIPBOARD');
 });

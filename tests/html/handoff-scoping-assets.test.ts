@@ -281,4 +281,166 @@ describe('Handoff scoping, validation, asset materialization & zip bundling (AC-
       decodeImageDataUrl(`data:image/svg+xml,${oversizedSvg}`, { maxBytes: 64 }),
     ).toThrow(/exceeds 64 bytes/i);
   });
+
+  it('resolves additive metadata, exact-source responsive references, conflicts, reading order, and empty-board contract', async () => {
+    const board = await store.createBoard({ name: 'Smart Handoff Board' });
+
+    // Empty board contract
+    const emptyPayload = await buildHandoffPayload(store, { boardId: board.id });
+    expect(emptyPayload.artboards).toEqual([]);
+    expect(emptyPayload.scope.fallbackToDrafts).toBe(false);
+    expect(emptyPayload.handoffChecklist).toEqual([]);
+    expect(emptyPayload.warnings.some((w) => /0 artboards/i.test(w))).toBe(true);
+
+    const secCore = await store.createBoardSection({
+      boardId: board.id,
+      title: 'Core',
+      x: 0,
+      y: 0,
+      width: 2000,
+      height: 900,
+    });
+    const secOther = await store.createBoardSection({
+      boardId: board.id,
+      title: 'Other',
+      x: 3000,
+      y: 0,
+      width: 1000,
+      height: 900,
+    });
+
+    const c14 = await store.createArtboard({
+      boardId: board.id,
+      title: 'C14',
+      x: 3100,
+      y: 100,
+      width: 1280,
+      height: 800,
+      viewportPreset: 'desktop',
+      html: '<main>C14</main>',
+      status: 'decided',
+    });
+    const e01 = await store.createArtboard({
+      boardId: board.id,
+      title: 'E01',
+      x: 600,
+      y: 100,
+      width: 1280,
+      height: 800,
+      viewportPreset: 'desktop',
+      html: '<main>Empty State</main>',
+      tokensCss: ':root { --gap: 16px; }',
+      status: 'decided',
+    });
+    const o02 = await store.createArtboard({
+      boardId: board.id,
+      title: 'O02',
+      x: 100,
+      y: 100,
+      width: 1280,
+      height: 800,
+      viewportPreset: 'desktop',
+      html: '<main>Walkthrough</main>',
+      status: 'decided',
+    });
+    // Matching tablet draft inside secCore
+    const t01 = await store.createArtboard({
+      boardId: board.id,
+      title: 'T01',
+      x: 1200,
+      y: 100,
+      width: 768,
+      height: 1024,
+      viewportPreset: 'tablet',
+      html: '<main>Empty State</main>',
+      tokensCss: ':root { --gap: 16px; }',
+      status: 'draft',
+    });
+    // Matching mobile draft outside secCore (in secOther) to test section isolation
+    const m01Outside = await store.createArtboard({
+      boardId: board.id,
+      title: 'M01 Outside',
+      x: 3500,
+      y: 100,
+      width: 390,
+      height: 844,
+      viewportPreset: 'mobile',
+      html: '<main>Empty State</main>',
+      tokensCss: ':root { --gap: 16px; }',
+      status: 'draft',
+    });
+    // Visually similar but non-matching draft
+    const altDraft = await store.createArtboard({
+      boardId: board.id,
+      title: 'Alt',
+      x: 100,
+      y: 500,
+      width: 768,
+      height: 1024,
+      viewportPreset: 'tablet',
+      html: '<main>Different Empty State</main>',
+      tokensCss: ':root { --gap: 16px; }',
+      status: 'draft',
+    });
+
+    await store.updateBoard(board.id, { prototypeStartArtboardId: o02.id });
+
+    // Board mode: Start pin first (o02), then reading order (e01, c14), then refs (m01Outside, t01)
+    const boardPayload = await buildHandoffPayload(store, { boardId: board.id });
+    expect(boardPayload.artboards.map((a) => `${a.id}:${a.role}`)).toEqual([
+      `${o02.id}:target`,
+      `${e01.id}:target`,
+      `${c14.id}:target`,
+      `${m01Outside.id}:responsive-reference`,
+      `${t01.id}:responsive-reference`,
+    ]);
+    expect(boardPayload.artboards.find((a) => a.id === altDraft.id)).toBeUndefined();
+    const t01Exported = boardPayload.artboards.find((a) => a.id === t01.id)!;
+    expect(t01Exported.referenceFor).toEqual([e01.id]);
+    expect(t01Exported.versionId).toBe(t01.currentVersionId);
+    expect(t01Exported.width).toBe(768);
+    expect(t01Exported.height).toBe(1024);
+    expect(t01Exported.viewportPreset).toBe('tablet');
+    expect(t01Exported.preview).toBeUndefined();
+
+    // Section mode isolates to secCore (m01Outside must not leak)
+    const secPayload = await buildHandoffPayload(store, {
+      boardId: board.id,
+      sectionId: secCore.id,
+    });
+    expect(secPayload.artboards.map((a) => a.id)).toEqual([o02.id, e01.id, t01.id]);
+
+    // Selection mode preserves explicit order and attaches matching drafts
+    const selPayload = await buildHandoffPayload(store, {
+      boardId: board.id,
+      artboardIds: [c14.id, e01.id],
+    });
+    expect(selPayload.artboards.map((a) => `${a.id}:${a.role}`)).toEqual([
+      `${c14.id}:target`,
+      `${e01.id}:target`,
+      `${m01Outside.id}:responsive-reference`,
+      `${t01.id}:responsive-reference`,
+    ]);
+
+    // Conflict: second tablet draft with identical source & viewport warns and skips
+    await store.createArtboard({
+      boardId: board.id,
+      title: 'T01 Dup',
+      x: 1300,
+      y: 100,
+      width: 768,
+      height: 1024,
+      viewportPreset: 'tablet',
+      html: '<main>Empty State</main>',
+      tokensCss: ':root { --gap: 16px; }',
+      status: 'draft',
+    });
+    const conflictPayload = await buildHandoffPayload(store, {
+      boardId: board.id,
+      sectionId: secCore.id,
+    });
+    expect(conflictPayload.artboards.map((a) => a.id)).toEqual([o02.id, e01.id]);
+    expect(conflictPayload.warnings.some((w) => /share that viewport/i.test(w))).toBe(true);
+    expect(secOther.id).toBeTruthy();
+  });
 });

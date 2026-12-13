@@ -1,4 +1,4 @@
-import { isArtboardInSection } from '../../shared/section-geometry.js';
+import { resolveHandoffScope } from '../../shared/handoff-scope.js';
 import type {
   Artboard,
   ArtboardAuditReport,
@@ -21,8 +21,10 @@ export interface BuildImplementPromptInput {
 }
 
 export interface ImplementPromptResult {
-  scopeKind: 'selection' | 'section' | 'board-decided' | 'board-drafts-fallback';
+  scopeKind: 'selection' | 'section' | 'board-decided' | 'board-drafts-fallback' | 'empty';
+  isEmpty: boolean;
   targetArtboards: Artboard[];
+  responsiveReferences: Artboard[];
   section?: BoardSection;
   toastText: string;
   prompt: string;
@@ -31,7 +33,7 @@ export interface ImplementPromptResult {
 /**
  * Formats an authoritative coding-agent implementation brief with strict scope
  * precedence (selected artboards -> selected section -> board Decided -> all drafts fallback),
- * pointing the agent to `export_handoff` without pasting raw CSS or HTML.
+ * pointing the agent to `export_handoff` without pasting raw CSS, HTML, or O(N) screen lists.
  */
 export function buildImplementPrompt({
   board,
@@ -41,60 +43,88 @@ export function buildImplementPrompt({
   selectedArtboardIds = [],
   selectedSectionId = null,
 }: BuildImplementPromptInput): ImplementPromptResult {
-  const selectedIdsSet = new Set(selectedArtboardIds);
-  const selectedArtboards =
-    selectedIdsSet.size > 0 ? artboards.filter((a) => selectedIdsSet.has(a.id)) : [];
+  const artboardById = new Map(artboards.map((a) => [a.id, a]));
+  const validSelectedIds = selectedArtboardIds
+    .map((id) => id.trim())
+    .filter((id) => artboardById.has(id));
+
+  let mode: 'selection' | 'section' | 'board' = 'board';
+  let section: BoardSection | undefined;
+
+  if (validSelectedIds.length > 0) {
+    mode = 'selection';
+  } else if (selectedSectionId && sections.some((s) => s.id === selectedSectionId)) {
+    mode = 'section';
+    section = sections.find((s) => s.id === selectedSectionId)!;
+  }
+
+  const resolved = resolveHandoffScope({
+    board,
+    artboards,
+    sections,
+    mode,
+    selectedArtboardIds: mode === 'selection' ? validSelectedIds : undefined,
+    targetSection: section,
+    statusFilter: 'decided',
+  });
+
+  const targetArtboards = resolved.targets;
+  const responsiveReferences = resolved.responsiveReferences;
+
+  if (targetArtboards.length === 0) {
+    return {
+      scopeKind: 'empty',
+      isEmpty: true,
+      targetArtboards: [],
+      responsiveReferences: [],
+      ...(section ? { section } : {}),
+      toastText: section
+        ? `No screens to hand off in "${section.title}"`
+        : `No screens to hand off on "${board.name}"`,
+      prompt: '',
+    };
+  }
+
+  const refCount = responsiveReferences.length;
+  const refToastSuffix =
+    refCount > 0 ? ` · ${refCount} ${refCount === 1 ? 'responsive ref' : 'responsive refs'}` : '';
+  const refScopeSuffix =
+    refCount > 0 ? `, ${refCount} responsive ${refCount === 1 ? 'reference' : 'references'}` : '';
 
   let scopeKind: ImplementPromptResult['scopeKind'];
-  let targetArtboards: Artboard[];
-  let section: BoardSection | undefined;
   let toastText: string;
   let scopeSummary: string;
   let fallbackNotice: string | null = null;
   let exportHint: string;
 
-  if (selectedArtboards.length > 0) {
+  const count = targetArtboards.length;
+  if (mode === 'selection') {
     scopeKind = 'selection';
-    targetArtboards = selectedArtboards;
-    const count = selectedArtboards.length;
-    toastText = `Copied Implement Prompt · ${count} selected ${count === 1 ? 'screen' : 'screens'}`;
-    scopeSummary = `${count} selected ${count === 1 ? 'screen' : 'screens'}`;
-    const idsList = selectedArtboards.map((a) => `"${a.id}"`).join(', ');
+    toastText = `Copied Implement Prompt · ${count} selected ${count === 1 ? 'screen' : 'screens'}${refToastSuffix}`;
+    scopeSummary = `${count} selected ${count === 1 ? 'screen' : 'screens'}${refScopeSuffix}`;
+    const idsList = targetArtboards.map((a) => `"${a.id}"`).join(', ');
     exportHint = `\`export_handoff({ boardId: "${board.id}", artboardIds: [${idsList}], includePreviews: true })\``;
-  } else if (selectedSectionId && sections.some((s) => s.id === selectedSectionId)) {
-    section = sections.find((s) => s.id === selectedSectionId)!;
+  } else if (mode === 'section' && section) {
     scopeKind = 'section';
-    const inSection = artboards.filter((a) => isArtboardInSection(a, section!));
-    const decidedInSection = inSection.filter((a) => a.status === 'decided');
-    if (decidedInSection.length > 0) {
-      targetArtboards = decidedInSection;
-      toastText = `Copied Implement Prompt · ${section.title} (${decidedInSection.length} Decided)`;
-      scopeSummary = `Section "${section.title}" (${decidedInSection.length} Decided)`;
-    } else if (inSection.length > 0) {
-      targetArtboards = inSection;
-      toastText = `Copied Implement Prompt · ${section.title} (${inSection.length} ${inSection.length === 1 ? 'draft' : 'drafts'} · none Decided)`;
-      scopeSummary = `Section "${section.title}" (${inSection.length} ${inSection.length === 1 ? 'draft' : 'drafts'} · none Decided)`;
-      fallbackNotice = `Note: No screens in section "${section.title}" are marked Decided yet; falling back to all ${inSection.length} ${inSection.length === 1 ? 'draft' : 'drafts'} in this section.`;
+    if (!resolved.scope.fallbackToDrafts) {
+      toastText = `Copied Implement Prompt · ${section.title} (${count} Decided)${refToastSuffix}`;
+      scopeSummary = `Section "${section.title}" (${count} Decided${refScopeSuffix})`;
     } else {
-      targetArtboards = [];
-      toastText = `Copied Implement Prompt · ${section.title} (0 screens)`;
-      scopeSummary = `Section "${section.title}" (0 screens)`;
-      fallbackNotice = `Note: Section "${section.title}" currently contains 0 screens.`;
+      toastText = `Copied Implement Prompt · ${section.title} (${count} ${count === 1 ? 'draft' : 'drafts'} · none Decided)${refToastSuffix}`;
+      scopeSummary = `Section "${section.title}" (${count} ${count === 1 ? 'draft' : 'drafts'} · none Decided${refScopeSuffix})`;
+      fallbackNotice = `Note: No screens in section "${section.title}" are marked Decided yet; falling back to all ${count} ${count === 1 ? 'draft' : 'drafts'} in this section.`;
     }
     exportHint = `\`export_handoff({ boardId: "${board.id}", sectionId: "${section.id}", includePreviews: true })\``;
   } else {
-    const boardDecided = artboards.filter((a) => a.status === 'decided');
-    if (boardDecided.length > 0) {
+    if (!resolved.scope.fallbackToDrafts) {
       scopeKind = 'board-decided';
-      targetArtboards = boardDecided;
-      toastText = `Copied Implement Prompt · ${board.name} (${boardDecided.length} Decided)`;
-      scopeSummary = `Board Decided screens (${boardDecided.length} Decided)`;
+      toastText = `Copied Implement Prompt · ${board.name} (${count} Decided)${refToastSuffix}`;
+      scopeSummary = `Board Decided screens (${count} Decided${refScopeSuffix})`;
     } else {
       scopeKind = 'board-drafts-fallback';
-      targetArtboards = artboards;
-      toastText = `Copied Implement Prompt · ${board.name} (${artboards.length} ${artboards.length === 1 ? 'draft' : 'drafts'} · none Decided)`;
-      scopeSummary = `All board drafts (${artboards.length} ${artboards.length === 1 ? 'draft' : 'drafts'} · none Decided)`;
-      fallbackNotice = `Note: No screens are marked Decided yet; falling back to all ${artboards.length} ${artboards.length === 1 ? 'draft' : 'drafts'} on this board.`;
+      toastText = `Copied Implement Prompt · ${board.name} (${count} ${count === 1 ? 'draft' : 'drafts'} · none Decided)${refToastSuffix}`;
+      scopeSummary = `All board drafts (${count} ${count === 1 ? 'draft' : 'drafts'} · none Decided${refScopeSuffix})`;
+      fallbackNotice = `Note: No screens are marked Decided yet; falling back to all ${count} ${count === 1 ? 'draft' : 'drafts'} on this board.`;
     }
     exportHint = `\`export_handoff({ boardId: "${board.id}", includePreviews: true })\``;
   }
@@ -110,22 +140,21 @@ export function buildImplementPrompt({
   if (fallbackNotice) {
     lines.push(fallbackNotice);
   }
-  if (targetArtboards.length > 0) {
-    lines.push(`Target screens: ${targetArtboards.map((a) => `${a.title} (${a.id})`).join(', ')}`);
-  }
   if (notesCount > 0) {
     lines.push(`Board notes: ${notesCount}`);
   }
   lines.push(
     '',
-    `1. Call ${exportHint} to fetch the authoritative HTML, \`designMd\`, \`tokensCss\`, \`notes\`, \`assets\`, and visual previews.`,
-    '2. Visually inspect every returned screen preview image before writing code.',
-    '3. Copy extracted assets into the app and apply the canonical `DESIGN.md` and `tokensCss` tokens without diverging.',
+    `1. Call ${exportHint} to fetch the authoritative HTML, \`designMd\`, \`tokensCss\`, \`notes\`, \`assets\`, \`handoffChecklist\`, and visual previews.`,
+    '2. Follow the returned `handoffChecklist` in target build order, adapting linked responsive references and exercising interactive/motion states beyond the opening frame.',
+    '3. Copy extracted assets and apply canonical `DESIGN.md` and `tokensCss` tokens; for any screen without a preview image, render locally at its recorded dimensions, compare same-size before/after, fix discrepancies, and explicitly report every target and reference (naming any unverified or unreachable screen).',
   );
 
   return {
     scopeKind,
+    isEmpty: false,
     targetArtboards,
+    responsiveReferences,
     ...(section ? { section } : {}),
     toastText,
     prompt: lines.join('\n'),
