@@ -11,6 +11,7 @@ import type {
   BoardReference,
   BoardReferenceRole,
   BoardShare,
+  BoardVersionEntry,
   CodebaseScanResult,
   Comment,
   CreateArtboardInput,
@@ -252,6 +253,101 @@ export async function listArtboardVersions(artboardId: string): Promise<Artboard
     `/api/artboards/${encodeURIComponent(artboardId)}/versions`,
   );
   return data.versions;
+}
+
+export async function listBoardVersions(
+  boardId: string,
+  limit?: number,
+): Promise<BoardVersionEntry[]> {
+  const query = limit !== undefined ? `?limit=${encodeURIComponent(String(limit))}` : '';
+  const data = await requestJson<{ versions: BoardVersionEntry[] }>(
+    `/api/boards/${encodeURIComponent(boardId)}/versions${query}`,
+  );
+  return data.versions;
+}
+
+export type ArtboardPngExportResult =
+  | {
+      ok: true;
+      blob: Blob;
+      filename: string;
+    }
+  | {
+      ok: false;
+      status: number;
+      code?: string;
+      retryAfterSec?: number;
+      message: string;
+    };
+
+function parseContentDispositionFilename(header: string | null): string | null {
+  if (!header) {
+    return null;
+  }
+  const quoted = /filename="([^"]+)"/i.exec(header);
+  if (quoted?.[1]) {
+    return quoted[1];
+  }
+  const unquoted = /filename=([^;\s]+)/i.exec(header);
+  return unquoted?.[1] ?? null;
+}
+
+export async function fetchArtboardPngExport(artboardId: string): Promise<ArtboardPngExportResult> {
+  try {
+    const res = await fetch(`/api/artboards/${encodeURIComponent(artboardId)}/export.png`);
+    if (res.ok) {
+      const blob = await res.blob();
+      const filename =
+        parseContentDispositionFilename(res.headers.get('content-disposition')) ??
+        `artboard-${artboardId}.png`;
+      return { ok: true, blob, filename };
+    }
+
+    if (res.status === 401) {
+      notifyUnauthorized();
+    }
+
+    let parsed: Record<string, unknown> | null = null;
+    try {
+      const text = await res.text();
+      if (text.length > 0) {
+        parsed = JSON.parse(text) as Record<string, unknown>;
+      }
+    } catch {
+      parsed = null;
+    }
+
+    const code = parsed && typeof parsed.code === 'string' ? parsed.code : undefined;
+    const message =
+      parsed && typeof parsed.error === 'string'
+        ? parsed.error
+        : `PNG export failed with status ${res.status}`;
+    const rawRetryAfter = res.headers.get('retry-after');
+    const retryAfterNum = rawRetryAfter ? Number(rawRetryAfter) : Number.NaN;
+    const retryAfterSec =
+      Number.isFinite(retryAfterNum) && retryAfterNum > 0 ? retryAfterNum : undefined;
+
+    return {
+      ok: false,
+      status: res.status,
+      ...(code ? { code } : {}),
+      ...(retryAfterSec !== undefined ? { retryAfterSec } : {}),
+      message,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      message: err instanceof Error ? err.message : 'Network error during PNG export',
+    };
+  }
+}
+
+export function shouldFallbackToClientPngExport(
+  result: Exclude<ArtboardPngExportResult, { ok: true }>,
+  authRequired: boolean,
+): boolean {
+  return !authRequired && result.status === 503;
 }
 
 export async function revertArtboardVersion(

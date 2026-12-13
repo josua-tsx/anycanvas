@@ -227,3 +227,4 @@ For the concise cross-release overview, see [docs/features.md](features.md).
 - [Cloud Vision Sidecar (Milestone 4)](specs/cloud-vision-sidecar/spec.md) — `status: shipped`
 - [Smart Handoff](specs/smart-handoff/spec.md) — `status: shipped`
 - [Open Canvas v5 — Spec 1: Backend APIs, Brand Foundation, Shell, Settings & Recovery](specs/v5-foundation-shell-settings/spec.md) — `status: ready`
+- [Open Canvas v5 — Spec 2: Live Agent Cursors, Single View, Inspect, Watch Flow, Visual History & Scoped Handoff](specs/v5-canvas-inspect-handoff/spec.md) — `status: ready`
