@@ -25,7 +25,7 @@ export function useWorkspaceChrome({ workspaceMode, rightDrawer }: UseWorkspaceC
       ? window.matchMedia('(prefers-color-scheme: dark)').matches
       : true,
   );
-  const [showQuickTour, setShowQuickTour] = useState(() => !uiPrefs.hasSeenQuickTour);
+  const [showQuickTour, setShowQuickTour] = useState(false);
   const [activeFloatingMenu, setActiveFloatingMenu] = useState<ActiveFloatingMenu>('none');
   const activeFloatingMenuRef = useRef<ActiveFloatingMenu>(activeFloatingMenu);
   activeFloatingMenuRef.current = activeFloatingMenu;

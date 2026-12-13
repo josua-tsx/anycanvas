@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { type CanvasServerHandle, startCanvasServer } from '../../src/server/server.js';
 import type { Board, BoardNote } from '../../src/shared/types.js';
-import { reloadAndWaitForApp } from './helpers.js';
 
 let tempDir = '';
 let server: CanvasServerHandle;
@@ -30,7 +29,7 @@ test.afterEach(async () => {
   rmSync(tempDir, { recursive: true, force: true });
 });
 
-test('AC-5 & AC-6: First-visit Quick Tour 4-step navigation, persistence, ? -> Quick Tour reopen, and First-Visit Mode Tips', async ({
+test('AC-5 & AC-6: Returning board skips O02, ? -> Quick Tour opens Try-First, and First-Visit Mode Tips persist', async ({
   page,
 }) => {
   const bRes = await page.request.post(`${server.url}/api/boards`, {
@@ -40,21 +39,8 @@ test('AC-5 & AC-6: First-visit Quick Tour 4-step navigation, persistence, ? -> Q
   const { board } = (await bRes.json()) as { board: Board };
 
   await page.goto(`${server.url}/#board=${board.id}`);
-  const tour = page.getByTestId('quick-tour-modal');
-  await expect(tour).toBeVisible();
-  await expect(page.getByTestId('tour-scene-0')).toBeVisible();
-
-  // Step through all 4 scenes
-  await page.getByTestId('quick-tour-next-btn').click();
-  await expect(page.getByTestId('tour-scene-1')).toBeVisible();
-  await page.getByTestId('quick-tour-dot-3').click();
-  await expect(page.getByTestId('tour-scene-3')).toBeVisible();
-  await page.getByTestId('quick-tour-next-btn').click(); // Start designing
-  await expect(tour).toHaveCount(0);
-
-  // Reload -> Quick Tour stays dismissed
-  await reloadAndWaitForApp(page);
-  await expect(page.getByTestId('quick-tour-modal')).toHaveCount(0);
+  await expect(page.getByTestId('try-first-onboarding')).toHaveCount(0);
+  await expect(page.getByTestId('empty-board-prompt-stage')).toBeVisible();
 
   // First entry into Flow (F) shows Flow Tip pill above dock; Got it persists
   await page.keyboard.press('f');
@@ -69,12 +55,12 @@ test('AC-5 & AC-6: First-visit Quick Tour 4-step navigation, persistence, ? -> Q
   await page.keyboard.press('f');
   await expect(page.getByTestId('first-visit-mode-tip')).toHaveCount(0);
 
-  // Re-open Quick Tour via ? -> Quick Tour
+  // Re-open Try-First onboarding via ? -> Quick Tour
   await page.getByTestId('dock-help-trigger').click();
   await page.getByTestId('help-quick-tour-btn').click();
-  await expect(page.getByTestId('quick-tour-modal')).toBeVisible();
+  await expect(page.getByTestId('try-first-onboarding')).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(page.getByTestId('quick-tour-modal')).toHaveCount(0);
+  await expect(page.getByTestId('try-first-onboarding')).toHaveCount(0);
 });
 
 test('AC-1 & AC-4: Note (N) create, swatch, resize W x H px, reload persistence, Undo, and 1280x720 Agent Hub Drawer', async ({

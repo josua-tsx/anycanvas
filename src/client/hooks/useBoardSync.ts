@@ -25,7 +25,7 @@ import type {
 } from '../../shared/types.js';
 import * as api from '../lib/api.js';
 import type { RightDrawerKind } from '../lib/canvas-menus.js';
-import { connectCanvasWs } from '../lib/ws.js';
+import { connectCanvasWs, type WsConnectionStatus } from '../lib/ws.js';
 
 export const INITIAL_AGENT_ACTIVITY: AgentActivitySnapshot = {
   status: 'idle',
@@ -144,7 +144,10 @@ export function useBoardSync(options: UseBoardSyncOptions) {
     workspaceRole = null,
   } = options;
   const [presenceUsers, setPresenceUsers] = useState<BoardPresenceUser[]>([]);
+  const [boardsLoaded, setBoardsLoaded] = useState(false);
+  const [wsStatus, setWsStatus] = useState<WsConnectionStatus>('connecting');
   const presenceSendRef = useRef<(payload: unknown) => void>(() => {});
+  const wsReconnectRef = useRef<() => void>(() => {});
   const editingArtboardIdRef = useRef<string | null>(null);
   const workspaceKindRef = useRef(workspaceKind);
   const workspaceRoleRef = useRef(workspaceRole);
@@ -158,16 +161,20 @@ export function useBoardSync(options: UseBoardSyncOptions) {
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: React state setters are stable
   const loadBoards = useCallback(async (preferredBoardId?: string | null) => {
-    const nextBoards = await api.listBoards();
-    setBoards(nextBoards);
-    setActiveBoardId((prev) => {
-      const hashTarget = prev === null ? readHashBoardId() : null;
-      const target = preferredBoardId !== undefined ? preferredBoardId : (prev ?? hashTarget);
-      if (target && nextBoards.some((b) => b.id === target)) {
-        return target;
-      }
-      return nextBoards[0]?.id ?? null;
-    });
+    try {
+      const nextBoards = await api.listBoards();
+      setBoards(nextBoards);
+      setActiveBoardId((prev) => {
+        const hashTarget = prev === null ? readHashBoardId() : null;
+        const target = preferredBoardId !== undefined ? preferredBoardId : (prev ?? hashTarget);
+        if (target && nextBoards.some((b) => b.id === target)) {
+          return target;
+        }
+        return nextBoards[0]?.id ?? null;
+      });
+    } finally {
+      setBoardsLoaded(true);
+    }
   }, []);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: refs and React state setters are stable
@@ -383,6 +390,7 @@ export function useBoardSync(options: UseBoardSyncOptions) {
     if (workspaceId === undefined) {
       return;
     }
+    setBoardsLoaded(false);
     void loadBoards();
     void loadAgentActivity();
   }, [loadBoards, loadAgentActivity, workspaceId]);
@@ -490,6 +498,14 @@ export function useBoardSync(options: UseBoardSyncOptions) {
       cloudMode,
       onUnauthorized: () => onUnauthorizedRef.current?.(),
       onWorkspaceChanged: () => onWorkspaceChangedRef.current?.(),
+      onStatusChange: (status) => setWsStatus(status),
+      onMembershipRevoked: (workspaceName) => {
+        showToast(
+          workspaceName
+            ? `You were removed from ${workspaceName}. Switched to Personal.`
+            : 'Your workspace access was revoked. Switched to Personal.',
+        );
+      },
       onMessage: (message) => {
         if (message.type === 'presence:state') {
           if (message.boardId === activeBoardIdRef.current) {
@@ -692,6 +708,7 @@ export function useBoardSync(options: UseBoardSyncOptions) {
         }
       },
     });
+    wsReconnectRef.current = socket.reconnect;
     presenceSendRef.current = socket.send;
     return () => {
       socket.close();
@@ -749,7 +766,14 @@ export function useBoardSync(options: UseBoardSyncOptions) {
     [activeBoardIdRef],
   );
 
+  const reconnectWs = useCallback(() => {
+    wsReconnectRef.current();
+  }, []);
+
   return {
+    boardsLoaded,
+    wsStatus,
+    reconnectWs,
     loadBoards,
     loadArtboards,
     loadFlows,

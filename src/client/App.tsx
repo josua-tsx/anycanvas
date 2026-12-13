@@ -48,6 +48,7 @@ import {
 import { useCanvasShortcuts } from './hooks/useCanvasShortcuts.js';
 import { useCanvasToast } from './hooks/useCanvasToast.js';
 import { useContextMenus } from './hooks/useContextMenus.js';
+import { useFirstVisit } from './hooks/useFirstVisit.js';
 import { useFlowWiring } from './hooks/useFlowWiring.js';
 import { useIframeBridge } from './hooks/useIframeBridge.js';
 import { useInspectDrawerState } from './hooks/useInspectDrawerState.js';
@@ -228,8 +229,6 @@ export function App({
     toggleSidebar,
     togglePrototypeSidebar,
     toggleFlowArrows,
-    showQuickTour,
-    setShowQuickTour,
     activeFloatingMenu,
     setActiveFloatingMenu,
     activeFloatingMenuRef,
@@ -400,6 +399,9 @@ export function App({
   });
 
   const {
+    boardsLoaded,
+    wsStatus,
+    reconnectWs,
     loadBoards,
     loadArtboards,
     loadFlows,
@@ -624,6 +626,20 @@ export function App({
     [confirmDiscardDirtyCode, setFlowWiringState, setSelectedFlowId, workspaceMode],
   );
 
+  const firstVisit = useFirstVisit({
+    boardsLoaded,
+    boardCount: boards.length,
+    activeBoardId,
+    loadedBoardId,
+    artboardCount: artboards.length,
+    activeBoardIdRef,
+    setBoards,
+    setActiveBoardId,
+    setLoadedBoardId,
+    setBriefs,
+    createPresetArtboard,
+  });
+
   useCanvasShortcuts({
     canvasViewportRef,
     artboardsRef,
@@ -631,7 +647,9 @@ export function App({
     boardMetaRef,
     clipboardRef,
     toolModeRef,
-    isModalOpen: Boolean(hasModalOpen || showQuickTour || confirmDelete || codeModalArtboardId),
+    isModalOpen: Boolean(
+      hasModalOpen || firstVisit.stage === 'first-visit' || confirmDelete || codeModalArtboardId,
+    ),
     workspaceMode,
     hasActiveFloatingMenu: () => activeFloatingMenuRef.current !== 'none',
     onCloseActiveFloatingMenu: () => setActiveFloatingMenu('none'),
@@ -799,9 +817,6 @@ export function App({
   }, [camera, dragState, selectionGroupBox, viewportSize]);
 
   const {
-    showWizard,
-    dismissOnboarding,
-    applyOnboardingPreset,
     navigateToComment,
     handleSelectPin,
     pendingPinPopoverData,
@@ -812,7 +827,6 @@ export function App({
     designTokenCount,
     auditByArtboardId,
     handleInspectArtboard,
-    handleCreateBrief,
     handleSubmitInlineComment,
     handleCommitSectionEdit,
     handleDeleteSection,
@@ -1230,24 +1244,6 @@ export function App({
         aria-hidden="true"
       />
 
-      {workspaceMode === 'design' && toolMode === 'flow' && (
-        <div
-          data-testid="flow-wiring-hint"
-          className="oc-glass-pill fixed top-14 left-1/2 -translate-x-1/2 z-30 h-8 px-3.5 rounded-full flex items-center gap-2 text-[11.5px] font-medium pointer-events-none"
-          style={{ color: 'var(--oc-text)' }}
-        >
-          <span>
-            {flowWiringState.kind === 'dragging-port'
-              ? 'Drop on destination screen to connect · Esc to cancel'
-              : flowWiringState.kind === 'picking-target'
-                ? 'Click destination screen to connect · Esc to cancel'
-                : flowWiringState.kind === 'repicking-trigger'
-                  ? 'Click a button or screen header on source to re-pick · Esc to cancel'
-                  : 'Drag a + port or click a button to wire a flow · Esc to exit'}
-          </span>
-        </div>
-      )}
-
       {workspaceMode === 'design' && selectedFlow && selectedFlowAnchor && (
         <FlowArrowPopover
           flow={selectedFlow}
@@ -1273,11 +1269,15 @@ export function App({
       {workspaceMode === 'design' && (
         <CanvasViewportOverlays
           activeBoard={activeBoard}
-          resolvedTheme={resolvedTheme}
+          firstVisit={firstVisit}
+          briefs={briefs}
+          wsStatus={wsStatus}
+          onReconnectWs={reconnectWs}
+          flowWiringKind={flowWiringState.kind}
           toolMode={toolMode}
           suppressFlowHint={
             workspaceMode === 'design' &&
-            !showQuickTour &&
+            firstVisit.stage !== 'first-visit' &&
             !uiPrefs.dismissedModeTips.includes('flow')
           }
           hintCenterX={toastCenterX}
@@ -1288,7 +1288,6 @@ export function App({
           lockedSet={lockedSet}
           activePinPopoverData={activePinPopoverData}
           pendingPinPopoverData={pendingPinPopoverData}
-          showWizard={showWizard}
           moreMenuOpen={activeFloatingMenu === 'screen-actions'}
           onSetMoreMenuOpen={(open) => setActiveFloatingMenu(open ? 'screen-actions' : 'none')}
           onRenameArtboard={(art) => setRenamingTarget({ artboardId: art.id, surface: 'canvas' })}
@@ -1316,14 +1315,7 @@ export function App({
           onCopySingleCommentPrompt={handleCopySingleCommentPrompt}
           actorRole={auth?.role ?? null}
           actorUserId={auth?.user?.id ?? null}
-          onDismissOnboarding={dismissOnboarding}
-          onOpenDesignSystem={(tab = 'sources') => {
-            setDesignSystemTab(tab);
-            guardedSetRightDrawer('design-system');
-          }}
           onOpenConnectAgent={() => guardedSetRightDrawer('connect-agent')}
-          onApplyPreset={applyOnboardingPreset}
-          onQueueBrief={handleCreateBrief}
         />
       )}
 
@@ -1375,7 +1367,7 @@ export function App({
           onOpenShortcuts={() => setShowShortcutsModal(true)}
           onOpenQuickTour={() => {
             setUiPrefs((prev) => ({ ...prev, dismissedModeTips: [] }));
-            setShowQuickTour(true);
+            firstVisit.openOnboardingTour();
           }}
           onToggleGlobalAnimations={() => setGlobalPlayAnimations((v) => !v)}
           onToggleFlowArrows={toggleFlowArrows}
@@ -1615,8 +1607,7 @@ export function App({
       <AppOverlays
         workspaceMode={workspaceMode}
         toolMode={toolMode}
-        showQuickTour={showQuickTour}
-        setShowQuickTour={setShowQuickTour}
+        firstVisit={firstVisit}
         uiPrefs={uiPrefs}
         setUiPrefs={setUiPrefs}
         toastCenterX={toastCenterX}

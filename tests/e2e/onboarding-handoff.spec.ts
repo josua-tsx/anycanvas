@@ -129,17 +129,9 @@ test('Connect Agent drawer shows dynamic MCP URL, client configs, and SKILL.md c
   await server.store.createBoard({ name: 'Empty Source Board' });
   await page.goto(server.url);
 
-  // Empty board with empty design system shows 3-step Guided New-Board Wizard (AC-3)
-  const onboarding = page.getByTestId('empty-board-onboarding');
-  await expect(onboarding).toBeVisible();
-  await expect(onboarding).toContainText('Output Type');
-  await expect(onboarding).toContainText('Ground Sources');
-  await expect(onboarding).toContainText('First Brief');
-  await page.getByTestId('wizard-next-btn').click();
-  await expect(onboarding.getByTestId('wizard-step-2')).toBeVisible();
-  await expect(onboarding).toContainText('Local Codebase Scan');
-  await page.getByTestId('dismiss-onboarding-btn').click();
-  await expect(onboarding).toHaveCount(0);
+  // Empty board shows E01 Prompt Stage (3-step wizard retired in v5)
+  const stage = page.getByTestId('empty-board-prompt-stage');
+  await expect(stage).toBeVisible();
 
   await page.getByTestId('agent-status-pill').click();
   const drawer = page.getByTestId('connect-agent-drawer');

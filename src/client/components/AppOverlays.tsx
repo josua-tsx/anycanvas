@@ -8,6 +8,7 @@ import type {
   ViewportPreset,
 } from '../../shared/types.js';
 import type { AuthState } from '../hooks/useAuth.js';
+import type { useFirstVisit } from '../hooks/useFirstVisit.js';
 import type { usePreferences } from '../hooks/usePreferences.js';
 import * as api from '../lib/api.js';
 import type { BoardMeta } from '../lib/board-meta.js';
@@ -17,14 +18,13 @@ import { CanvasToast, type ToastState } from './CanvasToast.js';
 import { CodeViewerModal, type LiveCodeDraftSnapshot } from './CodeViewerModal.js';
 import { FirstVisitModeTip, type FirstVisitTipMode } from './FirstVisitModeTip.js';
 import { PreferencesModal } from './PreferencesModal.js';
-import { QuickTourModal } from './QuickTourModal.js';
+import { TryFirstOnboarding } from './TryFirstOnboarding.js';
 import { WorkspaceAccessTokensModal } from './WorkspaceAccessTokensModal.js';
 
 export interface AppOverlaysProps {
   workspaceMode: 'design' | 'prototype';
   toolMode: string;
-  showQuickTour: boolean;
-  setShowQuickTour: Dispatch<SetStateAction<boolean>>;
+  firstVisit: ReturnType<typeof useFirstVisit>;
   uiPrefs: UiPrefs;
   setUiPrefs: Dispatch<SetStateAction<UiPrefs>>;
   toastCenterX: number;
@@ -82,8 +82,7 @@ export interface AppOverlaysProps {
 export function AppOverlays({
   workspaceMode,
   toolMode,
-  showQuickTour,
-  setShowQuickTour,
+  firstVisit,
   uiPrefs,
   setUiPrefs,
   toastCenterX,
@@ -144,7 +143,7 @@ export function AppOverlays({
   return (
     <>
       {workspaceMode === 'design' &&
-        !showQuickTour &&
+        firstVisit.stage !== 'first-visit' &&
         (toolMode === 'flow' || toolMode === 'comment' || toolMode === 'edit') &&
         !uiPrefs.dismissedModeTips.includes(toolMode) && (
           <FirstVisitModeTip
@@ -160,15 +159,13 @@ export function AppOverlays({
           />
         )}
 
-      <QuickTourModal
-        open={showQuickTour}
-        onClose={() => {
-          setShowQuickTour(false);
-          setUiPrefs((prev) =>
-            prev.hasSeenQuickTour ? prev : { ...prev, hasSeenQuickTour: true },
-          );
-        }}
-      />
+      {firstVisit.stage === 'first-visit' && (
+        <TryFirstOnboarding
+          manualRelaunch={firstVisit.manualOnboardingOpen}
+          onComplete={firstVisit.completeFirstVisit}
+          onClose={firstVisit.closeOnboardingTour}
+        />
+      )}
 
       <CanvasModals
         activeBoard={activeBoard}

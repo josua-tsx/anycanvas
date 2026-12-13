@@ -3,22 +3,21 @@ import type { Dispatch, SetStateAction } from 'react';
 import type {
   Artboard,
   Board,
-  BriefFidelity,
-  BriefIntent,
+  BoardBrief,
   Comment,
   CommentTag,
   PromotedSystemPreview,
   WorkspaceRole,
 } from '../../shared/types.js';
+import type { useFirstVisit } from '../hooks/useFirstVisit.js';
 import * as api from '../lib/api.js';
 import type { CanvasSection } from '../lib/board-meta.js';
 import { type ArtboardSnapshot, snapshotArtboard } from '../lib/history.js';
 import type { ToolMode } from '../lib/iframe-bridge.js';
-import type { ResolvedUiTheme } from '../lib/ui-prefs.js';
+import type { WsConnectionStatus } from '../lib/ws.js';
 import { CommentPinPopover } from './CommentPinPopover.js';
 import type { PendingCommentPick } from './CommentsPanel.js';
-import type { DesignSystemTab } from './DesignSystemPanel.js';
-import { EmptyBoardOnboarding } from './EmptyBoardOnboarding.js';
+import { EmptyBoardPromptStage } from './EmptyBoardPromptStage.js';
 import { SelectionActionBar } from './SelectionActionBar.js';
 
 export interface ActivePinPopoverData {
@@ -37,7 +36,11 @@ export interface PendingPinPopoverData {
 
 export interface CanvasViewportOverlaysProps {
   activeBoard: Board | null;
-  resolvedTheme: ResolvedUiTheme;
+  firstVisit: ReturnType<typeof useFirstVisit>;
+  briefs: BoardBrief[];
+  wsStatus: WsConnectionStatus;
+  onReconnectWs: () => void;
+  flowWiringKind?: string;
   toolMode?: ToolMode;
   suppressFlowHint?: boolean;
   hintCenterX?: number;
@@ -48,7 +51,6 @@ export interface CanvasViewportOverlaysProps {
   lockedSet: Set<string>;
   activePinPopoverData: ActivePinPopoverData | null;
   pendingPinPopoverData: PendingPinPopoverData | null;
-  showWizard: boolean;
   moreMenuOpen?: boolean;
   onSetMoreMenuOpen?: (open: boolean) => void;
   onRenameArtboard?: (artboard: Artboard) => void;
@@ -82,21 +84,16 @@ export interface CanvasViewportOverlaysProps {
   onCopySingleCommentPrompt: (comment: Comment) => Promise<void>;
   actorRole?: WorkspaceRole | null;
   actorUserId?: string | null;
-  onDismissOnboarding: (boardId: string) => void;
-  onOpenDesignSystem: (tab?: DesignSystemTab) => void;
   onOpenConnectAgent: () => void;
-  onApplyPreset: (presetId: string) => Promise<void>;
-  onQueueBrief: (input: {
-    intent: BriefIntent;
-    fidelity: BriefFidelity;
-    prompt: string;
-    targetArtboardIds: string[];
-  }) => Promise<void>;
 }
 
 export function CanvasViewportOverlays({
   activeBoard,
-  resolvedTheme,
+  firstVisit,
+  briefs,
+  wsStatus,
+  onReconnectWs,
+  flowWiringKind = 'idle',
   toolMode = 'select',
   suppressFlowHint = false,
   hintCenterX,
@@ -107,7 +104,6 @@ export function CanvasViewportOverlays({
   lockedSet,
   activePinPopoverData,
   pendingPinPopoverData,
-  showWizard,
   moreMenuOpen = false,
   onSetMoreMenuOpen,
   onRenameArtboard,
@@ -135,11 +131,7 @@ export function CanvasViewportOverlays({
   onCopySingleCommentPrompt,
   actorRole = null,
   actorUserId = null,
-  onDismissOnboarding,
-  onOpenDesignSystem,
   onOpenConnectAgent,
-  onApplyPreset,
-  onQueueBrief,
 }: CanvasViewportOverlaysProps) {
   return (
     <>
@@ -288,19 +280,39 @@ export function CanvasViewportOverlays({
         </div>
       )}
 
-      {activeBoard && showWizard && (
-        <div className={rightDrawer ? 'hidden' : undefined}>
-          <EmptyBoardOnboarding
-            key={activeBoard.id}
-            board={activeBoard}
-            resolvedTheme={resolvedTheme}
-            onDismiss={() => onDismissOnboarding(activeBoard.id)}
-            onOpenDesignSystem={onOpenDesignSystem}
-            onOpenConnectAgent={onOpenConnectAgent}
-            onApplyPreset={onApplyPreset}
-            onQueueBrief={onQueueBrief}
-          />
+      {toolMode === 'flow' && (
+        <div
+          data-testid="flow-wiring-hint"
+          className="oc-glass-pill fixed top-14 left-1/2 -translate-x-1/2 z-30 h-8 px-3.5 rounded-full flex items-center gap-2 text-[11.5px] font-medium pointer-events-none"
+          style={{ color: 'var(--oc-text)' }}
+        >
+          <span>
+            {flowWiringKind === 'dragging-port'
+              ? 'Drop on destination screen to connect · Esc to cancel'
+              : flowWiringKind === 'picking-target'
+                ? 'Click destination screen to connect · Esc to cancel'
+                : flowWiringKind === 'repicking-trigger'
+                  ? 'Click a button or screen header on source to re-pick · Esc to cancel'
+                  : 'Drag a + port or click a button to wire a flow · Esc to exit'}
+          </span>
         </div>
+      )}
+
+      {(firstVisit.stage === 'loading' ||
+        (firstVisit.stage === 'empty-prompt' && !rightDrawer)) && (
+        <EmptyBoardPromptStage
+          key={activeBoard?.id ?? 'no-board'}
+          mode={firstVisit.stage === 'loading' ? 'loading' : 'empty-prompt'}
+          activeBoard={activeBoard}
+          briefs={briefs}
+          wsStatus={wsStatus}
+          actorRole={actorRole}
+          onReconnectWs={onReconnectWs}
+          onSaveNewPrompt={firstVisit.saveNewPrompt}
+          onUpdatePrompt={firstVisit.updatePrompt}
+          onAddScreenManually={firstVisit.addScreenManually}
+          onOpenConnectAgent={onOpenConnectAgent}
+        />
       )}
     </>
   );

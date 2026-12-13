@@ -69,7 +69,6 @@ test('AC-1: migrates legacy localStorage sections idempotently, syncs across tab
   );
 
   await page.goto(`${server.url}/#board=${board.id}`);
-  await page.getByRole('button', { name: 'Dismiss wizard' }).click();
 
   // Migrated section appears on canvas and in sidebar with clamped >= 240x200 and default title
   const migratedSec = page.getByTestId('canvas-section-legacy-sec-e2e');

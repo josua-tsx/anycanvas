@@ -99,29 +99,21 @@ test('AC-1 & AC-2: Soft Fog-Edge dark default, light theme persistence, collapsi
   expect(art1.id).toBeTruthy();
 });
 
-test('AC-3 & AC-6: 3-step Guided New-Board Wizard latches through Step 3 and Brief Queue syncs MCP completion', async ({
+test('AC-3 & AC-6: E01 Prompt Stage saves initial brief and MCP resolve_feedback completes it', async ({
   page,
 }) => {
   const board = await server.store.createBoard({ name: 'Guided Studio' });
   await page.goto(server.url);
 
-  const wizard = page.getByTestId('empty-board-onboarding');
-  await expect(wizard).toBeVisible();
-  await expect(wizard.getByTestId('wizard-step-1')).toBeVisible();
+  const stage = page.getByTestId('empty-board-prompt-stage');
+  await expect(stage).toBeVisible();
 
-  // Step 1 -> Step 2
-  await wizard.getByTestId('wizard-output-mobile-app').click();
-  await wizard.getByTestId('wizard-next-btn').click();
-  await expect(wizard.getByTestId('wizard-step-2')).toBeVisible();
-
-  // Start Blank applies preset (setting designMd/tokensCss) AND latches wizard to Step 3
-  await wizard.getByTestId('wizard-start-blank-btn').click();
-  await expect(wizard.getByTestId('wizard-step-3')).toBeVisible();
-
-  // Queue brief from Step 3 -> dismisses wizard; Briefs sidebar UI is retired in v5
-  await wizard.getByTestId('wizard-brief-input').fill('Create onboarding and paywall screens');
-  await wizard.getByTestId('wizard-queue-brief-btn').click();
-  await expect(wizard).toHaveCount(0);
+  // Save prompt from E01; Briefs sidebar UI is retired in v5
+  await stage.getByTestId('empty-stage-prompt-input').fill('Create onboarding and paywall screens');
+  await stage.getByTestId('empty-stage-save-btn').click();
+  await expect(stage.getByTestId('empty-stage-saved-prompt')).toContainText(
+    'Create onboarding and paywall screens',
+  );
   await expect(page.getByTestId('sidebar-briefs-btn')).toHaveCount(0);
 
   // Complete brief via MCP resolve_feedback -> store updates to Done
