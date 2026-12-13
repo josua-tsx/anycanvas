@@ -87,8 +87,8 @@ export function CloudSignInScreen({
               data-testid="sign-in-github-btn"
               className="w-full h-10 px-4 rounded-xl text-[13px] font-semibold inline-flex items-center justify-center gap-2 transition-opacity hover:opacity-90"
               style={{
-                background: 'var(--oc-accent)',
-                color: 'var(--oc-accent-fg)',
+                background: 'var(--oc-brand)',
+                color: '#ffffff',
               }}
             >
               <Code2 className="w-4 h-4" />

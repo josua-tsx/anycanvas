@@ -81,8 +81,10 @@
   /* Motion tokens */
   --oc-ease-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
   --oc-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --oc-dur-fast: 140ms;
-  --oc-dur-mid: 240ms;
+  --oc-dur-fast: 150ms;
+  --oc-dur-panel: 220ms;
+  --oc-dur-stack: 280ms;
+  --oc-dur-mid: 220ms;
 
   /* Note card paper surfaces */
   --oc-note-paper: #1c1e26;
@@ -104,8 +106,8 @@
 }
 
 :root[data-theme="light"] {
-  --oc-bg: #f7f8fa;
-  --oc-canvas-bg: #f7f8fa;
+  --oc-bg: #f8f9fb;
+  --oc-canvas-bg: #f8f9fb;
   --oc-stage-bg: #f2f4f8;
   --oc-surface: #ffffff;
   --oc-surface-2: #eceef2;
@@ -117,9 +119,9 @@
   --oc-orb: rgba(20, 21, 26, 0.055);
   --oc-orb-hover: rgba(20, 21, 26, 0.095);
   --oc-pill-active: #ffffff;
-  --oc-text: #111318;
-  --oc-text-muted: #4b505c;
-  --oc-text-subtle: #606573;
+  --oc-text: #142033;
+  --oc-text-muted: #42536a;
+  --oc-text-subtle: #556275;
   --oc-brand: #0369a1;
   --oc-sky-blue: #0ea5e9;
   --oc-sky-bright: #38bdf8;
@@ -1003,7 +1005,44 @@ body.oc-space-pan iframe {
   animation: oc-orbit-spin 2.2s linear infinite;
 }
 
+@keyframes oc-cloud-drift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(-10px, 6px, 0);
+  }
+}
+
+.oc-cloud-drift {
+  animation: oc-cloud-drift 28s ease-in-out infinite;
+}
+
+:root[data-cloud-motion="false"] .oc-cloud-drift,
+:root[data-reduce-motion="true"] .oc-cloud-drift {
+  /* biome-ignore lint/complexity/noImportantStyles: user motion preference override */
+  animation: none !important;
+}
+
+:root[data-reduce-motion="true"] *,
+:root[data-reduce-motion="true"] *::before,
+:root[data-reduce-motion="true"] *::after {
+  /* biome-ignore lint/complexity/noImportantStyles: user reduced-motion override */
+  animation-duration: 0.01ms !important;
+  /* biome-ignore lint/complexity/noImportantStyles: user reduced-motion override */
+  animation-iteration-count: 1 !important;
+  /* biome-ignore lint/complexity/noImportantStyles: user reduced-motion override */
+  transition-duration: 0.01ms !important;
+  /* biome-ignore lint/complexity/noImportantStyles: user reduced-motion override */
+  scroll-behavior: auto !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .oc-cloud-drift {
+    /* biome-ignore lint/complexity/noImportantStyles: reduced-motion accessibility override */
+    animation: none !important;
+  }
   *,
   *::before,
   *::after {

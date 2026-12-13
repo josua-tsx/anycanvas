@@ -223,7 +223,6 @@ export function App({
     uiPrefs,
     setUiPrefs,
     resolvedTheme,
-    setThemePreference,
     toggleSidebar,
     togglePrototypeSidebar,
     toggleFlowArrows,
@@ -807,13 +806,10 @@ export function App({
     openCommentsByArtboard,
     artboardTitles,
     openCommentCount,
-    pendingBriefCount,
     designTokenCount,
     auditByArtboardId,
     handleInspectArtboard,
     handleCreateBrief,
-    handleUpdateBriefStatus,
-    handleDeleteBrief,
     handleSubmitInlineComment,
     handleCommitSectionEdit,
     handleDeleteSection,
@@ -1338,7 +1334,6 @@ export function App({
           artboardCount={artboards.length}
           canUndo={historyStack.past.length > 0}
           canRedo={historyStack.future.length > 0}
-          themePref={uiPrefs.theme}
           globalPlayAnimations={globalPlayAnimations}
           showFlowArrows={uiPrefs.showFlowArrows}
           activeFloatingMenu={activeFloatingMenu}
@@ -1374,7 +1369,6 @@ export function App({
               zoom: 1,
             })
           }
-          onSelectTheme={setThemePreference}
           onOpenShortcuts={() => setShowShortcutsModal(true)}
           onOpenQuickTour={() => {
             setUiPrefs((prev) => ({ ...prev, dismissedModeTips: [] }));
@@ -1446,7 +1440,6 @@ export function App({
           selectedArtboardIds={selectedArtboardIds}
           lockedIds={boardMeta.lockedIds}
           openCommentCount={openCommentCount}
-          pendingBriefCount={pendingBriefCount}
           designTokenCount={designTokenCount}
           flowCount={flows.length}
           rightDrawer={rightDrawer}
@@ -1516,7 +1509,6 @@ export function App({
             activeBoardIdRef={activeBoardIdRef}
             boardReferences={boardReferences}
             boardFonts={boardFonts}
-            briefs={briefs}
             flows={flows}
             flowSelectorStatusById={flowSelectorStatusById}
             auditByArtboardId={auditByArtboardId}
@@ -1551,9 +1543,6 @@ export function App({
             onRevertVersion={handleRevertVersion}
             onSelectComment={navigateToComment}
             onCopyCommentPrompt={handleCopySingleCommentPrompt}
-            onCreateBrief={handleCreateBrief}
-            onUpdateBriefStatus={handleUpdateBriefStatus}
-            onDeleteBrief={handleDeleteBrief}
             onTogglePrototypeStart={handleTogglePrototypeStart}
             onCreateFlow={handleCreateFlowFromDrawer}
             onUpdateFlow={handleUpdateFlow}

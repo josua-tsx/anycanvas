@@ -120,8 +120,8 @@ export function CloudTokensSection({
                 href="/auth/github"
                 className="h-7 px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1"
                 style={{
-                  background: 'var(--oc-accent)',
-                  color: 'var(--oc-accent-fg)',
+                  background: 'var(--oc-brand)',
+                  color: '#ffffff',
                 }}
               >
                 <Code2 className="w-3 h-3" />
@@ -167,8 +167,8 @@ export function CloudTokensSection({
             onClick={() => void handleCreate()}
             className="h-8 px-2.5 rounded-lg text-[11.5px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 shrink-0"
             style={{
-              background: 'var(--oc-accent)',
-              color: 'var(--oc-accent-fg)',
+              background: 'var(--oc-brand)',
+              color: '#ffffff',
             }}
           >
             <Plus className="w-3.5 h-3.5" />

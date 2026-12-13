@@ -25,7 +25,6 @@ import {
 import { type RefObject, useEffect, useRef, useState } from 'react';
 import type { ViewportPreset } from '../../shared/types.js';
 import type { ToolMode } from '../lib/iframe-bridge.js';
-import type { UiThemePreference } from '../lib/ui-prefs.js';
 
 export type ActiveFloatingMenu =
   | 'none'
@@ -73,7 +72,6 @@ export interface CanvasDockProps {
   artboardCount: number;
   canUndo: boolean;
   canRedo: boolean;
-  themePref: UiThemePreference;
   globalPlayAnimations: boolean;
   showFlowArrows: boolean;
   activeFloatingMenu: ActiveFloatingMenu;
@@ -89,7 +87,6 @@ export interface CanvasDockProps {
   onZoomIn: () => void;
   onFitArtboards: () => void;
   onResetZoom: () => void;
-  onSelectTheme: (pref: UiThemePreference) => void;
   onOpenShortcuts: () => void;
   onOpenQuickTour: () => void;
   onToggleGlobalAnimations: () => void;
@@ -106,7 +103,6 @@ export function CanvasDock({
   artboardCount,
   canUndo,
   canRedo,
-  themePref,
   globalPlayAnimations,
   showFlowArrows,
   activeFloatingMenu,
@@ -122,7 +118,6 @@ export function CanvasDock({
   onZoomIn,
   onFitArtboards,
   onResetZoom,
-  onSelectTheme,
   onOpenShortcuts,
   onOpenQuickTour,
   onToggleGlobalAnimations,
@@ -473,6 +468,46 @@ export function CanvasDock({
                   ⌘0
                 </kbd>
               </button>
+
+              <div
+                className="pt-1 mt-1 flex flex-col gap-0.5"
+                style={{ borderTop: '1px solid var(--oc-border)' }}
+              >
+                <button
+                  type="button"
+                  aria-label={globalPlayAnimations ? 'Pause animations' : 'Play animations'}
+                  onClick={onToggleGlobalAnimations}
+                  className="h-8 px-2.5 rounded-xl flex items-center justify-between text-[12px] cursor-pointer"
+                  style={{ color: 'var(--oc-text)' }}
+                >
+                  <span className="flex items-center gap-2">
+                    {globalPlayAnimations ? (
+                      <Pause className="w-3.5 h-3.5" />
+                    ) : (
+                      <Play className="w-3.5 h-3.5" />
+                    )}
+                    <span>{globalPlayAnimations ? 'Pause Animations' : 'Play Animations'}</span>
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="toggle-flow-arrows-btn"
+                  aria-label={showFlowArrows ? 'Hide flow arrows' : 'Show flow arrows'}
+                  onClick={onToggleFlowArrows}
+                  className="h-8 px-2.5 rounded-xl flex items-center justify-between text-[12px] cursor-pointer"
+                  style={{ color: 'var(--oc-text)' }}
+                >
+                  <span className="flex items-center gap-2">
+                    {showFlowArrows ? (
+                      <Eye className="w-3.5 h-3.5" />
+                    ) : (
+                      <EyeOff className="w-3.5 h-3.5" />
+                    )}
+                    <span>{showFlowArrows ? 'Hide Flow Arrows' : 'Show Flow Arrows'}</span>
+                  </span>
+                </button>
+              </div>
             </div>
           )}
         </div>
@@ -539,85 +574,6 @@ export function CanvasDock({
                   ?
                 </kbd>
               </button>
-
-              <div
-                className="my-1 px-2 pt-1.5 pb-1 flex flex-col gap-1.5"
-                style={{ borderTop: '1px solid var(--oc-border)' }}
-              >
-                <span
-                  className="text-[10.5px] font-semibold uppercase tracking-[0.06em]"
-                  style={{ color: 'var(--oc-text-subtle)' }}
-                >
-                  Theme
-                </span>
-                <div
-                  role="group"
-                  aria-label="Theme preference"
-                  className="grid grid-cols-3 gap-1 p-0.5 rounded-full"
-                  style={{ background: 'var(--oc-surface-2)' }}
-                >
-                  {(['light', 'system', 'dark'] as const).map((pref) => {
-                    const active = themePref === pref;
-                    return (
-                      <button
-                        key={pref}
-                        type="button"
-                        data-testid={`theme-option-${pref}`}
-                        aria-pressed={active}
-                        onClick={() => onSelectTheme(pref)}
-                        className="h-6 rounded-full text-[11px] font-medium capitalize cursor-pointer transition-colors"
-                        style={{
-                          background: active ? 'var(--oc-surface)' : 'transparent',
-                          color: active ? 'var(--oc-text)' : 'var(--oc-text-muted)',
-                          boxShadow: active ? 'var(--oc-specular)' : 'none',
-                        }}
-                      >
-                        {pref}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div
-                className="pt-1 flex flex-col gap-0.5"
-                style={{ borderTop: '1px solid var(--oc-border)' }}
-              >
-                <button
-                  type="button"
-                  aria-label={globalPlayAnimations ? 'Pause animations' : 'Play animations'}
-                  onClick={onToggleGlobalAnimations}
-                  className="h-8 px-2.5 rounded-xl flex items-center justify-between text-[12px] cursor-pointer"
-                  style={{ color: 'var(--oc-text)' }}
-                >
-                  <span className="flex items-center gap-2">
-                    {globalPlayAnimations ? (
-                      <Pause className="w-3.5 h-3.5" />
-                    ) : (
-                      <Play className="w-3.5 h-3.5" />
-                    )}
-                    <span>{globalPlayAnimations ? 'Pause Animations' : 'Play Animations'}</span>
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  data-testid="toggle-flow-arrows-btn"
-                  aria-label={showFlowArrows ? 'Hide flow arrows' : 'Show flow arrows'}
-                  onClick={onToggleFlowArrows}
-                  className="h-8 px-2.5 rounded-xl flex items-center justify-between text-[12px] cursor-pointer"
-                  style={{ color: 'var(--oc-text)' }}
-                >
-                  <span className="flex items-center gap-2">
-                    {showFlowArrows ? (
-                      <Eye className="w-3.5 h-3.5" />
-                    ) : (
-                      <EyeOff className="w-3.5 h-3.5" />
-                    )}
-                    <span>{showFlowArrows ? 'Hide Flow Arrows' : 'Show Flow Arrows'}</span>
-                  </span>
-                </button>
-              </div>
             </div>
           )}
         </div>

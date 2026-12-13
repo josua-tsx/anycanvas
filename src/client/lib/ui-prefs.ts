@@ -8,6 +8,10 @@ export interface UiPrefs {
   showFlowArrows: boolean;
   prototypeSidebarOpen: boolean;
   hasSeenQuickTour: boolean;
+  hasCompletedFirstVisit: boolean;
+  cloudMotion: boolean;
+  reduceMotion: boolean;
+  localDisplayName: string;
   dismissedModeTips: string[];
 }
 
@@ -19,6 +23,10 @@ export const DEFAULT_UI_PREFS: UiPrefs = {
   showFlowArrows: true,
   prototypeSidebarOpen: true,
   hasSeenQuickTour: false,
+  hasCompletedFirstVisit: false,
+  cloudMotion: true,
+  reduceMotion: false,
+  localDisplayName: '',
   dismissedModeTips: [],
 };
 
@@ -55,12 +63,21 @@ export function loadUiPrefs(): UiPrefs {
       parsed.theme === 'light' || parsed.theme === 'system' || parsed.theme === 'dark'
         ? parsed.theme
         : 'dark';
+    const hasSeenQuickTour = parsed.hasSeenQuickTour === true;
+    const hasCompletedFirstVisit =
+      typeof parsed.hasCompletedFirstVisit === 'boolean'
+        ? parsed.hasCompletedFirstVisit
+        : hasSeenQuickTour;
     return {
       theme,
       sidebarCollapsed: parsed.sidebarCollapsed === true,
       showFlowArrows: parsed.showFlowArrows !== false,
       prototypeSidebarOpen: parsed.prototypeSidebarOpen !== false,
-      hasSeenQuickTour: parsed.hasSeenQuickTour === true,
+      hasSeenQuickTour,
+      hasCompletedFirstVisit,
+      cloudMotion: parsed.cloudMotion !== false,
+      reduceMotion: parsed.reduceMotion === true,
+      localDisplayName: typeof parsed.localDisplayName === 'string' ? parsed.localDisplayName : '',
       dismissedModeTips: Array.isArray(parsed.dismissedModeTips)
         ? parsed.dismissedModeTips.filter((t): t is string => typeof t === 'string')
         : [],
@@ -88,4 +105,12 @@ export function applyThemeToDocument(theme: UiThemePreference): void {
   const resolved = resolveUiTheme(theme);
   document.documentElement.setAttribute('data-theme', resolved);
   document.documentElement.style.colorScheme = resolved;
+}
+
+export function applyMotionToDocument(reduceMotion: boolean, cloudMotion: boolean): void {
+  if (typeof document === 'undefined') {
+    return;
+  }
+  document.documentElement.setAttribute('data-reduce-motion', reduceMotion ? 'true' : 'false');
+  document.documentElement.setAttribute('data-cloud-motion', cloudMotion ? 'true' : 'false');
 }

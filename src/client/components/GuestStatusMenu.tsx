@@ -116,8 +116,8 @@ export function GuestStatusMenu({
                 data-testid="guest-signin-github-btn"
                 className="w-full h-8 px-3 rounded-xl text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 transition-opacity hover:opacity-90"
                 style={{
-                  background: 'var(--oc-accent)',
-                  color: 'var(--oc-accent-fg)',
+                  background: 'var(--oc-brand)',
+                  color: '#ffffff',
                 }}
               >
                 <Code2 className="w-3.5 h-3.5" />

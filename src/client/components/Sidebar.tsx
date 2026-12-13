@@ -11,7 +11,6 @@ import {
   PanelLeftClose,
   Pencil,
   Search,
-  Sparkles,
   StickyNote,
   Trash2,
 } from 'lucide-react';
@@ -38,7 +37,6 @@ export interface SidebarProps {
   selectedArtboardIds: string[];
   lockedIds: string[];
   openCommentCount: number;
-  pendingBriefCount: number;
   designTokenCount: number;
   flowCount: number;
   rightDrawer: RightDrawerKind;
@@ -73,7 +71,6 @@ export function Sidebar({
   selectedArtboardIds,
   lockedIds,
   openCommentCount,
-  pendingBriefCount,
   designTokenCount,
   flowCount,
   rightDrawer,
@@ -270,13 +267,6 @@ export function Sidebar({
       label: 'Design System',
       count: designTokenCount,
       icon: Layers,
-    },
-    {
-      id: 'briefs',
-      testId: 'sidebar-briefs-btn',
-      label: 'Briefs',
-      count: pendingBriefCount,
-      icon: Sparkles,
     },
     {
       id: 'comments',

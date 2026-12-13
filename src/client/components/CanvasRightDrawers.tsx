@@ -6,11 +6,8 @@ import type {
   ArtboardAuditReport,
   ArtboardVersion,
   Board,
-  BoardBrief,
   BoardFont,
   BoardReference,
-  BriefFidelity,
-  BriefIntent,
   Comment,
   Flow,
   FlowTransition,
@@ -21,7 +18,6 @@ import type {
 import * as api from '../lib/api.js';
 import type { RightDrawerKind } from '../lib/canvas-menus.js';
 import type { HistoryCommand } from '../lib/history.js';
-import { BriefsPanel } from './BriefsPanel.js';
 import { CodeEditorPanel } from './CodeEditorPanel.js';
 import type { LiveCodeDraftSnapshot } from './CodeViewerModal.js';
 import { CommentsPanel, type PendingCommentPick } from './CommentsPanel.js';
@@ -45,7 +41,6 @@ export interface CanvasRightDrawersProps {
   activeBoardIdRef: MutableRefObject<string | null>;
   boardReferences: BoardReference[];
   boardFonts: BoardFont[];
-  briefs: BoardBrief[];
   flows: Flow[];
   flowSelectorStatusById: Record<string, boolean>;
   auditByArtboardId: Record<string, ArtboardAuditReport>;
@@ -88,14 +83,6 @@ export interface CanvasRightDrawersProps {
   onRevertVersion: (artboardId: string, versionId: string) => Promise<void>;
   onSelectComment: (comment: Comment) => void;
   onCopyCommentPrompt: (comment: Comment) => Promise<void>;
-  onCreateBrief: (input: {
-    intent: BriefIntent;
-    fidelity: BriefFidelity;
-    prompt: string;
-    targetArtboardIds: string[];
-  }) => Promise<void>;
-  onUpdateBriefStatus: (briefId: string, status: 'pending' | 'done') => Promise<void>;
-  onDeleteBrief: (briefId: string) => Promise<void>;
   onTogglePrototypeStart: (artboardId: string, nextStart: boolean) => Promise<void>;
   onCreateFlow: (input: {
     fromArtboardId: string;
@@ -129,7 +116,6 @@ export function CanvasRightDrawers({
   activeBoardIdRef,
   boardReferences,
   boardFonts,
-  briefs,
   flows,
   flowSelectorStatusById,
   auditByArtboardId,
@@ -165,9 +151,6 @@ export function CanvasRightDrawers({
   onRevertVersion,
   onSelectComment,
   onCopyCommentPrompt,
-  onCreateBrief,
-  onUpdateBriefStatus,
-  onDeleteBrief,
   onTogglePrototypeStart,
   onCreateFlow,
   onUpdateFlow,
@@ -254,19 +237,6 @@ export function CanvasRightDrawers({
             await api.deleteBoardFont(fontId);
             setBoardFonts((prev) => prev.filter((f) => f.id !== fontId));
           }}
-          onClose={() => setRightDrawer(null)}
-        />
-      )}
-
-      {rightDrawer === 'briefs' && activeBoard && (
-        <BriefsPanel
-          board={activeBoard}
-          artboards={artboards}
-          selectedArtboardIds={selectedArtboardIds}
-          briefs={briefs}
-          onCreateBrief={onCreateBrief}
-          onUpdateBriefStatus={onUpdateBriefStatus}
-          onDeleteBrief={onDeleteBrief}
           onClose={() => setRightDrawer(null)}
         />
       )}

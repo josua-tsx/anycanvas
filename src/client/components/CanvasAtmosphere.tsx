@@ -26,7 +26,7 @@ export function CanvasAtmosphere({ rightOffset = 0 }: CanvasAtmosphereProps) {
       <svg
         aria-hidden="true"
         data-testid="canvas-cloud-tr"
-        className="absolute top-0 w-[460px] h-[230px] pointer-events-none transition-[right] duration-200"
+        className="oc-cloud-drift absolute top-0 w-[460px] h-[230px] pointer-events-none transition-[right] duration-200"
         viewBox="0 0 460 230"
         style={{
           right: `${rightOffset}px`,
@@ -72,7 +72,7 @@ export function CanvasAtmosphere({ rightOffset = 0 }: CanvasAtmosphereProps) {
       <svg
         aria-hidden="true"
         data-testid="canvas-cloud-br"
-        className="absolute bottom-0 w-[560px] h-[270px] pointer-events-none transition-[right] duration-200"
+        className="oc-cloud-drift absolute bottom-0 w-[560px] h-[270px] pointer-events-none transition-[right] duration-200"
         viewBox="0 0 560 270"
         style={{
           right: `${rightOffset}px`,
