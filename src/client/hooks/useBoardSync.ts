@@ -94,6 +94,7 @@ export interface UseBoardSyncOptions {
   cloudMode?: boolean;
   onUnauthorized?: () => void;
   onWorkspaceChanged?: () => void;
+  onMembershipRevoked?: (workspaceName: string) => void;
   workspaceId?: string | null;
   workspaceKind?: WorkspaceKind | null;
   workspaceRole?: WorkspaceRole | null;
@@ -141,6 +142,7 @@ export function useBoardSync(options: UseBoardSyncOptions) {
     cloudMode = false,
     onUnauthorized,
     onWorkspaceChanged,
+    onMembershipRevoked,
     workspaceId = null,
     workspaceKind = null,
     workspaceRole = null,
@@ -160,6 +162,8 @@ export function useBoardSync(options: UseBoardSyncOptions) {
   onUnauthorizedRef.current = onUnauthorized;
   const onWorkspaceChangedRef = useRef(onWorkspaceChanged);
   onWorkspaceChangedRef.current = onWorkspaceChanged;
+  const onMembershipRevokedRef = useRef(onMembershipRevoked);
+  onMembershipRevokedRef.current = onMembershipRevoked;
   const onArtboardChangedEventRef = useRef(onArtboardChangedEvent);
   onArtboardChangedEventRef.current = onArtboardChangedEvent;
 
@@ -504,11 +508,11 @@ export function useBoardSync(options: UseBoardSyncOptions) {
       onWorkspaceChanged: () => onWorkspaceChangedRef.current?.(),
       onStatusChange: (status) => setWsStatus(status),
       onMembershipRevoked: (workspaceName) => {
-        showToast(
-          workspaceName
-            ? `You were removed from ${workspaceName}. Switched to Personal.`
-            : 'Your workspace access was revoked. Switched to Personal.',
-        );
+        setBoards([]);
+        setArtboards([]);
+        setActiveBoardId(null);
+        onMembershipRevokedRef.current?.(workspaceName);
+        onWorkspaceChangedRef.current?.();
       },
       onMessage: (message) => {
         if (message.type === 'presence:state') {

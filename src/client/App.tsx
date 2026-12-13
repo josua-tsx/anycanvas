@@ -62,6 +62,7 @@ import { DEFAULT_LOCAL_RUNTIME_CONFIG } from './hooks/useRuntimeConfig.js';
 import { useStudioModals } from './hooks/useStudioModals.js';
 import { useVisualHistory } from './hooks/useVisualHistory.js';
 import { useWorkspaceChrome } from './hooks/useWorkspaceChrome.js';
+import { useWorkspaceHome } from './hooks/useWorkspaceHome.js';
 import { type BoardMeta, loadBoardMeta, saveBoardMeta } from './lib/board-meta.js';
 import { buildCommandPaletteActions } from './lib/canvas-menus.js';
 import { computeFlowArrowGeometry } from './lib/flow-geometry.js';
@@ -84,9 +85,11 @@ const EMPTY_PIN_POSITIONS: ResolvedPinPosition[] = [];
 export function App({
   runtimeConfig = DEFAULT_LOCAL_RUNTIME_CONFIG,
   auth,
+  initialWorkspaceHomeOpen = false,
 }: {
   runtimeConfig?: PublicRuntimeConfig;
   auth?: AuthState;
+  initialWorkspaceHomeOpen?: boolean;
 }) {
   const [boards, setBoards] = useState<Board[]>([]);
   const [activeBoardId, setActiveBoardId] = useState<string | null>(null);
@@ -102,12 +105,7 @@ export function App({
   const viewportSizeRef = useRef(viewportSize);
   viewportSizeRef.current = viewportSize;
 
-  const safeInsetsRef = useRef<CameraSafeInsets>({
-    left: 264,
-    top: 68,
-    right: 48,
-    bottom: 92,
-  });
+  const safeInsetsRef = useRef<CameraSafeInsets>({ left: 264, top: 68, right: 48, bottom: 92 });
 
   const {
     camera,
@@ -241,6 +239,16 @@ export function App({
     rightDrawerWrapperRef,
   } = useWorkspaceChrome({ workspaceMode, rightDrawer });
   const prefs = usePreferences({ uiPrefs, setUiPrefs, auth });
+  const workspaceHome = useWorkspaceHome({
+    workspaceId: auth?.workspace?.id,
+    workspaceName: auth?.workspace?.name,
+    workspaceKind: auth?.workspace?.kind,
+    workspaces: auth?.workspaces,
+    uiPrefs,
+    setUiPrefs,
+    initialOpen: initialWorkspaceHomeOpen,
+  });
+  const showCanvasChrome = !workspaceHome.homeOpen && workspaceHome.revokedWorkspaceName === null;
   const historyArtboardIdRef = useRef<string | null>(null);
   const autoFittedBoardsRef = useRef<Set<string>>(new Set());
   const recentLocalMutationRef = useRef<Map<string, number>>(new Map());
@@ -452,6 +460,7 @@ export function App({
     cloudMode: runtimeConfig.mode === 'cloud',
     onUnauthorized: auth?.markUnauthenticated,
     onWorkspaceChanged: () => void auth?.refresh(),
+    onMembershipRevoked: workspaceHome.triggerRevoked,
     workspaceId: auth?.workspace?.id ?? null,
     workspaceKind: auth?.workspace?.kind ?? null,
     workspaceRole: auth?.role ?? null,
@@ -1017,9 +1026,7 @@ export function App({
         onChange={(e) => {
           const file = e.target.files?.[0];
           e.target.value = '';
-          if (file) {
-            void createScreenshotArtboard(file);
-          }
+          if (file) void createScreenshotArtboard(file);
         }}
       />
       {/* Full-bleed infinite canvas viewport */}
@@ -1295,6 +1302,7 @@ export function App({
       {workspaceMode === 'design' && (
         <CanvasViewportOverlays
           activeBoard={activeBoard}
+          readOnly={auth?.role === 'viewer'}
           firstVisit={firstVisit}
           briefs={briefs}
           wsStatus={wsStatus}
@@ -1378,24 +1386,14 @@ export function App({
           onUndo={() => void performUndo()}
           onRedo={() => void performRedo()}
           onZoomOut={() =>
-            commitCamera({
-              ...cameraRef.current,
-              zoom: clampZoom(cameraRef.current.zoom - 0.1, 2),
-            })
+            commitCamera({ ...cameraRef.current, zoom: clampZoom(cameraRef.current.zoom - 0.1, 2) })
           }
           onZoomIn={() =>
-            commitCamera({
-              ...cameraRef.current,
-              zoom: clampZoom(cameraRef.current.zoom + 0.1, 2),
-            })
+            commitCamera({ ...cameraRef.current, zoom: clampZoom(cameraRef.current.zoom + 0.1, 2) })
           }
           onFitArtboards={() => fitArtboards(artboards, true)}
           onResetZoom={() =>
-            commitCamera({
-              panX: effectiveSidebarCollapsed ? 32 : 272,
-              panY: 76,
-              zoom: 1,
-            })
+            commitCamera({ panX: effectiveSidebarCollapsed ? 32 : 272, panY: 76, zoom: 1 })
           }
           onOpenShortcuts={() => setShowShortcutsModal(true)}
           onOpenQuickTour={() => {
@@ -1408,32 +1406,34 @@ export function App({
         />
       )}
 
-      <CanvasTopBar
-        boards={boards}
-        activeBoard={activeBoard}
-        artboardCount={artboards.length}
-        sidebarCollapsed={
-          workspaceMode === 'prototype' ? !uiPrefs.prototypeSidebarOpen : effectiveSidebarCollapsed
-        }
-        rightDrawerWidth={rightDrawerWidth}
-        workspaceMode={workspaceMode}
-        onToggleSidebar={workspaceMode === 'prototype' ? togglePrototypeSidebar : toggleSidebar}
-        onChangeWorkspaceMode={handleChangeWorkspaceMode}
-        onSelectBoard={guardedSelectBoard}
-        onCreateBoard={handleCreateBoard}
-        onRenameBoard={handleRenameBoard}
-        onDeleteBoard={handleRequestDeleteBoard}
-        onOpenHandoff={() => handoffWorkspace.openHandoff()}
-        auth={auth}
-        oauthProviders={runtimeConfig.auth?.providers ?? []}
-        proUpgradeUrl={runtimeConfig.plans?.proUpgradeUrl ?? null}
-        chromiumVisionEnabled={runtimeConfig.capabilities.chromiumVision}
-        onOpenPreferences={prefs.openPreferences}
-        onOpenAgentTokens={prefs.openAccessTokens}
-        presenceUsers={presenceUsers}
-      />
-
-      {workspaceMode === 'design' && (
+      {showCanvasChrome && (
+        <CanvasTopBar
+          boards={boards}
+          activeBoard={activeBoard}
+          artboardCount={artboards.length}
+          sidebarCollapsed={
+            workspaceMode === 'prototype'
+              ? !uiPrefs.prototypeSidebarOpen
+              : effectiveSidebarCollapsed
+          }
+          rightDrawerWidth={rightDrawerWidth}
+          workspaceMode={workspaceMode}
+          onToggleSidebar={workspaceMode === 'prototype' ? togglePrototypeSidebar : toggleSidebar}
+          onChangeWorkspaceMode={handleChangeWorkspaceMode}
+          onSelectBoard={guardedSelectBoard}
+          onCreateBoard={handleCreateBoard}
+          onRenameBoard={handleRenameBoard}
+          onDeleteBoard={handleRequestDeleteBoard}
+          onOpenHandoff={() => handoffWorkspace.openHandoff()}
+          auth={auth}
+          runtimeConfig={runtimeConfig}
+          onOpenPreferences={prefs.openPreferences}
+          onOpenAgentTokens={prefs.openAccessTokens}
+          workspaceHome={workspaceHome}
+          presenceUsers={presenceUsers}
+        />
+      )}
+      {workspaceMode === 'design' && showCanvasChrome && (
         <Sidebar
           collapsed={effectiveSidebarCollapsed}
           isDrawerOverlay={isCompactViewport}
@@ -1464,6 +1464,8 @@ export function App({
           }}
           onToggleSidebar={toggleSidebar}
           auth={auth}
+          workspaceHome={workspaceHome}
+          maxTeamsPerOwner={runtimeConfig.teams?.maxTeamsPerOwner ?? 5}
           onSelectBoard={guardedSelectBoard}
           onCreateBoard={handleCreateBoard}
           onRenameBoard={handleRenameBoard}
@@ -1495,7 +1497,6 @@ export function App({
           }
         />
       )}
-
       <CanvasRightDrawers
         workspaceMode={workspaceMode}
         rightDrawerWrapperRef={rightDrawerWrapperRef}
@@ -1601,7 +1602,6 @@ export function App({
           onExit={() => setWorkspaceMode('design')}
         />
       )}
-
       <AppOverlays
         workspaceMode={workspaceMode}
         toolMode={toolMode}
@@ -1615,9 +1615,7 @@ export function App({
         artboardsRef={artboardsRef}
         boardFonts={boardFonts}
         vendorBaseUrl={vendorBaseUrl}
-        assetBaseUrl={runtimeConfig.assetBaseUrl}
-        cloudCsp={runtimeConfig.capabilities.cloudCsp}
-        liveLocalhostSnapshotEnabled={runtimeConfig.capabilities.liveLocalhostSnapshot}
+        runtimeConfig={runtimeConfig}
         showCompareModal={showCompareModal}
         compareArtboardIds={compareArtboardIds}
         singleViewArtboardId={singleViewArtboardId}
@@ -1657,14 +1655,17 @@ export function App({
         onSelectTheme={setThemePreference}
         auth={auth}
         agentActivity={agentActivity}
-        oauthProviders={runtimeConfig.auth?.providers ?? []}
         visualHistory={visualHistory}
         handoffWorkspace={handoffWorkspace}
         designSystemWorkspace={designSystemWorkspace}
+        workspaceHome={workspaceHome}
+        boards={boards}
+        onSelectBoard={guardedSelectBoard}
+        onCreateBoard={handleCreateBoard}
+        onRenameBoard={handleRenameBoard}
         boardReferences={boardReferences}
         setBoardReferences={setBoardReferences}
         setBoardFonts={setBoardFonts}
-        localFsEnabled={runtimeConfig.capabilities.localFs}
         sections={sections}
         flows={flows}
         notesCount={notes.length}

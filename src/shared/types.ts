@@ -58,6 +58,9 @@ export interface PublicRuntimeConfig {
   auth: PublicRuntimeAuthConfig;
   plans: PublicRuntimePlansConfig;
   invites: PublicRuntimeInvitesConfig;
+  teams?: {
+    maxTeamsPerOwner: number;
+  };
 }
 
 export interface AuthUser {

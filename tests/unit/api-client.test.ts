@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ApiError,
   fetchArtboardPngExport,
+  getInvitePreview,
   listBoardVersions,
   onUnauthorized,
   shouldFallbackToClientPngExport,
@@ -206,5 +207,33 @@ describe('api client v5 helpers: listBoardVersions & fetchArtboardPngExport (AC-
     expect(res401.ok).toBe(false);
     if (res401.ok) throw new Error('expected failure');
     expect(res401.status).toBe(401);
+  });
+
+  it('preserves extra error JSON fields like workspaceName on 410 INVITE_EXPIRED', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              error: 'This invite is no longer valid',
+              code: 'INVITE_EXPIRED',
+              workspaceName: 'Studio North',
+            }),
+            { status: 410 },
+          ),
+      ),
+    );
+
+    try {
+      await getInvitePreview('tok_expired');
+      throw new Error('Expected ApiError');
+    } catch (err) {
+      expect(err).toBeInstanceOf(ApiError);
+      const apiErr = err as ApiError;
+      expect(apiErr.status).toBe(410);
+      expect(apiErr.code).toBe('INVITE_EXPIRED');
+      expect(apiErr.details?.workspaceName).toBe('Studio North');
+    }
   });
 });

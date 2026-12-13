@@ -1,6 +1,7 @@
-import { PanelLeftOpen, SlidersHorizontal, Sparkles } from 'lucide-react';
-import type { Board, BoardPresenceUser, OAuthProvider } from '../../shared/types.js';
+import { LayoutGrid, PanelLeftOpen, SlidersHorizontal, Sparkles } from 'lucide-react';
+import type { Board, BoardPresenceUser, PublicRuntimeConfig } from '../../shared/types.js';
 import type { AuthState } from '../hooks/useAuth.js';
+import type { useWorkspaceHome } from '../hooks/useWorkspaceHome.js';
 import { AccountMenu } from './AccountMenu.js';
 import { BoardSwitcherMenu } from './BoardSwitcherMenu.js';
 import { CloudEmblem } from './CloudEmblem.js';
@@ -24,11 +25,10 @@ export interface CanvasTopBarProps {
   onDeleteBoard: (boardId: string) => Promise<void>;
   onOpenHandoff: () => void;
   auth?: AuthState;
-  oauthProviders?: OAuthProvider[];
-  proUpgradeUrl?: string | null;
-  chromiumVisionEnabled?: boolean;
+  runtimeConfig?: PublicRuntimeConfig;
   onOpenPreferences?: (tab?: 'appearance' | 'account', trigger?: HTMLElement | null) => void;
   onOpenAgentTokens?: (trigger?: HTMLElement | null) => void;
+  workspaceHome?: Pick<ReturnType<typeof useWorkspaceHome>, 'openHome' | 'openCreateTeam'>;
   presenceUsers?: BoardPresenceUser[];
 }
 
@@ -47,13 +47,16 @@ export function CanvasTopBar({
   onDeleteBoard,
   onOpenHandoff,
   auth,
-  oauthProviders = [],
-  proUpgradeUrl = null,
-  chromiumVisionEnabled = false,
+  runtimeConfig,
   onOpenPreferences,
   onOpenAgentTokens,
+  workspaceHome,
   presenceUsers = [],
 }: CanvasTopBarProps) {
+  const oauthProviders = runtimeConfig?.auth?.providers ?? [];
+  const proUpgradeUrl = runtimeConfig?.plans?.proUpgradeUrl ?? null;
+  const chromiumVisionEnabled = runtimeConfig?.capabilities.chromiumVision ?? false;
+  const maxTeamsPerOwner = runtimeConfig?.teams?.maxTeamsPerOwner ?? 5;
   return (
     <>
       {/* Collapsed Sidebar Top-Left Liquid Glass Fallback Pill */}
@@ -65,7 +68,15 @@ export function CanvasTopBar({
           style={{ color: 'var(--oc-text)' }}
         >
           <CloudEmblem size={18} />
-          {auth && <WorkspaceSwitcher auth={auth} variant="pill" />}
+          {auth && (
+            <WorkspaceSwitcher
+              auth={auth}
+              variant="pill"
+              maxTeamsPerOwner={maxTeamsPerOwner}
+              onOpenCreateTeam={workspaceHome?.openCreateTeam}
+              onOpenMembers={workspaceHome ? () => workspaceHome.openHome('members') : undefined}
+            />
+          )}
           <button
             type="button"
             aria-label="Expand sidebar"
@@ -75,6 +86,18 @@ export function CanvasTopBar({
           >
             <PanelLeftOpen className="w-3.5 h-3.5" />
           </button>
+          {workspaceHome && (
+            <button
+              type="button"
+              data-testid="open-workspace-home-btn"
+              aria-label="All boards"
+              title="All boards"
+              onClick={(e) => workspaceHome.openHome('boards', e.currentTarget)}
+              className="oc-icon-orb !w-7 !h-7"
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+            </button>
+          )}
           <BoardSwitcherMenu
             boards={boards}
             activeBoard={activeBoard}
@@ -83,6 +106,7 @@ export function CanvasTopBar({
             onRenameBoard={onRenameBoard}
             onDeleteBoard={onDeleteBoard}
             compact
+            readOnly={auth?.role === 'viewer'}
           />
         </div>
       )}
@@ -192,7 +216,6 @@ export function CanvasTopBar({
                 onOpenAgentTokens={() => onOpenAgentTokens()}
                 canManageTokens={auth.role !== 'viewer'}
                 onLogout={auth.logout}
-                workspaceSwitcher={<WorkspaceSwitcher auth={auth} variant="menu" />}
               />
             )}
           </>

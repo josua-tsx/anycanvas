@@ -46,6 +46,7 @@ export interface SelectionActionBarProps {
   sharedSection?: CanvasSection | null;
   onUngroupSection?: (section: CanvasSection) => void;
   onRequestDelete: (artboards: Artboard[]) => void;
+  readOnly?: boolean;
 }
 
 export function SelectionActionBar({
@@ -71,6 +72,7 @@ export function SelectionActionBar({
   sharedSection = null,
   onUngroupSection,
   onRequestDelete,
+  readOnly = false,
 }: SelectionActionBarProps) {
   const [decidedConfirmed, setDecidedConfirmed] = useState(false);
   const [copiedHtmlConfirmed, setCopiedHtmlConfirmed] = useState(false);
@@ -161,7 +163,7 @@ export function SelectionActionBar({
       }}
       className="oc-glass-pill fixed z-30 h-10 px-1.5 rounded-full flex items-center gap-0.5 text-xs select-none"
     >
-      {selectedArtboards.length > 1 && (
+      {!readOnly && selectedArtboards.length > 1 && (
         <span
           className="px-2 text-[11px] font-medium shrink-0"
           style={{ color: 'var(--oc-accent)' }}
@@ -202,7 +204,7 @@ export function SelectionActionBar({
         </button>
       )}
 
-      {single && onToggleDecided && (
+      {!readOnly && single && onToggleDecided && (
         <button
           type="button"
           data-testid="set-decided-artboard-btn"
@@ -249,7 +251,7 @@ export function SelectionActionBar({
         </button>
       )}
 
-      {selectedArtboards.length > 1 && (
+      {!readOnly && selectedArtboards.length > 1 && (
         <>
           <button
             type="button"
@@ -331,7 +333,7 @@ export function SelectionActionBar({
           >
             {single && (
               <>
-                {onRenameArtboard && (
+                {!readOnly && onRenameArtboard && (
                   <button
                     type="button"
                     data-testid="more-action-rename"
@@ -425,61 +427,75 @@ export function SelectionActionBar({
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={() => {
-                onSetMoreMenuOpen?.(false);
-                onDuplicate(selectedArtboards);
-              }}
-              className="h-8 px-2.5 rounded-xl text-left text-[12px] flex items-center justify-between cursor-pointer"
-              style={{ color: 'var(--oc-text)' }}
-            >
-              <span className="flex items-center gap-2">
-                <CopyPlus className="w-3.5 h-3.5" />
-                <span>Duplicate</span>
-              </span>
-              <kbd className="oc-font-mono text-[10px]" style={{ color: 'var(--oc-text-subtle)' }}>
-                ⌘D
-              </kbd>
-            </button>
+            {!readOnly && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSetMoreMenuOpen?.(false);
+                    onDuplicate(selectedArtboards);
+                  }}
+                  className="h-8 px-2.5 rounded-xl text-left text-[12px] flex items-center justify-between cursor-pointer"
+                  style={{ color: 'var(--oc-text)' }}
+                >
+                  <span className="flex items-center gap-2">
+                    <CopyPlus className="w-3.5 h-3.5" />
+                    <span>Duplicate</span>
+                  </span>
+                  <kbd
+                    className="oc-font-mono text-[10px]"
+                    style={{ color: 'var(--oc-text-subtle)' }}
+                  >
+                    ⌘D
+                  </kbd>
+                </button>
 
-            <button
-              type="button"
-              aria-label={allLocked ? 'Unlock selection' : 'Lock selection'}
-              onClick={() => {
-                onSetMoreMenuOpen?.(false);
-                onToggleLock(ids);
-              }}
-              className="h-8 px-2.5 rounded-xl text-left text-[12px] flex items-center justify-between cursor-pointer"
-              style={{ color: allLocked ? 'var(--oc-brand)' : 'var(--oc-text)' }}
-            >
-              <span className="flex items-center gap-2">
-                {allLocked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
-                <span>{allLocked ? 'Unlock' : 'Lock'}</span>
-              </span>
-              <kbd className="oc-font-mono text-[10px]" style={{ color: 'var(--oc-text-subtle)' }}>
-                ⌘L
-              </kbd>
-            </button>
+                <button
+                  type="button"
+                  aria-label={allLocked ? 'Unlock selection' : 'Lock selection'}
+                  onClick={() => {
+                    onSetMoreMenuOpen?.(false);
+                    onToggleLock(ids);
+                  }}
+                  className="h-8 px-2.5 rounded-xl text-left text-[12px] flex items-center justify-between cursor-pointer"
+                  style={{ color: allLocked ? 'var(--oc-brand)' : 'var(--oc-text)' }}
+                >
+                  <span className="flex items-center gap-2">
+                    {allLocked ? (
+                      <Lock className="w-3.5 h-3.5" />
+                    ) : (
+                      <Unlock className="w-3.5 h-3.5" />
+                    )}
+                    <span>{allLocked ? 'Unlock' : 'Lock'}</span>
+                  </span>
+                  <kbd
+                    className="oc-font-mono text-[10px]"
+                    style={{ color: 'var(--oc-text-subtle)' }}
+                  >
+                    ⌘L
+                  </kbd>
+                </button>
 
-            <button
-              type="button"
-              aria-label="Delete selected"
-              onClick={() => {
-                onSetMoreMenuOpen?.(false);
-                onRequestDelete(selectedArtboards);
-              }}
-              className="h-8 px-2.5 rounded-xl text-left text-[12px] flex items-center justify-between cursor-pointer"
-              style={{ color: 'var(--oc-danger)' }}
-            >
-              <span className="flex items-center gap-2">
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>Delete</span>
-              </span>
-              <kbd className="oc-font-mono text-[10px]" style={{ color: 'var(--oc-danger)' }}>
-                ⌫
-              </kbd>
-            </button>
+                <button
+                  type="button"
+                  aria-label="Delete selected"
+                  onClick={() => {
+                    onSetMoreMenuOpen?.(false);
+                    onRequestDelete(selectedArtboards);
+                  }}
+                  className="h-8 px-2.5 rounded-xl text-left text-[12px] flex items-center justify-between cursor-pointer"
+                  style={{ color: 'var(--oc-danger)' }}
+                >
+                  <span className="flex items-center gap-2">
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete</span>
+                  </span>
+                  <kbd className="oc-font-mono text-[10px]" style={{ color: 'var(--oc-danger)' }}>
+                    ⌫
+                  </kbd>
+                </button>
+              </>
+            )}
           </div>
         )}
       </div>

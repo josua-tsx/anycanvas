@@ -93,7 +93,7 @@ export function connectCanvasWs(options: CanvasWsOptions): CanvasWsHandle {
         if (closedByCaller) {
           return;
         }
-        const delayMs = Math.min(1000 * 2 ** attempt, 10_000);
+        const delayMs = event.code === 4409 ? 50 : Math.min(1000 * 2 ** attempt, 10_000);
         attempt += 1;
         retryTimer = window.setTimeout(connect, delayMs);
       };

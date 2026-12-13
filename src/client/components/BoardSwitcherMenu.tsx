@@ -13,6 +13,7 @@ export interface BoardSwitcherMenuProps {
   compact?: boolean;
   crestMode?: boolean;
   screenCount?: number;
+  readOnly?: boolean;
 }
 
 export function BoardSwitcherMenu({
@@ -25,6 +26,7 @@ export function BoardSwitcherMenu({
   compact = false,
   crestMode = false,
   screenCount,
+  readOnly = false,
 }: BoardSwitcherMenuProps) {
   const [boardMenuOpen, setBoardMenuOpen] = useState(false);
   const [newBoardName, setNewBoardName] = useState('');
@@ -130,30 +132,32 @@ export function BoardSwitcherMenu({
               color: 'var(--oc-text)',
             }}
           >
-            <form onSubmit={handleCreateBoard} className="flex items-center gap-1.5 mb-2">
-              <input
-                type="text"
-                value={newBoardName}
-                onChange={(e) => setNewBoardName(e.target.value)}
-                placeholder="New board name..."
-                aria-label="New board name"
-                className="flex-1 h-7 rounded-lg px-2 text-[12px] border outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]"
-                style={{
-                  background: 'var(--oc-bg)',
-                  borderColor: 'var(--oc-border)',
-                  color: 'var(--oc-text)',
-                }}
-              />
-              <button
-                type="submit"
-                disabled={creatingBoard || !newBoardName.trim()}
-                aria-label="Create board"
-                className="h-7 px-2 rounded-lg inline-flex items-center justify-center text-[11px] font-medium disabled:opacity-40 cursor-pointer"
-                style={{ background: 'var(--oc-brand)', color: '#ffffff' }}
-              >
-                <Plus className="w-3.5 h-3.5" />
-              </button>
-            </form>
+            {!readOnly && (
+              <form onSubmit={handleCreateBoard} className="flex items-center gap-1.5 mb-2">
+                <input
+                  type="text"
+                  value={newBoardName}
+                  onChange={(e) => setNewBoardName(e.target.value)}
+                  placeholder="New board name..."
+                  aria-label="New board name"
+                  className="flex-1 h-7 rounded-lg px-2 text-[12px] border outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]"
+                  style={{
+                    background: 'var(--oc-bg)',
+                    borderColor: 'var(--oc-border)',
+                    color: 'var(--oc-text)',
+                  }}
+                />
+                <button
+                  type="submit"
+                  disabled={creatingBoard || !newBoardName.trim()}
+                  aria-label="Create board"
+                  className="h-7 px-2 rounded-lg inline-flex items-center justify-center text-[11px] font-medium disabled:opacity-40 cursor-pointer"
+                  style={{ background: 'var(--oc-brand)', color: '#ffffff' }}
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
+              </form>
+            )}
 
             <div className="max-h-64 overflow-y-auto flex flex-col gap-0.5">
               {boards.map((board) => {
@@ -225,29 +229,31 @@ export function BoardSwitcherMenu({
                         >
                           {board.name}
                         </button>
-                        <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100">
-                          <button
-                            type="button"
-                            aria-label={`Rename ${board.name}`}
-                            onClick={() => {
-                              setEditingBoardId(board.id);
-                              setEditValue(board.name);
-                            }}
-                            className="p-1 rounded cursor-pointer"
-                            style={{ color: 'var(--oc-text-muted)' }}
-                          >
-                            <Pencil className="w-3 h-3" />
-                          </button>
-                          <button
-                            type="button"
-                            aria-label={`Delete ${board.name}`}
-                            onClick={() => void onDeleteBoard(board.id)}
-                            className="p-1 rounded cursor-pointer"
-                            style={{ color: 'var(--oc-danger)' }}
-                          >
-                            <Trash2 className="w-3 h-3" />
-                          </button>
-                        </div>
+                        {!readOnly && (
+                          <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100">
+                            <button
+                              type="button"
+                              aria-label={`Rename ${board.name}`}
+                              onClick={() => {
+                                setEditingBoardId(board.id);
+                                setEditValue(board.name);
+                              }}
+                              className="p-1 rounded cursor-pointer"
+                              style={{ color: 'var(--oc-text-muted)' }}
+                            >
+                              <Pencil className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Delete ${board.name}`}
+                              onClick={() => void onDeleteBoard(board.id)}
+                              className="p-1 rounded cursor-pointer"
+                              style={{ color: 'var(--oc-danger)' }}
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
+                        )}
                       </>
                     )}
                   </div>

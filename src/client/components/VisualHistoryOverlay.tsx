@@ -44,6 +44,7 @@ export interface VisualHistoryOverlayProps {
   onConfirmRestore: () => Promise<void>;
   onRetry: () => void;
   onClose: () => void;
+  readOnly?: boolean;
 }
 
 function formatVersionTime(iso: string): string {
@@ -86,6 +87,7 @@ export function VisualHistoryOverlay({
   onConfirmRestore,
   onRetry,
   onClose,
+  readOnly = false,
 }: VisualHistoryOverlayProps) {
   const [jumpMenuOpen, setJumpMenuOpen] = useState(false);
   const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
@@ -280,17 +282,19 @@ export function VisualHistoryOverlay({
             <span>Compare</span>
           </button>
 
-          <button
-            type="button"
-            data-testid="visual-history-restore-btn"
-            disabled={isSingleVersion || isViewingCurrent || !viewedVersion || restoring}
-            onClick={onRequestRestore}
-            className="h-9 sm:h-10 px-3.5 rounded-full inline-flex items-center gap-1.5 text-[12px] font-semibold text-white cursor-pointer disabled:opacity-40"
-            style={{ background: 'var(--oc-brand)' }}
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>Restore this version</span>
-          </button>
+          {!readOnly && (
+            <button
+              type="button"
+              data-testid="visual-history-restore-btn"
+              disabled={isSingleVersion || isViewingCurrent || !viewedVersion || restoring}
+              onClick={onRequestRestore}
+              className="h-9 sm:h-10 px-3.5 rounded-full inline-flex items-center gap-1.5 text-[12px] font-semibold text-white cursor-pointer disabled:opacity-40"
+              style={{ background: 'var(--oc-brand)' }}
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Restore this version</span>
+            </button>
+          )}
         </div>
       </header>
 

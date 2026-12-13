@@ -7,6 +7,7 @@ import {
   GitBranch,
   History,
   Layers,
+  LayoutGrid,
   Lock,
   MessageSquare,
   PanelLeftClose,
@@ -18,6 +19,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import type { AgentActivitySnapshot, Artboard, Board, BoardNote } from '../../shared/types.js';
 import type { AuthState } from '../hooks/useAuth.js';
+import type { useWorkspaceHome } from '../hooks/useWorkspaceHome.js';
 import type { CanvasSection } from '../lib/board-meta.js';
 import type { RightDrawerKind } from '../lib/canvas-menus.js';
 import { isArtboardInSection } from '../lib/section-geometry.js';
@@ -62,6 +64,8 @@ export interface SidebarProps {
   onToggleConnectAgent: () => void;
   onDeleteSection?: (section: CanvasSection) => void;
   onOpenSectionHandoff?: (section: CanvasSection) => void;
+  workspaceHome?: Pick<ReturnType<typeof useWorkspaceHome>, 'openHome' | 'openCreateTeam'>;
+  maxTeamsPerOwner?: number;
   auth?: AuthState;
 }
 
@@ -100,6 +104,8 @@ export function Sidebar({
   onToggleConnectAgent,
   onDeleteSection,
   onOpenSectionHandoff,
+  workspaceHome,
+  maxTeamsPerOwner = 5,
   auth,
 }: SidebarProps) {
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
@@ -231,19 +237,21 @@ export function Sidebar({
               <span className="truncate">{artboard.title}</span>
             </button>
             <span className="flex items-center gap-1 shrink-0">
-              <button
-                type="button"
-                data-testid={`sidebar-rename-btn-${artboard.id}`}
-                aria-label={`Rename ${artboard.title}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onStartRenameArtboard(artboard.id);
-                }}
-                className="w-5 h-5 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer transition-opacity"
-                style={{ color: 'var(--oc-text-muted)' }}
-              >
-                <Pencil className="w-3 h-3" />
-              </button>
+              {auth?.role !== 'viewer' && (
+                <button
+                  type="button"
+                  data-testid={`sidebar-rename-btn-${artboard.id}`}
+                  aria-label={`Rename ${artboard.title}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onStartRenameArtboard(artboard.id);
+                  }}
+                  className="w-5 h-5 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer transition-opacity"
+                  style={{ color: 'var(--oc-text-muted)' }}
+                >
+                  <Pencil className="w-3 h-3" />
+                </button>
+              )}
               {isWorking ? (
                 <span
                   data-testid={`outline-working-${artboard.id}`}
@@ -367,18 +375,39 @@ export function Sidebar({
                   </span>
                 </div>
               </div>
-              <button
-                type="button"
-                aria-label="Collapse sidebar"
-                title="Collapse sidebar"
-                onClick={onToggleSidebar}
-                className="oc-icon-orb"
-              >
-                <PanelLeftClose className="w-3.5 h-3.5" />
-              </button>
+              <div className="flex items-center gap-1">
+                {workspaceHome && (
+                  <button
+                    type="button"
+                    data-testid="open-workspace-home-btn"
+                    aria-label="All boards"
+                    title="All boards"
+                    onClick={(e) => workspaceHome.openHome('boards', e.currentTarget)}
+                    className="oc-icon-orb"
+                  >
+                    <LayoutGrid className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  aria-label="Collapse sidebar"
+                  title="Collapse sidebar"
+                  onClick={onToggleSidebar}
+                  className="oc-icon-orb"
+                >
+                  <PanelLeftClose className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
 
-            {auth && <WorkspaceSwitcher auth={auth} />}
+            {auth && (
+              <WorkspaceSwitcher
+                auth={auth}
+                maxTeamsPerOwner={maxTeamsPerOwner}
+                onOpenCreateTeam={workspaceHome?.openCreateTeam}
+                onOpenMembers={workspaceHome ? () => workspaceHome.openHome('members') : undefined}
+              />
+            )}
 
             <BoardSwitcherMenu
               boards={boards}
@@ -389,6 +418,7 @@ export function Sidebar({
               onDeleteBoard={onDeleteBoard}
               screenCount={artboards.length}
               crestMode
+              readOnly={auth?.role === 'viewer'}
             />
           </div>
         </div>
@@ -457,7 +487,7 @@ export function Sidebar({
                           <ClipboardCopy className="w-3 h-3" />
                         </button>
                       )}
-                      {onDeleteSection && (
+                      {onDeleteSection && auth?.role !== 'viewer' && (
                         <button
                           type="button"
                           data-testid={`sidebar-delete-section-${section.id}`}

@@ -157,6 +157,9 @@ describe('Cloud runtime config, healthcheck, and mode-aware security (AC-1, AC-7
       invites: {
         emailEnabled: false,
       },
+      teams: {
+        maxTeamsPerOwner: 5,
+      },
     });
 
     const healthOk = await rawRequest(handle.port, {
@@ -234,6 +237,9 @@ describe('Cloud runtime config, healthcheck, and mode-aware security (AC-1, AC-7
       },
       invites: {
         emailEnabled: false,
+      },
+      teams: {
+        maxTeamsPerOwner: 5,
       },
     });
 

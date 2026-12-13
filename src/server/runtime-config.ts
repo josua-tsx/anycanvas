@@ -896,6 +896,9 @@ export function toPublicRuntimeConfig(config: ServerRuntimeConfig): PublicRuntim
     invites: {
       emailEnabled: config.email !== null,
     },
+    teams: {
+      maxTeamsPerOwner: config.teams.maxTeamsPerOwner,
+    },
   };
 }
 

@@ -13,6 +13,7 @@ export interface UiPrefs {
   reduceMotion: boolean;
   localDisplayName: string;
   dismissedModeTips: string[];
+  starredBoardIdsByWorkspace: Record<string, string[]>;
 }
 
 const UI_PREFS_STORAGE_KEY = 'open-canvas:ui-prefs';
@@ -28,6 +29,7 @@ export const DEFAULT_UI_PREFS: UiPrefs = {
   reduceMotion: false,
   localDisplayName: '',
   dismissedModeTips: [],
+  starredBoardIdsByWorkspace: {},
 };
 
 export function resolveUiTheme(
@@ -47,6 +49,25 @@ export function resolveUiTheme(
     return 'dark';
   }
   return 'dark';
+}
+
+function sanitizeStarredBoardMap(value: unknown): Record<string, string[]> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return {};
+  }
+  const result: Record<string, string[]> = {};
+  for (const [workspaceId, ids] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof workspaceId !== 'string' || !Array.isArray(ids)) {
+      continue;
+    }
+    const cleanIds = Array.from(
+      new Set(ids.filter((id): id is string => typeof id === 'string' && id.length > 0)),
+    );
+    if (cleanIds.length > 0) {
+      result[workspaceId] = cleanIds;
+    }
+  }
+  return result;
 }
 
 export function loadUiPrefs(): UiPrefs {
@@ -81,6 +102,7 @@ export function loadUiPrefs(): UiPrefs {
       dismissedModeTips: Array.isArray(parsed.dismissedModeTips)
         ? parsed.dismissedModeTips.filter((t): t is string => typeof t === 'string')
         : [],
+      starredBoardIdsByWorkspace: sanitizeStarredBoardMap(parsed.starredBoardIdsByWorkspace),
     };
   } catch {
     return DEFAULT_UI_PREFS;

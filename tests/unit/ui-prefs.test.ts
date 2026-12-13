@@ -55,6 +55,23 @@ describe('ui-prefs theme resolution (Spec A: AC-1)', () => {
       expect(custom.reduceMotion).toBe(true);
       expect(custom.localDisplayName).toBe('Ada');
       expect(custom.hasCompletedFirstVisit).toBe(false);
+      expect(custom.starredBoardIdsByWorkspace).toEqual({});
+
+      store.set(
+        'open-canvas:ui-prefs',
+        JSON.stringify({
+          starredBoardIdsByWorkspace: {
+            local: ['b1', 'b1', 42, ''],
+            ws_1: ['b2'],
+            bad: 'not-an-array',
+          },
+        }),
+      );
+      const starred = loadUiPrefs();
+      expect(starred.starredBoardIdsByWorkspace).toEqual({
+        local: ['b1'],
+        ws_1: ['b2'],
+      });
     } finally {
       if (prevWindow === undefined) {
         delete (globalThis as { window?: unknown }).window;

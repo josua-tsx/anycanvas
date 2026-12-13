@@ -18,6 +18,7 @@ function pathToken(pattern: RegExp): string | null {
 
 export function CloudAuthGate() {
   const [inviteDismissed, setInviteDismissed] = useState(false);
+  const [postInviteHomeOpen, setPostInviteHomeOpen] = useState(false);
   const shareToken = pathToken(SHARE_PATH_RE);
   const inviteToken = inviteDismissed ? null : pathToken(INVITE_PATH_RE);
   const { config: runtimeConfig, ready: runtimeConfigReady } = useRuntimeConfig();
@@ -50,6 +51,12 @@ export function CloudAuthGate() {
         providers={runtimeConfig.auth?.providers ?? []}
         onJoined={async () => {
           window.history.replaceState({}, '', '/');
+          setPostInviteHomeOpen(true);
+          setInviteDismissed(true);
+          await auth.refresh();
+        }}
+        onGoPersonal={async () => {
+          window.history.replaceState({}, '', '/');
           setInviteDismissed(true);
           await auth.refresh();
         }}
@@ -68,5 +75,7 @@ export function CloudAuthGate() {
     );
   }
 
-  return <App runtimeConfig={runtimeConfig} auth={auth} />;
+  return (
+    <App runtimeConfig={runtimeConfig} auth={auth} initialWorkspaceHomeOpen={postInviteHomeOpen} />
+  );
 }

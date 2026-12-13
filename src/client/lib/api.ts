@@ -22,6 +22,7 @@ import type {
   CreateSharedCommentInput,
   DesignPreset,
   DesignSystemApplyMode,
+  EmailDeliveryStatus,
   Flow,
   InlineTextPatch,
   InvitePreviewResponse,
@@ -60,12 +61,14 @@ export function notifyUnauthorized(): void {
 export class ApiError extends Error {
   readonly status: number;
   readonly code?: string;
+  readonly details?: Record<string, unknown>;
 
-  constructor(status: number, message: string, code?: string) {
+  constructor(status: number, message: string, code?: string, details?: Record<string, unknown>) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
+    this.details = details;
   }
 }
 
@@ -96,7 +99,7 @@ async function requestJson<T>(url: string, init: RequestInit = {}): Promise<T> {
         ? parsed.error
         : `Request failed with status ${res.status}`;
     const code = parsed && typeof parsed.code === 'string' ? parsed.code : undefined;
-    throw new ApiError(res.status, msg, code);
+    throw new ApiError(res.status, msg, code, parsed ?? undefined);
   }
   if (parsed === null) {
     throw new ApiError(res.status, 'Invalid JSON response from server');
@@ -783,6 +786,28 @@ export async function createTeamWorkspace(
   return requestJson('/api/workspaces', { method: 'POST', body: JSON.stringify({ name }) });
 }
 
+export async function renameTeamWorkspace(
+  workspaceId: string,
+  name: string,
+): Promise<AuthWorkspace> {
+  const data = await requestJson<{ workspace: AuthWorkspace }>(
+    `/api/workspaces/${encodeURIComponent(workspaceId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ name }),
+    },
+  );
+  return data.workspace;
+}
+
+export async function deleteTeamWorkspace(
+  workspaceId: string,
+): Promise<{ deleted: boolean; fallbackWorkspaceId: string }> {
+  return requestJson(`/api/workspaces/${encodeURIComponent(workspaceId)}`, {
+    method: 'DELETE',
+  });
+}
+
 export async function switchWorkspace(
   workspaceId: string,
 ): Promise<{ workspace: AuthWorkspace; role: string }> {
@@ -827,14 +852,28 @@ export async function leaveWorkspace(
   });
 }
 
+export async function listWorkspaceInvites(workspaceId: string): Promise<WorkspaceInvite[]> {
+  const data = await requestJson<{ invites: WorkspaceInvite[] }>(
+    `/api/workspaces/${encodeURIComponent(workspaceId)}/invites`,
+  );
+  return data.invites;
+}
+
 export async function createWorkspaceInvite(
   workspaceId: string,
   input: { role: 'editor' | 'viewer'; email?: string },
-): Promise<{ invite: WorkspaceInvite; inviteUrl: string; emailDelivery?: { sent: boolean } }> {
+): Promise<{ invite: WorkspaceInvite; inviteUrl: string; emailDelivery?: EmailDeliveryStatus }> {
   return requestJson(`/api/workspaces/${encodeURIComponent(workspaceId)}/invites`, {
     method: 'POST',
     body: JSON.stringify(input),
   });
+}
+
+export async function revokeWorkspaceInvite(workspaceId: string, inviteId: string): Promise<void> {
+  await requestJson(
+    `/api/workspaces/${encodeURIComponent(workspaceId)}/invites/${encodeURIComponent(inviteId)}`,
+    { method: 'DELETE' },
+  );
 }
 
 export async function getInvitePreview(token: string): Promise<InvitePreviewResponse> {

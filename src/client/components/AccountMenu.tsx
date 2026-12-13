@@ -6,7 +6,7 @@ import {
   SlidersHorizontal,
   Sparkles,
 } from 'lucide-react';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { AuthUser, AuthWorkspace, WorkspaceUsage } from '../../shared/types.js';
 
 export interface AccountMenuProps {
@@ -18,7 +18,6 @@ export interface AccountMenuProps {
   onOpenPreferences?: (tab?: 'appearance' | 'account') => void;
   onOpenAgentTokens: () => void;
   onLogout: () => Promise<void>;
-  workspaceSwitcher?: ReactNode;
   canManageTokens?: boolean;
 }
 
@@ -35,7 +34,6 @@ export function AccountMenu({
   onOpenPreferences,
   onOpenAgentTokens,
   onLogout,
-  workspaceSwitcher = null,
   canManageTokens = true,
 }: AccountMenuProps) {
   const [open, setOpen] = useState(false);
@@ -217,7 +215,6 @@ export function AccountMenu({
             </div>
           )}
 
-          {workspaceSwitcher}
           <div className="flex flex-col gap-1">
             {onOpenPreferences && (
               <button

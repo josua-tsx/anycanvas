@@ -9,7 +9,7 @@ import type {
   BoardReference,
   Comment,
   Flow,
-  OAuthProvider,
+  PublicRuntimeConfig,
   ViewportPreset,
 } from '../../shared/types.js';
 import type { AuthState } from '../hooks/useAuth.js';
@@ -18,9 +18,11 @@ import type { useFirstVisit } from '../hooks/useFirstVisit.js';
 import type { useHandoffWorkspace } from '../hooks/useHandoffWorkspace.js';
 import type { usePreferences } from '../hooks/usePreferences.js';
 import type { useVisualHistory } from '../hooks/useVisualHistory.js';
+import type { useWorkspaceHome } from '../hooks/useWorkspaceHome.js';
 import * as api from '../lib/api.js';
 import type { BoardMeta, CanvasSection } from '../lib/board-meta.js';
 import type { UiPrefs, UiThemePreference } from '../lib/ui-prefs.js';
+import { AccessRecoveryScreen } from './AccessRecoveryScreen.js';
 import { CanvasModals, type CanvasModalsProps } from './CanvasModals.js';
 import { CanvasToast, type ToastState } from './CanvasToast.js';
 import { CodeViewerModal, type LiveCodeDraftSnapshot } from './CodeViewerModal.js';
@@ -31,6 +33,10 @@ import { PreferencesModal } from './PreferencesModal.js';
 import { TryFirstOnboarding } from './TryFirstOnboarding.js';
 import { VisualHistoryOverlay } from './VisualHistoryOverlay.js';
 import { WorkspaceAccessTokensModal } from './WorkspaceAccessTokensModal.js';
+import { WorkspaceHomeOverlay } from './WorkspaceHomeOverlay.js';
+import { CreateTeamModal } from './workspace/CreateTeamModal.js';
+import { InviteTeammatesModal } from './workspace/InviteTeammatesModal.js';
+import { WorkspaceMembersView } from './workspace/WorkspaceMembersView.js';
 
 export interface AppOverlaysProps {
   workspaceMode: 'design' | 'prototype';
@@ -45,9 +51,7 @@ export interface AppOverlaysProps {
   artboardsRef: MutableRefObject<Artboard[]>;
   boardFonts: BoardFont[];
   vendorBaseUrl: string;
-  assetBaseUrl: string | null;
-  cloudCsp: boolean;
-  liveLocalhostSnapshotEnabled: boolean;
+  runtimeConfig: PublicRuntimeConfig;
   showCompareModal: boolean;
   compareArtboardIds: string[];
   singleViewArtboardId: string | null;
@@ -87,7 +91,6 @@ export interface AppOverlaysProps {
   onSelectTheme: (theme: UiThemePreference) => void;
   auth?: AuthState;
   agentActivity: AgentActivitySnapshot;
-  oauthProviders?: OAuthProvider[];
   visualHistory?: ReturnType<typeof useVisualHistory>;
   handoffWorkspace?: ReturnType<typeof useHandoffWorkspace>;
   sections?: CanvasSection[];
@@ -98,10 +101,14 @@ export interface AppOverlaysProps {
   auditByArtboardId?: Record<string, ArtboardAuditReport>;
   selectedArtboardIds?: string[];
   designSystemWorkspace?: ReturnType<typeof useDesignSystemWorkspace>;
+  workspaceHome?: ReturnType<typeof useWorkspaceHome>;
+  boards?: Board[];
+  onSelectBoard?: (boardId: string) => void;
+  onCreateBoard?: (name: string) => Promise<void>;
+  onRenameBoard?: (boardId: string, name: string) => Promise<void>;
   boardReferences?: BoardReference[];
   setBoardReferences?: Dispatch<SetStateAction<BoardReference[]>>;
   setBoardFonts?: Dispatch<SetStateAction<BoardFont[]>>;
-  localFsEnabled?: boolean;
 }
 
 export function AppOverlays({
@@ -117,9 +124,7 @@ export function AppOverlays({
   artboardsRef,
   boardFonts,
   vendorBaseUrl,
-  assetBaseUrl,
-  cloudCsp,
-  liveLocalhostSnapshotEnabled,
+  runtimeConfig,
   showCompareModal,
   compareArtboardIds,
   singleViewArtboardId,
@@ -159,7 +164,6 @@ export function AppOverlays({
   onSelectTheme,
   auth,
   agentActivity,
-  oauthProviders = [],
   visualHistory,
   handoffWorkspace,
   sections = [],
@@ -170,11 +174,22 @@ export function AppOverlays({
   auditByArtboardId = {},
   selectedArtboardIds = [],
   designSystemWorkspace,
+  workspaceHome,
+  boards = [],
+  onSelectBoard,
+  onCreateBoard,
+  onRenameBoard,
   boardReferences = [],
   setBoardReferences,
   setBoardFonts,
-  localFsEnabled = true,
 }: AppOverlaysProps) {
+  const assetBaseUrl = runtimeConfig.assetBaseUrl;
+  const cloudCsp = runtimeConfig.capabilities.cloudCsp;
+  const liveLocalhostSnapshotEnabled = runtimeConfig.capabilities.liveLocalhostSnapshot;
+  const oauthProviders = runtimeConfig.auth?.providers ?? [];
+  const localFsEnabled = runtimeConfig.capabilities.localFs;
+  const maxTeamsPerOwner = runtimeConfig.teams?.maxTeamsPerOwner ?? 5;
+  const emailEnabled = runtimeConfig.invites?.emailEnabled === true;
   const codeModalTarget = codeModalArtboardId
     ? artboards.find((a) => a.id === codeModalArtboardId)
     : undefined;
@@ -377,6 +392,7 @@ export function AppOverlays({
           onConfirmRestore={visualHistory.confirmRestore}
           onRetry={visualHistory.retryLoad}
           onClose={visualHistory.closeHistory}
+          readOnly={auth?.role === 'viewer'}
         />
       )}
 
@@ -480,6 +496,72 @@ export function AppOverlays({
               : undefined
           }
         />
+      )}
+
+      {workspaceHome && onSelectBoard && onCreateBoard && onRenameBoard && (
+        <>
+          <WorkspaceHomeOverlay
+            workspaceHome={workspaceHome}
+            auth={auth}
+            boards={boards}
+            activeBoardId={activeBoardId}
+            maxTeamsPerOwner={maxTeamsPerOwner}
+            emailEnabled={emailEnabled}
+            onSelectBoard={onSelectBoard}
+            onCreateBoard={onCreateBoard}
+            onRenameBoard={onRenameBoard}
+            onDeleteBoard={async (boardId) => {
+              await api.deleteBoard(boardId);
+              await loadBoards(activeBoardId === boardId ? null : activeBoardId);
+            }}
+            membersView={
+              auth?.workspace?.kind === 'team' && auth.user ? (
+                <WorkspaceMembersView
+                  workspaceId={auth.workspace.id}
+                  workspaceName={auth.workspace.name}
+                  isOwner={auth.role === 'owner'}
+                  selfUserId={auth.user.id}
+                  invitesNonce={workspaceHome.invitesNonce}
+                  onOpenInviteModal={workspaceHome.openInviteModal}
+                  onWorkspaceChanged={async () => {
+                    await auth.refresh();
+                  }}
+                  onLeftWorkspace={async () => {
+                    workspaceHome.markSelfLeftWorkspace();
+                    await auth.refresh();
+                    workspaceHome.setHomeSection('boards');
+                  }}
+                />
+              ) : undefined
+            }
+          />
+          {auth?.workspace?.kind === 'team' && (
+            <InviteTeammatesModal
+              open={workspaceHome.inviteModalOpen}
+              workspaceId={auth.workspace.id}
+              workspaceName={auth.workspace.name}
+              emailEnabled={emailEnabled}
+              onClose={workspaceHome.closeInviteModal}
+              onInvited={workspaceHome.bumpInvitesNonce}
+            />
+          )}
+          {workspaceHome.revokedWorkspaceName !== null && (
+            <AccessRecoveryScreen
+              reason="revoked"
+              workspaceName={workspaceHome.revokedWorkspaceName}
+              userEmail={auth?.user?.email ?? null}
+              onGoPersonal={workspaceHome.dismissRevokedToPersonal}
+            />
+          )}
+          <CreateTeamModal
+            open={workspaceHome.createTeamOpen}
+            onClose={workspaceHome.closeCreateTeam}
+            onCreated={async () => {
+              await auth?.refresh();
+              workspaceHome.openHome('boards');
+            }}
+          />
+        </>
       )}
     </>
   );

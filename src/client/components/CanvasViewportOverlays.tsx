@@ -36,6 +36,7 @@ export interface PendingPinPopoverData {
 
 export interface CanvasViewportOverlaysProps {
   activeBoard: Board | null;
+  readOnly?: boolean;
   firstVisit: ReturnType<typeof useFirstVisit>;
   briefs: BoardBrief[];
   wsStatus: WsConnectionStatus;
@@ -90,6 +91,7 @@ export interface CanvasViewportOverlaysProps {
 
 export function CanvasViewportOverlays({
   activeBoard,
+  readOnly = false,
   firstVisit,
   briefs,
   wsStatus,
@@ -159,6 +161,7 @@ export function CanvasViewportOverlays({
 
       {activeBoard && selectionActionScreenPos && selectedDisplayedArtboards.length > 0 && (
         <SelectionActionBar
+          readOnly={readOnly}
           selectedArtboards={selectedDisplayedArtboards}
           lockedIds={lockedSet}
           screenCenterX={selectionActionScreenPos.centerX}

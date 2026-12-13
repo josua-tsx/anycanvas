@@ -273,8 +273,14 @@ test('AC-10: Removing an active team member closes WS 4403, notifies user, and s
     );
     expect(removeRes.status()).toBe(200);
 
-    // Member receives 4403 notification and switches to Personal workspace
-    await expect(page.getByTestId('canvas-toast')).toContainText('Acme Design');
+    // Member receives 4403 notification, sees R09 recovery screen, and returns to Personal workspace
+    await expect(page.getByTestId('access-recovery-screen')).toBeVisible();
+    await expect(page.getByTestId('access-recovery-screen')).toHaveAttribute(
+      'data-recovery-reason',
+      'revoked',
+    );
+    await expect(page.getByTestId('access-recovery-screen')).toContainText('Acme Design');
+    await page.getByTestId('recovery-home-btn').click();
     await expect(page.getByTestId('workspace-switcher')).not.toContainText('Acme Design');
   } finally {
     await cloudServer.close();

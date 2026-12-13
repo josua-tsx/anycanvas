@@ -147,6 +147,9 @@ describe('compiled server smoke test (node dist/server/index.js)', () => {
         invites: {
           emailEnabled: false,
         },
+        teams: {
+          maxTeamsPerOwner: 5,
+        },
       });
 
       const vendorRes = await sendHttpRequest(port, '/vendor/tailwindcss-browser.js', {
