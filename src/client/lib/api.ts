@@ -3,6 +3,7 @@ import type {
   ArtboardAuditReport,
   ArtboardVersion,
   AuthMeResponse,
+  AuthUser,
   AuthWorkspace,
   Board,
   BoardFont,
@@ -108,6 +109,14 @@ export async function getRuntimeConfig(): Promise<PublicRuntimeConfig> {
 
 export async function getAuthMe(): Promise<AuthMeResponse> {
   return requestJson<AuthMeResponse>('/api/auth/me');
+}
+
+export async function updateAuthMe(name: string): Promise<AuthUser> {
+  const data = await requestJson<{ user: AuthUser }>('/api/auth/me', {
+    method: 'PATCH',
+    body: JSON.stringify({ name }),
+  });
+  return data.user;
 }
 
 export async function createGuestSession(): Promise<AuthMeResponse> {

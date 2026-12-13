@@ -1,4 +1,11 @@
-import { ChevronDown, ExternalLink, KeyRound, LogOut, Sparkles } from 'lucide-react';
+import {
+  ChevronDown,
+  ExternalLink,
+  KeyRound,
+  LogOut,
+  SlidersHorizontal,
+  Sparkles,
+} from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { AuthUser, AuthWorkspace, WorkspaceUsage } from '../../shared/types.js';
 
@@ -8,9 +15,11 @@ export interface AccountMenuProps {
   usage: WorkspaceUsage | null;
   proUpgradeUrl?: string | null;
   chromiumVisionEnabled?: boolean;
+  onOpenPreferences?: (tab?: 'appearance' | 'account') => void;
   onOpenAgentTokens: () => void;
   onLogout: () => Promise<void>;
   workspaceSwitcher?: ReactNode;
+  canManageTokens?: boolean;
 }
 
 function formatMb(bytes: number): string {
@@ -23,9 +32,11 @@ export function AccountMenu({
   usage,
   proUpgradeUrl = null,
   chromiumVisionEnabled = false,
+  onOpenPreferences,
   onOpenAgentTokens,
   onLogout,
   workspaceSwitcher = null,
+  canManageTokens = true,
 }: AccountMenuProps) {
   const [open, setOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
@@ -208,19 +219,37 @@ export function AccountMenu({
 
           {workspaceSwitcher}
           <div className="flex flex-col gap-1">
-            <button
-              type="button"
-              data-testid="account-menu-tokens-btn"
-              onClick={() => {
-                setOpen(false);
-                onOpenAgentTokens();
-              }}
-              className="h-8 px-2.5 rounded-xl text-left text-[12px] inline-flex items-center gap-2 cursor-pointer transition-colors"
-              style={{ color: 'var(--oc-text)' }}
-            >
-              <KeyRound className="w-3.5 h-3.5" />
-              <span>MCP Tokens</span>
-            </button>
+            {onOpenPreferences && (
+              <button
+                type="button"
+                data-testid="account-menu-preferences-btn"
+                onClick={() => {
+                  setOpen(false);
+                  onOpenPreferences('appearance');
+                }}
+                className="h-8 px-2.5 rounded-xl text-left text-[12px] inline-flex items-center gap-2 cursor-pointer transition-colors"
+                style={{ color: 'var(--oc-text)' }}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                <span>Preferences</span>
+              </button>
+            )}
+
+            {canManageTokens && (
+              <button
+                type="button"
+                data-testid="account-menu-tokens-btn"
+                onClick={() => {
+                  setOpen(false);
+                  onOpenAgentTokens();
+                }}
+                className="h-8 px-2.5 rounded-xl text-left text-[12px] inline-flex items-center gap-2 cursor-pointer transition-colors"
+                style={{ color: 'var(--oc-text)' }}
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                <span>Access tokens</span>
+              </button>
+            )}
 
             <button
               type="button"

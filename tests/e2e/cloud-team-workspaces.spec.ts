@@ -286,13 +286,14 @@ test('team switcher, invite, viewer chrome, tokens, presence, and removal', asyn
     await page.getByTestId('pat-label-input').fill('Alice agent');
     await page.getByTestId('pat-create-btn').click();
     await expect(page.getByTestId('pat-list')).toContainText('Alice agent');
-    await page.getByLabel('Close Connect Agent drawer').click();
+    await page.getByTestId('workspace-tokens-close-btn').click();
 
     await bob.getByTestId('account-menu-btn').click();
     await bob.getByTestId('account-menu-tokens-btn').click();
     await bob.getByTestId('pat-label-input').fill('Bob agent');
     await bob.getByTestId('pat-create-btn').click();
     await expect(bob.getByTestId('pat-list')).toContainText('Bob agent');
+    await bob.getByTestId('workspace-tokens-close-btn').click();
 
     await page.getByTestId('account-menu-btn').click();
     await page.getByTestId('account-menu-tokens-btn').click();
@@ -302,7 +303,9 @@ test('team switcher, invite, viewer chrome, tokens, presence, and removal', asyn
       .locator('li', { hasText: 'Bob' })
       .getByRole('button', { name: /Revoke/ })
       .click();
+    await page.getByTestId('confirm-dialog-confirm').click();
     await expect(page.getByTestId('pat-list')).not.toContainText('Bob agent');
+    await page.getByTestId('workspace-tokens-close-btn').click();
 
     await page.getByTestId('workspace-switcher').click();
     await page.getByTestId('open-team-settings').click();

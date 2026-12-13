@@ -11,7 +11,6 @@ import type {
   Comment,
   Flow,
   FlowTransition,
-  OAuthProvider,
   UpdateFlowInput,
   WorkspaceRole,
 } from '../../shared/types.js';
@@ -58,11 +57,10 @@ export interface CanvasRightDrawersProps {
   localFsEnabled?: boolean;
   cloudAuthEnabled?: boolean;
   isGuest?: boolean;
-  lifetimeTokensCreated?: number;
+  createdBearerToken?: string | null;
+  onOpenAccessTokens?: () => void;
   workspaceRole?: WorkspaceRole | null;
   actorUserId?: string | null;
-  oauthProviders?: OAuthProvider[];
-  onRefreshAuth?: () => Promise<void>;
   markLocalMutation: (artboardId: string) => void;
   recordHistory: (cmd: HistoryCommand) => void;
   loadComments: (boardId: string | null) => Promise<void>;
@@ -133,11 +131,10 @@ export function CanvasRightDrawers({
   localFsEnabled = true,
   cloudAuthEnabled = false,
   isGuest = false,
-  lifetimeTokensCreated = 0,
+  createdBearerToken = null,
+  onOpenAccessTokens,
   workspaceRole = null,
   actorUserId = null,
-  oauthProviders = [],
-  onRefreshAuth,
   markLocalMutation,
   recordHistory,
   loadComments,
@@ -527,10 +524,8 @@ export function CanvasRightDrawers({
           boardId={activeBoard?.id ?? null}
           agentActivity={agentActivity}
           cloudAuthEnabled={cloudAuthEnabled}
-          isGuest={isGuest}
-          lifetimeTokensCreated={lifetimeTokensCreated}
-          oauthProviders={oauthProviders}
-          onRefreshAuth={onRefreshAuth}
+          createdBearerToken={createdBearerToken}
+          onOpenAccessTokens={onOpenAccessTokens}
           onClose={() => setRightDrawer(null)}
           workspaceRole={workspaceRole}
         />

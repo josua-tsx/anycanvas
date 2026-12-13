@@ -1,4 +1,12 @@
-import { Check, ChevronDown, ClipboardCopy, Columns2, Download, PanelLeftOpen } from 'lucide-react';
+import {
+  Check,
+  ChevronDown,
+  ClipboardCopy,
+  Columns2,
+  Download,
+  PanelLeftOpen,
+  SlidersHorizontal,
+} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { Board, BoardPresenceUser, OAuthProvider } from '../../shared/types.js';
 import type { AuthState } from '../hooks/useAuth.js';
@@ -32,7 +40,8 @@ export interface CanvasTopBarProps {
   oauthProviders?: OAuthProvider[];
   proUpgradeUrl?: string | null;
   chromiumVisionEnabled?: boolean;
-  onOpenAgentTokens?: () => void;
+  onOpenPreferences?: (tab?: 'appearance' | 'account', trigger?: HTMLElement | null) => void;
+  onOpenAgentTokens?: (trigger?: HTMLElement | null) => void;
   presenceUsers?: BoardPresenceUser[];
 }
 
@@ -58,6 +67,7 @@ export function CanvasTopBar({
   oauthProviders = [],
   proUpgradeUrl = null,
   chromiumVisionEnabled = false,
+  onOpenPreferences,
   onOpenAgentTokens,
   presenceUsers = [],
 }: CanvasTopBarProps) {
@@ -276,7 +286,7 @@ export function CanvasTopBar({
             />
           </>
         )}
-        {auth?.required && auth.user && onOpenAgentTokens && (
+        {auth?.required && auth.user && onOpenAgentTokens ? (
           <>
             <span className="w-px h-4 mx-0.5" style={{ background: 'var(--oc-border)' }} />
             {auth.workspace?.kind === 'guest' ? (
@@ -284,7 +294,8 @@ export function CanvasTopBar({
                 workspace={auth.workspace}
                 usage={auth.usage}
                 providers={oauthProviders}
-                onOpenAgentTokens={onOpenAgentTokens}
+                onOpenPreferences={onOpenPreferences}
+                onOpenAgentTokens={() => onOpenAgentTokens()}
                 onLogout={auth.logout}
               />
             ) : (
@@ -294,12 +305,34 @@ export function CanvasTopBar({
                 usage={auth.usage}
                 proUpgradeUrl={proUpgradeUrl}
                 chromiumVisionEnabled={chromiumVisionEnabled}
-                onOpenAgentTokens={onOpenAgentTokens}
+                onOpenPreferences={onOpenPreferences}
+                onOpenAgentTokens={() => onOpenAgentTokens()}
+                canManageTokens={auth.role !== 'viewer'}
                 onLogout={auth.logout}
                 workspaceSwitcher={<WorkspaceSwitcher auth={auth} variant="menu" />}
               />
             )}
           </>
+        ) : (
+          onOpenPreferences && (
+            <>
+              <span className="w-px h-4 mx-0.5" style={{ background: 'var(--oc-border)' }} />
+              <button
+                type="button"
+                data-testid="local-preferences-trigger"
+                aria-label="Open preferences"
+                title="Preferences"
+                onClick={(e) => onOpenPreferences('appearance', e.currentTarget)}
+                className="w-8 h-8 rounded-full flex items-center justify-center cursor-pointer transition-colors"
+                style={{
+                  background: 'var(--oc-orb)',
+                  color: 'var(--oc-text)',
+                }}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+              </button>
+            </>
+          )
         )}
       </header>
     </>

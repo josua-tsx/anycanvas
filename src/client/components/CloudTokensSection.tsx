@@ -2,12 +2,14 @@ import { Check, ClipboardCopy, Code2, KeyRound, LogIn, Plus, Trash2 } from 'luci
 import { useCallback, useEffect, useState } from 'react';
 import type { OAuthProvider, PersonalAccessTokenSummary } from '../../shared/types.js';
 import * as api from '../lib/api.js';
+import { ConfirmDialog } from './ConfirmDialog.js';
 
 export interface CloudTokensSectionProps {
   isGuest?: boolean;
   lifetimeTokensCreated?: number;
   providers?: OAuthProvider[];
-  onTokenCreated: (token: string) => void;
+  onTokenCreated: (token: string, tokenId?: string) => void;
+  onTokenRevoked?: (tokenId: string) => void;
   onTokensChanged?: () => Promise<void>;
 }
 
@@ -16,6 +18,7 @@ export function CloudTokensSection({
   lifetimeTokensCreated = 0,
   providers = [],
   onTokenCreated,
+  onTokenRevoked,
   onTokensChanged,
 }: CloudTokensSectionProps) {
   const [tokens, setTokens] = useState<PersonalAccessTokenSummary[]>([]);
@@ -23,6 +26,7 @@ export function CloudTokensSection({
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [createdToken, setCreatedToken] = useState<string | null>(null);
+  const [pendingRevoke, setPendingRevoke] = useState<PersonalAccessTokenSummary | null>(null);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -56,7 +60,7 @@ export function CloudTokensSection({
       setCreatedToken(res.token);
       setTokens((prev) => [res.summary, ...prev]);
       setLabel('');
-      onTokenCreated(res.token);
+      onTokenCreated(res.token, res.summary.id);
       await onTokensChanged?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create token');
@@ -70,9 +74,12 @@ export function CloudTokensSection({
     try {
       await api.revokePersonalAccessToken(tokenId);
       setTokens((prev) => prev.filter((t) => t.id !== tokenId));
+      onTokenRevoked?.(tokenId);
       await onTokensChanged?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to revoke token');
+    } finally {
+      setPendingRevoke(null);
     }
   };
 
@@ -242,7 +249,7 @@ export function CloudTokensSection({
                 type="button"
                 data-testid={`pat-revoke-${t.id}`}
                 aria-label={`Revoke ${t.label}`}
-                onClick={() => void handleRevoke(t.id)}
+                onClick={() => setPendingRevoke(t)}
                 className="h-6 px-2 rounded text-[10.5px] inline-flex items-center gap-1 cursor-pointer shrink-0"
                 style={{
                   color: 'var(--oc-danger)',
@@ -255,6 +262,16 @@ export function CloudTokensSection({
             </li>
           ))}
         </ul>
+      )}
+
+      {pendingRevoke && (
+        <ConfirmDialog
+          title="Revoke access token?"
+          description={`Agents using "${pendingRevoke.label}" (${pendingRevoke.prefix}...) will immediately lose access to this workspace.`}
+          confirmLabel="Revoke token"
+          onConfirm={() => handleRevoke(pendingRevoke.id)}
+          onCancel={() => setPendingRevoke(null)}
+        />
       )}
     </section>
   );

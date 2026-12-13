@@ -114,7 +114,7 @@ test('Spec A AC-5, AC-7, AC-9: Top-center Radial Toast + Undo, dark CodeViewerMo
   });
 
   await page.goto(server.url);
-  await page.getByTestId('dock-help-trigger').click();
+  await page.getByTestId('local-preferences-trigger').click();
   await page.getByTestId('theme-option-light').click();
   await page.keyboard.press('Escape');
 

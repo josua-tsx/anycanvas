@@ -1,4 +1,12 @@
-import { ChevronDown, Clock, Code2, KeyRound, LogIn, LogOut } from 'lucide-react';
+import {
+  ChevronDown,
+  Clock,
+  Code2,
+  KeyRound,
+  LogIn,
+  LogOut,
+  SlidersHorizontal,
+} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { AuthWorkspace, OAuthProvider, WorkspaceUsage } from '../../shared/types.js';
 
@@ -6,6 +14,7 @@ export interface GuestStatusMenuProps {
   workspace: AuthWorkspace;
   usage: WorkspaceUsage | null;
   providers: OAuthProvider[];
+  onOpenPreferences?: (tab?: 'appearance' | 'account') => void;
   onOpenAgentTokens: () => void;
   onLogout: () => Promise<void>;
 }
@@ -26,6 +35,7 @@ export function GuestStatusMenu({
   workspace,
   usage,
   providers,
+  onOpenPreferences,
   onOpenAgentTokens,
   onLogout,
 }: GuestStatusMenuProps) {
@@ -145,6 +155,22 @@ export function GuestStatusMenu({
             className="flex flex-col gap-1 pt-1"
             style={{ borderTop: '1px solid var(--oc-border)' }}
           >
+            {onOpenPreferences && (
+              <button
+                type="button"
+                data-testid="guest-menu-preferences-btn"
+                onClick={() => {
+                  setOpen(false);
+                  onOpenPreferences('appearance');
+                }}
+                className="h-8 px-2.5 rounded-xl text-left text-[12px] inline-flex items-center gap-2 cursor-pointer transition-colors"
+                style={{ color: 'var(--oc-text)' }}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                <span>Preferences</span>
+              </button>
+            )}
+
             <button
               type="button"
               data-testid="guest-menu-tokens-btn"
@@ -156,7 +182,7 @@ export function GuestStatusMenu({
               style={{ color: 'var(--oc-text)' }}
             >
               <KeyRound className="w-3.5 h-3.5" />
-              <span>MCP Tokens</span>
+              <span>Access tokens</span>
             </button>
 
             <button

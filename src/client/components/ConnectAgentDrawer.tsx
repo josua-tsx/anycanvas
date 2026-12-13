@@ -1,18 +1,15 @@
-import { Activity, Check, ClipboardCopy, Download, Plug, X } from 'lucide-react';
+import { Activity, Check, ClipboardCopy, Download, KeyRound, Plug, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import type { AgentActivitySnapshot, OAuthProvider, WorkspaceRole } from '../../shared/types.js';
+import type { AgentActivitySnapshot, WorkspaceRole } from '../../shared/types.js';
 import { buildAgentConfigs, buildOpenCanvasSkillMd } from '../lib/agent-snippets.js';
-import { CloudTokensSection } from './CloudTokensSection.js';
 
 export interface ConnectAgentDrawerProps {
   serverOrigin: string;
   boardId: string | null;
   agentActivity: AgentActivitySnapshot;
   cloudAuthEnabled?: boolean;
-  isGuest?: boolean;
-  lifetimeTokensCreated?: number;
-  oauthProviders?: OAuthProvider[];
-  onRefreshAuth?: () => Promise<void>;
+  createdBearerToken?: string | null;
+  onOpenAccessTokens?: () => void;
   onClose: () => void;
   workspaceRole?: WorkspaceRole | null;
 }
@@ -51,14 +48,11 @@ export function ConnectAgentDrawer({
   boardId,
   agentActivity,
   cloudAuthEnabled = false,
-  isGuest = false,
-  lifetimeTokensCreated = 0,
-  oauthProviders = [],
-  onRefreshAuth,
+  createdBearerToken = null,
+  onOpenAccessTokens,
   onClose,
   workspaceRole = null,
 }: ConnectAgentDrawerProps) {
-  const [createdBearerToken, setCreatedBearerToken] = useState<string | null>(null);
   const configs = useMemo(
     () =>
       buildAgentConfigs(serverOrigin, {
@@ -353,14 +347,33 @@ export function ConnectAgentDrawer({
               Viewers can review this workspace. Ask an editor for an MCP token.
             </p>
           )}
-          {cloudAuthEnabled && workspaceRole !== 'viewer' && (
-            <CloudTokensSection
-              isGuest={isGuest}
-              lifetimeTokensCreated={lifetimeTokensCreated}
-              providers={oauthProviders}
-              onTokenCreated={(token) => setCreatedBearerToken(token)}
-              onTokensChanged={onRefreshAuth}
-            />
+          {cloudAuthEnabled && workspaceRole !== 'viewer' && onOpenAccessTokens && (
+            <div
+              className="rounded-xl border p-3 flex items-center justify-between gap-2"
+              style={{ background: 'var(--oc-surface-2)', borderColor: 'var(--oc-border)' }}
+            >
+              <div className="min-w-0">
+                <div className="text-[12px] font-semibold">Workspace access tokens</div>
+                <div className="text-[11px]" style={{ color: 'var(--oc-text-muted)' }}>
+                  {createdBearerToken
+                    ? 'New token ready in snippets below.'
+                    : 'Create or revoke MCP tokens.'}
+                </div>
+              </div>
+              <button
+                type="button"
+                data-testid="connect-agent-manage-tokens-btn"
+                onClick={onOpenAccessTokens}
+                className="h-8 px-2.5 rounded-lg text-[11.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                style={{
+                  background: 'var(--oc-brand)',
+                  color: '#ffffff',
+                }}
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                <span>Manage access tokens</span>
+              </button>
+            </div>
           )}
           <div
             className="rounded-xl border p-3 space-y-1"

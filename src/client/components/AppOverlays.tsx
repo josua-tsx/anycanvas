@@ -1,13 +1,24 @@
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
-import type { Artboard, Board, BoardFont, ViewportPreset } from '../../shared/types.js';
+import type {
+  AgentActivitySnapshot,
+  Artboard,
+  Board,
+  BoardFont,
+  OAuthProvider,
+  ViewportPreset,
+} from '../../shared/types.js';
+import type { AuthState } from '../hooks/useAuth.js';
+import type { usePreferences } from '../hooks/usePreferences.js';
 import * as api from '../lib/api.js';
 import type { BoardMeta } from '../lib/board-meta.js';
-import type { UiPrefs } from '../lib/ui-prefs.js';
+import type { UiPrefs, UiThemePreference } from '../lib/ui-prefs.js';
 import { CanvasModals, type CanvasModalsProps } from './CanvasModals.js';
 import { CanvasToast, type ToastState } from './CanvasToast.js';
 import { CodeViewerModal, type LiveCodeDraftSnapshot } from './CodeViewerModal.js';
 import { FirstVisitModeTip, type FirstVisitTipMode } from './FirstVisitModeTip.js';
+import { PreferencesModal } from './PreferencesModal.js';
 import { QuickTourModal } from './QuickTourModal.js';
+import { WorkspaceAccessTokensModal } from './WorkspaceAccessTokensModal.js';
 
 export interface AppOverlaysProps {
   workspaceMode: 'design' | 'prototype';
@@ -61,6 +72,11 @@ export interface AppOverlaysProps {
   setWorkspaceMode: Dispatch<SetStateAction<'design' | 'prototype'>>;
   setSelectedArtboardIds: Dispatch<SetStateAction<string[]>>;
   fitArtboards: (targets: Artboard[], animate?: boolean) => void;
+  prefs: ReturnType<typeof usePreferences>;
+  onSelectTheme: (theme: UiThemePreference) => void;
+  auth?: AuthState;
+  agentActivity: AgentActivitySnapshot;
+  oauthProviders?: OAuthProvider[];
 }
 
 export function AppOverlays({
@@ -115,6 +131,11 @@ export function AppOverlays({
   setWorkspaceMode,
   setSelectedArtboardIds,
   fitArtboards,
+  prefs,
+  onSelectTheme,
+  auth,
+  agentActivity,
+  oauthProviders = [],
 }: AppOverlaysProps) {
   const codeModalTarget = codeModalArtboardId
     ? artboards.find((a) => a.id === codeModalArtboardId)
@@ -259,6 +280,38 @@ export function AppOverlays({
           onDismiss={() => setToastMessage(null)}
         />
       )}
+
+      <PreferencesModal
+        open={prefs.preferencesOpen}
+        tab={prefs.preferencesTab}
+        onChangeTab={prefs.setPreferencesTab}
+        onClose={prefs.closePreferences}
+        themePref={uiPrefs.theme}
+        onSelectTheme={onSelectTheme}
+        cloudMotion={uiPrefs.cloudMotion}
+        onChangeCloudMotion={prefs.setCloudMotion}
+        reduceMotion={uiPrefs.reduceMotion}
+        effectiveReduceMotion={prefs.effectiveReduceMotion}
+        onChangeReduceMotion={prefs.setReduceMotion}
+        localDisplayName={uiPrefs.localDisplayName}
+        onSaveDisplayName={prefs.saveDisplayName}
+        auth={auth}
+        agentActivity={agentActivity}
+      />
+
+      <WorkspaceAccessTokensModal
+        open={prefs.accessTokensOpen}
+        onClose={prefs.closeAccessTokens}
+        cloudAuthEnabled={auth?.required === true}
+        isGuest={auth?.workspace?.kind === 'guest'}
+        lifetimeTokensCreated={auth?.usage?.lifetimeTokensCreated ?? 0}
+        oauthProviders={oauthProviders}
+        workspaceName={auth?.workspace?.name ?? null}
+        workspaceRole={auth?.role ?? null}
+        onTokenCreated={prefs.handleTokenCreated}
+        onTokenRevoked={prefs.handleTokenRevoked}
+        onRefreshAuth={auth?.refresh}
+      />
     </>
   );
 }

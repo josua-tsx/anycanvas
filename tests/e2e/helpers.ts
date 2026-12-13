@@ -6,7 +6,12 @@ import { type CanvasServerHandle, startCanvasServer } from '../../src/server/ser
 
 export async function suppressQuickTour(page: Page): Promise<void> {
   await page.addInitScript(() => {
-    window.localStorage.setItem('open-canvas:ui-prefs', JSON.stringify({ hasSeenQuickTour: true }));
+    if (!window.localStorage.getItem('open-canvas:ui-prefs')) {
+      window.localStorage.setItem(
+        'open-canvas:ui-prefs',
+        JSON.stringify({ hasSeenQuickTour: true }),
+      );
+    }
   });
 }
 

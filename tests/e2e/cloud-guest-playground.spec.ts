@@ -197,7 +197,9 @@ test('auto-enters guest playground, supports 1-lifetime PAT, restricts binary up
 
   const revokeBtn = page.locator('[data-testid^="pat-revoke-"]').first();
   await revokeBtn.click();
+  await page.getByTestId('confirm-dialog-confirm').click();
   await expect(page.getByTestId('guest-pat-signin-cta')).toBeVisible();
+  await page.getByTestId('workspace-tokens-close-btn').click();
 
   // 3. Design System -> Assets tab shows guest binary upload notice & font sign-in prompt
   await page.getByTestId('sidebar-design-system-btn').click();

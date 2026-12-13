@@ -494,7 +494,7 @@ test('Animations pause by default, Jump toast navigates camera, and board text n
     )
     .toBe('paused');
 
-  await page.getByTestId('dock-help-trigger').click();
+  await page.getByTestId('dock-zoom-trigger').click();
   await page.getByRole('button', { name: 'Play animations' }).click();
   await expect
     .poll(async () =>

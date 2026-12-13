@@ -51,6 +51,7 @@ import { useContextMenus } from './hooks/useContextMenus.js';
 import { useFlowWiring } from './hooks/useFlowWiring.js';
 import { useIframeBridge } from './hooks/useIframeBridge.js';
 import { useInspectDrawerState } from './hooks/useInspectDrawerState.js';
+import { usePreferences } from './hooks/usePreferences.js';
 import { useReportPresenceEditing } from './hooks/usePresence.js';
 import { DEFAULT_LOCAL_RUNTIME_CONFIG } from './hooks/useRuntimeConfig.js';
 import { useStudioModals } from './hooks/useStudioModals.js';
@@ -223,6 +224,7 @@ export function App({
     uiPrefs,
     setUiPrefs,
     resolvedTheme,
+    setThemePreference,
     toggleSidebar,
     togglePrototypeSidebar,
     toggleFlowArrows,
@@ -234,6 +236,7 @@ export function App({
     rightDrawerWidth,
     rightDrawerWrapperRef,
   } = useWorkspaceChrome({ workspaceMode, rightDrawer });
+  const prefs = usePreferences({ uiPrefs, setUiPrefs, auth });
   const historyArtboardIdRef = useRef<string | null>(null);
   const autoFittedBoardsRef = useRef<Set<string>>(new Set());
   const recentLocalMutationRef = useRef<Map<string, number>>(new Map());
@@ -1423,7 +1426,8 @@ export function App({
         oauthProviders={runtimeConfig.auth?.providers ?? []}
         proUpgradeUrl={runtimeConfig.plans?.proUpgradeUrl ?? null}
         chromiumVisionEnabled={runtimeConfig.capabilities.chromiumVision}
-        onOpenAgentTokens={() => guardedSetRightDrawer('connect-agent')}
+        onOpenPreferences={prefs.openPreferences}
+        onOpenAgentTokens={prefs.openAccessTokens}
         presenceUsers={presenceUsers}
       />
 
@@ -1525,11 +1529,10 @@ export function App({
             localFsEnabled={runtimeConfig.capabilities.localFs}
             cloudAuthEnabled={auth?.required === true}
             isGuest={auth?.workspace?.kind === 'guest'}
+            createdBearerToken={prefs.createdBearerToken}
+            onOpenAccessTokens={() => prefs.openAccessTokens()}
             workspaceRole={auth?.role ?? null}
             actorUserId={auth?.user?.id ?? null}
-            lifetimeTokensCreated={auth?.usage?.lifetimeTokensCreated}
-            oauthProviders={runtimeConfig.auth?.providers ?? []}
-            onRefreshAuth={auth?.refresh}
             markLocalMutation={markLocalMutation}
             recordHistory={recordHistory}
             loadComments={loadComments}
@@ -1661,6 +1664,11 @@ export function App({
         setWorkspaceMode={setWorkspaceMode}
         setSelectedArtboardIds={setSelectedArtboardIds}
         fitArtboards={fitArtboards}
+        prefs={prefs}
+        onSelectTheme={setThemePreference}
+        auth={auth}
+        agentActivity={agentActivity}
+        oauthProviders={runtimeConfig.auth?.providers ?? []}
       />
     </div>
   );
