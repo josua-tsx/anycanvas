@@ -12,6 +12,7 @@ import {
   type ArtboardVersion,
   AUTO_STAGGER_GAP_PX,
   type Board,
+  type BoardVersionEntry,
   type CreateArtboardInput,
   type CreateBoardInput,
   DEFAULT_ARTBOARD_HEIGHT,
@@ -31,9 +32,11 @@ import {
   type ArtboardVersionRow,
   type BoardRow,
   type BoardSectionRow,
+  type BoardVersionEntryRow,
   mapArtboard,
   mapBoard,
   mapBoardSection,
+  mapBoardVersionEntry,
   mapVersion,
 } from './sqlite-schema.js';
 import type { SqliteStoreContext } from './sqlite-store-context.js';
@@ -56,10 +59,19 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
     async listBoards(workspaceId?: string): Promise<Board[]> {
       const rows = (workspaceId !== undefined
         ? db
-            .prepare('SELECT * FROM boards WHERE workspace_id = ? ORDER BY created_at ASC, id ASC')
+            .prepare(
+              `SELECT boards.*, (SELECT COUNT(*) FROM artboards a WHERE a.board_id = boards.id) AS artboard_count
+               FROM boards
+               WHERE workspace_id = ?
+               ORDER BY created_at ASC, id ASC`,
+            )
             .all(workspaceId)
         : db
-            .prepare('SELECT * FROM boards ORDER BY created_at ASC, id ASC')
+            .prepare(
+              `SELECT boards.*, (SELECT COUNT(*) FROM artboards a WHERE a.board_id = boards.id) AS artboard_count
+               FROM boards
+               ORDER BY created_at ASC, id ASC`,
+            )
             .all()) as unknown as BoardRow[];
       return rows.map(mapBoard);
     },
@@ -680,6 +692,29 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
         )
         .all(artboardId) as unknown as ArtboardVersionRow[];
       return rows.map(mapVersion);
+    },
+
+    async listBoardVersions(boardId: string, limit = 100): Promise<BoardVersionEntry[]> {
+      if (!Number.isInteger(limit) || limit < 1 || limit > 250) {
+        throw new StoreError('VALIDATION_ERROR', 'limit must be an integer between 1 and 250');
+      }
+      const board = db.prepare('SELECT id FROM boards WHERE id = ?').get(boardId) as
+        | { id: string }
+        | undefined;
+      if (!board) {
+        throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
+      }
+      const rows = db
+        .prepare(
+          `SELECT v.id, v.artboard_id, v.version_number, v.note, v.source_json, v.created_at, a.title AS artboard_title
+           FROM artboard_versions v
+           INNER JOIN artboards a ON a.id = v.artboard_id
+           WHERE a.board_id = ?
+           ORDER BY v.created_at DESC, v.rowid DESC
+           LIMIT ?`,
+        )
+        .all(boardId, limit) as unknown as BoardVersionEntryRow[];
+      return rows.map(mapBoardVersionEntry);
     },
 
     async getArtboardVersion(versionId: string): Promise<ArtboardVersion | null> {

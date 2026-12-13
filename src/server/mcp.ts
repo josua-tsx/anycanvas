@@ -42,6 +42,7 @@ function instrumentMcpToolRegistration(
       return tracker.track(
         {
           toolName: name,
+          sessionId: deps.requestSessionId,
           agentName: sourceAgent ?? deps.requestClientName,
           boardId,
           artboardId,
@@ -128,6 +129,7 @@ export function mountMcpRoutes(app: Hono, storeOrDeps: CanvasStore | CanvasMcpDe
       workspaceKind: auth.principal.workspaceKind,
       workspacePlan: auth.principal.workspacePlan,
       workspaceRole: auth.principal.workspaceRole,
+      requestSessionId: sessionKey,
       requestClientName: clientName,
     });
     const transport = new WebStandardStreamableHTTPServerTransport({

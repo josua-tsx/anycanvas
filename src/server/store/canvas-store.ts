@@ -8,6 +8,7 @@ import {
   type BoardReference,
   type BoardSection,
   type BoardShare,
+  type BoardVersionEntry,
   type BriefStatus,
   type Comment,
   type CommentStatus,
@@ -72,6 +73,7 @@ export interface CanvasStore {
   deleteArtboard(artboardId: string): Promise<void>;
 
   listArtboardVersions(artboardId: string): Promise<ArtboardVersion[]>;
+  listBoardVersions(boardId: string, limit?: number): Promise<BoardVersionEntry[]>;
   getArtboardVersion(versionId: string): Promise<ArtboardVersion | null>;
   revertArtboardVersion(artboardId: string, versionId: string): Promise<Artboard>;
 
@@ -79,6 +81,7 @@ export interface CanvasStore {
   getComment(commentId: string): Promise<Comment | null>;
   createComment(input: CreateCommentInput): Promise<Comment>;
   resolveComment(commentId: string): Promise<Comment>;
+  reopenComment(commentId: string): Promise<Comment>;
   deleteComment(commentId: string): Promise<void>;
   resolveFeedbackBatch(input: ResolveFeedbackBatchInput): Promise<ResolveFeedbackBatchResult>;
 

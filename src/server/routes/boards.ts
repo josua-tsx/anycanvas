@@ -74,6 +74,26 @@ export function mountBoardRoutes(app: Hono, deps: ApiRouteDeps): void {
     }
   });
 
+  app.get('/api/boards/:boardId/versions', async (c) => {
+    try {
+      const { workspaceId } = getRequestPrincipal(c);
+      const boardId = c.req.param('boardId');
+      await store.assertEntityInWorkspace('board', boardId, workspaceId);
+      const rawLimit = c.req.query('limit');
+      let limit: number | undefined;
+      if (rawLimit !== undefined) {
+        if (!/^\d+$/.test(rawLimit)) {
+          throw new StoreError('VALIDATION_ERROR', 'limit must be an integer between 1 and 250');
+        }
+        limit = Number(rawLimit);
+      }
+      const versions = await store.listBoardVersions(boardId, limit);
+      return c.json({ versions });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
   app.patch('/api/boards/:boardId', async (c) => {
     try {
       const { workspaceId } = getRequestPrincipal(c);

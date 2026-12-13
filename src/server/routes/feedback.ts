@@ -90,6 +90,25 @@ export function mountFeedbackRoutes(app: Hono, deps: ApiRouteDeps): void {
     }
   });
 
+  app.post('/api/comments/:commentId/reopen', async (c) => {
+    try {
+      const principal = getRequestPrincipal(c);
+      const commentId = c.req.param('commentId');
+      await store.assertEntityInWorkspace('comment', commentId, principal.workspaceId);
+      const existing = await store.getComment(commentId);
+      if (!existing) {
+        throw new StoreError('NOT_FOUND', `Comment not found: ${commentId}`);
+      }
+      if (principal.workspaceRole === 'viewer' && existing.authorUserId !== principal.userId) {
+        throw new StoreError('FORBIDDEN', 'You can only change your own comments.');
+      }
+      const comment = await store.reopenComment(commentId);
+      return c.json({ comment });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
   app.delete('/api/comments/:commentId', async (c) => {
     try {
       const principal = getRequestPrincipal(c);
@@ -167,9 +186,10 @@ export function mountFeedbackRoutes(app: Hono, deps: ApiRouteDeps): void {
       assertWorkspaceRole(getRequestPrincipal(c), ['owner', 'editor']);
       const briefId = c.req.param('briefId');
       await store.assertEntityInWorkspace('brief', briefId, workspaceId);
-      const body = await readJsonBody<{ status?: unknown }>(c);
+      const body = await readJsonBody<{ status?: unknown; prompt?: unknown }>(c);
       const brief = await store.updateBoardBrief(briefId, {
-        status: body.status as BriefStatus,
+        ...(body.status !== undefined ? { status: body.status as BriefStatus } : {}),
+        ...(body.prompt !== undefined ? { prompt: body.prompt as string } : {}),
       });
       return c.json({ brief });
     } catch (err) {

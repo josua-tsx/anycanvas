@@ -194,6 +194,35 @@ export function createFeedbackOps(ctx: SqliteStoreContext) {
       return result.comment;
     },
 
+    async reopenComment(commentId: string): Promise<Comment> {
+      const ts = nowIso();
+      const result = withTransaction(() => {
+        const existing = db.prepare('SELECT * FROM comments WHERE id = ?').get(commentId) as
+          | CommentRow
+          | undefined;
+        if (!existing) {
+          throw new StoreError('NOT_FOUND', `Comment not found: ${commentId}`);
+        }
+        if (existing.status === 'open') {
+          return { comment: mapComment(existing), changed: false };
+        }
+
+        db.prepare(`UPDATE comments SET status = 'open', resolved_at = NULL WHERE id = ?`).run(
+          commentId,
+        );
+
+        const row = db
+          .prepare('SELECT * FROM comments WHERE id = ?')
+          .get(commentId) as unknown as CommentRow;
+        return { comment: mapComment(row), changed: true };
+      });
+
+      if (result.changed) {
+        emit('comment:changed', result.comment.boardId, result.comment.id, ts);
+      }
+      return result.comment;
+    },
+
     async resolveFeedbackBatch(
       input: ResolveFeedbackBatchInput,
     ): Promise<ResolveFeedbackBatchResult> {
@@ -391,7 +420,13 @@ export function createFeedbackOps(ctx: SqliteStoreContext) {
     },
 
     async updateBoardBrief(briefId: string, input: UpdateBoardBriefInput): Promise<BoardBrief> {
-      const nextStatus = validateBriefStatus(input.status);
+      if (input.status === undefined && input.prompt === undefined) {
+        throw new StoreError('VALIDATION_ERROR', 'updateBoardBrief requires status or prompt');
+      }
+      const nextStatusInput =
+        input.status !== undefined ? validateBriefStatus(input.status) : undefined;
+      const nextPromptInput =
+        input.prompt !== undefined ? validateBriefPrompt(input.prompt) : undefined;
       const ts = nowIso();
 
       const result = withTransaction(() => {
@@ -401,16 +436,22 @@ export function createFeedbackOps(ctx: SqliteStoreContext) {
         if (!existing) {
           throw new StoreError('NOT_FOUND', `Brief not found: ${briefId}`);
         }
-        if (existing.status === nextStatus) {
+        const statusChanged = nextStatusInput !== undefined && nextStatusInput !== existing.status;
+        const promptChanged = nextPromptInput !== undefined && nextPromptInput !== existing.prompt;
+        if (!statusChanged && !promptChanged) {
           return { brief: mapBoardBrief(existing), changed: false };
         }
 
-        const completedAt = nextStatus === 'done' ? ts : null;
-        db.prepare('UPDATE board_briefs SET status = ?, completed_at = ? WHERE id = ?').run(
-          nextStatus,
-          completedAt,
-          briefId,
-        );
+        const nextStatus = nextStatusInput ?? (existing.status as BriefStatus);
+        const nextPrompt = nextPromptInput ?? existing.prompt;
+        const completedAt = statusChanged
+          ? nextStatus === 'done'
+            ? ts
+            : null
+          : existing.completed_at;
+        db.prepare(
+          'UPDATE board_briefs SET status = ?, prompt = ?, completed_at = ? WHERE id = ?',
+        ).run(nextStatus, nextPrompt, completedAt, briefId);
 
         const row = db
           .prepare('SELECT * FROM board_briefs WHERE id = ?')

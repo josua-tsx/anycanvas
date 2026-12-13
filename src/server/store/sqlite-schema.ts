@@ -16,6 +16,7 @@ import {
   type BoardReferenceStatus,
   type BoardSection,
   type BoardShare,
+  type BoardVersionEntry,
   type BriefFidelity,
   type BriefIntent,
   type BriefStatus,
@@ -42,6 +43,7 @@ export interface BoardRow {
   tokens_css: string;
   decided_artboard_id: string | null;
   prototype_start_artboard_id: string | null;
+  artboard_count?: number;
   created_at: string;
   updated_at: string;
 }
@@ -75,6 +77,10 @@ export interface ArtboardVersionRow {
   source_json: string;
   created_at: string;
 }
+
+export type BoardVersionEntryRow = Omit<ArtboardVersionRow, 'html'> & {
+  artboard_title: string;
+};
 
 export interface CommentRow {
   id: string;
@@ -191,6 +197,7 @@ export function mapBoard(row: BoardRow): Board {
     tokensCss: row.tokens_css,
     decidedArtboardId: row.decided_artboard_id ?? null,
     prototypeStartArtboardId: row.prototype_start_artboard_id ?? null,
+    ...(row.artboard_count !== undefined ? { artboardCount: Number(row.artboard_count) } : {}),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -224,6 +231,18 @@ export function mapVersion(row: ArtboardVersionRow): ArtboardVersion {
     artboardId: row.artboard_id,
     versionNumber: row.version_number,
     html: row.html,
+    note: row.note,
+    source: parseSource(row.source_json),
+    createdAt: row.created_at,
+  };
+}
+
+export function mapBoardVersionEntry(row: BoardVersionEntryRow): BoardVersionEntry {
+  return {
+    id: row.id,
+    artboardId: row.artboard_id,
+    artboardTitle: row.artboard_title,
+    versionNumber: row.version_number,
     note: row.note,
     source: parseSource(row.source_json),
     createdAt: row.created_at,

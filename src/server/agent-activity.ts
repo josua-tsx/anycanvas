@@ -12,6 +12,7 @@ export const MAX_AGENT_ACTIVITY_EVENTS = 25;
 
 export interface AgentActivityTrackMeta {
   toolName: string;
+  sessionId?: string | null;
   agentName?: string | null;
   boardId?: string | null;
   artboardId?: string | null;
@@ -238,6 +239,7 @@ export class AgentActivityTracker {
     const eventId = randomUUID();
     const eventEntry: AgentActivityEvent = {
       id: eventId,
+      sessionId: meta.sessionId ?? null,
       toolName: meta.toolName,
       agentName: state.agentName,
       boardId: meta.boardId ?? null,

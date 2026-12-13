@@ -47,6 +47,7 @@ export class SqliteCanvasStore implements CanvasStore {
   deleteArtboard: CanvasStore['deleteArtboard'];
 
   listArtboardVersions: CanvasStore['listArtboardVersions'];
+  listBoardVersions: CanvasStore['listBoardVersions'];
   getArtboardVersion: CanvasStore['getArtboardVersion'];
   revertArtboardVersion: CanvasStore['revertArtboardVersion'];
 
@@ -54,6 +55,7 @@ export class SqliteCanvasStore implements CanvasStore {
   getComment: CanvasStore['getComment'];
   createComment: CanvasStore['createComment'];
   resolveComment: CanvasStore['resolveComment'];
+  reopenComment: CanvasStore['reopenComment'];
   resolveFeedbackBatch: CanvasStore['resolveFeedbackBatch'];
   deleteComment: CanvasStore['deleteComment'];
 
@@ -135,6 +137,7 @@ export class SqliteCanvasStore implements CanvasStore {
     this.deleteArtboard = this.boardsArtboards.deleteArtboard;
 
     this.listArtboardVersions = this.boardsArtboards.listArtboardVersions;
+    this.listBoardVersions = this.boardsArtboards.listBoardVersions;
     this.getArtboardVersion = this.boardsArtboards.getArtboardVersion;
     this.revertArtboardVersion = this.boardsArtboards.revertArtboardVersion;
 
@@ -142,6 +145,7 @@ export class SqliteCanvasStore implements CanvasStore {
     this.getComment = this.feedback.getComment;
     this.createComment = this.feedback.createComment;
     this.resolveComment = this.feedback.resolveComment;
+    this.reopenComment = this.feedback.reopenComment;
     this.resolveFeedbackBatch = this.feedback.resolveFeedbackBatch;
     this.deleteComment = this.feedback.deleteComment;
 

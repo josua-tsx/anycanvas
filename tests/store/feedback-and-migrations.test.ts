@@ -505,4 +505,105 @@ describe('SqliteCanvasStore feedback, briefs, and migrations', () => {
       unsubscribe();
     }
   });
+
+  it('reopens resolved comments preserving pin metadata, idempotently, and updates brief prompts (AC-6, AC-8)', async () => {
+    const board = await store.createBoard({ name: 'Reopen & Prompt Board' });
+    const artboard = await store.createArtboard({
+      boardId: board.id,
+      title: 'Home',
+      html: '<main>Home</main>',
+    });
+
+    const comment = await store.createComment({
+      artboardId: artboard.id,
+      selector: 'main > h1',
+      elementSnippet: '<h1>Home</h1>',
+      xPct: 42.5,
+      yPct: 18.25,
+      wPct: 12.5,
+      hPct: 6.25,
+      tag: 'copy',
+      body: 'Tighten spacing',
+      authorUserId: 'user-1',
+      authorName: 'Ada',
+      authorType: 'member',
+    });
+    const resolved = await store.resolveComment(comment.id);
+    expect(resolved.status).toBe('resolved');
+    expect(resolved.resolvedAt).not.toBeNull();
+
+    const events: StoreChangeEvent[] = [];
+    const unsub = store.subscribe((ev) => events.push(ev));
+    try {
+      const reopened = await store.reopenComment(comment.id);
+      expect(reopened.status).toBe('open');
+      expect(reopened.resolvedAt).toBeNull();
+      expect(reopened).toMatchObject({
+        id: comment.id,
+        selector: 'main > h1',
+        elementSnippet: '<h1>Home</h1>',
+        xPct: 42.5,
+        yPct: 18.25,
+        wPct: 12.5,
+        hPct: 6.25,
+        tag: 'copy',
+        body: 'Tighten spacing',
+        authorUserId: 'user-1',
+        authorName: 'Ada',
+        authorType: 'member',
+      });
+      expect(events).toHaveLength(1);
+      expect(events[0]).toMatchObject({
+        type: 'comment:changed',
+        boardId: board.id,
+        entityId: comment.id,
+      });
+
+      // Idempotent reopen on already-open comment emits no duplicate event
+      const reopenedAgain = await store.reopenComment(comment.id);
+      expect(reopenedAgain.status).toBe('open');
+      expect(events).toHaveLength(1);
+
+      await expectStoreError(store.reopenComment('missing-comment'), 'NOT_FOUND');
+
+      // updateBoardBrief prompt editing & validation
+      const brief = await store.createBoardBrief({
+        boardId: board.id,
+        intent: 'polish',
+        prompt: 'Initial prompt',
+      });
+      const editedPrompt = await store.updateBoardBrief(brief.id, { prompt: '  Updated prompt  ' });
+      expect(editedPrompt.prompt).toBe('Updated prompt');
+      expect(editedPrompt.status).toBe('pending');
+      expect(editedPrompt.completedAt).toBeNull();
+      expect(events.filter((e) => e.type === 'brief:changed')).toHaveLength(2);
+
+      // No-op prompt update emits no duplicate event
+      const unchanged = await store.updateBoardBrief(brief.id, { prompt: 'Updated prompt' });
+      expect(unchanged.prompt).toBe('Updated prompt');
+      expect(events.filter((e) => e.type === 'brief:changed')).toHaveLength(2);
+
+      // Combined status + prompt update emits single event
+      const both = await store.updateBoardBrief(brief.id, {
+        status: 'done',
+        prompt: 'Final prompt',
+      });
+      expect(both.status).toBe('done');
+      expect(both.prompt).toBe('Final prompt');
+      expect(both.completedAt).not.toBeNull();
+      expect(events.filter((e) => e.type === 'brief:changed')).toHaveLength(3);
+
+      await expectStoreError(store.updateBoardBrief(brief.id, {}), 'VALIDATION_ERROR');
+      await expectStoreError(
+        store.updateBoardBrief(brief.id, { prompt: '   ' }),
+        'VALIDATION_ERROR',
+      );
+      await expectStoreError(
+        store.updateBoardBrief(brief.id, { prompt: 'x'.repeat(16 * 1024 + 1) }),
+        'PAYLOAD_TOO_LARGE',
+      );
+    } finally {
+      unsub();
+    }
+  });
 });

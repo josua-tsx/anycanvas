@@ -202,6 +202,7 @@ export interface Board {
   tokensCss: string;
   decidedArtboardId: string | null;
   prototypeStartArtboardId: string | null;
+  artboardCount?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -278,6 +279,10 @@ export interface ArtboardVersion {
   createdAt: string;
 }
 
+export type BoardVersionEntry = Omit<ArtboardVersion, 'html'> & {
+  artboardTitle: string;
+};
+
 export interface Comment {
   id: string;
   boardId: string;
@@ -314,6 +319,7 @@ export type AgentActivityStatus = 'idle' | 'ready' | 'creating';
 
 export interface AgentActivityEvent {
   id: string;
+  sessionId: string | null;
   toolName: string;
   agentName: string | null;
   boardId: string | null;
@@ -513,7 +519,8 @@ export interface CreateBoardBriefInput {
 }
 
 export interface UpdateBoardBriefInput {
-  status: BriefStatus;
+  status?: BriefStatus;
+  prompt?: string;
 }
 
 export interface ResolveFeedbackBatchInput {
