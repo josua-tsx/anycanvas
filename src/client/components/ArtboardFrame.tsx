@@ -668,7 +668,7 @@ export const ArtboardFrame = memo(function ArtboardFrame({
 
         {!isVirtualized &&
           (openComments.length > 0 || pendingCommentPick?.artboardId === artboard.id) && (
-            <div className="pointer-events-none absolute inset-0 overflow-hidden">
+            <div className="pointer-events-none absolute inset-0 overflow-visible z-10">
               {pendingCommentPick?.artboardId === artboard.id &&
                 typeof pendingCommentPick.wPct === 'number' &&
                 typeof pendingCommentPick.hPct === 'number' && (

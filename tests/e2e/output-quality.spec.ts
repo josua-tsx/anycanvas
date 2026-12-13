@@ -85,39 +85,43 @@ test('supports offline presets, token import, references, bundled & custom fonts
   await overlay.getByTestId('handoff-back-btn').click();
   await expect(overlay).toHaveCount(0);
 
-  // 2. Open Design System panel -> verify Sources tab order -> apply Output-Type blueprint
+  // 2. Open Design System workspace -> Sources tab -> apply Output-Type blueprint via Review
   await page.getByTestId('sidebar-design-system-btn').click();
   const dsPanel = page.getByTestId('design-system-panel');
   await expect(dsPanel).toBeVisible();
+  await dsPanel.getByTestId('ds-tab-sources').click();
 
-  const scanBox = await dsPanel.getByTestId('codebase-scan-section').boundingBox();
   const blueprintsBox = await dsPanel.getByTestId('output-blueprints-section').boundingBox();
-  expect(scanBox).toBeTruthy();
+  const scanBox = await dsPanel.getByTestId('codebase-scan-section').boundingBox();
   expect(blueprintsBox).toBeTruthy();
-  expect(scanBox!.y).toBeLessThan(blueprintsBox!.y);
+  expect(scanBox).toBeTruthy();
 
-  await page.getByTestId('design-preset-select').selectOption('web-app');
+  await dsPanel.getByTestId('ds-blueprint-card-web-app').click();
   await page.getByTestId('apply-preset-btn').click();
+  await dsPanel.getByTestId('ds-review-apply-btn').click();
+
   await dsPanel.getByTestId('ds-tab-guidelines').click();
   await expect(dsPanel.locator('#board-design-md')).toHaveValue(/Web App Output-Type Blueprint/);
-  await dsPanel.getByTestId('ds-tab-tokens').click();
+  await dsPanel.getByTestId('ds-tab-styles').click();
+  await dsPanel.getByTestId('ds-toggle-raw-css').click();
   await expect(dsPanel.locator('#board-tokens-css')).toHaveValue(/--space-unit/);
 
-  // 2b. Scan local codebase on populated board -> Merge vs Replace preview -> Merge keeps existing tokens
+  // 2b. Scan local codebase on populated board -> Merge in Review keeps existing tokens
   await dsPanel.getByTestId('ds-tab-sources').click();
   const repoDir = join(tempDir, 'sample-codebase');
   mkdirSync(repoDir, { recursive: true });
   writeFileSync(join(repoDir, 'tokens.css'), ':root { --repo-brand: #0ea5e9; }', 'utf8');
   await dsPanel.getByTestId('codebase-scan-path').fill(repoDir);
   await dsPanel.getByTestId('scan-codebase-btn').click();
-  const overwritePreview = dsPanel.getByTestId('design-system-overwrite-preview');
-  await expect(overwritePreview).toBeVisible();
-  await overwritePreview.getByTestId('confirm-apply-merge').click();
-  await dsPanel.getByTestId('ds-tab-tokens').click();
+  await expect(dsPanel.getByTestId('ds-review-view')).toBeVisible();
+  await dsPanel.getByTestId('ds-review-mode-merge').click();
+  await dsPanel.getByTestId('ds-review-apply-btn').click();
+  await dsPanel.getByTestId('ds-tab-styles').click();
   await expect(dsPanel.locator('#board-tokens-css')).toHaveValue(/--repo-brand: #0ea5e9;/);
   await expect(dsPanel.locator('#board-tokens-css')).toHaveValue(/--space-unit: 8px;/);
 
-  // 3. Import tokens via file input
+  // 3. Import tokens via file input -> Compare -> Apply
+  await dsPanel.getByTestId('ds-tab-sources').click();
   await page.getByTestId('import-tokens-file').setInputFiles({
     name: 'brand-tokens.json',
     mimeType: 'application/json',
@@ -126,6 +130,9 @@ test('supports offline presets, token import, references, bundled & custom fonts
       'utf8',
     ),
   });
+  await dsPanel.getByTestId('ds-import-compare-btn').click();
+  await dsPanel.getByTestId('ds-review-apply-btn').click();
+  await dsPanel.getByTestId('ds-tab-styles').click();
   await expect(dsPanel.locator('#board-tokens-css')).toHaveValue(/--custom-highlight: #0d9488;/);
 
   // 4. Upload markdown + PNG references on Assets tab
@@ -149,6 +156,7 @@ test('supports offline presets, token import, references, bundled & custom fonts
   await expect(page.getByTestId('board-references-list')).toContainText('moodboard.png');
 
   // 5. Upload custom .woff2 font -> verify inside sandboxed iframe offline -> delete font
+  await dsPanel.getByTestId('ds-assets-tab-fonts').click();
   const woff2Buf = readFileSync(
     join(
       process.cwd(),
@@ -162,6 +170,7 @@ test('supports offline presets, token import, references, bundled & custom fonts
     buffer: woff2Buf,
   });
   await expect(page.getByTestId('board-fonts-list')).toContainText('Studio Custom Serif');
+  await page.getByTestId('ds-back-btn').click();
 
   // Verify both bundled font and uploaded custom font load cleanly offline inside opaque-origin iframe
   const frameLoc = page.frameLocator(`iframe[data-artboard-id="${artboard.id}"]`);
@@ -182,17 +191,20 @@ test('supports offline presets, token import, references, bundled & custom fonts
   // Reload and confirm preset + references + custom font persisted
   await page.reload();
   await page.getByTestId('sidebar-design-system-btn').click();
-  await page.getByTestId('ds-tab-tokens').click();
+  await page.getByTestId('ds-toggle-raw-css').click();
   await expect(page.getByTestId('design-system-panel').locator('#board-tokens-css')).toHaveValue(
     /--custom-highlight: #0d9488;/,
   );
   await page.getByTestId('ds-tab-assets').click();
   await expect(page.getByTestId('board-references-list')).toContainText('brief.md');
+  await page.getByTestId('ds-assets-tab-fonts').click();
   await expect(page.getByTestId('board-fonts-list')).toContainText('Studio Custom Serif');
 
-  // Delete custom font cleanly
-  await page.getByRole('button', { name: 'Delete font Studio Custom Serif' }).click();
+  // Delete custom font cleanly (two-tap Remove -> Confirm)
+  await page.getByRole('button', { name: 'Remove Studio Custom Serif' }).click();
+  await page.getByRole('button', { name: 'Confirm remove Studio Custom Serif' }).click();
   await expect(page.getByTestId('board-fonts-list')).toHaveCount(0);
+  await page.getByTestId('ds-back-btn').click();
 
   // 6. Push clean update via API -> audit badge clears automatically over WebSocket
   const patchRes = await page.request.patch(`${server.url}/api/artboards/${artboard.id}`, {
@@ -215,6 +227,9 @@ test('supports offline presets, token import, references, bundled & custom fonts
 
   // 7. Connect Agent drawer includes concise v3.4 SKILL.md
   await page.getByTestId('agent-status-pill').click();
+  await page.getByTestId('agent-hub-choose-cursor').click();
+  await page.getByTestId('agent-hub-setup-continue-btn').click();
+  await page.locator('summary', { hasText: 'Optional agent instructions' }).click();
   await page.getByRole('button', { name: 'Copy SKILL.md' }).click();
   const skillText = await page.evaluate(() => navigator.clipboard.readText());
   expect(skillText.length).toBeLessThanOrEqual(2_800);

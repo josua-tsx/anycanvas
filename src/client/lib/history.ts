@@ -220,6 +220,8 @@ export type HistoryCommand = (
       targetId: string;
       beforeCss: string;
       afterCss: string;
+      beforeDesignMd?: string;
+      afterDesignMd?: string;
     }
   | {
       type: 'tweaks';

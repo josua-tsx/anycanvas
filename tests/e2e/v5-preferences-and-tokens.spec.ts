@@ -162,6 +162,7 @@ test('AC-3 & AC-4: Cloud Account display name persists via PATCH /api/auth/me an
     await page.getByTestId('agent-status-pill').click();
     const hub = page.getByTestId('connect-agent-drawer');
     await expect(hub.getByTestId('cloud-tokens-section')).toHaveCount(0);
+    await hub.getByTestId('agent-hub-choose-cursor').click();
     await hub.getByTestId('connect-agent-manage-tokens-btn').click();
 
     const tokensModal = page.getByTestId('workspace-access-tokens-modal');

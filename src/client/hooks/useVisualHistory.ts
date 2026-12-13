@@ -81,7 +81,9 @@ export function useVisualHistory({
     (artboardId?: string | null) => {
       previousFocusRef.current =
         document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      const targetId = artboardId ?? selectedArtboardIds[0] ?? artboards[0]?.id ?? null;
+      const explicitId =
+        typeof artboardId === 'string' && artboardId.length > 0 ? artboardId : null;
+      const targetId = explicitId ?? selectedArtboardIds[0] ?? artboards[0]?.id ?? null;
       setHistoryOpen(true);
       setActiveArtboardId(targetId);
       setCompareMode(false);

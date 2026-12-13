@@ -57,7 +57,7 @@ test('AC-7 & AC-12: Desktop D01, Tablet T01 overlay drawer (button/backdrop/Esca
   const drawer = page.getByTestId('connect-agent-drawer');
   await expect(drawer).toBeVisible();
   await expect(drawer.getByTestId('cloud-tokens-section')).toHaveCount(0);
-  await drawer.getByRole('button', { name: 'Close Connect Agent drawer' }).click();
+  await drawer.getByRole('button', { name: 'Close Agent Hub' }).click();
   await expect(drawer).toHaveCount(0);
 
   // Centered Preferences dialog + focus restoration

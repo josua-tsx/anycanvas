@@ -205,7 +205,9 @@ test('auto-enters guest playground, supports 1-lifetime PAT, restricts binary up
   await page.getByTestId('sidebar-design-system-btn').click();
   await page.getByTestId('ds-tab-assets').click();
   await expect(page.getByTestId('guest-binary-upload-notice')).toBeVisible();
+  await page.getByTestId('ds-assets-tab-fonts').click();
   await expect(page.getByTestId('guest-font-signin-prompt')).toBeVisible();
+  await page.getByTestId('ds-back-btn').click();
 
   // 4. Click Sign in with GitHub from GuestStatusMenu popover -> upgrades in-place to AccountMenu
   await page.getByTestId('guest-status-btn').click();

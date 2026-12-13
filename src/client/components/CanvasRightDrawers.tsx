@@ -12,8 +12,6 @@ import type {
   Artboard,
   ArtboardAuditReport,
   Board,
-  BoardFont,
-  BoardReference,
   Comment,
   Flow,
   FlowTransition,
@@ -29,7 +27,6 @@ import { CodeEditorPanel } from './CodeEditorPanel.js';
 import type { LiveCodeDraftSnapshot } from './CodeViewerModal.js';
 import { CommentsPanel, type PendingCommentPick } from './CommentsPanel.js';
 import { ConnectAgentDrawer } from './ConnectAgentDrawer.js';
-import { DesignSystemPanel, type DesignSystemTab } from './DesignSystemPanel.js';
 import { FlowsPanel } from './FlowsPanel.js';
 import { InspectAuditSection } from './InspectAuditSection.js';
 import { TweakPanel } from './TweakPanel.js';
@@ -37,8 +34,9 @@ import { TweakPanel } from './TweakPanel.js';
 export type ArtboardInspectTab = 'tweaks' | 'code' | 'audit';
 
 export interface CanvasRightDrawersProps {
+  workspaceMode: 'design' | 'prototype';
+  rightDrawerWrapperRef: MutableRefObject<HTMLDivElement | null>;
   rightDrawer: RightDrawerKind;
-  designSystemTab: DesignSystemTab;
   inspectTab: ArtboardInspectTab;
   onChangeInspectTab: (tab: ArtboardInspectTab) => void;
   activeBoard: Board | null;
@@ -46,8 +44,6 @@ export interface CanvasRightDrawersProps {
   selectedArtboardIds: string[];
   artboardsRef: MutableRefObject<Artboard[]>;
   activeBoardIdRef: MutableRefObject<string | null>;
-  boardReferences: BoardReference[];
-  boardFonts: BoardFont[];
   flows: Flow[];
   flowSelectorStatusById: Record<string, boolean>;
   auditByArtboardId: Record<string, ArtboardAuditReport>;
@@ -59,9 +55,7 @@ export interface CanvasRightDrawersProps {
   activeCommentId: string | null;
   agentActivity: AgentActivitySnapshot;
   vendorBaseUrl: string;
-  localFsEnabled?: boolean;
   cloudAuthEnabled?: boolean;
-  isGuest?: boolean;
   createdBearerToken?: string | null;
   onOpenAccessTokens?: () => void;
   workspaceRole?: WorkspaceRole | null;
@@ -103,18 +97,19 @@ export interface CanvasRightDrawersProps {
   onDeleteFlow: (flowId: string) => Promise<void>;
   onJumpToFlow: (flow: Flow) => void;
   onStartRePickFlow: (flow: Flow) => void;
+  onShowArtboard?: (artboardId: string) => void;
+  onVerifiedActivity?: (snapshot: AgentActivitySnapshot) => void;
   setBoards: Dispatch<SetStateAction<Board[]>>;
   setArtboards: Dispatch<SetStateAction<Artboard[]>>;
-  setBoardReferences: Dispatch<SetStateAction<BoardReference[]>>;
-  setBoardFonts: Dispatch<SetStateAction<BoardFont[]>>;
   setComments: Dispatch<SetStateAction<Comment[]>>;
   setPendingCommentPick: Dispatch<SetStateAction<PendingCommentPick | null>>;
   setRightDrawer: Dispatch<SetStateAction<RightDrawerKind>>;
 }
 
 export function CanvasRightDrawers({
+  workspaceMode,
+  rightDrawerWrapperRef,
   rightDrawer,
-  designSystemTab,
   inspectTab,
   onChangeInspectTab,
   activeBoard,
@@ -122,8 +117,6 @@ export function CanvasRightDrawers({
   selectedArtboardIds,
   artboardsRef,
   activeBoardIdRef,
-  boardReferences,
-  boardFonts,
   flows,
   flowSelectorStatusById,
   auditByArtboardId,
@@ -135,9 +128,7 @@ export function CanvasRightDrawers({
   activeCommentId,
   agentActivity,
   vendorBaseUrl,
-  localFsEnabled = true,
   cloudAuthEnabled = false,
-  isGuest = false,
   createdBearerToken = null,
   onOpenAccessTokens,
   workspaceRole = null,
@@ -161,10 +152,10 @@ export function CanvasRightDrawers({
   onDeleteFlow,
   onJumpToFlow,
   onStartRePickFlow,
+  onShowArtboard,
+  onVerifiedActivity,
   setBoards,
   setArtboards,
-  setBoardReferences,
-  setBoardFonts,
   setComments,
   setPendingCommentPick,
   setRightDrawer,
@@ -205,66 +196,19 @@ export function CanvasRightDrawers({
     setRightDrawer(null);
   };
 
-  return (
-    <>
-      {rightDrawer === 'design-system' && activeBoard && (
-        <DesignSystemPanel
-          board={activeBoard}
-          initialTab={designSystemTab}
-          localFsEnabled={localFsEnabled}
-          isGuest={isGuest}
-          references={boardReferences}
-          fonts={boardFonts}
-          onSaveDesignSystem={async (input) => {
-            const updated = await api.updateBoard(activeBoard.id, input);
-            setBoards((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
-          }}
-          onRefreshFromDisk={async (path) => {
-            const updated = await api.refreshBoardDesignMd(activeBoard.id, path);
-            setBoards((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
-          }}
-          onUnlinkPath={async () => {
-            const updated = await api.updateBoard(activeBoard.id, {
-              linkedDesignMdPath: null,
-            });
-            setBoards((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
-          }}
-          onScanCodebase={async (input) => {
-            const res = await api.scanCodebaseDesignSystem(activeBoard.id, input);
-            if (!input.dryRun) {
-              setBoards((prev) => prev.map((b) => (b.id === res.board.id ? res.board : b)));
-            }
-            return res.scan;
-          }}
-          onApplyPreset={async (presetId, mode) => {
-            const updated = await api.applyDesignPreset(activeBoard.id, presetId, mode);
-            setBoards((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
-          }}
-          onImportTokens={async (input) => {
-            const res = await api.importDesignTokens(activeBoard.id, input);
-            setBoards((prev) => prev.map((b) => (b.id === res.board.id ? res.board : b)));
-            return res.importedCount;
-          }}
-          onUploadReference={async (input) => {
-            const created = await api.uploadBoardReference(activeBoard.id, input);
-            setBoardReferences((prev) => [...prev, created]);
-          }}
-          onDeleteReference={async (referenceId) => {
-            await api.deleteBoardReference(referenceId);
-            setBoardReferences((prev) => prev.filter((r) => r.id !== referenceId));
-          }}
-          onUploadFont={async (input) => {
-            const created = await api.uploadBoardFont(activeBoard.id, input);
-            setBoardFonts((prev) => [...prev, created]);
-          }}
-          onDeleteFont={async (fontId) => {
-            await api.deleteBoardFont(fontId);
-            setBoardFonts((prev) => prev.filter((f) => f.id !== fontId));
-          }}
-          onClose={() => setRightDrawer(null)}
-        />
-      )}
+  if (workspaceMode !== 'design' || rightDrawer === null) {
+    return null;
+  }
 
+  return (
+    <div
+      ref={rightDrawerWrapperRef}
+      className="absolute top-0 bottom-0 right-0 z-20 flex pointer-events-auto"
+      style={{
+        background: 'var(--oc-bg)',
+        borderLeft: '1px solid var(--oc-border)',
+      }}
+    >
       {rightDrawer === 'flows' && activeBoard && (
         <FlowsPanel
           board={activeBoard}
@@ -564,6 +508,11 @@ export function CanvasRightDrawers({
             const resolved = await api.resolveComment(commentId);
             setComments((prev) => prev.map((c) => (c.id === resolved.id ? resolved : c)));
           }}
+          onReopenComment={async (commentId) => {
+            const reopened = await api.reopenComment(commentId);
+            setComments((prev) => prev.map((c) => (c.id === reopened.id ? reopened : c)));
+            onSelectComment(reopened);
+          }}
           onResolveAll={async () => {
             const openList = commentsRef.current.filter((c) => c.status === 'open');
             await Promise.all(openList.map((c) => api.resolveComment(c.id)));
@@ -585,15 +534,17 @@ export function CanvasRightDrawers({
       {rightDrawer === 'connect-agent' && (
         <ConnectAgentDrawer
           serverOrigin={vendorBaseUrl}
-          boardId={activeBoard?.id ?? null}
+          artboards={artboards}
           agentActivity={agentActivity}
           cloudAuthEnabled={cloudAuthEnabled}
           createdBearerToken={createdBearerToken}
           onOpenAccessTokens={onOpenAccessTokens}
+          onShowArtboard={onShowArtboard}
+          onVerifiedActivity={onVerifiedActivity}
           onClose={() => setRightDrawer(null)}
           workspaceRole={workspaceRole}
         />
       )}
-    </>
+    </div>
   );
 }

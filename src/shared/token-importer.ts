@@ -16,6 +16,12 @@ export class TokenImportError extends Error {
   }
 }
 
+const utf8Encoder = new TextEncoder();
+
+function utf8ByteLength(value: string): number {
+  return utf8Encoder.encode(value).byteLength;
+}
+
 const JS_CONFIG_RE = /\b(?:module\.exports|export\s+default|require\s*\(|import\s+[\w*{])/m;
 const THEME_BLOCK_RE = /@theme(?:\s+[a-zA-Z0-9_-]+)?\s*\{([\s\S]*?)\}/gi;
 const DECL_RE = /(--[a-zA-Z0-9_-]+)\s*:\s*([^;]+);?/g;
@@ -100,7 +106,7 @@ export function parseDesignTokens(
     throw new TokenImportError('INVALID_INPUT', 'Token import content must be a non-empty string');
   }
 
-  const byteLength = Buffer.byteLength(content, 'utf8');
+  const byteLength = utf8ByteLength(content);
   if (byteLength > MAX_BOARD_TEXT_BYTES) {
     throw new TokenImportError(
       'PAYLOAD_TOO_LARGE',
@@ -157,7 +163,7 @@ export function mergeImportedTokens(
   importedTokens: Record<string, string>,
 ): string {
   const merged = upsertRootCssVariables(existingTokensCss, importedTokens);
-  const bytes = Buffer.byteLength(merged, 'utf8');
+  const bytes = utf8ByteLength(merged);
   if (bytes > MAX_BOARD_TEXT_BYTES) {
     throw new TokenImportError(
       'PAYLOAD_TOO_LARGE',

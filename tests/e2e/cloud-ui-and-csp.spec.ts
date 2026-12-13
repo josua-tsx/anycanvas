@@ -81,16 +81,19 @@ test('adapts DesignSystemSourcesTab and SingleViewLiveCompare for cloud mode (AC
   await page.goto(`${server.url}/#board=${board.id}`);
   await expect(page.getByTestId(`artboard-frame-${artboard.id}`)).toBeVisible();
 
-  // 1. DesignSystemSourcesTab hides local-disk inputs while keeping Blueprints & Tokens/Assets tabs
+  // 1. DesignSystemSourcesTab hides local-disk inputs while keeping Blueprints & Styles tab
   await page.getByTestId('sidebar-design-system-btn').click();
+  await page.getByTestId('ds-tab-sources').click();
   await expect(page.getByTestId('ds-panel-sources')).toBeVisible();
+  await expect(page.getByTestId('ds-local-project-section')).toHaveCount(0);
   await expect(page.getByTestId('codebase-scan-section')).toHaveCount(0);
-  await expect(page.getByLabel('Linked local DESIGN.md path')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Refresh from Disk' })).toHaveCount(0);
+  await expect(page.locator('#linked-design-md-path')).toHaveCount(0);
+  await expect(page.getByTestId('ds-refresh-disk-btn')).toHaveCount(0);
   await expect(page.getByTestId('output-blueprints-section')).toBeVisible();
 
-  await page.getByTestId('ds-tab-tokens').click();
-  await expect(page.getByTestId('ds-panel-tokens')).toBeVisible();
+  await page.getByTestId('ds-tab-styles').click();
+  await expect(page.getByTestId('ds-panel-styles')).toBeVisible();
+  await page.getByTestId('ds-back-btn').click();
 
   // 2. SingleViewLiveCompare hides Snapshot switches and enforces public https:// preview URLs
   await page.getByTestId(`artboard-frame-${artboard.id}`).dblclick();

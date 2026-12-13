@@ -167,6 +167,8 @@ test('AC-1 & AC-4: Note (N) create, swatch, resize W x H px, reload persistence,
   expect(dockBox!.x + dockBox!.width).toBeLessThanOrEqual(drawerBox!.x + 2);
 
   await page.getByTestId('agent-hub-tab-setup').click();
+  await page.getByTestId('agent-hub-choose-cursor').click();
   await expect(page.getByTestId('connect-agent-mcp-url')).toBeVisible();
+  await drawer.locator('summary', { hasText: 'Advanced configuration' }).click();
   await expect(page.getByTestId('connect-agent-snippet')).toBeVisible();
 });

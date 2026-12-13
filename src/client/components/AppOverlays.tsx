@@ -6,12 +6,14 @@ import type {
   Board,
   BoardBrief,
   BoardFont,
+  BoardReference,
   Comment,
   Flow,
   OAuthProvider,
   ViewportPreset,
 } from '../../shared/types.js';
 import type { AuthState } from '../hooks/useAuth.js';
+import type { useDesignSystemWorkspace } from '../hooks/useDesignSystemWorkspace.js';
 import type { useFirstVisit } from '../hooks/useFirstVisit.js';
 import type { useHandoffWorkspace } from '../hooks/useHandoffWorkspace.js';
 import type { usePreferences } from '../hooks/usePreferences.js';
@@ -22,6 +24,7 @@ import type { UiPrefs, UiThemePreference } from '../lib/ui-prefs.js';
 import { CanvasModals, type CanvasModalsProps } from './CanvasModals.js';
 import { CanvasToast, type ToastState } from './CanvasToast.js';
 import { CodeViewerModal, type LiveCodeDraftSnapshot } from './CodeViewerModal.js';
+import { DesignSystemWorkspaceOverlay } from './DesignSystemWorkspaceOverlay.js';
 import { FirstVisitModeTip, type FirstVisitTipMode } from './FirstVisitModeTip.js';
 import { HandoffWorkspaceOverlay } from './HandoffWorkspaceOverlay.js';
 import { PreferencesModal } from './PreferencesModal.js';
@@ -94,6 +97,11 @@ export interface AppOverlaysProps {
   pendingBriefs?: BoardBrief[];
   auditByArtboardId?: Record<string, ArtboardAuditReport>;
   selectedArtboardIds?: string[];
+  designSystemWorkspace?: ReturnType<typeof useDesignSystemWorkspace>;
+  boardReferences?: BoardReference[];
+  setBoardReferences?: Dispatch<SetStateAction<BoardReference[]>>;
+  setBoardFonts?: Dispatch<SetStateAction<BoardFont[]>>;
+  localFsEnabled?: boolean;
 }
 
 export function AppOverlays({
@@ -161,6 +169,11 @@ export function AppOverlays({
   pendingBriefs = [],
   auditByArtboardId = {},
   selectedArtboardIds = [],
+  designSystemWorkspace,
+  boardReferences = [],
+  setBoardReferences,
+  setBoardFonts,
+  localFsEnabled = true,
 }: AppOverlaysProps) {
   const codeModalTarget = codeModalArtboardId
     ? artboards.find((a) => a.id === codeModalArtboardId)
@@ -396,6 +409,76 @@ export function AppOverlays({
           promptKind={handoffWorkspace.promptKind}
           onChangePromptKind={handoffWorkspace.setPromptKind}
           onClose={handoffWorkspace.closeHandoff}
+        />
+      )}
+
+      {designSystemWorkspace && (
+        <DesignSystemWorkspaceOverlay
+          workspace={designSystemWorkspace}
+          board={activeBoard}
+          artboards={artboards}
+          boardFonts={boardFonts}
+          references={boardReferences}
+          vendorBaseUrl={vendorBaseUrl}
+          assetBaseUrl={assetBaseUrl}
+          cloudCsp={cloudCsp}
+          localFsEnabled={localFsEnabled}
+          isGuest={auth?.workspace?.kind === 'guest'}
+          readOnly={auth?.role === 'viewer'}
+          onRefreshFromDisk={async (path) => {
+            if (!activeBoard) return;
+            const updated = await api.refreshBoardDesignMd(activeBoard.id, path);
+            setBoards((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
+          }}
+          onUnlinkPath={async () => {
+            if (!activeBoard) return;
+            const updated = await api.updateBoard(activeBoard.id, { linkedDesignMdPath: null });
+            setBoards((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
+          }}
+          onScanCodebase={async (input) => {
+            if (!activeBoard) {
+              throw new Error('No active board');
+            }
+            const res = await api.scanCodebaseDesignSystem(activeBoard.id, input);
+            if (!input.dryRun) {
+              setBoards((prev) => prev.map((b) => (b.id === res.board.id ? res.board : b)));
+            }
+            return res.scan;
+          }}
+          onUploadReference={
+            setBoardReferences
+              ? async (input) => {
+                  if (!activeBoard) return;
+                  const created = await api.uploadBoardReference(activeBoard.id, input);
+                  setBoardReferences((prev) => [...prev, created]);
+                }
+              : undefined
+          }
+          onDeleteReference={
+            setBoardReferences
+              ? async (referenceId) => {
+                  await api.deleteBoardReference(referenceId);
+                  setBoardReferences((prev) => prev.filter((r) => r.id !== referenceId));
+                }
+              : undefined
+          }
+          onUploadFont={
+            setBoardFonts
+              ? async (input) => {
+                  if (!activeBoard) return;
+                  const created = await api.uploadBoardFont(activeBoard.id, input);
+                  setBoardFonts((prev) => [...prev, created]);
+                }
+              : undefined
+          }
+          onDeleteFont={
+            setBoardFonts
+              ? async (fontId) => {
+                  await api.deleteBoardFont(fontId);
+                  setBoardFonts((prev) => prev.filter((f) => f.id !== fontId));
+                }
+              : undefined
+          }
         />
       )}
     </>

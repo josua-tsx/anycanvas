@@ -1,28 +1,27 @@
-import { Activity, Check, ClipboardCopy, Download, KeyRound, Plug, X } from 'lucide-react';
-import { useMemo, useState } from 'react';
-import type { AgentActivitySnapshot, WorkspaceRole } from '../../shared/types.js';
-import { buildAgentConfigs, buildOpenCanvasSkillMd } from '../lib/agent-snippets.js';
+import { Activity, AlertTriangle, Check, ClipboardCopy, Plug, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { AgentActivitySnapshot, Artboard, WorkspaceRole } from '../../shared/types.js';
+import {
+  formatAgentActionLabel,
+  groupAgentEventsBySession,
+  parseAgentErrorText,
+} from '../lib/agent-hub-activity.js';
+import { AgentHubSetupSteps } from './AgentHubSetupSteps.js';
 
 export interface ConnectAgentDrawerProps {
   serverOrigin: string;
-  boardId: string | null;
+  artboards?: Artboard[];
   agentActivity: AgentActivitySnapshot;
   cloudAuthEnabled?: boolean;
   createdBearerToken?: string | null;
   onOpenAccessTokens?: () => void;
+  onShowArtboard?: (artboardId: string) => void;
+  onVerifiedActivity?: (snapshot: AgentActivitySnapshot) => void;
   onClose: () => void;
   workspaceRole?: WorkspaceRole | null;
 }
 
 type HubTab = 'activity' | 'setup';
-type ClientTab = 'antigravity' | 'cursor' | 'claudeCode' | 'stdio';
-
-const CLIENT_TABS: Array<{ id: ClientTab; label: string }> = [
-  { id: 'antigravity', label: 'Antigravity' },
-  { id: 'cursor', label: 'Cursor' },
-  { id: 'claudeCode', label: 'Claude Code' },
-  { id: 'stdio', label: 'Generic stdio' },
-];
 
 function formatRelativeTime(iso: string | null): string {
   if (!iso) return 'Just now';
@@ -34,74 +33,107 @@ function formatRelativeTime(iso: string | null): string {
   return `${Math.floor(diffMin / 60)}h ago`;
 }
 
-function formatDuration(startedAt: string | null): string {
-  if (!startedAt) return '0s';
-  const sec = Math.max(0, Math.floor((Date.now() - Date.parse(startedAt)) / 1000));
-  if (sec < 60) return `${sec}s`;
-  const min = Math.floor(sec / 60);
-  const rem = sec % 60;
-  return `${min}m ${rem}s`;
-}
-
 export function ConnectAgentDrawer({
   serverOrigin,
-  boardId,
+  artboards = [],
   agentActivity,
   cloudAuthEnabled = false,
   createdBearerToken = null,
   onOpenAccessTokens,
+  onShowArtboard,
+  onVerifiedActivity,
   onClose,
   workspaceRole = null,
 }: ConnectAgentDrawerProps) {
-  const configs = useMemo(
-    () =>
-      buildAgentConfigs(serverOrigin, {
-        requireAuth: cloudAuthEnabled,
-        bearerToken: createdBearerToken,
-      }),
-    [serverOrigin, cloudAuthEnabled, createdBearerToken],
-  );
-  const skillMd = useMemo(() => buildOpenCanvasSkillMd(configs.mcpUrl), [configs.mcpUrl]);
   const [hubTab, setHubTab] = useState<HubTab>(() =>
-    cloudAuthEnabled || (agentActivity.status === 'idle' && agentActivity.recentEvents.length === 0)
+    agentActivity.status === 'idle' && agentActivity.recentEvents.length === 0
       ? 'setup'
       : 'activity',
   );
-  const [activeTab, setActiveTab] = useState<ClientTab>('antigravity');
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [dismissedError, setDismissedError] = useState<string | null>(null);
+  const [copiedError, setCopiedError] = useState(false);
+  const [fallbackErrorText, setFallbackErrorText] = useState<string | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
-  const handleCopy = async (key: string, text: string) => {
-    await navigator.clipboard.writeText(text);
-    setCopiedKey(key);
-    window.setTimeout(() => {
-      setCopiedKey((curr) => (curr === key ? null : curr));
-    }, 2000);
+  const handleClose = () => {
+    onCloseRef.current();
+    window.requestAnimationFrame(() => {
+      const pill = document.querySelector<HTMLElement>('[data-testid="agent-status-pill"]');
+      pill?.focus();
+    });
   };
 
-  const handleDownloadSkill = () => {
-    const blob = new Blob([skillMd], { type: 'text/markdown;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'SKILL.md';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
-  };
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onCloseRef.current();
+        window.requestAnimationFrame(() => {
+          const pill = document.querySelector<HTMLElement>('[data-testid="agent-status-pill"]');
+          pill?.focus();
+        });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, []);
 
-  const activeTabInfo = CLIENT_TABS.find((t) => t.id === activeTab)!;
-  const activeSnippet = configs[activeTab];
-  const isCreating = agentActivity.status === 'creating';
-  const isReady = agentActivity.status === 'ready';
+  const artboardTitleById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const a of artboards) {
+      map.set(a.id, a.title);
+    }
+    return map;
+  }, [artboards]);
+
+  const sessionGroups = useMemo(
+    () => groupAgentEventsBySession(agentActivity.recentEvents),
+    [agentActivity.recentEvents],
+  );
+
+  const hasActiveError =
+    Boolean(agentActivity.lastError) && agentActivity.lastError !== dismissedError;
+  const isWorking = agentActivity.activeCount > 0;
+  const isConnected =
+    agentActivity.status !== 'idle' ||
+    agentActivity.sessionCount > 0 ||
+    agentActivity.recentEvents.length > 0;
+
+  const targetArtboardId =
+    agentActivity.artboardId ??
+    agentActivity.recentEvents.find((e) => e.status === 'error' && e.artboardId)?.artboardId ??
+    null;
+  const targetArtboardTitle = targetArtboardId ? artboardTitleById.get(targetArtboardId) : null;
+
+  const statusBadge = hasActiveError
+    ? { label: 'Update failed', bg: 'var(--oc-danger-bg)', color: 'var(--oc-danger)' }
+    : isWorking
+      ? { label: 'Working', bg: 'var(--oc-accent-soft)', color: 'var(--oc-accent)' }
+      : isConnected
+        ? { label: 'Connected', bg: 'var(--oc-success-bg)', color: 'var(--oc-success)' }
+        : { label: 'Disconnected', bg: 'var(--oc-surface-2)', color: 'var(--oc-text-muted)' };
+
+  const handleCopyError = async (raw: string) => {
+    try {
+      await navigator.clipboard.writeText(raw);
+      setFallbackErrorText(null);
+      setCopiedError(true);
+      window.setTimeout(() => setCopiedError(false), 2000);
+    } catch {
+      setFallbackErrorText(raw);
+    }
+  };
 
   return (
     <aside
       data-testid="connect-agent-drawer"
-      className="w-[340px] shrink-0 flex flex-col h-full relative z-20"
+      aria-label="Agent Hub"
+      className="sm:w-[340px] shrink-0 flex flex-col fixed inset-x-0 bottom-0 w-full h-auto max-h-[75dvh] rounded-t-2xl border-t z-40 sm:relative sm:inset-auto sm:h-full sm:max-h-none sm:rounded-none sm:border-t-0 sm:z-20"
       style={{
         background: 'var(--oc-surface)',
-        borderLeft: '1px solid var(--oc-border)',
+        borderColor: 'var(--oc-border)',
         color: 'var(--oc-text)',
       }}
     >
@@ -113,33 +145,22 @@ export function ConnectAgentDrawer({
           <span
             data-testid="agent-hub-status-badge"
             className="oc-font-mono px-2 py-0.5 rounded-full text-[9.5px] font-semibold uppercase tracking-[0.04em] shrink-0"
-            style={{
-              background: isCreating
-                ? 'var(--oc-accent-soft)'
-                : isReady
-                  ? 'var(--oc-success-bg)'
-                  : 'var(--oc-surface-2)',
-              color: isCreating
-                ? 'var(--oc-accent)'
-                : isReady
-                  ? 'var(--oc-success)'
-                  : 'var(--oc-text-muted)',
-            }}
+            style={{ background: statusBadge.bg, color: statusBadge.color }}
           >
-            {isCreating ? 'Creating' : isReady ? 'Ready' : 'Idle'}
+            {statusBadge.label}
           </span>
         </div>
         <button
           type="button"
-          aria-label="Close Connect Agent drawer"
-          onClick={onClose}
+          aria-label="Close Agent Hub"
+          onClick={handleClose}
           className="oc-icon-orb !w-7 !h-7"
         >
           <X className="w-3.5 h-3.5" />
         </button>
       </div>
 
-      {/* Quiet Underline Tabs */}
+      {/* Tabs */}
       <div
         className="px-[18px] flex items-center gap-5 shrink-0"
         style={{ borderBottom: '1px solid var(--oc-border)' }}
@@ -147,6 +168,7 @@ export function ConnectAgentDrawer({
         <button
           type="button"
           data-testid="agent-hub-tab-activity"
+          aria-pressed={hubTab === 'activity'}
           onClick={() => setHubTab('activity')}
           className="py-2.5 text-[12.5px] border-b-2 cursor-pointer transition-colors"
           style={{
@@ -160,6 +182,7 @@ export function ConnectAgentDrawer({
         <button
           type="button"
           data-testid="agent-hub-tab-setup"
+          aria-pressed={hubTab === 'setup'}
           onClick={() => setHubTab('setup')}
           className="py-2.5 text-[12.5px] border-b-2 cursor-pointer transition-colors"
           style={{
@@ -173,330 +196,279 @@ export function ConnectAgentDrawer({
       </div>
 
       {hubTab === 'activity' ? (
-        <div className="flex-1 min-h-0 flex flex-col">
-          <div className="flex-1 overflow-y-auto p-[18px] space-y-5">
-            {/* Sky-Tinted Active Session Card */}
-            <div
-              data-testid="agent-hub-session-card"
-              className="rounded-[16px] border p-4 space-y-2"
-              style={{
-                background: 'var(--oc-note-sky)',
-                borderColor: 'var(--oc-section-border)',
-              }}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[13px] font-bold tracking-[-0.01em] truncate">
-                  {agentActivity.agentName || 'Antigravity MCP'}
-                </span>
+        <div className="flex-1 min-h-0 overflow-y-auto p-[18px] space-y-5">
+          {/* Live Status Card */}
+          <div
+            data-testid="agent-hub-session-card"
+            role="status"
+            className="rounded-2xl border p-4 space-y-2.5"
+            style={{
+              background: hasActiveError ? 'var(--oc-danger-bg)' : 'var(--oc-note-sky)',
+              borderColor: hasActiveError ? 'var(--oc-danger)' : 'var(--oc-section-border)',
+            }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[13px] font-bold tracking-[-0.01em] truncate">
+                {isConnected ? agentActivity.agentName || 'MCP Agent' : 'No agent'}
+              </span>
+              {isConnected && (
                 <span
-                  className="oc-font-mono text-[10.5px] tabular-nums shrink-0"
-                  style={{ color: 'var(--oc-accent)' }}
+                  className="oc-font-mono text-[10.5px] shrink-0"
+                  style={{ color: 'var(--oc-text-subtle)' }}
                 >
-                  {agentActivity.sessionStartedAt
-                    ? formatDuration(agentActivity.sessionStartedAt)
-                    : 'Standby'}
-                </span>
-              </div>
-
-              <div className="text-[12px] leading-snug" style={{ color: 'var(--oc-text-muted)' }}>
-                {isCreating && agentActivity.toolName
-                  ? `Running ${agentActivity.toolName}`
-                  : isReady
-                    ? `${agentActivity.sessionCount} active MCP session${agentActivity.sessionCount === 1 ? '' : 's'}`
-                    : 'Waiting for MCP client connection'}
-              </div>
-
-              <div
-                className="pt-2 flex items-center justify-between gap-2 text-[10.5px] oc-font-mono"
-                style={{ borderTop: '1px solid var(--oc-border)', color: 'var(--oc-text-subtle)' }}
-              >
-                <span>Streamable HTTP</span>
-                <span>
                   {agentActivity.sessionCount}{' '}
                   {agentActivity.sessionCount === 1 ? 'session' : 'sessions'}
                 </span>
-              </div>
-
-              {agentActivity.lastError && (
-                <div
-                  className="rounded-lg px-2.5 py-1.5 text-[11px]"
-                  style={{
-                    background: 'var(--oc-danger-bg)',
-                    color: 'var(--oc-danger)',
-                  }}
-                >
-                  {agentActivity.lastError}
-                </div>
               )}
             </div>
 
-            {/* Vertical Hairline Recent MCP Activity Timeline */}
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span
-                  className="text-[10.5px] font-bold uppercase tracking-[0.06em]"
-                  style={{ color: 'var(--oc-text-subtle)' }}
-                >
-                  Recent MCP Activity
-                </span>
-                <span
-                  className="oc-font-mono text-[10.5px] tabular-nums"
-                  style={{ color: 'var(--oc-text-subtle)' }}
-                >
-                  {agentActivity.recentEvents.length}
-                </span>
-              </div>
-
-              {agentActivity.recentEvents.length === 0 ? (
-                <div
-                  className="rounded-[16px] border p-4 text-center space-y-1.5"
-                  style={{ background: 'var(--oc-bg)', borderColor: 'var(--oc-border)' }}
-                >
-                  <Activity
-                    className="w-4 h-4 mx-auto"
-                    style={{ color: 'var(--oc-text-subtle)' }}
+            {hasActiveError && agentActivity.lastError ? (
+              <div data-testid="agent-hub-error-card" className="space-y-2 text-[12px]">
+                <div className="flex items-start gap-1.5" style={{ color: 'var(--oc-danger)' }}>
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{parseAgentErrorText(agentActivity.lastError)}</span>
+                </div>
+                {targetArtboardId && targetArtboardTitle && onShowArtboard && (
+                  <button
+                    type="button"
+                    onClick={() => onShowArtboard(targetArtboardId)}
+                    className="text-[11.5px] font-medium cursor-pointer underline"
+                    style={{ color: 'var(--oc-accent)' }}
+                  >
+                    Show {targetArtboardTitle}
+                  </button>
+                )}
+                <details className="text-[11px]">
+                  <summary className="cursor-pointer" style={{ color: 'var(--oc-text-muted)' }}>
+                    Technical details
+                  </summary>
+                  <pre className="mt-1 whitespace-pre-wrap break-all font-mono text-[10.5px]">
+                    {agentActivity.lastError}
+                  </pre>
+                </details>
+                <div className="flex items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    data-testid="agent-hub-copy-error-btn"
+                    onClick={() => void handleCopyError(agentActivity.lastError!)}
+                    className="h-7 px-2.5 rounded-lg border text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                    style={{
+                      background: 'var(--oc-surface)',
+                      borderColor: 'var(--oc-border)',
+                      color: 'var(--oc-text)',
+                    }}
+                  >
+                    {copiedError ? (
+                      <>
+                        <Check className="w-3 h-3" style={{ color: 'var(--oc-success)' }} />
+                        <span>Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <ClipboardCopy className="w-3 h-3" />
+                        <span>Copy error</span>
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="agent-hub-dismiss-error-btn"
+                    onClick={() => setDismissedError(agentActivity.lastError)}
+                    className="h-7 px-2.5 rounded-lg text-[11px] font-medium cursor-pointer"
+                    style={{ color: 'var(--oc-text-muted)' }}
+                  >
+                    Dismiss
+                  </button>
+                </div>
+                {fallbackErrorText !== null && (
+                  <input
+                    type="text"
+                    readOnly
+                    value={fallbackErrorText}
+                    aria-label="Selectable error text"
+                    onFocus={(e) => e.currentTarget.select()}
+                    className="w-full rounded border px-2 py-1 text-[10.5px] font-mono"
+                    style={{
+                      background: 'var(--oc-surface)',
+                      borderColor: 'var(--oc-border)',
+                      color: 'var(--oc-text)',
+                    }}
                   />
-                  <div className="text-[12px] font-semibold">No recent MCP tool calls</div>
-                  <div className="text-[11.5px]" style={{ color: 'var(--oc-text-muted)' }}>
-                    Connect Antigravity, Cursor, or Claude Code via Setup to start designing.
-                  </div>
+                )}
+              </div>
+            ) : isWorking ? (
+              <div className="space-y-1.5 text-[12px]" style={{ color: 'var(--oc-text-muted)' }}>
+                <div>
+                  {agentActivity.toolName
+                    ? formatAgentActionLabel(agentActivity.toolName)
+                    : 'Running MCP tool'}
                 </div>
-              ) : (
-                <div
-                  data-testid="agent-hub-timeline"
-                  className="pl-3.5 space-y-3.5"
-                  style={{ borderLeft: '1.5px solid var(--oc-border)' }}
+                {targetArtboardId && targetArtboardTitle && onShowArtboard && (
+                  <button
+                    type="button"
+                    onClick={() => onShowArtboard(targetArtboardId)}
+                    className="text-[11.5px] font-medium cursor-pointer underline"
+                    style={{ color: 'var(--oc-accent)' }}
+                  >
+                    Show {targetArtboardTitle}
+                  </button>
+                )}
+              </div>
+            ) : isConnected ? (
+              <p className="text-[12px]" style={{ color: 'var(--oc-text-muted)' }}>
+                Ready for your next request.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                <p className="text-[12px]" style={{ color: 'var(--oc-text-muted)' }}>
+                  Open Setup to connect your editor to this workspace.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setHubTab('setup')}
+                  className="oc-sky-cta h-8 px-3.5 rounded-full text-[11.5px] font-semibold cursor-pointer"
                 >
-                  {agentActivity.recentEvents.map((ev) => (
-                    <div key={ev.id} className="space-y-0.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span
-                          className="oc-font-mono text-[11.5px] font-semibold truncate"
-                          style={{ color: 'var(--oc-accent)' }}
-                        >
-                          {ev.toolName}
-                        </span>
-                        <span
-                          className="oc-font-mono text-[10px] shrink-0"
-                          style={{ color: 'var(--oc-text-subtle)' }}
-                        >
-                          {formatRelativeTime(ev.finishedAt ?? ev.startedAt)}
-                        </span>
-                      </div>
-                      <div
-                        className="text-[11.5px] truncate"
-                        style={{
-                          color:
-                            ev.status === 'error' ? 'var(--oc-danger)' : 'var(--oc-text-muted)',
-                        }}
-                      >
-                        {ev.summary}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+                  Connection Setup
+                </button>
+              </div>
+            )}
           </div>
 
-          {/* Activity Footer Actions */}
-          <div
-            className="px-[18px] py-3 flex items-center gap-2 shrink-0"
-            style={{ borderTop: '1px solid var(--oc-border)' }}
-          >
-            <button
-              type="button"
-              disabled={!boardId}
-              onClick={() => boardId && void handleCopy('board-id', boardId)}
-              className="flex-1 h-9 px-3 rounded-full border text-[12px] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40"
-              style={{
-                background: 'var(--oc-orb)',
-                borderColor: 'var(--oc-border)',
-                color: 'var(--oc-text)',
-              }}
-            >
-              {copiedKey === 'board-id' ? (
-                <>
-                  <Check className="w-3.5 h-3.5" style={{ color: 'var(--oc-success)' }} />
-                  <span>Copied ID</span>
-                </>
-              ) : (
-                <>
-                  <ClipboardCopy className="w-3.5 h-3.5" />
-                  <span>Copy Board ID</span>
-                </>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => setHubTab('setup')}
-              className="oc-sky-cta flex-1 h-9 px-3 rounded-full text-[12px] font-semibold inline-flex items-center justify-center cursor-pointer"
-            >
-              Connection Setup
-            </button>
+          {/* Session-Grouped Activity */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <span
+                className="text-[10.5px] font-bold uppercase tracking-[0.06em]"
+                style={{ color: 'var(--oc-text-subtle)' }}
+              >
+                Activity
+              </span>
+              <span
+                className="oc-font-mono text-[10.5px] tabular-nums"
+                style={{ color: 'var(--oc-text-subtle)' }}
+              >
+                {agentActivity.recentEvents.length}
+              </span>
+            </div>
+
+            {sessionGroups.length === 0 ? (
+              <div
+                className="rounded-2xl border p-4 text-center space-y-1.5"
+                style={{ background: 'var(--oc-bg)', borderColor: 'var(--oc-border)' }}
+              >
+                <Activity className="w-4 h-4 mx-auto" style={{ color: 'var(--oc-text-subtle)' }} />
+                <div className="text-[12px] font-semibold">No recent MCP activity</div>
+                <div className="text-[11.5px]" style={{ color: 'var(--oc-text-muted)' }}>
+                  When an agent reads or changes this board, you’ll see what happened here.
+                </div>
+              </div>
+            ) : (
+              <div data-testid="agent-hub-timeline" className="space-y-3">
+                {sessionGroups.map((group, idx) => {
+                  const list = (
+                    <div className="space-y-1.5 pt-1">
+                      {group.events.map((ev) => {
+                        const screenTitle = ev.artboardId
+                          ? artboardTitleById.get(ev.artboardId)
+                          : null;
+                        return (
+                          <details
+                            key={ev.id}
+                            className="rounded-xl border px-3 py-2 text-[11.5px]"
+                            style={{
+                              background: 'var(--oc-bg)',
+                              borderColor: 'var(--oc-border)',
+                            }}
+                          >
+                            <summary className="flex items-center justify-between gap-2 cursor-pointer list-none">
+                              <span
+                                className="font-medium truncate"
+                                style={{
+                                  color:
+                                    ev.status === 'error' ? 'var(--oc-danger)' : 'var(--oc-text)',
+                                }}
+                              >
+                                {formatAgentActionLabel(ev.toolName, ev.summary)}
+                              </span>
+                              <span
+                                className="oc-font-mono text-[10px] shrink-0"
+                                style={{ color: 'var(--oc-text-subtle)' }}
+                              >
+                                {formatRelativeTime(ev.finishedAt ?? ev.startedAt)}
+                              </span>
+                            </summary>
+                            <div
+                              className="mt-2 pt-2 space-y-1 text-[10.5px]"
+                              style={{ borderTop: '1px solid var(--oc-border)' }}
+                            >
+                              <div className="font-mono" style={{ color: 'var(--oc-accent)' }}>
+                                {ev.toolName}
+                              </div>
+                              <div style={{ color: 'var(--oc-text-muted)' }}>{ev.summary}</div>
+                              {ev.artboardId && screenTitle && onShowArtboard && (
+                                <button
+                                  type="button"
+                                  onClick={() => onShowArtboard(ev.artboardId!)}
+                                  className="font-medium cursor-pointer underline"
+                                  style={{ color: 'var(--oc-accent)' }}
+                                >
+                                  Show {screenTitle}
+                                </button>
+                              )}
+                            </div>
+                          </details>
+                        );
+                      })}
+                    </div>
+                  );
+
+                  if (idx === 0) {
+                    return (
+                      <div key={group.id} className="space-y-1.5">
+                        <div className="flex items-center justify-between text-[11px] font-semibold">
+                          <span>{group.label}</span>
+                          <span style={{ color: 'var(--oc-text-subtle)' }}>
+                            {formatRelativeTime(group.latestAt)}
+                          </span>
+                        </div>
+                        {list}
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <details
+                      key={group.id}
+                      className="rounded-xl border p-2.5"
+                      style={{ borderColor: 'var(--oc-border)' }}
+                    >
+                      <summary className="flex items-center justify-between text-[11.5px] font-semibold cursor-pointer">
+                        <span>{group.label}</span>
+                        <span style={{ color: 'var(--oc-text-subtle)' }}>
+                          {formatRelativeTime(group.latestAt)}
+                        </span>
+                      </summary>
+                      {list}
+                    </details>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       ) : (
-        <div className="flex-1 overflow-y-auto p-4 space-y-5">
-          {cloudAuthEnabled && workspaceRole === 'viewer' && (
-            <p
-              data-testid="viewer-token-notice"
-              className="text-[12px] leading-relaxed"
-              style={{ color: 'var(--oc-text-muted)' }}
-            >
-              Viewers can review this workspace. Ask an editor for an MCP token.
-            </p>
-          )}
-          {cloudAuthEnabled && workspaceRole !== 'viewer' && onOpenAccessTokens && (
-            <div
-              className="rounded-xl border p-3 flex items-center justify-between gap-2"
-              style={{ background: 'var(--oc-surface-2)', borderColor: 'var(--oc-border)' }}
-            >
-              <div className="min-w-0">
-                <div className="text-[12px] font-semibold">Workspace access tokens</div>
-                <div className="text-[11px]" style={{ color: 'var(--oc-text-muted)' }}>
-                  {createdBearerToken
-                    ? 'New token ready in snippets below.'
-                    : 'Create or revoke MCP tokens.'}
-                </div>
-              </div>
-              <button
-                type="button"
-                data-testid="connect-agent-manage-tokens-btn"
-                onClick={onOpenAccessTokens}
-                className="h-8 px-2.5 rounded-lg text-[11.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
-                style={{
-                  background: 'var(--oc-brand)',
-                  color: '#ffffff',
-                }}
-              >
-                <KeyRound className="w-3.5 h-3.5" />
-                <span>Manage access tokens</span>
-              </button>
-            </div>
-          )}
-          <div
-            className="rounded-xl border p-3 space-y-1"
-            style={{ background: 'var(--oc-surface)', borderColor: 'var(--oc-border)' }}
-          >
-            <div className="text-[11px] font-medium" style={{ color: 'var(--oc-text-muted)' }}>
-              Streamable HTTP MCP Endpoint
-            </div>
-            <div
-              data-testid="connect-agent-mcp-url"
-              className="text-xs font-mono break-all"
-              style={{ color: 'var(--oc-accent)' }}
-            >
-              {configs.mcpUrl}
-            </div>
-          </div>
-
-          <div className="space-y-2.5">
-            <div
-              className="flex items-center gap-1 rounded-lg border p-1"
-              style={{ background: 'var(--oc-surface)', borderColor: 'var(--oc-border)' }}
-            >
-              {CLIENT_TABS.map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setActiveTab(tab.id)}
-                  className="flex-1 rounded px-2 py-1 text-[11px] font-medium cursor-pointer"
-                  style={{
-                    background: activeTab === tab.id ? 'var(--oc-surface-2)' : 'transparent',
-                    color: activeTab === tab.id ? 'var(--oc-text)' : 'var(--oc-text-muted)',
-                  }}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="oc-surface-dark rounded-xl border p-3 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium">{activeTabInfo.label} config</span>
-                <button
-                  type="button"
-                  aria-label={`Copy ${activeTabInfo.label} config`}
-                  onClick={() => void handleCopy(activeTab, activeSnippet)}
-                  className="inline-flex items-center gap-1 rounded border px-2 py-1 text-[11px] cursor-pointer"
-                  style={{
-                    background: 'var(--oc-surface-2)',
-                    borderColor: 'var(--oc-border)',
-                    color: 'var(--oc-text)',
-                  }}
-                >
-                  {copiedKey === activeTab ? (
-                    <>
-                      <Check className="w-3 h-3" style={{ color: 'var(--oc-success)' }} />
-                      Copied
-                    </>
-                  ) : (
-                    <>
-                      <ClipboardCopy className="w-3 h-3" />
-                      Copy
-                    </>
-                  )}
-                </button>
-              </div>
-              <pre
-                data-testid="connect-agent-snippet"
-                className="text-[11px] font-mono whitespace-pre-wrap break-all overflow-x-auto"
-              >
-                {activeSnippet}
-              </pre>
-            </div>
-          </div>
-
-          <div className="space-y-2 pt-4" style={{ borderTop: '1px solid var(--oc-border)' }}>
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold">Bundled SKILL.md</span>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => void handleCopy('skill', skillMd)}
-                  className="inline-flex items-center gap-1 rounded border px-2 py-1 text-[11px] cursor-pointer"
-                  style={{
-                    background: 'var(--oc-surface-2)',
-                    borderColor: 'var(--oc-border)',
-                    color: 'var(--oc-text)',
-                  }}
-                >
-                  {copiedKey === 'skill' ? (
-                    <>
-                      <Check className="w-3 h-3" style={{ color: 'var(--oc-success)' }} />
-                      Copied SKILL.md
-                    </>
-                  ) : (
-                    <>
-                      <ClipboardCopy className="w-3 h-3" />
-                      Copy SKILL.md
-                    </>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleDownloadSkill}
-                  className="inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium text-white cursor-pointer"
-                  style={{ background: 'var(--oc-brand)' }}
-                >
-                  <Download className="w-3 h-3" />
-                  Download SKILL.md
-                </button>
-              </div>
-            </div>
-            <pre
-              data-testid="connect-agent-skill-preview"
-              className="max-h-56 overflow-y-auto rounded-lg border p-2.5 text-[11px] font-mono whitespace-pre-wrap"
-              style={{
-                background: 'var(--oc-surface)',
-                borderColor: 'var(--oc-border)',
-                color: 'var(--oc-text-muted)',
-              }}
-            >
-              {skillMd}
-            </pre>
-          </div>
+        <div className="flex-1 min-h-0 overflow-y-auto p-[18px]">
+          <AgentHubSetupSteps
+            serverOrigin={serverOrigin}
+            cloudAuthEnabled={cloudAuthEnabled}
+            createdBearerToken={createdBearerToken}
+            workspaceRole={workspaceRole}
+            onOpenAccessTokens={onOpenAccessTokens}
+            onVerified={(snapshot) => {
+              onVerifiedActivity?.(snapshot);
+              setHubTab('activity');
+            }}
+          />
         </div>
       )}
     </aside>

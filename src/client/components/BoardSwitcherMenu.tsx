@@ -1,4 +1,4 @@
-import { Check, ChevronDown, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { Check, ChevronDown, ClipboardCopy, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Board } from '../../shared/types.js';
@@ -31,6 +31,8 @@ export function BoardSwitcherMenu({
   const [creatingBoard, setCreatingBoard] = useState(false);
   const [editingBoardId, setEditingBoardId] = useState<string | null>(null);
   const [editValue, setEditValue] = useState('');
+  const [copiedBoardId, setCopiedBoardId] = useState(false);
+  const [fallbackBoardId, setFallbackBoardId] = useState<string | null>(null);
   const [menuPos, setMenuPos] = useState<{ left: number; top: number; minWidth: number } | null>(
     null,
   );
@@ -252,6 +254,53 @@ export function BoardSwitcherMenu({
                 );
               })}
             </div>
+            {activeBoard && (
+              <div
+                className="mt-1.5 pt-1.5 space-y-1"
+                style={{ borderTop: '1px solid var(--oc-border)' }}
+              >
+                <button
+                  type="button"
+                  data-testid="board-menu-copy-id-btn"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(activeBoard.id);
+                      setFallbackBoardId(null);
+                      setCopiedBoardId(true);
+                      window.setTimeout(() => setCopiedBoardId(false), 2000);
+                    } catch {
+                      setFallbackBoardId(activeBoard.id);
+                    }
+                  }}
+                  className="w-full h-7 px-2 rounded-lg text-[11.5px] font-medium flex items-center justify-between cursor-pointer hover:bg-white/[0.04]"
+                  style={{ color: 'var(--oc-text-muted)' }}
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    {copiedBoardId ? (
+                      <Check className="w-3.5 h-3.5" style={{ color: 'var(--oc-success)' }} />
+                    ) : (
+                      <ClipboardCopy className="w-3.5 h-3.5" />
+                    )}
+                    <span>{copiedBoardId ? 'Copied Board ID' : 'Copy Board ID'}</span>
+                  </span>
+                </button>
+                {fallbackBoardId !== null && (
+                  <input
+                    type="text"
+                    readOnly
+                    value={fallbackBoardId}
+                    aria-label="Selectable Board ID"
+                    onFocus={(e) => e.currentTarget.select()}
+                    className="w-full rounded border px-2 py-1 text-[10.5px] font-mono"
+                    style={{
+                      background: 'var(--oc-bg)',
+                      borderColor: 'var(--oc-border)',
+                      color: 'var(--oc-text)',
+                    }}
+                  />
+                )}
+              </div>
+            )}
           </div>,
           document.body,
         )

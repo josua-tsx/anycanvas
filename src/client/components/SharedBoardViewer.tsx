@@ -8,6 +8,7 @@ import { ArtboardFrame } from './ArtboardFrame.js';
 import { CanvasAtmosphere } from './CanvasAtmosphere.js';
 import { CanvasSectionsLayer } from './CanvasSectionsLayer.js';
 import { CloudEmblem } from './CloudEmblem.js';
+import { CommentPinPopover } from './CommentPinPopover.js';
 import type { PendingCommentPick } from './CommentsPanel.js';
 import { FlowArrowsLayer } from './FlowArrowsLayer.js';
 import { PrototypePlayer } from './PrototypePlayer.js';
@@ -192,6 +193,44 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
     window.addEventListener('resize', updateSize);
     return () => window.removeEventListener('resize', updateSize);
   }, []);
+
+  useEffect(() => {
+    if (!activeCommentId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setActiveCommentId(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeCommentId]);
+
+  const activeGuestComment = useMemo(
+    () => (activeCommentId ? (comments.find((c) => c.id === activeCommentId) ?? null) : null),
+    [activeCommentId, comments],
+  );
+
+  const activeGuestPopoverCoords = useMemo(() => {
+    if (!activeGuestComment) return null;
+    const target = artboards.find((a) => a.id === activeGuestComment.artboardId);
+    if (!target) return null;
+    const resolved = (pinPositionsByArtboard[target.id] ?? EMPTY_PINS).find(
+      (p) => p.id === activeGuestComment.id,
+    );
+    const localX = resolved ? resolved.left : (activeGuestComment.xPct / 100) * target.width;
+    const localY = resolved ? resolved.top : (activeGuestComment.yPct / 100) * target.height;
+    return {
+      screenX: camera.panX + (target.x + localX) * camera.zoom,
+      screenY: camera.panY + (target.y + localY) * camera.zoom,
+    };
+  }, [
+    activeGuestComment,
+    artboards,
+    pinPositionsByArtboard,
+    camera.panX,
+    camera.panY,
+    camera.zoom,
+  ]);
 
   const panRef = useRef<{ startX: number; startY: number; panX: number; panY: number } | null>(
     null,
@@ -420,6 +459,7 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
           data-testid="shared-canvas-viewport"
           onPointerDown={(e) => {
             if (e.button === 0) {
+              setActiveCommentId(null);
               panRef.current = {
                 startX: e.clientX,
                 startY: e.clientY,
@@ -494,7 +534,17 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
                 onRevertPrevious={NOOP}
                 onSelectPin={(c) => {
                   setActiveCommentId(c.id);
-                  setCommentsOpen(true);
+                  const target = artboards.find((a) => a.id === c.artboardId);
+                  if (target) {
+                    const resolved = (pinPositionsByArtboard[target.id] ?? EMPTY_PINS).find(
+                      (p) => p.id === c.id,
+                    );
+                    const localX = resolved ? resolved.left : (c.xPct / 100) * target.width;
+                    const localY = resolved ? resolved.top : (c.yPct / 100) * target.height;
+                    void focusWorldPoint(target.x + localX, target.y + localY, 0.85, {
+                      forcePan: true,
+                    });
+                  }
                 }}
               />
             ))}
@@ -510,6 +560,20 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
             />
           </div>
         </div>
+      )}
+
+      {allowComments && activeGuestComment && activeGuestPopoverCoords && (
+        <CommentPinPopover
+          readOnly
+          comment={activeGuestComment}
+          artboardTitle={artboardTitles[activeGuestComment.artboardId] ?? 'Screen'}
+          screenX={activeGuestPopoverCoords.screenX}
+          screenY={activeGuestPopoverCoords.screenY}
+          onResolve={NOOP}
+          onCopyPrompt={NOOP}
+          onDelete={NOOP}
+          onClose={() => setActiveCommentId(null)}
+        />
       )}
 
       {allowComments && (

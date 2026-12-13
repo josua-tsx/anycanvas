@@ -395,6 +395,16 @@ export async function resolveComment(commentId: string): Promise<Comment> {
   return data.comment;
 }
 
+export async function reopenComment(commentId: string): Promise<Comment> {
+  const data = await requestJson<{ comment: Comment }>(
+    `/api/comments/${encodeURIComponent(commentId)}/reopen`,
+    {
+      method: 'POST',
+    },
+  );
+  return data.comment;
+}
+
 export async function deleteComment(commentId: string): Promise<void> {
   await requestJson<{ deleted: boolean }>(`/api/comments/${encodeURIComponent(commentId)}`, {
     method: 'DELETE',

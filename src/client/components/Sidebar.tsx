@@ -55,6 +55,8 @@ export interface SidebarProps {
   onFocusArtboard: (artboard: Artboard) => void;
   onFocusNote?: (note: BoardNote) => void;
   onToggleRightDrawer: (kind: Exclude<RightDrawerKind, null>) => void;
+  onOpenDesignSystem?: () => void;
+  designSystemOpen?: boolean;
   onOpenHistory?: () => void;
   onOpenCommandPalette: () => void;
   onToggleConnectAgent: () => void;
@@ -91,6 +93,8 @@ export function Sidebar({
   onFocusArtboard,
   onFocusNote,
   onToggleRightDrawer,
+  onOpenDesignSystem,
+  designSystemOpen = false,
   onOpenHistory,
   onOpenCommandPalette,
   onToggleConnectAgent,
@@ -281,25 +285,35 @@ export function Sidebar({
   const isReady = agentActivity.status === 'ready';
 
   const inspectorItems: Array<{
-    id: Exclude<RightDrawerKind, null>;
+    id: string;
     testId: string;
     label: string;
     count: number;
     icon: typeof Layers;
+    active: boolean;
+    onClick: () => void;
   }> = [
-    {
-      id: 'design-system',
-      testId: 'sidebar-design-system-btn',
-      label: 'Design System',
-      count: designTokenCount,
-      icon: Layers,
-    },
+    ...(onOpenDesignSystem
+      ? [
+          {
+            id: 'design-system',
+            testId: 'sidebar-design-system-btn',
+            label: 'Design System',
+            count: designTokenCount,
+            icon: Layers,
+            active: designSystemOpen,
+            onClick: onOpenDesignSystem,
+          },
+        ]
+      : []),
     {
       id: 'comments',
       testId: 'sidebar-comments-btn',
       label: 'Comments',
       count: openCommentCount,
       icon: MessageSquare,
+      active: rightDrawer === 'comments',
+      onClick: () => onToggleRightDrawer('comments'),
     },
     {
       id: 'flows',
@@ -307,6 +321,8 @@ export function Sidebar({
       label: 'Flows',
       count: flowCount,
       icon: GitBranch,
+      active: rightDrawer === 'flows',
+      onClick: () => onToggleRightDrawer('flows'),
     },
   ];
 
@@ -540,13 +556,13 @@ export function Sidebar({
         >
           {inspectorItems.map((item) => {
             const Icon = item.icon;
-            const active = rightDrawer === item.id;
+            const active = item.active;
             return (
               <button
                 key={item.id}
                 type="button"
                 data-testid={item.testId}
-                onClick={() => onToggleRightDrawer(item.id)}
+                onClick={item.onClick}
                 className="oc-tree-row !px-2.5 text-[12px] cursor-pointer"
                 data-active={active ? 'true' : 'false'}
                 style={{
@@ -571,7 +587,7 @@ export function Sidebar({
             <button
               type="button"
               data-testid="sidebar-history-btn"
-              onClick={onOpenHistory}
+              onClick={() => onOpenHistory()}
               className="oc-tree-row !px-2.5 text-[12px] cursor-pointer"
               style={{ color: 'var(--oc-text-muted)', fontWeight: 500 }}
             >

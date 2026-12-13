@@ -49,6 +49,7 @@ import {
 import { useCanvasShortcuts } from './hooks/useCanvasShortcuts.js';
 import { useCanvasToast } from './hooks/useCanvasToast.js';
 import { useContextMenus } from './hooks/useContextMenus.js';
+import { useDesignSystemWorkspace } from './hooks/useDesignSystemWorkspace.js';
 import { useFirstVisit } from './hooks/useFirstVisit.js';
 import { useFlowWiring } from './hooks/useFlowWiring.js';
 import { useHandoffWorkspace } from './hooks/useHandoffWorkspace.js';
@@ -205,8 +206,6 @@ export function App({
   const {
     rightDrawer,
     setRightDrawer: guardedSetRightDrawer,
-    designSystemTab,
-    setDesignSystemTab,
     inspectTab,
     setInspectTab: guardedSetInspectTab,
     tweakArtboardId,
@@ -910,6 +909,15 @@ export function App({
     selectedSectionId,
   });
 
+  const designSystemWorkspace = useDesignSystemWorkspace({
+    board: activeBoard,
+    artboards,
+    selectedArtboardIds,
+    setBoards,
+    recordHistory,
+    performUndoIfTop,
+  });
+
   const commandPaletteActions = useMemo<CommandPaletteAction[]>(
     () =>
       buildCommandPaletteActions({
@@ -935,6 +943,7 @@ export function App({
           }
           guardedSetRightDrawer(kind);
         },
+        onOpenDesignSystem: () => designSystemWorkspace.openWorkspace('styles'),
         onToggleFlowArrows: toggleFlowArrows,
         onOpenShortcuts: () => setShowShortcutsModal(true),
       }),
@@ -943,6 +952,7 @@ export function App({
       artboards,
       boards,
       createPresetArtboard,
+      designSystemWorkspace,
       fitArtboards,
       guardedSelectBoard,
       guardedSetRightDrawer,
@@ -1467,16 +1477,13 @@ export function App({
             setSelectedNoteId(note.id);
             void focusWorldPoint(note.x + note.width / 2, note.y + note.height / 2, 1.0);
           }}
-          onToggleRightDrawer={(kind) => {
-            guardedSetRightDrawer((curr) => (curr === kind ? null : kind));
-            if (kind === 'design-system') {
-              setDesignSystemTab('sources');
-            }
-          }}
-          onOpenHistory={() => visualHistory.openHistory()}
+          onToggleRightDrawer={(kind) => guardedSetRightDrawer((c) => (c === kind ? null : kind))}
+          onOpenDesignSystem={() => designSystemWorkspace.openWorkspace('styles')}
+          designSystemOpen={designSystemWorkspace.open}
+          onOpenHistory={visualHistory.openHistory}
           onOpenCommandPalette={() => setShowCommandPalette(true)}
           onToggleConnectAgent={() =>
-            guardedSetRightDrawer((curr) => (curr === 'connect-agent' ? null : 'connect-agent'))
+            guardedSetRightDrawer((c) => (c === 'connect-agent' ? null : 'connect-agent'))
           }
           onDeleteSection={handleDeleteSection}
           onOpenSectionHandoff={(section) =>
@@ -1489,88 +1496,79 @@ export function App({
         />
       )}
 
-      {workspaceMode === 'design' && rightDrawer !== null && (
-        <div
-          ref={rightDrawerWrapperRef}
-          className="absolute top-0 bottom-0 right-0 z-20 flex pointer-events-auto"
-          style={{
-            background: 'var(--oc-bg)',
-            borderLeft: '1px solid var(--oc-border)',
-          }}
-        >
-          <CanvasRightDrawers
-            rightDrawer={rightDrawer}
-            designSystemTab={designSystemTab}
-            inspectTab={inspectTab}
-            onChangeInspectTab={guardedSetInspectTab}
-            activeBoard={activeBoard}
-            agentActivity={agentActivity}
-            artboards={artboards}
-            selectedArtboardIds={selectedArtboardIds}
-            artboardsRef={artboardsRef}
-            activeBoardIdRef={activeBoardIdRef}
-            boardReferences={boardReferences}
-            boardFonts={boardFonts}
-            flows={flows}
-            flowSelectorStatusById={flowSelectorStatusById}
-            auditByArtboardId={auditByArtboardId}
-            tweakArtboardId={tweakArtboardId}
-            pendingCommentPick={pendingCommentPick}
-            comments={comments}
-            commentsRef={commentsRef}
-            artboardTitles={artboardTitles}
-            activeCommentId={activePinCommentId ?? highlightedCommentId}
-            vendorBaseUrl={vendorBaseUrl}
-            localFsEnabled={runtimeConfig.capabilities.localFs}
-            cloudAuthEnabled={auth?.required === true}
-            isGuest={auth?.workspace?.kind === 'guest'}
-            createdBearerToken={prefs.createdBearerToken}
-            onOpenAccessTokens={() => prefs.openAccessTokens()}
-            workspaceRole={auth?.role ?? null}
-            actorUserId={auth?.user?.id ?? null}
-            markLocalMutation={markLocalMutation}
-            recordHistory={recordHistory}
-            loadComments={loadComments}
-            onSelectTweakArtboard={guardedSetTweakArtboardId}
-            onPreviewTweaks={handlePreviewTweaks}
-            codeDiscardNonce={codeDiscardNonce}
-            onCodeDirtyChange={setCodeDirty}
-            inspectGuardProps={inspectGuardProps}
-            onCodeDraftSnapshotChange={setLiveCodeDraft}
-            onOpenCodeViewerModal={(artboardId) => setCodeModalArtboardId(artboardId)}
-            onPreviewHtmlChange={handlePreviewHtmlChange}
-            onSelectComment={navigateToComment}
-            onCopyCommentPrompt={handleCopySingleCommentPrompt}
-            onTogglePrototypeStart={handleTogglePrototypeStart}
-            onCreateFlow={handleCreateFlowFromDrawer}
-            onUpdateFlow={handleUpdateFlow}
-            onDeleteFlow={handleDeleteFlow}
-            onJumpToFlow={(flow) => {
-              const pair = artboards.filter(
-                (a) => a.id === flow.fromArtboardId || a.id === flow.toArtboardId,
-              );
-              if (pair.length > 0) fitArtboards(pair, true);
-              setSelectedFlowId(flow.id);
-            }}
-            onStartRePickFlow={(flow) => {
-              setSelectedFlowId(null);
-              setToolMode('flow');
-              setFlowWiringState({
-                kind: 'repicking-trigger',
-                flowId: flow.id,
-                fromArtboardId: flow.fromArtboardId,
-              });
-            }}
-            setBoards={setBoards}
-            setArtboards={setArtboards}
-            setBoardReferences={setBoardReferences}
-            setBoardFonts={setBoardFonts}
-            setComments={setComments}
-            setPendingCommentPick={setPendingCommentPick}
-            setRightDrawer={guardedSetRightDrawer}
-          />
-        </div>
-      )}
+      <CanvasRightDrawers
+        workspaceMode={workspaceMode}
+        rightDrawerWrapperRef={rightDrawerWrapperRef}
+        rightDrawer={rightDrawer}
+        inspectTab={inspectTab}
+        onChangeInspectTab={guardedSetInspectTab}
+        activeBoard={activeBoard}
+        agentActivity={agentActivity}
+        artboards={artboards}
+        selectedArtboardIds={selectedArtboardIds}
+        artboardsRef={artboardsRef}
+        activeBoardIdRef={activeBoardIdRef}
+        flows={flows}
+        flowSelectorStatusById={flowSelectorStatusById}
+        auditByArtboardId={auditByArtboardId}
+        tweakArtboardId={tweakArtboardId}
+        pendingCommentPick={pendingCommentPick}
+        comments={comments}
+        commentsRef={commentsRef}
+        artboardTitles={artboardTitles}
+        activeCommentId={activePinCommentId ?? highlightedCommentId}
+        vendorBaseUrl={vendorBaseUrl}
+        cloudAuthEnabled={auth?.required === true}
+        createdBearerToken={prefs.createdBearerToken}
+        onOpenAccessTokens={() => prefs.openAccessTokens()}
+        workspaceRole={auth?.role ?? null}
+        actorUserId={auth?.user?.id ?? null}
+        markLocalMutation={markLocalMutation}
+        recordHistory={recordHistory}
+        loadComments={loadComments}
+        onSelectTweakArtboard={guardedSetTweakArtboardId}
+        onPreviewTweaks={handlePreviewTweaks}
+        codeDiscardNonce={codeDiscardNonce}
+        onCodeDirtyChange={setCodeDirty}
+        inspectGuardProps={inspectGuardProps}
+        onCodeDraftSnapshotChange={setLiveCodeDraft}
+        onOpenCodeViewerModal={(artboardId) => setCodeModalArtboardId(artboardId)}
+        onPreviewHtmlChange={handlePreviewHtmlChange}
+        onSelectComment={navigateToComment}
+        onCopyCommentPrompt={handleCopySingleCommentPrompt}
+        onTogglePrototypeStart={handleTogglePrototypeStart}
+        onCreateFlow={handleCreateFlowFromDrawer}
+        onUpdateFlow={handleUpdateFlow}
+        onDeleteFlow={handleDeleteFlow}
+        onJumpToFlow={(flow) => {
+          const pair = artboards.filter(
+            (a) => a.id === flow.fromArtboardId || a.id === flow.toArtboardId,
+          );
+          if (pair.length > 0) fitArtboards(pair, true);
+          setSelectedFlowId(flow.id);
+        }}
+        onStartRePickFlow={(flow) => {
+          setSelectedFlowId(null);
+          setToolMode('flow');
+          setFlowWiringState({
+            kind: 'repicking-trigger',
+            flowId: flow.id,
+            fromArtboardId: flow.fromArtboardId,
+          });
+        }}
+        onShowArtboard={(artId) => {
+          const target = artboards.find((a) => a.id === artId);
+          if (!target) return;
+          setSelectedArtboardIds([target.id]);
+          fitArtboards([target], true);
+        }}
+        onVerifiedActivity={setAgentActivity}
+        setBoards={setBoards}
+        setArtboards={setArtboards}
+        setComments={setComments}
+        setPendingCommentPick={setPendingCommentPick}
+        setRightDrawer={guardedSetRightDrawer}
+      />
 
       {workspaceMode === 'prototype' && activeBoard && (
         <PrototypePlayer
@@ -1595,11 +1593,10 @@ export function App({
             setSelectedArtboardIds([artId]);
             setUiPrefs((prev) => (prev.showFlowArrows ? prev : { ...prev, showFlowArrows: true }));
             const target = artboards.find((a) => a.id === artId);
-            if (target) {
+            if (target)
               void focusWorldPoint(target.x + target.width / 2, target.y + target.height / 2, 1.0, {
                 forcePan: true,
               });
-            }
           }}
           onExit={() => setWorkspaceMode('design')}
         />
@@ -1663,6 +1660,11 @@ export function App({
         oauthProviders={runtimeConfig.auth?.providers ?? []}
         visualHistory={visualHistory}
         handoffWorkspace={handoffWorkspace}
+        designSystemWorkspace={designSystemWorkspace}
+        boardReferences={boardReferences}
+        setBoardReferences={setBoardReferences}
+        setBoardFonts={setBoardFonts}
+        localFsEnabled={runtimeConfig.capabilities.localFs}
         sections={sections}
         flows={flows}
         notesCount={notes.length}

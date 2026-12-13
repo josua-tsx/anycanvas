@@ -7,7 +7,6 @@ import {
   useState,
 } from 'react';
 import type { ArtboardInspectTab } from '../components/CanvasRightDrawers.js';
-import type { DesignSystemTab } from '../components/DesignSystemPanel.js';
 import type { RightDrawerKind } from '../lib/canvas-menus.js';
 import { type InspectDiscardIntent, requiresInspectDiscardGuard } from '../lib/inspect-guard.js';
 
@@ -23,7 +22,6 @@ export function useInspectDrawerState({
   setRuntimeErrors,
 }: UseInspectDrawerStateOptions) {
   const [rightDrawer, setRightDrawer] = useState<RightDrawerKind>(null);
-  const [designSystemTab, setDesignSystemTab] = useState<DesignSystemTab>('sources');
   const [inspectTab, setInspectTab] = useState<ArtboardInspectTab>('tweaks');
   const [tweakArtboardId, setTweakArtboardId] = useState<string | null>(null);
   const [codeDirty, setCodeDirty] = useState(false);
@@ -214,8 +212,6 @@ export function useInspectDrawerState({
   return {
     rightDrawer,
     setRightDrawer: guardedSetRightDrawer,
-    designSystemTab,
-    setDesignSystemTab,
     inspectTab,
     setInspectTab: guardedSetInspectTab,
     tweakArtboardId,

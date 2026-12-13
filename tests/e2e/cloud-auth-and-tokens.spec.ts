@@ -218,13 +218,16 @@ test('supports full cloud OAuth sign-in, PAT creation/revocation, multi-tab 4401
   await page.getByTestId('workspace-tokens-close-btn').click();
 
   await page.getByTestId('agent-status-pill').click();
-  await expect(page.getByTestId('connect-agent-drawer')).toBeVisible();
-  const snippetText = (await page.getByTestId('connect-agent-drawer').textContent()) ?? '';
+  const agentDrawer = page.getByTestId('connect-agent-drawer');
+  await expect(agentDrawer).toBeVisible();
+  await agentDrawer.getByTestId('agent-hub-choose-cursor').click();
+  await agentDrawer.locator('summary', { hasText: 'Advanced configuration' }).click();
+  const snippetText = (await agentDrawer.getByTestId('connect-agent-snippet').textContent()) ?? '';
   expect(snippetText).toContain(`Authorization`);
   expect(snippetText).toContain(`Bearer ${createdToken}`);
 
   // Revoke PAT via F04 confirmation dialog
-  await page.getByTestId('connect-agent-manage-tokens-btn').click();
+  await agentDrawer.getByTestId('connect-agent-manage-tokens-btn').click();
   const patList = page.getByTestId('pat-list');
   await expect(patList).toContainText('Antigravity E2E');
   await patList.getByRole('button', { name: /Revoke/i }).click();

@@ -76,36 +76,42 @@ test('Board CRUD, DESIGN.md editing, and linked local file refresh with error pr
   await page.getByRole('button', { name: 'Confirm rename board' }).click();
   await expect(page.getByTestId('active-board-title')).toHaveText('Marketing Renamed');
 
-  // Open Design System panel, edit DESIGN.md + tokensCss, and save
+  // Open Design System workspace, edit DESIGN.md + tokensCss, and save
   await page.getByTestId('sidebar-design-system-btn').click();
   const dsPanel = page.getByTestId('design-system-panel');
   await dsPanel.getByTestId('ds-tab-guidelines').click();
-  await page.getByLabel('DESIGN.md', { exact: true }).fill('# Marketing Guidelines\nUse indigo.');
-  await dsPanel.getByTestId('ds-tab-tokens').click();
+  await dsPanel.getByTestId('ds-guidelines-textarea').fill('# Marketing Guidelines\nUse indigo.');
+  await dsPanel.getByTestId('ds-save-guidelines-btn').click();
+  await expect(dsPanel.getByTestId('ds-save-guidelines-btn')).toBeDisabled();
+
+  await dsPanel.getByTestId('ds-tab-styles').click();
+  await dsPanel.getByTestId('ds-toggle-raw-css').click();
   await dsPanel.locator('#board-tokens-css').fill(':root { --brand: #4f46e5; }');
-  await page.getByRole('button', { name: 'Save Design System' }).click();
-  await expect(page.getByText('Saved design system.')).toBeVisible();
+  await dsPanel.getByTestId('ds-review-btn').click();
+  await dsPanel.getByTestId('ds-review-apply-btn').click();
+  await expect(dsPanel.getByTestId('ds-undo-apply-btn')).toBeVisible();
 
   // Link a real local DESIGN.md file and refresh from disk
   const designFile = join(tempDir, 'DESIGN.md');
   writeFileSync(designFile, '# Synced From Disk\nPrimary Sky', 'utf8');
   await dsPanel.getByTestId('ds-tab-sources').click();
-  await page.getByLabel('Linked local DESIGN.md path').fill(designFile);
-  await page.getByRole('button', { name: 'Refresh from Disk' }).click();
+  await dsPanel.locator('#linked-design-md-path').fill(designFile);
+  await dsPanel.getByTestId('ds-refresh-disk-btn').click();
   await dsPanel.getByTestId('ds-tab-guidelines').click();
-  await expect(page.getByLabel('DESIGN.md', { exact: true })).toHaveValue(
+  await expect(dsPanel.getByTestId('ds-guidelines-textarea')).toHaveValue(
     '# Synced From Disk\nPrimary Sky',
   );
 
   // Missing path shows error banner and preserves existing content
   await dsPanel.getByTestId('ds-tab-sources').click();
-  await page.getByLabel('Linked local DESIGN.md path').fill(join(tempDir, 'missing.md'));
-  await page.getByRole('button', { name: 'Refresh from Disk' }).click();
-  await expect(page.getByTestId('design-md-error')).toBeVisible();
+  await dsPanel.locator('#linked-design-md-path').fill(join(tempDir, 'missing.md'));
+  await dsPanel.getByTestId('ds-refresh-disk-btn').click();
+  await expect(dsPanel.getByTestId('design-md-error')).toBeVisible();
   await dsPanel.getByTestId('ds-tab-guidelines').click();
-  await expect(page.getByLabel('DESIGN.md', { exact: true })).toHaveValue(
+  await expect(dsPanel.getByTestId('ds-guidelines-textarea')).toHaveValue(
     '# Synced From Disk\nPrimary Sky',
   );
+  await dsPanel.getByTestId('ds-back-btn').click();
 
   // Delete Marketing Renamed shows confirmation dialog first, then deletes
   await page.getByTestId('board-switcher-button').click();

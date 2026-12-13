@@ -24,13 +24,7 @@ import type { Artboard, Board, ViewportPreset } from '../../shared/types.js';
 import type { CommandPaletteAction } from '../components/CommandPalette.js';
 import type { ContextMenuEntry } from '../components/ContextMenu.js';
 
-export type RightDrawerKind =
-  | 'design-system'
-  | 'comments'
-  | 'flows'
-  | 'artboard-inspect'
-  | 'connect-agent'
-  | null;
+export type RightDrawerKind = 'comments' | 'flows' | 'artboard-inspect' | 'connect-agent' | null;
 
 export function slugFileBase(title: string): string {
   return (
@@ -297,6 +291,7 @@ export interface CommandPaletteActionsParams {
   onResetZoom: () => void;
   onCreatePreset: (preset: ViewportPreset) => void;
   onOpenDrawer: (drawer: Exclude<RightDrawerKind, null>) => void;
+  onOpenDesignSystem?: () => void;
   onToggleFlowArrows?: () => void;
   onOpenShortcuts: () => void;
 }
@@ -313,6 +308,7 @@ export function buildCommandPaletteActions(
     onResetZoom,
     onCreatePreset,
     onOpenDrawer,
+    onOpenDesignSystem,
     onToggleFlowArrows,
     onOpenShortcuts,
   } = params;
@@ -394,12 +390,16 @@ export function buildCommandPaletteActions(
       label: 'Open Tweaks Panel',
       onRun: () => onOpenDrawer('artboard-inspect'),
     },
-    {
-      id: 'act-design-system',
-      group: 'Panels',
-      label: 'Open Design System',
-      onRun: () => onOpenDrawer('design-system'),
-    },
+    ...(onOpenDesignSystem
+      ? [
+          {
+            id: 'act-design-system',
+            group: 'Panels',
+            label: 'Open Design System',
+            onRun: onOpenDesignSystem,
+          } satisfies CommandPaletteAction,
+        ]
+      : []),
     {
       id: 'act-connect',
       group: 'Panels',
