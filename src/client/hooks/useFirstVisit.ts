@@ -10,10 +10,11 @@ import type { Board, BoardBrief, ViewportPreset } from '../../shared/types.js';
 import * as api from '../lib/api.js';
 import { loadUiPrefs, saveUiPrefs } from '../lib/ui-prefs.js';
 
-export type WorkspaceStage = 'loading' | 'first-visit' | 'empty-prompt' | 'canvas';
+export type WorkspaceStage = 'loading' | 'load-error' | 'first-visit' | 'empty-prompt' | 'canvas';
 
 export interface UseFirstVisitOptions {
   boardsLoaded: boolean;
+  boardLoadError?: string | null;
   boardCount: number;
   activeBoardId: string | null;
   loadedBoardId: string | null;
@@ -28,6 +29,7 @@ export interface UseFirstVisitOptions {
 
 export function useFirstVisit({
   boardsLoaded,
+  boardLoadError = null,
   boardCount,
   activeBoardId,
   loadedBoardId,
@@ -55,12 +57,15 @@ export function useFirstVisit({
   }, []);
 
   const closeOnboardingTour = useCallback(() => {
-    setManualOnboardingOpen(false);
+    if (manualOnboardingOpen) {
+      setManualOnboardingOpen(false);
+      return;
+    }
     if (!hasCompletedFirstVisit) {
       setHasCompletedFirstVisit(true);
       saveUiPrefs({ ...loadUiPrefs(), hasCompletedFirstVisit: true, hasSeenQuickTour: true });
     }
-  }, [hasCompletedFirstVisit]);
+  }, [hasCompletedFirstVisit, manualOnboardingOpen]);
 
   const ensureActiveBoardId = useCallback(async (): Promise<string> => {
     const existing = activeBoardIdRef.current;
@@ -106,6 +111,11 @@ export function useFirstVisit({
     if (manualOnboardingOpen) {
       return 'first-visit';
     }
+    const boardUnloaded =
+      !boardsLoaded || activeBoardId === null || loadedBoardId !== activeBoardId;
+    if (boardLoadError !== null && boardUnloaded) {
+      return 'load-error';
+    }
     if (!boardsLoaded || (activeBoardId !== null && loadedBoardId !== activeBoardId)) {
       return 'loading';
     }
@@ -119,6 +129,7 @@ export function useFirstVisit({
   }, [
     manualOnboardingOpen,
     boardsLoaded,
+    boardLoadError,
     activeBoardId,
     loadedBoardId,
     boardCount,

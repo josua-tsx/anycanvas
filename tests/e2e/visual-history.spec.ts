@@ -41,7 +41,7 @@ test('Visual History V09/T05: Sidebar History button, cover-flow navigation, boa
   });
 
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto(`${server.url}/#board=${board.id}`);
+  await page.goto(`${server.url}/boards/${board.id}`);
   await expect(page.getByTestId(`artboard-frame-${a1.id}`)).toBeVisible();
 
   // Single board-level History button in Sidebar

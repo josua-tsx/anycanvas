@@ -1,4 +1,4 @@
-import { ArrowLeft, LayoutGrid, Star, Users } from 'lucide-react';
+import { ArrowLeft, LayoutGrid, Sparkles, Star, Users } from 'lucide-react';
 import type { Board } from '../../../shared/types.js';
 import type { AuthState } from '../../hooks/useAuth.js';
 import type { WorkspaceHomeSection } from '../../hooks/useWorkspaceHome.js';
@@ -17,6 +17,7 @@ export interface WorkspaceHomeSidebarProps {
   onBackToCanvas: () => void;
   onOpenCreateTeam: (trigger?: HTMLElement | null) => void;
   onOpenMembers: () => void;
+  onOpenInteractiveDemo?: () => void;
   maxTeamsPerOwner: number;
   memberCount?: number | null;
 }
@@ -32,6 +33,7 @@ export function WorkspaceHomeSidebar({
   onBackToCanvas,
   onOpenCreateTeam,
   onOpenMembers,
+  onOpenInteractiveDemo,
   maxTeamsPerOwner,
   memberCount,
 }: WorkspaceHomeSidebarProps) {
@@ -53,7 +55,7 @@ export function WorkspaceHomeSidebar({
   return (
     <aside
       data-testid="workspace-home-sidebar"
-      className="w-[248px] shrink-0 flex flex-col border-r h-full select-none"
+      className="oc-sidebar-v5 relative w-[248px] shrink-0 flex flex-col border-r h-full select-none overflow-hidden"
       style={{
         background: 'var(--oc-surface)',
         borderColor: 'var(--oc-border)',
@@ -61,14 +63,12 @@ export function WorkspaceHomeSidebar({
       }}
     >
       <div
-        className="px-3.5 pt-3.5 pb-3 border-b space-y-3"
+        className="relative z-10 px-3.5 pt-3.5 pb-3 border-b space-y-3"
         style={{ borderColor: 'var(--oc-border)' }}
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="oc-cloud-badge">
-              <CloudEmblem size={20} />
-            </span>
+            <CloudEmblem variant="tile" size={34} />
             <div className="min-w-0 flex flex-col">
               <span className="text-[13px] font-bold leading-tight tracking-[-0.015em] truncate">
                 Open Canvas
@@ -209,6 +209,21 @@ export function WorkspaceHomeSidebar({
       )}
 
       {starredBoards.length === 0 && <div className="flex-1" />}
+
+      {onOpenInteractiveDemo && (
+        <div className="px-2.5 pb-2">
+          <button
+            type="button"
+            data-testid="workspace-home-try-demo-btn"
+            onClick={onOpenInteractiveDemo}
+            className="w-full h-9 px-2.5 rounded-xl flex items-center gap-2.5 text-[12.5px] font-medium cursor-pointer transition-colors hover:bg-[var(--oc-active)]"
+            style={{ color: 'var(--oc-text-muted)' }}
+          >
+            <Sparkles className="w-4 h-4 shrink-0" style={{ color: 'var(--oc-accent)' }} />
+            <span>Interactive Demo</span>
+          </button>
+        </div>
+      )}
 
       <div
         className="px-3.5 py-3 border-t flex items-center gap-2.5"

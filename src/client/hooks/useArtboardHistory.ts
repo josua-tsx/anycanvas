@@ -27,7 +27,7 @@ export interface UseArtboardHistoryOptions {
   historyRef: MutableRefObject<HistoryStack>;
   markLocalMutation: (artboardId: string) => void;
   updateBoardMeta: (updater: (prev: BoardMeta) => BoardMeta) => void;
-  loadArtboards: (boardId: string | null) => Promise<void>;
+  loadArtboards: (boardId: string | null) => Promise<unknown>;
   loadFlows: (boardId: string | null) => Promise<void>;
   loadNotes: (boardId: string | null) => Promise<void>;
   loadSections: (boardId: string | null) => Promise<void>;

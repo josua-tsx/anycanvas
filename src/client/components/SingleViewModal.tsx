@@ -16,6 +16,7 @@ import {
 } from '../../shared/types.js';
 import { isEditableKeyboardTarget } from '../hooks/useCanvasShortcuts.js';
 import type { BoardLiveCompareMeta } from '../lib/board-meta.js';
+import { computeThreeUpFitScale, computeThreeUpPaneWidth } from '../lib/single-view-layout.js';
 import { CanvasAtmosphere } from './CanvasAtmosphere.js';
 import { SingleViewLiveCompare } from './SingleViewLiveCompare.js';
 
@@ -187,11 +188,11 @@ export function SingleViewModal({
     Math.max(0.2, (stageSize.height - 32) / artboard.height),
   );
   const scale = zoomMode === 'fit' ? fitScale : 1;
-  const threeUpFitScale = Math.min(
-    1,
-    Math.max(0.2, (stageSize.width - 64) / (1280 + 768 + 390)),
-    Math.max(0.2, (stageSize.height - 64) / artboard.height),
-  );
+  const threeUpFitScale = computeThreeUpFitScale({
+    stageWidth: stageSize.width,
+    stageHeight: stageSize.height,
+    artboardHeight: artboard.height,
+  });
   const threeUpScale = zoomMode === 'fit' ? threeUpFitScale : 1;
 
   return (
@@ -382,6 +383,11 @@ export function SingleViewModal({
           >
             {PRESETS.map((preset) => {
               const presetWidth = VIEWPORT_WIDTHS[preset.id];
+              const scaledWidth =
+                zoomMode === 'fit'
+                  ? computeThreeUpPaneWidth(presetWidth, threeUpScale)
+                  : Math.round(presetWidth * threeUpScale);
+              const scaledHeight = Math.floor(artboard.height * threeUpScale);
               return (
                 <div
                   key={preset.id}
@@ -389,17 +395,17 @@ export function SingleViewModal({
                   className="flex flex-col gap-2 shrink-0"
                 >
                   <div
-                    className="text-[11px] font-mono flex items-center justify-between px-1"
-                    style={{ color: 'var(--oc-text-muted)' }}
+                    className="text-[11px] font-mono flex items-center justify-between px-1 min-w-0"
+                    style={{ color: 'var(--oc-text-muted)', maxWidth: `${scaledWidth}px` }}
                   >
-                    <span>
+                    <span className="truncate">
                       {preset.label} · {presetWidth}px
                     </span>
                   </div>
                   <div
                     style={{
-                      width: `${Math.round(presetWidth * threeUpScale)}px`,
-                      height: `${Math.round(artboard.height * threeUpScale)}px`,
+                      width: `${scaledWidth}px`,
+                      height: `${scaledHeight}px`,
                       position: 'relative',
                     }}
                   >

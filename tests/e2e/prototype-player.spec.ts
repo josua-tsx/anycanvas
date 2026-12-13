@@ -155,13 +155,13 @@ test('AC-4: Docked Prototype sub-bar non-overlap, custom Screen picker Escape/di
     body: JSON.stringify({ name: 'Empty Board' }),
   });
   const { board: emptyBoard } = (await emptyRes.json()) as { board: Board };
-  await page.goto(`${server.url}/#board=${emptyBoard.id}`);
+  await page.goto(`${server.url}/boards/${emptyBoard.id}`);
   await expect(page.getByTestId('mode-prototype-btn')).toBeDisabled();
 
   // Seeded board
   const { board, a1, a2 } = await seedPrototypeBoard();
   await page.goto('about:blank');
-  await page.goto(`${server.url}/#board=${board.id}`);
+  await page.goto(`${server.url}/boards/${board.id}`);
   await expect(page.getByTestId(`artboard-frame-${a1.id}`)).toBeVisible();
 
   const beforeTransform = await page
@@ -231,7 +231,7 @@ test('AC-5 & AC-6: P2 Hotspots (0) actionable popover -> Wire elements in Flow (
     headers: { Origin: server.url },
     data: { title: 'Only Screen', html: '<div>Hello</div>', width: 390, height: 800 },
   });
-  await page.goto(`${server.url}/#board=${zeroBoard.id}`);
+  await page.goto(`${server.url}/boards/${zeroBoard.id}`);
   await page.getByTestId('mode-prototype-btn').click();
   await expect(page.getByTestId('proto-tab-all')).toContainText('All1');
   await expect(page.getByTestId('proto-hotspots-btn')).toBeEnabled();
@@ -253,7 +253,7 @@ test('AC-5 & AC-6: P2 Hotspots (0) actionable popover -> Wire elements in Flow (
   // Seeded board with flows
   const { board, a1, a2, a3, f12, f23 } = await seedPrototypeBoard();
   await page.goto('about:blank');
-  await page.goto(`${server.url}/#board=${board.id}`);
+  await page.goto(`${server.url}/boards/${board.id}`);
   await page.getByTestId('mode-prototype-btn').click();
   await expect(page.getByTestId('prototype-player')).toBeVisible();
 

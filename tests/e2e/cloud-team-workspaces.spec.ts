@@ -259,9 +259,9 @@ test('team switcher, invite, viewer chrome, tokens, presence, and removal', asyn
         }, created.boardId),
       )
       .toBe(true);
-    await page.goto(`${server.url}/#board=${created.boardId}`);
+    await page.goto(`${server.url}/boards/${created.boardId}`);
     await page.reload();
-    await bob.goto(`${server.url}/#board=${created.boardId}`);
+    await bob.goto(`${server.url}/boards/${created.boardId}`);
     await bob.reload();
     await expect(page.getByTestId(`artboard-frame-${created.artboardId}`)).toBeVisible({
       timeout: 15_000,

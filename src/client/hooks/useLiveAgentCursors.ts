@@ -1,10 +1,13 @@
 import { type MutableRefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { normalizeAgentClientName } from '../../shared/agent-name.js';
 import type { AgentActivitySnapshot, Artboard, StoreChangeEvent } from '../../shared/types.js';
 import {
   deriveLiveCursorTargets,
+  LIVE_CURSOR_FLOURISH_MS,
   type LiveCursorMotionMode,
   type LiveCursorTargets,
   type LiveEditCursorTarget,
+  type LiveFlourishEntry,
   resolveLiveCursorMotionMode,
 } from '../lib/live-cursor-state.js';
 
@@ -16,12 +19,19 @@ export interface UseLiveAgentCursorsOptions {
   cloudMotion: boolean;
 }
 
+export interface ArtboardChangedMeta {
+  isLocal?: boolean;
+}
+
 export interface UseLiveAgentCursorsResult {
   liveCursorTargets: LiveCursorTargets;
   editTargetByArtboardId: ReadonlyMap<string, LiveEditCursorTarget>;
+  activeWorkingArtboardIds: ReadonlySet<string>;
   cursorMotionMode: LiveCursorMotionMode;
-  handleArtboardChangedEvent: (event: StoreChangeEvent) => void;
-  handleArtboardChangedEventRef: MutableRefObject<(event: StoreChangeEvent) => void>;
+  handleArtboardChangedEvent: (event: StoreChangeEvent, meta?: ArtboardChangedMeta) => void;
+  handleArtboardChangedEventRef: MutableRefObject<
+    (event: StoreChangeEvent, meta?: ArtboardChangedMeta) => void
+  >;
 }
 
 function usePrefersReducedMotion(): boolean {
@@ -54,6 +64,8 @@ export function useLiveAgentCursors({
   const prefersReducedMotion = usePrefersReducedMotion();
   const [clearedArtboardIds, setClearedArtboardIds] = useState<Set<string>>(() => new Set());
   const [clearedBuildCount, setClearedBuildCount] = useState(0);
+  const [flourishes, setFlourishes] = useState<Map<string, LiveFlourishEntry>>(() => new Map());
+  const flourishTimersRef = useRef<Map<string, number>>(new Map());
 
   // Reset per-event cleared state when no tools are in-flight or board switches.
   useEffect(() => {
@@ -63,13 +75,33 @@ export function useLiveAgentCursors({
     }
   }, [agentActivity.activeCount, activeBoardId]);
 
+  // Cancel all active flourishes on board switch or unmount.
+  useEffect(() => {
+    void activeBoardId;
+    for (const timer of flourishTimersRef.current.values()) {
+      window.clearTimeout(timer);
+    }
+    flourishTimersRef.current.clear();
+    setFlourishes((prev) => (prev.size === 0 ? prev : new Map()));
+  }, [activeBoardId]);
+
+  useEffect(() => {
+    return () => {
+      for (const timer of flourishTimersRef.current.values()) {
+        window.clearTimeout(timer);
+      }
+      flourishTimersRef.current.clear();
+    };
+  }, []);
+
   const liveCursorTargets = useMemo(
     () =>
       deriveLiveCursorTargets(agentActivity, activeBoardId, artboards, {
         clearedArtboardIds,
         clearedBuildCount,
+        flourishes,
       }),
-    [agentActivity, activeBoardId, artboards, clearedArtboardIds, clearedBuildCount],
+    [agentActivity, activeBoardId, artboards, clearedArtboardIds, clearedBuildCount, flourishes],
   );
 
   const editTargetByArtboardId = useMemo(() => {
@@ -78,6 +110,16 @@ export function useLiveAgentCursors({
       map.set(target.artboardId, target);
     }
     return map;
+  }, [liveCursorTargets.editTargets]);
+
+  const activeWorkingArtboardIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const target of liveCursorTargets.editTargets) {
+      if (target.phase === 'active') {
+        ids.add(target.artboardId);
+      }
+    }
+    return ids;
   }, [liveCursorTargets.editTargets]);
 
   const cursorMotionMode = useMemo(
@@ -91,17 +133,39 @@ export function useLiveAgentCursors({
   );
 
   const handleArtboardChangedEvent = useCallback(
-    (event: StoreChangeEvent) => {
+    (event: StoreChangeEvent, meta?: ArtboardChangedMeta) => {
       if (event.type !== 'artboard:changed' || !activeBoardId || event.boardId !== activeBoardId) {
         return;
       }
-      const isEditMatch = agentActivity.recentEvents.some(
+
+      const nowMs = Date.now();
+      const matchingMcpEvent = agentActivity.recentEvents.find((e) => {
+        if (e.toolName !== 'create_artboard' && e.toolName !== 'update_artboard') {
+          return false;
+        }
+        if (e.boardId && e.boardId !== activeBoardId) {
+          return false;
+        }
+        if (e.toolName === 'update_artboard' && e.artboardId && e.artboardId !== event.entityId) {
+          return false;
+        }
+        if (e.status === 'running') {
+          return true;
+        }
+        if (e.status === 'ok' && e.finishedAt) {
+          const finishedMs = Date.parse(e.finishedAt);
+          return !Number.isNaN(finishedMs) && nowMs - finishedMs <= 5_000;
+        }
+        return false;
+      });
+
+      const hasRunningEdit = agentActivity.recentEvents.some(
         (e) =>
           e.status === 'running' &&
           e.toolName === 'update_artboard' &&
           e.artboardId === event.entityId,
       );
-      if (isEditMatch) {
+      if (hasRunningEdit) {
         setClearedArtboardIds((prev) => {
           if (prev.has(event.entityId)) {
             return prev;
@@ -110,8 +174,8 @@ export function useLiveAgentCursors({
           next.add(event.entityId);
           return next;
         });
-        return;
       }
+
       const hasRunningCreate = agentActivity.recentEvents.some(
         (e) =>
           e.status === 'running' && e.toolName === 'create_artboard' && e.boardId === activeBoardId,
@@ -119,16 +183,55 @@ export function useLiveAgentCursors({
       if (hasRunningCreate) {
         setClearedBuildCount((prev) => prev + 1);
       }
+
+      // Only spawn arrival flourish for non-local writes backed by active/just-completed MCP write activity.
+      if (meta?.isLocal || !matchingMcpEvent) {
+        return;
+      }
+
+      const existingTimer = flourishTimersRef.current.get(event.entityId);
+      if (existingTimer !== undefined) {
+        window.clearTimeout(existingTimer);
+      }
+
+      const entry: LiveFlourishEntry = {
+        artboardId: event.entityId,
+        agentName:
+          normalizeAgentClientName(matchingMcpEvent.agentName) ??
+          normalizeAgentClientName(agentActivity.agentName) ??
+          'MCP Agent',
+        kind: matchingMcpEvent.toolName === 'create_artboard' ? 'create' : 'update',
+        expiresAt: nowMs + LIVE_CURSOR_FLOURISH_MS,
+      };
+      setFlourishes((prev) => {
+        const next = new Map(prev);
+        next.set(event.entityId, entry);
+        return next;
+      });
+
+      const timer = window.setTimeout(() => {
+        flourishTimersRef.current.delete(event.entityId);
+        setFlourishes((prev) => {
+          if (!prev.has(event.entityId)) {
+            return prev;
+          }
+          const next = new Map(prev);
+          next.delete(event.entityId);
+          return next;
+        });
+      }, LIVE_CURSOR_FLOURISH_MS);
+      flourishTimersRef.current.set(event.entityId, timer);
     },
-    [activeBoardId, agentActivity.recentEvents],
+    [activeBoardId, agentActivity],
   );
 
-  const handleArtboardChangedEventRef = useRef<(event: StoreChangeEvent) => void>(() => {});
+  const handleArtboardChangedEventRef = useRef(handleArtboardChangedEvent);
   handleArtboardChangedEventRef.current = handleArtboardChangedEvent;
 
   return {
     liveCursorTargets,
     editTargetByArtboardId,
+    activeWorkingArtboardIds,
     cursorMotionMode,
     handleArtboardChangedEvent,
     handleArtboardChangedEventRef,

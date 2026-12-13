@@ -922,3 +922,17 @@ export interface CreateSharedCommentInput {
   hPct?: number | null;
   body: string;
 }
+
+export interface BoardPreviewPayload {
+  artboard: {
+    id: string;
+    title: string;
+    width: number;
+    height: number;
+    html: string;
+    tokensCss: string;
+    tweakControls: TweakControl[];
+  };
+  boardTokensCss: string;
+  boardFonts: BoardFont[];
+}

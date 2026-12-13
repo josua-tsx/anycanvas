@@ -1,9 +1,11 @@
-import { Check, Palette, User, X } from 'lucide-react';
+import { Check, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import type { AgentActivitySnapshot } from '../../shared/types.js';
+import type { AgentActivitySnapshot, OAuthProvider, WorkspaceRole } from '../../shared/types.js';
 import type { AuthState } from '../hooks/useAuth.js';
 import type { PreferencesTab } from '../hooks/usePreferences.js';
+import { drawMistPreviewThumbnail } from '../lib/cloud-mist.js';
 import type { UiThemePreference } from '../lib/ui-prefs.js';
+import { CloudTokensSection } from './CloudTokensSection.js';
 
 export interface PreferencesModalProps {
   open: boolean;
@@ -21,6 +23,36 @@ export interface PreferencesModalProps {
   onSaveDisplayName: (name: string) => Promise<void>;
   auth?: AuthState;
   agentActivity: AgentActivitySnapshot;
+  cloudAuthEnabled?: boolean;
+  isGuest?: boolean;
+  lifetimeTokensCreated?: number;
+  oauthProviders?: OAuthProvider[];
+  workspaceName?: string | null;
+  workspaceRole?: WorkspaceRole | null;
+  onTokenCreated?: (token: string, tokenId?: string) => void;
+  onTokenRevoked?: (tokenId: string) => void;
+  onRefreshAuth?: () => Promise<void>;
+}
+
+function ThemePreviewThumb({ mode }: { mode: 'light' | 'dark' | 'system' }) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const el = canvasRef.current;
+    if (!el) {
+      return;
+    }
+    drawMistPreviewThumbnail(el, mode === 'dark' ? 'dark' : 'light');
+  }, [mode]);
+
+  return (
+    <i
+      className={`oc-theme-thumb ${mode === 'dark' ? 'is-dark' : mode === 'system' ? 'is-system' : ''}`}
+      aria-hidden="true"
+    >
+      <canvas ref={canvasRef} width={260} height={70} />
+    </i>
+  );
 }
 
 export function PreferencesModal({
@@ -39,10 +71,19 @@ export function PreferencesModal({
   onSaveDisplayName,
   auth,
   agentActivity,
+  cloudAuthEnabled = false,
+  isGuest: isGuestProp,
+  lifetimeTokensCreated = 0,
+  oauthProviders = [],
+  workspaceName = null,
+  workspaceRole = null,
+  onTokenCreated,
+  onTokenRevoked,
+  onRefreshAuth,
 }: PreferencesModalProps) {
-  const isCloud = Boolean(auth?.required);
-  const isGuest = auth?.workspace?.kind === 'guest';
-  const currentName = isCloud
+  const isCloud = Boolean(auth?.required) || cloudAuthEnabled;
+  const isGuest = isGuestProp ?? auth?.workspace?.kind === 'guest';
+  const currentName = auth?.required
     ? (auth?.user?.name ?? '')
     : localDisplayName.trim() || 'Local Studio';
 
@@ -79,16 +120,19 @@ export function PreferencesModal({
     return null;
   }
 
-  const initial = (currentName.trim()[0] ?? auth?.user?.email?.[0] ?? 'O').toUpperCase();
-  const workspaceLabel = isCloud
-    ? `${auth?.workspace?.name ?? 'Workspace'} (${auth?.role ?? 'owner'})`
-    : 'Local Studio (owner)';
+  const previewLabel = nameInput.trim() || currentName;
+  const initial = (previewLabel[0] ?? auth?.user?.email?.[0] ?? 'O').toUpperCase();
+  const resolvedWorkspaceName = workspaceName ?? auth?.workspace?.name ?? 'Personal';
+  const resolvedRole = workspaceRole ?? auth?.role ?? 'owner';
+  const workspaceLabel = auth?.required
+    ? `${resolvedWorkspaceName} (${resolvedRole})`
+    : 'Personal workspace (owner)';
   const agentLabel =
     agentActivity.status === 'creating'
       ? `Creating (${agentActivity.agentName ?? 'MCP Agent'})`
       : agentActivity.status === 'ready'
         ? `Connected (${agentActivity.agentName ?? 'MCP Agent'})`
-        : 'Disconnected';
+        : 'No agent connected';
 
   const handleSubmitName = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -114,7 +158,8 @@ export function PreferencesModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="preferences-modal-title"
-      className="fixed inset-0 z-[65] flex items-center justify-center bg-black/55 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-[65] flex items-center justify-center backdrop-blur-[5px] p-3.5"
+      style={{ background: 'var(--oc-veil)' }}
       onPointerDown={(e) => {
         if (e.target === e.currentTarget) {
           onClose();
@@ -122,52 +167,39 @@ export function PreferencesModal({
       }}
     >
       <div
-        className="w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[88vh]"
-        style={{
-          background: 'var(--oc-surface)',
-          border: '1px solid var(--oc-border-strong)',
-          color: 'var(--oc-text)',
-        }}
+        data-testid={tab === 'tokens' ? 'workspace-access-tokens-modal' : undefined}
+        className="oc-prefs-dialog oc-pop-in flex flex-col overflow-hidden"
       >
-        <div
-          className="px-5 py-3.5 flex items-center justify-between gap-3 shrink-0"
-          style={{ borderBottom: '1px solid var(--oc-border)' }}
-        >
-          <h2 id="preferences-modal-title" className="text-[15px] font-bold tracking-[-0.015em]">
-            Preferences
+        {/* Header */}
+        <div className="flex items-center justify-between gap-3 shrink-0">
+          <h2
+            id="preferences-modal-title"
+            className="text-[23px] max-[400px]:text-[19px] font-bold tracking-[-0.8px] m-0"
+          >
+            {tab === 'tokens' ? 'Workspace settings' : 'Settings'}
           </h2>
           <button
             type="button"
             data-testid="preferences-close-btn"
             aria-label="Close preferences"
             onClick={onClose}
-            className="w-7 h-7 rounded-lg flex items-center justify-center cursor-pointer"
+            className="w-[38px] h-[38px] rounded-full inline-flex items-center justify-center cursor-pointer hover:bg-[var(--oc-active)] transition-colors"
             style={{ color: 'var(--oc-text-muted)' }}
           >
-            <X className="w-4 h-4" />
+            <X className="w-5 h-5" />
           </button>
         </div>
 
-        <div
-          role="tablist"
-          aria-label="Preferences sections"
-          className="px-5 pt-3 flex items-center gap-2 shrink-0"
-        >
+        {/* Segmented Pill Tab Bar */}
+        <div role="tablist" aria-label="Settings sections" className="oc-prefs-tabs my-5 shrink-0">
           <button
             type="button"
             role="tab"
             aria-selected={tab === 'appearance'}
             data-testid="prefs-tab-appearance"
             onClick={() => onChangeTab('appearance')}
-            className="h-8 px-3 rounded-lg text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
-            style={{
-              background: tab === 'appearance' ? 'var(--oc-surface-2)' : 'transparent',
-              color: tab === 'appearance' ? 'var(--oc-text)' : 'var(--oc-text-muted)',
-              border: tab === 'appearance' ? '1px solid var(--oc-border)' : '1px solid transparent',
-            }}
           >
-            <Palette className="w-3.5 h-3.5" />
-            <span>Appearance</span>
+            Appearance
           </button>
           <button
             type="button"
@@ -175,68 +207,58 @@ export function PreferencesModal({
             aria-selected={tab === 'account'}
             data-testid="prefs-tab-account"
             onClick={() => onChangeTab('account')}
-            className="h-8 px-3 rounded-lg text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
-            style={{
-              background: tab === 'account' ? 'var(--oc-surface-2)' : 'transparent',
-              color: tab === 'account' ? 'var(--oc-text)' : 'var(--oc-text-muted)',
-              border: tab === 'account' ? '1px solid var(--oc-border)' : '1px solid transparent',
-            }}
           >
-            <User className="w-3.5 h-3.5" />
-            <span>Account</span>
+            Account
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'tokens'}
+            data-testid="prefs-tab-tokens"
+            onClick={() => onChangeTab('tokens')}
+          >
+            Access tokens
           </button>
         </div>
 
-        <div className="p-5 overflow-y-auto space-y-5">
-          {tab === 'appearance' ? (
-            <div className="space-y-4">
-              <div className="space-y-2">
-                <div className="text-[12.5px] font-semibold">Theme</div>
-                <div
-                  role="group"
-                  aria-label="Theme preference"
-                  className="grid grid-cols-3 gap-1.5 p-1 rounded-xl"
-                  style={{
-                    background: 'var(--oc-surface-2)',
-                    border: '1px solid var(--oc-border)',
-                  }}
-                >
-                  {(['light', 'system', 'dark'] as const).map((pref) => {
-                    const active = themePref === pref;
-                    return (
-                      <button
-                        key={pref}
-                        type="button"
-                        data-testid={`theme-option-${pref}`}
-                        aria-pressed={active}
-                        onClick={() => onSelectTheme(pref)}
-                        className="h-8 rounded-lg text-[12px] font-medium capitalize cursor-pointer transition-colors"
-                        style={{
-                          background: active ? 'var(--oc-surface)' : 'transparent',
-                          color: active ? 'var(--oc-text)' : 'var(--oc-text-muted)',
-                          boxShadow: active ? 'var(--oc-specular)' : 'none',
-                        }}
-                      >
-                        {pref}
-                      </button>
-                    );
-                  })}
-                </div>
+        {/* Scrollable Tab Body */}
+        <div className="overflow-y-auto flex-1 min-h-0 pr-0.5">
+          {tab === 'appearance' && (
+            <div>
+              <h3 className="text-[14px] font-semibold m-0 mb-3">Theme</h3>
+              <div role="group" aria-label="Theme preference" className="oc-themes-grid mb-5">
+                {(['light', 'dark', 'system'] as const).map((pref) => {
+                  const active = themePref === pref;
+                  const label = pref === 'light' ? 'Light' : pref === 'dark' ? 'Dark' : 'System';
+                  return (
+                    <button
+                      key={pref}
+                      type="button"
+                      data-testid={`theme-option-${pref}`}
+                      aria-pressed={active}
+                      onClick={() => onSelectTheme(pref)}
+                      className="oc-theme-card"
+                    >
+                      <ThemePreviewThumb mode={pref} />
+                      <span>{label}</span>
+                    </button>
+                  );
+                })}
               </div>
 
-              <div
-                className="rounded-xl p-3.5 flex items-center justify-between gap-3"
-                style={{
-                  background: 'var(--oc-surface-2)',
-                  border: '1px solid var(--oc-border)',
-                }}
+              <label
+                className="flex items-center justify-between gap-4 py-[18px] text-[14px] font-semibold cursor-pointer"
+                style={{ borderTop: '1px solid var(--oc-line)' }}
               >
-                <div className="min-w-0">
-                  <div className="text-[12.5px] font-semibold">Cloud motion</div>
-                  <div className="text-[11.5px]" style={{ color: 'var(--oc-text-muted)' }}>
-                    Gentle atmospheric cloud drift behind the canvas.
-                  </div>
-                </div>
+                <span className="min-w-0">
+                  <span>Cloud motion</span>
+                  <small
+                    className="block text-[12px] font-medium mt-1 leading-[1.5]"
+                    style={{ color: 'var(--oc-text-muted)' }}
+                  >
+                    Let clouds drift and respond to your cursor.
+                  </small>
+                </span>
                 <input
                   type="checkbox"
                   data-testid="pref-cloud-motion"
@@ -244,135 +266,222 @@ export function PreferencesModal({
                   disabled={effectiveReduceMotion}
                   checked={!effectiveReduceMotion && cloudMotion}
                   onChange={(e) => onChangeCloudMotion(e.target.checked)}
-                  className="w-4 h-4 accent-[var(--oc-brand)] cursor-pointer disabled:opacity-45"
+                  className="oc-switch"
                 />
-              </div>
+              </label>
 
-              <div
-                className="rounded-xl p-3.5 flex items-center justify-between gap-3"
-                style={{
-                  background: 'var(--oc-surface-2)',
-                  border: '1px solid var(--oc-border)',
-                }}
+              <label
+                className="flex items-center justify-between gap-4 py-[18px] text-[14px] font-semibold cursor-pointer"
+                style={{ borderTop: '1px solid var(--oc-line)' }}
               >
-                <div className="min-w-0">
-                  <div className="text-[12.5px] font-semibold">Reduce motion</div>
-                  <div className="text-[11.5px]" style={{ color: 'var(--oc-text-muted)' }}>
-                    Stop cloud drift and entrance transitions across the workspace.
-                  </div>
-                </div>
+                <span className="min-w-0">
+                  <span>Reduce motion</span>
+                  <small
+                    className="block text-[12px] font-medium mt-1 leading-[1.5]"
+                    style={{ color: 'var(--oc-text-muted)' }}
+                  >
+                    Pause clouds and skip transitions.
+                  </small>
+                </span>
                 <input
                   type="checkbox"
                   data-testid="pref-reduce-motion"
                   aria-label="Reduce motion"
                   checked={reduceMotion}
                   onChange={(e) => onChangeReduceMotion(e.target.checked)}
-                  className="w-4 h-4 accent-[var(--oc-brand)] cursor-pointer"
+                  className="oc-switch"
                 />
+              </label>
+
+              <div className="flex justify-end mt-3.5">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="min-h-[42px] px-6 rounded-full text-[13px] font-semibold cursor-pointer transition-opacity hover:opacity-95"
+                  style={{ background: 'var(--oc-brand)', color: '#ffffff' }}
+                >
+                  Done
+                </button>
               </div>
             </div>
-          ) : (
-            <div className="space-y-4">
-              <div className="flex items-center gap-3">
+          )}
+
+          {tab === 'account' && (
+            <form onSubmit={(e) => void handleSubmitName(e)}>
+              <div className="flex items-center gap-4 my-2 mb-6">
                 <span
                   data-testid="account-initial-badge"
-                  className="w-10 h-10 rounded-full text-[15px] font-bold inline-flex items-center justify-center shrink-0"
-                  style={{
-                    background: 'var(--oc-brand)',
-                    color: '#ffffff',
-                  }}
+                  className="w-[58px] h-[58px] rounded-full text-[22px] font-bold inline-flex items-center justify-center shrink-0"
+                  style={{ background: 'var(--oc-soft)', color: 'var(--oc-accent)' }}
                 >
                   {initial}
                 </span>
                 <div className="min-w-0">
-                  <div className="text-[13.5px] font-semibold truncate">{currentName}</div>
-                  {auth?.user?.email && (
-                    <div
-                      className="text-[11.5px] truncate"
-                      style={{ color: 'var(--oc-text-muted)' }}
-                    >
-                      {auth.user.email}
-                    </div>
-                  )}
+                  <strong className="block text-[20px] font-bold tracking-[-0.6px] break-words">
+                    {previewLabel}
+                  </strong>
+                  <small className="block text-[12px]" style={{ color: 'var(--oc-text-muted)' }}>
+                    {auth?.user?.email ?? 'Personal workspace'}
+                  </small>
                 </div>
               </div>
 
-              <form onSubmit={(e) => void handleSubmitName(e)} className="space-y-2">
-                <label
-                  htmlFor="prefs-display-name-input"
-                  className="block text-[12px] font-semibold"
+              <label
+                htmlFor="prefs-display-name-input"
+                className="block text-[13px] font-semibold mb-2"
+              >
+                Display name
+              </label>
+              <input
+                id="prefs-display-name-input"
+                type="text"
+                data-testid="prefs-display-name-input"
+                value={nameInput}
+                maxLength={28}
+                disabled={isGuest || savingName}
+                onChange={(e) => {
+                  setNameInput(e.target.value);
+                  setNameSaved(false);
+                }}
+                placeholder="Enter display name (1–28 chars)"
+                className="w-full rounded-[12px] p-[13px] mb-5 text-[14px] max-sm:text-[16px] outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-[var(--oc-accent)] disabled:opacity-55"
+                style={{
+                  background: 'var(--oc-bg)',
+                  border: '1px solid var(--oc-line)',
+                  color: 'var(--oc-text)',
+                }}
+              />
+
+              {isGuest && (
+                <p className="text-[12px] -mt-3 mb-4" style={{ color: 'var(--oc-text-muted)' }}>
+                  Sign in to customize your cloud display name.
+                </p>
+              )}
+              {nameError && (
+                <p
+                  data-testid="prefs-name-error"
+                  className="text-[12px] -mt-3 mb-4"
+                  style={{ color: 'var(--oc-danger)' }}
                 >
-                  Display name
-                </label>
-                <div className="flex items-center gap-2">
-                  <input
-                    id="prefs-display-name-input"
-                    type="text"
-                    data-testid="prefs-display-name-input"
-                    value={nameInput}
-                    maxLength={28}
-                    disabled={isGuest || savingName}
-                    onChange={(e) => {
-                      setNameInput(e.target.value);
-                      setNameSaved(false);
-                    }}
-                    placeholder="Enter display name (1–28 chars)"
-                    className="flex-1 min-w-0 h-9 px-3 rounded-lg text-[12.5px] outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)] disabled:opacity-55"
-                    style={{
-                      background: 'var(--oc-surface-2)',
-                      border: '1px solid var(--oc-border)',
-                      color: 'var(--oc-text)',
-                    }}
-                  />
-                  <button
-                    type="submit"
-                    data-testid="prefs-save-name-btn"
-                    disabled={isGuest || savingName}
-                    className="h-9 px-3.5 rounded-lg text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0"
-                    style={{
-                      background: 'var(--oc-brand)',
-                      color: '#ffffff',
-                    }}
-                  >
-                    {nameSaved ? <Check className="w-3.5 h-3.5" /> : null}
-                    <span>{savingName ? 'Saving...' : nameSaved ? 'Saved' : 'Save'}</span>
-                  </button>
-                </div>
-                {isGuest && (
-                  <p className="text-[11.5px]" style={{ color: 'var(--oc-text-muted)' }}>
-                    Sign in to customize your cloud display name.
-                  </p>
-                )}
-                {nameError && (
-                  <p
-                    data-testid="prefs-name-error"
-                    className="text-[11.5px]"
-                    style={{ color: 'var(--oc-danger)' }}
-                  >
-                    {nameError}
-                  </p>
-                )}
-              </form>
+                  {nameError}
+                </p>
+              )}
 
               <div
-                className="rounded-xl p-3.5 space-y-2 text-[12px]"
-                style={{
-                  background: 'var(--oc-surface-2)',
-                  border: '1px solid var(--oc-border)',
-                }}
+                className="flex items-center justify-between gap-4 py-[18px] text-[14px] font-semibold"
+                style={{ borderTop: '1px solid var(--oc-line)' }}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span style={{ color: 'var(--oc-text-muted)' }}>Active workspace</span>
-                  <span data-testid="prefs-workspace-role" className="font-medium truncate">
-                    {workspaceLabel}
-                  </span>
+                <div>
+                  <span>{workspaceLabel}</span>
+                  <small
+                    className="block text-[12px] font-medium mt-1"
+                    style={{ color: 'var(--oc-text-muted)' }}
+                  >
+                    Current workspace
+                  </small>
                 </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span style={{ color: 'var(--oc-text-muted)' }}>MCP Agent</span>
-                  <span data-testid="prefs-agent-status" className="font-medium truncate">
-                    {agentLabel}
-                  </span>
+                <span
+                  data-testid="prefs-workspace-role"
+                  className="text-[13px] font-medium capitalize"
+                  style={{ color: 'var(--oc-text-muted)' }}
+                >
+                  {resolvedRole}
+                </span>
+              </div>
+
+              <div
+                className="flex items-center justify-between gap-4 py-[18px] text-[14px] font-semibold"
+                style={{ borderTop: '1px solid var(--oc-line)' }}
+              >
+                <div>
+                  <span>Connected agent</span>
+                  <small
+                    className="block text-[12px] font-medium mt-1"
+                    style={{ color: 'var(--oc-text-muted)' }}
+                  >
+                    MCP status
+                  </small>
                 </div>
+                <span
+                  data-testid="prefs-agent-status"
+                  className="text-[13px] font-medium"
+                  style={{ color: 'var(--oc-text-muted)' }}
+                >
+                  {agentLabel}
+                </span>
+              </div>
+
+              <div className="flex justify-end gap-2 mt-3.5">
+                <button
+                  type="submit"
+                  data-testid="prefs-save-name-btn"
+                  disabled={isGuest || savingName || !nameInput.trim()}
+                  className="min-h-[42px] px-6 rounded-full text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  style={{ background: 'var(--oc-brand)', color: '#ffffff' }}
+                >
+                  {nameSaved ? <Check className="w-3.5 h-3.5" /> : null}
+                  <span>{savingName ? 'Saving…' : nameSaved ? 'Saved' : 'Save name'}</span>
+                </button>
+              </div>
+            </form>
+          )}
+
+          {tab === 'tokens' && (
+            <div className="space-y-4">
+              <div>
+                <h3 className="text-[14px] font-semibold m-0">Personal access tokens</h3>
+                <p className="text-[12px] mt-1 mb-0" style={{ color: 'var(--oc-text-muted)' }}>
+                  {resolvedWorkspaceName
+                    ? `${resolvedWorkspaceName} · Set up agents in Agent Hub.`
+                    : 'Set up agents in Agent Hub.'}
+                </p>
+              </div>
+
+              {!isCloud ? (
+                <p
+                  data-testid="local-tokens-cloud-only"
+                  className="text-[12.5px] leading-relaxed py-3"
+                  style={{
+                    color: 'var(--oc-text-muted)',
+                    borderTop: '1px solid var(--oc-line)',
+                  }}
+                >
+                  Personal Access Tokens are available in Cloud mode. Local mode MCP connections do
+                  not require a bearer token.
+                </p>
+              ) : resolvedRole === 'viewer' ? (
+                <p
+                  data-testid="viewer-token-notice"
+                  className="text-[12.5px] leading-relaxed py-3"
+                  style={{
+                    color: 'var(--oc-text-muted)',
+                    borderTop: '1px solid var(--oc-line)',
+                  }}
+                >
+                  Viewers can review this workspace. Ask a workspace owner or editor for an MCP
+                  token.
+                </p>
+              ) : (
+                <CloudTokensSection
+                  isGuest={isGuest}
+                  lifetimeTokensCreated={lifetimeTokensCreated}
+                  providers={oauthProviders}
+                  onTokenCreated={(token, id) => onTokenCreated?.(token, id)}
+                  onTokenRevoked={(id) => onTokenRevoked?.(id)}
+                  onTokensChanged={onRefreshAuth}
+                />
+              )}
+
+              <div className="flex justify-end mt-3.5">
+                <button
+                  type="button"
+                  data-testid="workspace-tokens-close-btn"
+                  onClick={onClose}
+                  className="min-h-[42px] px-6 rounded-full text-[13px] font-semibold cursor-pointer"
+                  style={{ background: 'var(--oc-brand)', color: '#ffffff' }}
+                >
+                  Done
+                </button>
               </div>
             </div>
           )}

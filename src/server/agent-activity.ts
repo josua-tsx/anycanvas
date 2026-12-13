@@ -228,7 +228,7 @@ export class AgentActivityTracker {
     state.burstGraceActive = false;
     state.activeCount += 1;
     state.toolName = meta.toolName;
-    state.agentName = meta.agentName?.trim() || state.agentName || 'MCP Agent';
+    state.agentName = meta.agentName?.trim() || state.agentName || null;
     if (meta.boardId !== undefined) {
       state.boardId = meta.boardId ?? state.boardId;
     }
@@ -252,6 +252,7 @@ export class AgentActivityTracker {
     state.recentEvents = [eventEntry, ...state.recentEvents].slice(0, MAX_AGENT_ACTIVITY_EVENTS);
     this.notify(workspaceId);
 
+    let hadError = false;
     try {
       const result = await fn();
       const maybeToolResult = result as {
@@ -259,6 +260,7 @@ export class AgentActivityTracker {
         content?: Array<{ type?: string; text?: string }>;
       } | null;
       if (maybeToolResult && typeof maybeToolResult === 'object' && maybeToolResult.isError) {
+        hadError = true;
         const errorText = maybeToolResult.content?.find(
           (item) => item?.type === 'text' && typeof item.text === 'string',
         )?.text;
@@ -272,6 +274,7 @@ export class AgentActivityTracker {
       }
       return result;
     } catch (err) {
+      hadError = true;
       state.lastError = err instanceof Error ? err.message : String(err);
       eventEntry.status = 'error';
       eventEntry.summary = `${meta.toolName} failed`;
@@ -282,14 +285,19 @@ export class AgentActivityTracker {
       state.activeCount = Math.max(0, state.activeCount - 1);
       if (state.activeCount === 0) {
         state.artboardId = null;
-        state.burstGraceActive = true;
-        this.clearBurstTimer(state);
-        state.burstTimer = setTimeout(() => {
-          state.burstTimer = null;
+        if (hadError) {
+          this.clearBurstTimer(state);
           state.burstGraceActive = false;
-          this.notify(workspaceId);
-        }, AGENT_ACTIVITY_BURST_GRACE_MS);
-        state.burstTimer.unref?.();
+        } else {
+          state.burstGraceActive = true;
+          this.clearBurstTimer(state);
+          state.burstTimer = setTimeout(() => {
+            state.burstTimer = null;
+            state.burstGraceActive = false;
+            this.notify(workspaceId);
+          }, AGENT_ACTIVITY_BURST_GRACE_MS);
+          state.burstTimer.unref?.();
+        }
       }
       state.lastActiveAt = finishedAt;
       this.notify(workspaceId);

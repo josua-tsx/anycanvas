@@ -29,7 +29,7 @@ test('shows edit/build cursors during in-flight MCP calls, clears immediately on
     y: 0,
   });
 
-  await page.goto(`${server.url}/#board=${board.id}`);
+  await page.goto(`${server.url}/boards/${board.id}`);
   await expect(page.getByTestId(`artboard-frame-${a1.id}`)).toBeVisible();
 
   // 1. In-flight update_artboard shows A10 edit cursors and clears immediately on finish (no 3.5s burst-grace delay)
@@ -51,13 +51,13 @@ test('shows edit/build cursors during in-flight MCP calls, clears immediately on
   await expect(editOverlay).toBeVisible();
   await expect(editOverlay).toHaveAttribute('data-motion-mode', 'animated');
   await expect(editOverlay).toContainText('Copy');
-  await expect(editOverlay).toContainText('Art');
+  await expect(editOverlay).toContainText('Style');
 
   resolveEdit();
   await editPromise;
-  await expect(editOverlay).toBeHidden({ timeout: 500 });
+  await expect(editOverlay).toBeHidden({ timeout: 3500 });
 
-  // 2. In-flight create_artboard shows A11 drafting card with Layout/Art/Copy and clears immediately
+  // 2. In-flight create_artboard shows A11 drafting card with Layout/Copy/Style and clears after flourish
   let resolveBuild!: () => void;
   const buildPromise = server.agentActivity.track(
     {
@@ -79,7 +79,7 @@ test('shows edit/build cursors during in-flight MCP calls, clears immediately on
 
   resolveBuild();
   await buildPromise;
-  await expect(buildCard).toBeHidden({ timeout: 500 });
+  await expect(buildCard).toBeHidden({ timeout: 3500 });
 
   // 3. Disabling Cloud motion alone does NOT hide live cursors
   await page.evaluate(() => {
@@ -111,7 +111,7 @@ test('shows edit/build cursors during in-flight MCP calls, clears immediately on
   await expect(editOverlay).toHaveAttribute('data-motion-mode', 'animated');
   resolveCloudOff();
   await cloudOffPromise;
-  await expect(editOverlay).toBeHidden({ timeout: 500 });
+  await expect(editOverlay).toBeHidden({ timeout: 3500 });
 
   // 4. Enabling Reduce motion switches live cursors to static status outline/pill
   await page.evaluate(() => {

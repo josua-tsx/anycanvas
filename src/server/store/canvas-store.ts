@@ -5,6 +5,7 @@ import {
   type BoardBrief,
   type BoardFont,
   type BoardNote,
+  type BoardPreviewPayload,
   type BoardReference,
   type BoardSection,
   type BoardShare,
@@ -61,6 +62,7 @@ export interface ListCommentsOptions {
 export interface CanvasStore {
   listBoards(workspaceId?: string): Promise<Board[]>;
   getBoard(boardId: string): Promise<Board | null>;
+  getBoardPreview(boardId: string): Promise<BoardPreviewPayload | null>;
   createBoard(input: CreateBoardInput): Promise<Board>;
   updateBoard(boardId: string, input: UpdateBoardInput): Promise<Board>;
   deleteBoard(boardId: string): Promise<void>;

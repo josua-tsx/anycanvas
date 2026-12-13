@@ -313,11 +313,9 @@ test('Copy Feedback Prompt copies boardId, open comment count, and concise tool 
   });
 
   await page.goto(server.url);
-  await page.getByTestId('handoff-primary-cta').click();
-  const overlay = page.getByTestId('handoff-workspace-overlay');
-  await overlay.getByTestId('handoff-prompt-feedback-btn').click();
-  await overlay.getByTestId('handoff-copy-prompt-btn').click();
-  await expect(overlay.getByTestId('handoff-copy-prompt-btn')).toContainText('Copied!');
+  await page.getByTestId('handoff-dropdown-trigger').click();
+  await page.getByTestId('handoff-copy-feedback-btn').click();
+  await expect(page.getByTestId('canvas-toast')).toContainText('Copied Feedback prompt');
 
   const clipboardText = await page.evaluate(() => navigator.clipboard.readText());
   expect(clipboardText).toContain(board.id);

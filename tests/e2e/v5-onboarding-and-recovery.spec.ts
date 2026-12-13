@@ -68,9 +68,9 @@ test('AC-5: First-time visitor O02/O03 on desktop & phone runs interactive demo 
   await expect(phonePage.getByTestId('empty-board-prompt-stage')).toBeVisible();
   await phoneContext.close();
 
-  // Help -> Quick Tour relaunches O02/O03
+  // Help -> Interactive Demo relaunches O02/O03
   await page.getByTestId('dock-help-trigger').click();
-  await page.getByTestId('help-quick-tour-btn').click();
+  await page.getByTestId('help-interactive-demo-btn').click();
   await expect(page.getByTestId('try-first-onboarding')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('try-first-onboarding')).toHaveCount(0);

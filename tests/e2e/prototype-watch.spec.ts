@@ -55,7 +55,7 @@ test('Prototype Watch P07/P08/T08: All paths & This path walkthrough, Pause/Resu
   });
 
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto(`${server.url}/#board=${board.id}`);
+  await page.goto(`${server.url}/boards/${board.id}`);
   await expect(page.getByTestId(`artboard-frame-${a1.id}`)).toBeVisible();
 
   await page.getByTestId('mode-prototype-btn').click();
@@ -111,7 +111,7 @@ test('Prototype Watch P07/P08/T08: All paths & This path walkthrough, Pause/Resu
     y: 0,
   });
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto(`${server.url}/#board=${emptyBoard.id}`);
+  await page.goto(`${server.url}/boards/${emptyBoard.id}`);
   await page.reload();
   await expect(page.getByTestId(`artboard-frame-${b1.id}`)).toBeVisible();
   await page.getByTestId('mode-prototype-btn').click();

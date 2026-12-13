@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ActiveFloatingMenu } from '../components/CanvasDock.js';
-import type { RightDrawerKind } from '../lib/canvas-menus.js';
+import type { ActiveFloatingMenu, RightDrawerKind } from '../lib/canvas-menus.js';
 import {
   applyThemeToDocument,
   loadUiPrefs,
@@ -35,6 +34,39 @@ export function useWorkspaceChrome({ workspaceMode, rightDrawer }: UseWorkspaceC
   activeFloatingMenuRef.current = activeFloatingMenu;
   const [rightDrawerWidth, setRightDrawerWidth] = useState(0);
   const rightDrawerWrapperRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      return;
+    }
+    const onPointerDownCapture = (e: PointerEvent) => {
+      const current = activeFloatingMenuRef.current;
+      if (current === 'none') {
+        return;
+      }
+      const target = e.target as Element | null;
+      if (target?.closest?.(`[data-floating-menu="${current}"]`)) {
+        return;
+      }
+      setActiveFloatingMenu('none');
+      if (target?.closest?.('[data-testid="canvas-viewport"]')) {
+        e.stopPropagation();
+      }
+    };
+    const onKeyDownCapture = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && activeFloatingMenuRef.current !== 'none') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        setActiveFloatingMenu('none');
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDownCapture, true);
+    window.addEventListener('keydown', onKeyDownCapture, true);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDownCapture, true);
+      window.removeEventListener('keydown', onKeyDownCapture, true);
+    };
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {

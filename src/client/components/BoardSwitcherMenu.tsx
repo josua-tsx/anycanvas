@@ -2,6 +2,7 @@ import { Check, ChevronDown, ClipboardCopy, Pencil, Plus, Trash2, X } from 'luci
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Board } from '../../shared/types.js';
+import type { ActiveFloatingMenu } from '../lib/canvas-menus.js';
 
 export interface BoardSwitcherMenuProps {
   boards: Board[];
@@ -12,8 +13,12 @@ export interface BoardSwitcherMenuProps {
   onDeleteBoard: (boardId: string) => Promise<void>;
   compact?: boolean;
   crestMode?: boolean;
+  v5Title?: boolean;
   screenCount?: number;
   readOnly?: boolean;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  floatingMenuId?: ActiveFloatingMenu;
 }
 
 export function BoardSwitcherMenu({
@@ -25,10 +30,24 @@ export function BoardSwitcherMenu({
   onDeleteBoard,
   compact = false,
   crestMode = false,
+  v5Title = false,
   screenCount,
   readOnly = false,
+  open: controlledOpen,
+  onOpenChange,
+  floatingMenuId = 'sidebar-board',
 }: BoardSwitcherMenuProps) {
-  const [boardMenuOpen, setBoardMenuOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const boardMenuOpen = controlledOpen !== undefined ? controlledOpen : internalOpen;
+  const setBoardMenuOpen = (next: boolean | ((prev: boolean) => boolean)) => {
+    const resolved = typeof next === 'function' ? next(boardMenuOpen) : next;
+    if (onOpenChange) {
+      onOpenChange(resolved);
+    } else {
+      setInternalOpen(resolved);
+    }
+  };
+  const isControlled = controlledOpen !== undefined;
   const [newBoardName, setNewBoardName] = useState('');
   const [creatingBoard, setCreatingBoard] = useState(false);
   const [editingBoardId, setEditingBoardId] = useState<string | null>(null);
@@ -61,6 +80,12 @@ export function BoardSwitcherMenu({
       return;
     }
     updateMenuPosition();
+    window.addEventListener('resize', updateMenuPosition);
+    if (isControlled) {
+      return () => {
+        window.removeEventListener('resize', updateMenuPosition);
+      };
+    }
     const onPointerDown = (e: PointerEvent) => {
       const target = e.target as Node;
       if (
@@ -69,25 +94,24 @@ export function BoardSwitcherMenu({
         popoverRef.current &&
         !popoverRef.current.contains(target)
       ) {
-        setBoardMenuOpen(false);
+        setInternalOpen(false);
         setEditingBoardId(null);
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setBoardMenuOpen(false);
+        setInternalOpen(false);
         setEditingBoardId(null);
       }
     };
     window.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('resize', updateMenuPosition);
     return () => {
       window.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('resize', updateMenuPosition);
     };
-  }, [boardMenuOpen, updateMenuPosition]);
+  }, [boardMenuOpen, isControlled, updateMenuPosition]);
 
   const handleCreateBoard = async (e: FormEvent) => {
     e.preventDefault();
@@ -121,6 +145,7 @@ export function BoardSwitcherMenu({
           <div
             ref={popoverRef}
             data-testid="board-switcher-menu"
+            data-floating-menu={floatingMenuId}
             onPointerDown={(e) => e.stopPropagation()}
             className="oc-glass-panel oc-pop-in fixed rounded-2xl p-2 z-[90] select-none"
             style={{
@@ -278,7 +303,7 @@ export function BoardSwitcherMenu({
                       setFallbackBoardId(activeBoard.id);
                     }
                   }}
-                  className="w-full h-7 px-2 rounded-lg text-[11.5px] font-medium flex items-center justify-between cursor-pointer hover:bg-white/[0.04]"
+                  className="w-full h-7 px-2 rounded-lg text-[11.5px] font-medium flex items-center justify-between cursor-pointer hover:bg-[var(--oc-active)]"
                   style={{ color: 'var(--oc-text-muted)' }}
                 >
                   <span className="inline-flex items-center gap-1.5">
@@ -313,7 +338,7 @@ export function BoardSwitcherMenu({
       : null;
 
   return (
-    <div className="relative min-w-0">
+    <div data-floating-menu={floatingMenuId} className="relative min-w-0">
       <button
         ref={triggerRef}
         type="button"
@@ -321,19 +346,41 @@ export function BoardSwitcherMenu({
         aria-expanded={boardMenuOpen}
         onClick={() => setBoardMenuOpen((v) => !v)}
         className={`inline-flex items-center gap-2 cursor-pointer transition-colors min-w-0 ${
-          crestMode
-            ? 'w-full justify-between px-2.5 py-2 rounded-[12px] text-left'
-            : compact
-              ? 'h-7 px-2.5 rounded-full max-w-[176px]'
-              : 'h-8 px-2.5 rounded-full w-full justify-between'
+          v5Title
+            ? 'w-full justify-between px-[7px] py-1 rounded-xl text-left hover:bg-[var(--oc-active)]'
+            : crestMode
+              ? 'w-full justify-between px-2.5 py-2 rounded-[12px] text-left'
+              : compact
+                ? 'h-7 px-2.5 rounded-full max-w-[176px]'
+                : 'h-8 px-2.5 rounded-full w-full justify-between'
         }`}
-        style={{
-          background: crestMode ? 'var(--oc-switcher-bg)' : 'var(--oc-orb)',
-          border: '1px solid var(--oc-border)',
-          color: 'var(--oc-text)',
-        }}
+        style={
+          v5Title
+            ? { color: 'var(--oc-text)' }
+            : {
+                background: crestMode ? 'var(--oc-switcher-bg)' : 'var(--oc-orb)',
+                border: '1px solid var(--oc-border)',
+                color: 'var(--oc-text)',
+              }
+        }
       >
-        {crestMode ? (
+        {v5Title ? (
+          <>
+            <span
+              data-testid="active-board-title"
+              className="text-[18px] font-semibold truncate leading-tight tracking-[-0.6px]"
+            >
+              {activeBoard ? activeBoard.name : 'Untitled board'}
+            </span>
+            <span
+              className="text-[18px] leading-none shrink-0"
+              style={{ color: 'var(--oc-text-subtle)' }}
+              aria-hidden="true"
+            >
+              ···
+            </span>
+          </>
+        ) : crestMode ? (
           <span className="min-w-0 flex flex-col gap-0.5">
             <span
               data-testid="active-board-title"
@@ -358,7 +405,9 @@ export function BoardSwitcherMenu({
             {activeBoard ? activeBoard.name : 'No board selected'}
           </span>
         )}
-        <ChevronDown className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--oc-text-muted)' }} />
+        {!v5Title && (
+          <ChevronDown className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--oc-text-muted)' }} />
+        )}
       </button>
 
       {dropdownNode}

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   clearLiveCursorForArtboardEvent,
   deriveLiveCursorTargets,
+  LIVE_CURSOR_FLOURISH_MS,
   resolveLiveCursorMotionMode,
 } from '../../src/client/lib/live-cursor-state.js';
 import {
@@ -132,17 +133,54 @@ describe('live-cursor-state (AC-1)', () => {
         artboardId: 'art-1',
         agentName: 'Codex',
         startedAt: '2026-12-13T10:00:00.000Z',
-        labels: ['Copy', 'Art'],
+        phase: 'active',
+        kind: 'update',
+        labels: ['Layout', 'Copy', 'Style'],
       },
       {
         eventId: 'e4',
         artboardId: 'art-2',
         agentName: 'Claude',
         startedAt: '2026-12-13T10:00:00.000Z',
-        labels: ['Copy', 'Art'],
+        phase: 'active',
+        kind: 'update',
+        labels: ['Layout', 'Copy', 'Style'],
       },
     ]);
     expect(result.buildDrafts).toEqual([]);
+  });
+
+  it('merges unexpired flourish arrivals and drops them after LIVE_CURSOR_FLOURISH_MS', () => {
+    const flourishes = new Map([
+      [
+        'art-1',
+        {
+          artboardId: 'art-1',
+          agentName: 'Go-http-client/2.0',
+          kind: 'create' as const,
+          expiresAt: 10_000 + LIVE_CURSOR_FLOURISH_MS,
+        },
+      ],
+    ]);
+
+    const activeRes = deriveLiveCursorTargets(
+      makeSnapshot({ activeCount: 0, agentName: null }),
+      'board-1',
+      [makeArtboard({ id: 'art-1' })],
+      { flourishes, nowMs: 10_500 },
+    );
+    expect(activeRes.editTargets).toHaveLength(1);
+    expect(activeRes.editTargets[0]?.phase).toBe('flourish');
+    expect(activeRes.editTargets[0]?.agentName).toBe('MCP Agent');
+    expect(activeRes.editTargets[0]?.labels).toEqual(['Layout', 'Copy', 'Style']);
+
+    const expiredRes = deriveLiveCursorTargets(
+      makeSnapshot({ activeCount: 0 }),
+      'board-1',
+      [makeArtboard({ id: 'art-1' })],
+      { flourishes, nowMs: 10_000 + LIVE_CURSOR_FLOURISH_MS },
+    );
+    expect(expiredRes.editTargets).toHaveLength(0);
   });
 
   it('deduplicates concurrent update_artboard events targeting the same artboardId', () => {

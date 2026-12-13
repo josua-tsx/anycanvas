@@ -1,11 +1,30 @@
-import { LayoutGrid, PanelLeftOpen, SlidersHorizontal, Sparkles } from 'lucide-react';
-import type { Board, BoardPresenceUser, PublicRuntimeConfig } from '../../shared/types.js';
+import {
+  Command,
+  LayoutGrid,
+  Menu,
+  Moon,
+  MoreHorizontal,
+  Play,
+  SlidersHorizontal,
+  Sun,
+} from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import type {
+  Artboard,
+  Board,
+  BoardPresenceUser,
+  PublicRuntimeConfig,
+} from '../../shared/types.js';
 import type { AuthState } from '../hooks/useAuth.js';
+import type { HandoffScopeOverride, ResolvedHandoffData } from '../hooks/useHandoffWorkspace.js';
 import type { useWorkspaceHome } from '../hooks/useWorkspaceHome.js';
+import type { CanvasSection } from '../lib/board-meta.js';
+import type { ActiveFloatingMenu } from '../lib/canvas-menus.js';
+import type { ResolvedUiTheme } from '../lib/ui-prefs.js';
 import { AccountMenu } from './AccountMenu.js';
 import { BoardSwitcherMenu } from './BoardSwitcherMenu.js';
-import { CloudEmblem } from './CloudEmblem.js';
 import { GuestStatusMenu } from './GuestStatusMenu.js';
+import { HandoffSplitButton } from './HandoffSplitButton.js';
 import { PresenceAvatarStack } from './PresenceAvatarStack.js';
 import { SharePopover } from './SharePopover.js';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher.js';
@@ -23,13 +42,24 @@ export interface CanvasTopBarProps {
   onCreateBoard: (name: string) => Promise<void>;
   onRenameBoard: (boardId: string, name: string) => Promise<void>;
   onDeleteBoard: (boardId: string) => Promise<void>;
-  onOpenHandoff: () => void;
+  artboards: readonly Artboard[];
+  sections: readonly CanvasSection[];
+  selectedArtboardIds: readonly string[];
+  selectedSectionId: string | null;
+  resolveHandoffData: (override?: HandoffScopeOverride) => ResolvedHandoffData | null;
+  onOpenDevInspect: (artboardId?: string | null) => void;
+  showToast: (text: string) => void;
   auth?: AuthState;
   runtimeConfig?: PublicRuntimeConfig;
   onOpenPreferences?: (tab?: 'appearance' | 'account', trigger?: HTMLElement | null) => void;
   onOpenAgentTokens?: (trigger?: HTMLElement | null) => void;
   workspaceHome?: Pick<ReturnType<typeof useWorkspaceHome>, 'openHome' | 'openCreateTeam'>;
   presenceUsers?: BoardPresenceUser[];
+  localDisplayName?: string;
+  activeFloatingMenu?: ActiveFloatingMenu;
+  onSetActiveFloatingMenu?: (menu: ActiveFloatingMenu) => void;
+  resolvedTheme?: ResolvedUiTheme;
+  onToggleTheme?: () => void;
 }
 
 export function CanvasTopBar({
@@ -45,77 +75,144 @@ export function CanvasTopBar({
   onCreateBoard,
   onRenameBoard,
   onDeleteBoard,
-  onOpenHandoff,
+  artboards,
+  sections,
+  selectedArtboardIds,
+  selectedSectionId,
+  resolveHandoffData,
+  onOpenDevInspect,
+  showToast,
   auth,
   runtimeConfig,
   onOpenPreferences,
   onOpenAgentTokens,
   workspaceHome,
   presenceUsers = [],
+  localDisplayName = '',
+  activeFloatingMenu,
+  onSetActiveFloatingMenu,
+  resolvedTheme = 'dark',
+  onToggleTheme,
 }: CanvasTopBarProps) {
+  const [internalMoreOpen, setInternalMoreOpen] = useState(false);
+  const moreRef = useRef<HTMLDivElement | null>(null);
+  const isControlled = Boolean(onSetActiveFloatingMenu);
+  const moreOpen = isControlled ? activeFloatingMenu === 'topbar-more' : internalMoreOpen;
+  const setMoreOpen = (next: boolean | ((prev: boolean) => boolean)) => {
+    const resolved = typeof next === 'function' ? next(moreOpen) : next;
+    if (onSetActiveFloatingMenu) {
+      onSetActiveFloatingMenu(resolved ? 'topbar-more' : 'none');
+    } else {
+      setInternalMoreOpen(resolved);
+    }
+  };
+
   const oauthProviders = runtimeConfig?.auth?.providers ?? [];
   const proUpgradeUrl = runtimeConfig?.plans?.proUpgradeUrl ?? null;
   const chromiumVisionEnabled = runtimeConfig?.capabilities.chromiumVision ?? false;
   const maxTeamsPerOwner = runtimeConfig?.teams?.maxTeamsPerOwner ?? 5;
+  const localInitial = (localDisplayName.trim()[0] ?? 'J').toUpperCase();
+
+  useEffect(() => {
+    if (!moreOpen || isControlled) {
+      return;
+    }
+    const onPointerDown = (e: PointerEvent) => {
+      if (moreRef.current && !moreRef.current.contains(e.target as Node)) {
+        setInternalMoreOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setInternalMoreOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [moreOpen, isControlled]);
+
   return (
     <>
-      {/* Collapsed Sidebar Top-Left Liquid Glass Fallback Pill */}
+      {/* Collapsed Sidebar Top-Left Pill (T01 Tablet / Phone) */}
       {sidebarCollapsed && (
         <div
           data-testid="collapsed-sidebar-pill"
           onPointerDown={(e) => e.stopPropagation()}
-          className="oc-glass-pill oc-pop-in absolute top-4 left-4 z-40 h-10 pl-2.5 pr-1.5 rounded-full flex items-center gap-1.5 select-none max-w-[calc(100vw-2rem)]"
+          className="oc-glass-pill oc-pop-in absolute top-4 left-4 z-40 h-11 px-2.5 rounded-full flex items-center gap-2 select-none max-w-[min(57vw,320px)]"
           style={{ color: 'var(--oc-text)' }}
         >
-          <CloudEmblem size={18} />
-          {auth && (
-            <WorkspaceSwitcher
-              auth={auth}
-              variant="pill"
-              maxTeamsPerOwner={maxTeamsPerOwner}
-              onOpenCreateTeam={workspaceHome?.openCreateTeam}
-              onOpenMembers={workspaceHome ? () => workspaceHome.openHome('members') : undefined}
-            />
-          )}
           <button
             type="button"
             aria-label="Expand sidebar"
             title="Expand sidebar"
             onClick={onToggleSidebar}
-            className="oc-icon-orb !w-7 !h-7"
+            className="w-7 h-7 rounded-full inline-flex items-center justify-center cursor-pointer hover:bg-[var(--oc-active)] shrink-0"
+            style={{ color: 'var(--oc-text-muted)' }}
           >
-            <PanelLeftOpen className="w-3.5 h-3.5" />
+            <Menu className="w-4 h-4" />
           </button>
-          {workspaceHome && (
+          <div className="min-w-0 flex-1">
+            <BoardSwitcherMenu
+              boards={boards}
+              activeBoard={activeBoard}
+              onSelectBoard={onSelectBoard}
+              onCreateBoard={onCreateBoard}
+              onRenameBoard={onRenameBoard}
+              onDeleteBoard={onDeleteBoard}
+              compact
+              readOnly={auth?.role === 'viewer'}
+              open={isControlled ? activeFloatingMenu === 'sidebar-board' : undefined}
+              onOpenChange={
+                onSetActiveFloatingMenu
+                  ? (open) => onSetActiveFloatingMenu(open ? 'sidebar-board' : 'none')
+                  : undefined
+              }
+              floatingMenuId="sidebar-board"
+            />
+          </div>
+          {auth && (
+            <div className="hidden md:block">
+              <WorkspaceSwitcher
+                auth={auth}
+                variant="pill"
+                maxTeamsPerOwner={maxTeamsPerOwner}
+                onOpenCreateTeam={workspaceHome?.openCreateTeam}
+                onOpenMembers={workspaceHome ? () => workspaceHome.openHome('members') : undefined}
+                open={isControlled ? activeFloatingMenu === 'sidebar-workspace' : undefined}
+                onOpenChange={
+                  onSetActiveFloatingMenu
+                    ? (open) => onSetActiveFloatingMenu(open ? 'sidebar-workspace' : 'none')
+                    : undefined
+                }
+                floatingMenuId="sidebar-workspace"
+              />
+            </div>
+          )}
+          {workspaceHome && auth?.workspace?.kind !== 'guest' && (
             <button
               type="button"
               data-testid="open-workspace-home-btn"
               aria-label="All boards"
               title="All boards"
               onClick={(e) => workspaceHome.openHome('boards', e.currentTarget)}
-              className="oc-icon-orb !w-7 !h-7"
+              className="hidden sm:inline-flex w-7 h-7 rounded-full items-center justify-center cursor-pointer hover:bg-[var(--oc-active)] shrink-0"
+              style={{ color: 'var(--oc-text-muted)' }}
             >
               <LayoutGrid className="w-3.5 h-3.5" />
             </button>
           )}
-          <BoardSwitcherMenu
-            boards={boards}
-            activeBoard={activeBoard}
-            onSelectBoard={onSelectBoard}
-            onCreateBoard={onCreateBoard}
-            onRenameBoard={onRenameBoard}
-            onDeleteBoard={onDeleteBoard}
-            compact
-            readOnly={auth?.role === 'viewer'}
-          />
         </div>
       )}
 
-      {/* Island 2: Single Floating Top-Right Liquid Glass Capsule */}
+      {/* Top-Right Floating Capsule (E01 / D01 / T01 / T02) */}
       <header
         data-testid="canvas-top-bar"
         onPointerDown={(e) => e.stopPropagation()}
-        className={`oc-glass-pill absolute ${sidebarCollapsed ? 'top-16 sm:top-4' : 'top-4'} z-40 h-10 p-1 rounded-full flex items-center gap-1 select-none transition-[right] duration-200 max-w-[calc(100vw-2rem)]`}
+        className="oc-glass-pill absolute top-4 z-40 h-[42px] p-[5px] rounded-[32px] flex items-center gap-[3px] select-none transition-[right] duration-200 max-w-[calc(100vw-2rem)]"
         style={{
           right: `${(workspaceMode === 'design' ? rightDrawerWidth : 0) + 16}px`,
           color: 'var(--oc-text)',
@@ -124,120 +221,220 @@ export function CanvasTopBar({
         {auth?.workspace?.kind === 'team' && (
           <PresenceAvatarStack users={presenceUsers} selfUserId={auth.user?.id ?? null} />
         )}
-        <div
-          role="group"
-          aria-label="Workspace mode"
-          data-testid="workspace-mode-switcher"
-          className="inline-flex items-center gap-0.5"
-        >
+
+        {workspaceMode === 'prototype' ? (
           <button
             type="button"
             data-testid="mode-design-btn"
-            aria-pressed={workspaceMode === 'design'}
+            aria-pressed="true"
             onClick={() => onChangeWorkspaceMode('design')}
-            className="h-8 px-3.5 rounded-full text-[12.5px] font-semibold cursor-pointer transition-all"
+            className="h-8 px-3.5 rounded-full text-[12.5px] font-semibold cursor-pointer transition-colors"
             style={{
-              background: workspaceMode === 'design' ? 'var(--oc-active-row-bg)' : 'transparent',
-              color: workspaceMode === 'design' ? 'var(--oc-text)' : 'var(--oc-text-muted)',
-              boxShadow: workspaceMode === 'design' ? 'var(--oc-active-row-shadow)' : 'none',
+              background: 'var(--oc-active)',
+              color: 'var(--oc-text)',
             }}
           >
             Design
           </button>
-          <button
-            type="button"
-            data-testid="mode-prototype-btn"
-            aria-pressed={workspaceMode === 'prototype'}
-            disabled={artboardCount === 0}
-            title={
-              artboardCount === 0
-                ? 'Add at least one screen to preview prototype'
-                : 'Preview clickable prototype'
-            }
-            onClick={() => onChangeWorkspaceMode('prototype')}
-            className="h-8 px-3.5 rounded-full text-[12.5px] font-semibold cursor-pointer transition-all disabled:opacity-40 disabled:cursor-not-allowed"
-            style={{
-              background: workspaceMode === 'prototype' ? 'var(--oc-active-row-bg)' : 'transparent',
-              color: workspaceMode === 'prototype' ? 'var(--oc-text)' : 'var(--oc-text-muted)',
-              boxShadow: workspaceMode === 'prototype' ? 'var(--oc-active-row-shadow)' : 'none',
-            }}
-          >
-            Prototype
-          </button>
-        </div>
-
-        {activeBoard && workspaceMode === 'design' && (
+        ) : (
           <>
-            <span className="w-px h-4 mx-0.5" style={{ background: 'var(--oc-border)' }} />
             <button
               type="button"
-              data-testid="handoff-primary-cta"
-              aria-label="Handoff"
-              title="Open Handoff & Dev Inspect"
-              onClick={onOpenHandoff}
-              className="oc-sky-cta h-8 px-3.5 rounded-full text-[12.5px] font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer"
+              data-testid="mode-prototype-btn"
+              aria-pressed="false"
+              disabled={artboardCount === 0}
+              title={
+                artboardCount === 0
+                  ? 'Add at least one screen to preview prototype'
+                  : 'Preview clickable prototype'
+              }
+              onClick={() => onChangeWorkspaceMode('prototype')}
+              className="hidden sm:inline-flex h-8 px-3 rounded-full text-[12.5px] font-medium items-center gap-1.5 cursor-pointer transition-colors hover:bg-[var(--oc-active)] disabled:opacity-45 disabled:cursor-not-allowed"
+              style={{ color: 'var(--oc-text)' }}
             >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Handoff</span>
+              <Play className="w-3.5 h-3.5" />
+              <span>Prototype</span>
             </button>
-          </>
-        )}
-        {auth?.required && auth.role !== 'viewer' && activeBoard && workspaceMode === 'design' && (
-          <>
-            <span className="w-px h-4 mx-0.5" style={{ background: 'var(--oc-border)' }} />
-            <SharePopover
-              key={activeBoard.id}
-              boardId={activeBoard.id}
-              isGuest={auth.workspace?.kind === 'guest'}
-              providers={oauthProviders}
-            />
-          </>
-        )}
-        {auth?.required && auth.user && onOpenAgentTokens ? (
-          <>
-            <span className="w-px h-4 mx-0.5" style={{ background: 'var(--oc-border)' }} />
-            {auth.workspace?.kind === 'guest' ? (
-              <GuestStatusMenu
-                workspace={auth.workspace}
-                usage={auth.usage}
-                providers={oauthProviders}
-                onOpenPreferences={onOpenPreferences}
-                onOpenAgentTokens={() => onOpenAgentTokens()}
-                onLogout={auth.logout}
-              />
-            ) : (
-              <AccountMenu
-                user={auth.user}
-                workspace={auth.workspace}
-                usage={auth.usage}
-                proUpgradeUrl={proUpgradeUrl}
-                chromiumVisionEnabled={chromiumVisionEnabled}
-                onOpenPreferences={onOpenPreferences}
-                onOpenAgentTokens={() => onOpenAgentTokens()}
-                canManageTokens={auth.role !== 'viewer'}
-                onLogout={auth.logout}
+
+            {activeBoard && (
+              <HandoffSplitButton
+                board={activeBoard}
+                artboards={artboards}
+                sections={sections}
+                selectedArtboardIds={selectedArtboardIds}
+                canvasSelectedSectionId={selectedSectionId}
+                resolveHandoffData={resolveHandoffData}
+                onOpenDevInspect={onOpenDevInspect}
+                showToast={showToast}
+                activeFloatingMenu={activeFloatingMenu}
+                onSetActiveFloatingMenu={onSetActiveFloatingMenu}
               />
             )}
+
+            {activeBoard && auth?.required && auth.role !== 'viewer' && (
+              <div className="hidden sm:block">
+                <SharePopover
+                  key={activeBoard.id}
+                  boardId={activeBoard.id}
+                  isGuest={auth.workspace?.kind === 'guest'}
+                  providers={oauthProviders}
+                  open={isControlled ? activeFloatingMenu === 'topbar-share' : undefined}
+                  onOpenChange={
+                    onSetActiveFloatingMenu
+                      ? (open) => onSetActiveFloatingMenu(open ? 'topbar-share' : 'none')
+                      : undefined
+                  }
+                  floatingMenuId="topbar-share"
+                />
+              </div>
+            )}
           </>
-        ) : (
-          onOpenPreferences && (
-            <>
-              <span className="w-px h-4 mx-0.5" style={{ background: 'var(--oc-border)' }} />
+        )}
+
+        {/* More actions (•••) including Command Palette */}
+        <div ref={moreRef} data-floating-menu="topbar-more" className="relative">
+          <button
+            type="button"
+            data-testid="topbar-more-btn"
+            aria-label="More actions"
+            aria-expanded={moreOpen}
+            onClick={() => setMoreOpen((v) => !v)}
+            className="h-8 px-2 rounded-full inline-flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--oc-active)]"
+            style={{ color: 'var(--oc-text-muted)' }}
+          >
+            <MoreHorizontal className="w-4 h-4" />
+          </button>
+
+          {moreOpen && (
+            <div
+              data-testid="topbar-more-menu"
+              className="oc-glass-panel oc-pop-in absolute right-0 top-11 w-56 rounded-2xl p-1.5 z-50 flex flex-col gap-0.5"
+              style={{ color: 'var(--oc-text)' }}
+            >
+              {workspaceMode === 'design' && (
+                <button
+                  type="button"
+                  disabled={artboardCount === 0}
+                  onClick={() => {
+                    setMoreOpen(false);
+                    onChangeWorkspaceMode('prototype');
+                  }}
+                  className="sm:hidden h-8 px-2.5 rounded-xl text-left text-[12.5px] font-medium flex items-center gap-2 cursor-pointer hover:bg-[var(--oc-active)] disabled:opacity-45"
+                  style={{ color: 'var(--oc-text)' }}
+                >
+                  <Play className="w-3.5 h-3.5" />
+                  <span>Prototype</span>
+                </button>
+              )}
+
               <button
                 type="button"
-                data-testid="local-preferences-trigger"
-                aria-label="Open preferences"
-                title="Preferences"
-                onClick={(e) => onOpenPreferences('appearance', e.currentTarget)}
-                className="w-8 h-8 rounded-full flex items-center justify-center cursor-pointer transition-colors"
-                style={{
-                  background: 'var(--oc-orb)',
-                  color: 'var(--oc-text)',
+                onClick={() => {
+                  setMoreOpen(false);
+                  window.dispatchEvent(
+                    new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true }),
+                  );
                 }}
+                className="h-8 px-2.5 rounded-xl text-left text-[12.5px] font-medium flex items-center justify-between cursor-pointer hover:bg-[var(--oc-active)]"
+                style={{ color: 'var(--oc-text)' }}
               >
-                <SlidersHorizontal className="w-3.5 h-3.5" />
+                <span className="flex items-center gap-2">
+                  <Command className="w-3.5 h-3.5" />
+                  <span>Command Palette</span>
+                </span>
+                <kbd
+                  className="oc-font-mono text-[10px]"
+                  style={{ color: 'var(--oc-text-subtle)' }}
+                >
+                  ⌘K
+                </kbd>
               </button>
-            </>
+
+              {onOpenPreferences && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreOpen(false);
+                    onOpenPreferences('appearance');
+                  }}
+                  className="h-8 px-2.5 rounded-xl text-left text-[12.5px] font-medium flex items-center gap-2 cursor-pointer hover:bg-[var(--oc-active)]"
+                  style={{ color: 'var(--oc-text)' }}
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                  <span>Settings</span>
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        {onToggleTheme && (
+          <button
+            type="button"
+            data-testid="topbar-theme-toggle-btn"
+            aria-label={resolvedTheme === 'dark' ? 'Switch to Light theme' : 'Switch to Dark theme'}
+            title={resolvedTheme === 'dark' ? 'Switch to Light theme' : 'Switch to Dark theme'}
+            onClick={onToggleTheme}
+            className="w-8 h-8 rounded-full inline-flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--oc-active)]"
+            style={{ color: 'var(--oc-text-muted)' }}
+          >
+            {resolvedTheme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+          </button>
+        )}
+
+        {/* Account / Settings Circular Avatar */}
+        {auth?.required && auth.user && onOpenAgentTokens ? (
+          auth.workspace?.kind === 'guest' ? (
+            <GuestStatusMenu
+              workspace={auth.workspace}
+              usage={auth.usage}
+              providers={oauthProviders}
+              onOpenPreferences={onOpenPreferences}
+              onOpenAgentTokens={() => onOpenAgentTokens()}
+              open={isControlled ? activeFloatingMenu === 'topbar-guest' : undefined}
+              onOpenChange={
+                onSetActiveFloatingMenu
+                  ? (open) => onSetActiveFloatingMenu(open ? 'topbar-guest' : 'none')
+                  : undefined
+              }
+              floatingMenuId="topbar-guest"
+            />
+          ) : (
+            <AccountMenu
+              user={auth.user}
+              workspace={auth.workspace}
+              usage={auth.usage}
+              proUpgradeUrl={proUpgradeUrl}
+              chromiumVisionEnabled={chromiumVisionEnabled}
+              onOpenPreferences={onOpenPreferences}
+              onOpenAgentTokens={() => onOpenAgentTokens()}
+              canManageTokens={auth.role !== 'viewer'}
+              onLogout={auth.logout}
+              open={isControlled ? activeFloatingMenu === 'topbar-account' : undefined}
+              onOpenChange={
+                onSetActiveFloatingMenu
+                  ? (open) => onSetActiveFloatingMenu(open ? 'topbar-account' : 'none')
+                  : undefined
+              }
+              floatingMenuId="topbar-account"
+            />
+          )
+        ) : (
+          onOpenPreferences && (
+            <button
+              type="button"
+              data-testid="local-preferences-trigger"
+              aria-label="Open preferences"
+              title="Settings"
+              onClick={(e) => onOpenPreferences('appearance', e.currentTarget)}
+              className="w-[30px] h-[30px] mx-0.5 rounded-full text-[12px] font-bold inline-flex items-center justify-center cursor-pointer transition-opacity hover:opacity-90"
+              style={{
+                background: 'var(--oc-soft)',
+                color: 'var(--oc-accent)',
+              }}
+            >
+              {localInitial}
+            </button>
           )
         )}
       </header>

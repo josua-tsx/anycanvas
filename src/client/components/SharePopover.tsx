@@ -1,16 +1,37 @@
-import { Check, Copy, RefreshCw, Share2 } from 'lucide-react';
+import { Check, Copy, RefreshCw } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { BoardShare, OAuthProvider, ShareDefaultMode } from '../../shared/types.js';
 import * as api from '../lib/api.js';
+import type { ActiveFloatingMenu } from '../lib/canvas-menus.js';
 
 export interface SharePopoverProps {
   boardId: string;
   isGuest: boolean;
   providers: OAuthProvider[];
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  floatingMenuId?: ActiveFloatingMenu;
 }
 
-export function SharePopover({ boardId, isGuest, providers }: SharePopoverProps) {
-  const [open, setOpen] = useState(false);
+export function SharePopover({
+  boardId,
+  isGuest,
+  providers,
+  open: controlledOpen,
+  onOpenChange,
+  floatingMenuId = 'topbar-share',
+}: SharePopoverProps) {
+  const [internalOpen, setInternalOpen] = useState(false);
+  const open = controlledOpen !== undefined ? controlledOpen : internalOpen;
+  const setOpen = (next: boolean | ((prev: boolean) => boolean)) => {
+    const resolved = typeof next === 'function' ? next(open) : next;
+    if (onOpenChange) {
+      onOpenChange(resolved);
+    } else {
+      setInternalOpen(resolved);
+    }
+  };
+  const isControlled = controlledOpen !== undefined;
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [share, setShare] = useState<BoardShare | null>(null);
@@ -21,17 +42,17 @@ export function SharePopover({ boardId, isGuest, providers }: SharePopoverProps)
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!open) {
+    if (!open || isControlled) {
       return;
     }
     const handlePointerDown = (e: PointerEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setOpen(false);
+        setInternalOpen(false);
       }
     };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setOpen(false);
+        setInternalOpen(false);
       }
     };
     window.addEventListener('pointerdown', handlePointerDown);
@@ -40,7 +61,7 @@ export function SharePopover({ boardId, isGuest, providers }: SharePopoverProps)
       window.removeEventListener('pointerdown', handlePointerDown);
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [open]);
+  }, [open, isControlled]);
 
   useEffect(() => {
     if (!open || isGuest) {
@@ -126,19 +147,18 @@ export function SharePopover({ boardId, isGuest, providers }: SharePopoverProps)
   };
 
   return (
-    <div ref={containerRef} className="relative">
+    <div ref={containerRef} data-floating-menu={floatingMenuId} className="relative">
       <button
         type="button"
         data-testid="share-popover-btn"
+        aria-expanded={open}
         onClick={() => setOpen((prev) => !prev)}
-        className="h-8 px-3 rounded-full text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+        className="h-8 px-3.5 rounded-full text-[12.5px] font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors"
         style={{
-          background: 'var(--oc-surface-2)',
+          background: 'var(--oc-active)',
           color: 'var(--oc-text)',
-          border: '1px solid var(--oc-border)',
         }}
       >
-        <Share2 className="w-3.5 h-3.5" />
         <span>Share</span>
       </button>
 
@@ -212,7 +232,7 @@ export function SharePopover({ boardId, isGuest, providers }: SharePopoverProps)
                     <div
                       className="grid grid-cols-2 gap-1 p-1 rounded-xl"
                       style={{
-                        background: 'var(--oc-surface-2)',
+                        background: 'var(--oc-seg-track)',
                         border: '1px solid var(--oc-border)',
                       }}
                     >
@@ -225,9 +245,10 @@ export function SharePopover({ boardId, isGuest, providers }: SharePopoverProps)
                             data-testid={`share-mode-${mode}`}
                             disabled={saving}
                             onClick={() => void handleUpdate({ defaultMode: mode })}
-                            className="h-7 rounded-lg text-[11.5px] font-medium capitalize cursor-pointer transition-colors"
+                            className="h-7 rounded-lg text-[11.5px] font-semibold capitalize cursor-pointer transition-all"
                             style={{
-                              background: active ? 'var(--oc-active-row-bg)' : 'transparent',
+                              background: active ? 'var(--oc-seg-active-bg)' : 'transparent',
+                              boxShadow: active ? 'var(--oc-seg-active-shadow)' : 'none',
                               color: active ? 'var(--oc-text)' : 'var(--oc-text-muted)',
                             }}
                           >

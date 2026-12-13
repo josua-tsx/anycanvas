@@ -1,22 +1,11 @@
-import {
-  AlertTriangle,
-  Check,
-  Copy,
-  Loader2,
-  Pencil,
-  Plus,
-  RefreshCw,
-  Send,
-  Sparkles,
-  WifiOff,
-} from 'lucide-react';
+import { AlertTriangle, ArrowRight, Check, Plus, RefreshCw, WifiOff } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { Board, BoardBrief, WorkspaceRole } from '../../shared/types.js';
 import type { WsConnectionStatus } from '../lib/ws.js';
 import { CloudEmblem } from './CloudEmblem.js';
 
 const SAMPLE_PROMPT =
-  'Design a 3-screen SaaS onboarding and billing workspace: Welcome overview, Plan comparison with annual toggle, and Checkout confirmation.';
+  'Design a travel journal called Fieldnotes. Open with a story about walking the Kiso Valley at sunset.';
 
 async function copyTextWithFallback(text: string): Promise<boolean> {
   try {
@@ -44,10 +33,12 @@ async function copyTextWithFallback(text: string): Promise<boolean> {
 }
 
 export interface EmptyBoardPromptStageProps {
-  mode: 'loading' | 'empty-prompt';
+  mode: 'loading' | 'load-error' | 'empty-prompt';
   activeBoard: Board | null;
   briefs: BoardBrief[];
   wsStatus: WsConnectionStatus;
+  boardLoadError?: string | null;
+  onRetryBoardLoad?: () => void;
   actorRole?: WorkspaceRole | null;
   onReconnectWs: () => void;
   onSaveNewPrompt: (prompt: string) => Promise<void>;
@@ -61,12 +52,13 @@ export function EmptyBoardPromptStage({
   activeBoard,
   briefs,
   wsStatus,
+  boardLoadError = null,
+  onRetryBoardLoad,
   actorRole = 'owner',
   onReconnectWs,
   onSaveNewPrompt,
   onUpdatePrompt,
   onAddScreenManually,
-  onOpenConnectAgent,
 }: EmptyBoardPromptStageProps) {
   const latestBrief = briefs[0] ?? null;
   const [draft, setDraft] = useState('');
@@ -75,6 +67,7 @@ export function EmptyBoardPromptStage({
   const [addingScreen, setAddingScreen] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [sketchKey, setSketchKey] = useState(0);
   const submittingRef = useRef(false);
 
   const isViewer = actorRole === 'viewer';
@@ -91,24 +84,68 @@ export function EmptyBoardPromptStage({
         data-testid="empty-stage-loading"
         aria-busy="true"
         aria-live="polite"
-        className="fixed inset-0 z-20 flex items-center justify-center p-4 pointer-events-none"
+        className="canvas-grid-bg fixed inset-0 z-[45] flex items-center justify-center p-6 pointer-events-auto"
+        style={{ backgroundColor: 'var(--oc-bg)' }}
       >
-        <div
-          className="rounded-2xl border px-6 py-5 shadow-lg flex items-center gap-3 pointer-events-auto"
-          style={{
-            backgroundColor: 'var(--oc-panel-strong)',
-            borderColor: 'var(--oc-border)',
-            color: 'var(--oc-ink)',
-          }}
-        >
-          <Loader2 className="w-4 h-4 animate-spin" style={{ color: 'var(--oc-brand-text)' }} />
-          <span className="text-[13px] font-medium">Loading board...</span>
+        <div className="w-[min(420px,100%)] text-center flex flex-col items-center">
+          <CloudEmblem variant="tile" size={44} className="mb-5" />
+          <h1
+            className="text-[24px] max-sm:text-[20px] font-semibold tracking-[-0.03em] mb-2"
+            style={{ color: 'var(--oc-text)' }}
+          >
+            Opening {activeBoard?.name ?? 'board'}
+          </h1>
+          <p
+            className="text-[13.5px] leading-[1.55] max-w-[340px] mx-auto mb-5"
+            style={{ color: 'var(--oc-text-muted)' }}
+          >
+            Retrieving your screens and saved prompt.
+          </p>
+          <div className="oc-loading-shimmer w-[180px] h-[3px] rounded-full" aria-hidden="true" />
+        </div>
+      </div>
+    );
+  }
+
+  if (mode === 'load-error') {
+    return (
+      <div
+        data-testid="empty-stage-load-error"
+        role="alert"
+        className="canvas-grid-bg fixed inset-0 z-[45] flex items-center justify-center p-6 pointer-events-auto"
+        style={{ backgroundColor: 'var(--oc-bg)' }}
+      >
+        <div className="w-[min(420px,100%)] text-center flex flex-col items-center">
+          <CloudEmblem variant="tile" size={44} className="mb-5" />
+          <h1
+            className="text-[22px] max-sm:text-[19px] font-semibold tracking-[-0.03em] mb-2"
+            style={{ color: 'var(--oc-text)' }}
+          >
+            Couldn’t open {activeBoard?.name ?? 'board'}
+          </h1>
+          <p
+            className="text-[13.5px] leading-[1.55] max-w-[360px] mx-auto mb-5"
+            style={{ color: 'var(--oc-text-muted)' }}
+          >
+            {boardLoadError || 'A network or server error prevented loading this board.'}
+          </p>
+          <button
+            type="button"
+            data-testid="retry-board-load-btn"
+            onClick={() => onRetryBoardLoad?.()}
+            className="oc-sky-cta h-9 px-4 rounded-full text-[13px] font-semibold text-white inline-flex items-center gap-2 cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Retry</span>
+          </button>
         </div>
       </div>
     );
   }
 
   const showSavedView = Boolean(latestBrief) && !isEditing && !saveError;
+  const isError = Boolean(saveError);
+  const isDisconnected = wsStatus === 'disconnected';
 
   const handleSave = async () => {
     if (submittingRef.current || isViewer) {
@@ -116,7 +153,7 @@ export function EmptyBoardPromptStage({
     }
     const trimmed = draft.trim();
     if (!trimmed) {
-      setSaveError('Enter a prompt before saving.');
+      setSaveError('Write a prompt or try the sample.');
       return;
     }
     submittingRef.current = true;
@@ -162,146 +199,165 @@ export function EmptyBoardPromptStage({
     }
   };
 
+  const heading = isDisconnected
+    ? 'Agent disconnected'
+    : isError
+      ? 'Your prompt didn’t save'
+      : showSavedView
+        ? 'Prompt saved'
+        : 'What do you want to design?';
+
+  const subtitle = isDisconnected
+    ? 'You can keep editing your prompt. Reconnect when you’re ready to build.'
+    : isError
+      ? 'Your text is still here. Try again or copy it before leaving this board.'
+      : showSavedView
+        ? 'Your prompt is ready. Ask your agent to start the first screen.'
+        : 'Start with a prompt or try a sample. You can connect an agent later.';
+
   return (
     <div
       data-testid="empty-board-prompt-stage"
-      className="fixed inset-0 z-10 flex items-center justify-center p-4 sm:p-6 pointer-events-none overflow-y-auto"
+      className="fixed inset-0 lg:left-[264px] z-10 flex items-center justify-center p-6 pointer-events-none overflow-y-auto"
     >
-      <div
-        className="w-full max-w-xl rounded-2xl border p-5 sm:p-7 shadow-xl pointer-events-auto"
-        style={{
-          backgroundColor: 'var(--oc-panel-strong)',
-          borderColor: 'var(--oc-border)',
-          color: 'var(--oc-ink)',
-        }}
-      >
-        {wsStatus === 'disconnected' && (
+      <div className="w-[min(524px,100%)] text-center my-auto pb-10 pointer-events-auto">
+        {isDisconnected ? (
           <div
             data-testid="empty-stage-disconnected-banner"
             role="status"
-            className="mb-4 rounded-xl border px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2"
+            className="w-[66px] h-[66px] rounded-[22px] mx-auto flex items-center justify-center"
             style={{
-              backgroundColor: 'var(--oc-surface)',
-              borderColor: 'var(--oc-warning)',
-              color: 'var(--oc-ink)',
+              background: 'var(--oc-surface)',
+              boxShadow: 'var(--oc-depth)',
+              color: 'var(--oc-accent)',
             }}
           >
-            <div className="flex items-center gap-2 text-[12px] font-medium">
-              <WifiOff className="w-4 h-4 shrink-0" style={{ color: 'var(--oc-warning)' }} />
-              <span>Connection lost. Your draft is preserved.</span>
-            </div>
-            <button
-              type="button"
-              data-testid="empty-stage-reconnect-btn"
-              onClick={onReconnectWs}
-              className="h-7 px-2.5 rounded-md border text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
-              style={{
-                backgroundColor: 'var(--oc-panel-strong)',
-                borderColor: 'var(--oc-border)',
-                color: 'var(--oc-ink)',
-              }}
-            >
-              <RefreshCw className="w-3 h-3" />
-              Reconnect
-            </button>
+            <WifiOff className="w-7 h-7" />
           </div>
-        )}
-
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <CloudEmblem size={28} />
-            <div>
-              <h2 className="text-[16px] sm:text-[18px] font-semibold tracking-tight">
-                {activeBoard ? activeBoard.name : 'Start a new board'}
-              </h2>
-              <p className="text-[12px]" style={{ color: 'var(--oc-ink-muted)' }}>
-                Save an initial prompt for your MCP agent or add a screen manually.
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={onOpenConnectAgent}
-            className="h-8 px-2.5 rounded-lg border text-[11px] font-medium cursor-pointer shrink-0"
-            style={{
-              backgroundColor: 'var(--oc-surface)',
-              borderColor: 'var(--oc-border)',
-              color: 'var(--oc-ink)',
-            }}
-          >
-            Connect Agent
-          </button>
-        </div>
-
-        {saveError && (
+        ) : isError ? (
           <div
             data-testid="empty-stage-save-error"
             role="alert"
-            className="mt-4 rounded-xl border p-3 flex flex-wrap items-center justify-between gap-2"
+            className="w-[66px] h-[66px] rounded-[22px] mx-auto flex items-center justify-center"
             style={{
-              backgroundColor: 'var(--oc-surface)',
-              borderColor: 'var(--oc-danger)',
-              color: 'var(--oc-ink)',
+              background: 'var(--oc-surface)',
+              boxShadow: 'var(--oc-depth)',
+              color: 'var(--oc-alert)',
             }}
           >
-            <div
-              className="flex items-center gap-2 text-[12px]"
-              style={{ color: 'var(--oc-danger)' }}
-            >
-              <AlertTriangle className="w-4 h-4 shrink-0" />
-              <span>{saveError}</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                data-testid="empty-stage-copy-error-btn"
-                onClick={() => void handleCopy(draft)}
-                className="h-7 px-2.5 rounded-md border text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
-                style={{
-                  backgroundColor: 'var(--oc-panel-strong)',
-                  borderColor: 'var(--oc-border)',
-                  color: 'var(--oc-ink)',
-                }}
-              >
-                <Copy className="w-3 h-3" />
-                Copy text
-              </button>
-              <button
-                type="button"
-                data-testid="empty-stage-retry-btn"
-                disabled={saving}
-                onClick={() => void handleSave()}
-                className="oc-sky-cta h-7 px-2.5 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                style={{
-                  backgroundColor: 'var(--oc-brand)',
-                  color: '#ffffff',
-                }}
-              >
-                <RefreshCw className="w-3 h-3" />
-                Try again
-              </button>
-            </div>
+            <AlertTriangle className="w-7 h-7" />
           </div>
+        ) : showSavedView ? (
+          <div
+            className="w-[66px] h-[66px] rounded-[22px] mx-auto flex items-center justify-center"
+            style={{
+              background: 'var(--oc-surface)',
+              boxShadow: 'var(--oc-depth)',
+              color: 'var(--oc-accent)',
+            }}
+          >
+            <Check className="w-7 h-7" />
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setSketchKey((k) => k + 1)}
+            aria-label="Replay illustration"
+            title="Replay illustration"
+            className="oc-replay mx-auto block cursor-pointer"
+          >
+            <svg
+              key={sketchKey}
+              className="w-[128px] h-[86px] max-sm:h-[68px] block mx-auto overflow-visible"
+              style={{ color: 'var(--oc-accent)' }}
+              aria-hidden="true"
+              viewBox="0 0 128 86"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <g
+                transform="rotate(-12 45 42)"
+                stroke="var(--oc-text-subtle)"
+                fill="var(--oc-surface)"
+                strokeWidth="1.3"
+              >
+                <rect x="15" y="13" width="60" height="51" rx="6" />
+                <path d="M16 24h57M23 32h13m-13 6h10" />
+              </g>
+              <g className="oc-sketch-pane">
+                <rect x="36" y="20" width="72" height="51" rx="2" fill="var(--oc-soft)" />
+              </g>
+              <g className="oc-sketch-details">
+                <path d="M37 31h70M47 40h25m-25 6h18" opacity="0.7" />
+                <rect
+                  x="47"
+                  y="54"
+                  width="14"
+                  height="6"
+                  rx="2"
+                  fill="currentColor"
+                  stroke="none"
+                />
+                <path d="M80 40h18v20H80Z" opacity="0.5" />
+                <path d="m81 57 5-6 4 3 3-4 4 5" opacity="0.7" />
+              </g>
+              <path
+                className="oc-sketch-handles"
+                d="M33 17h6v6h-6ZM105 17h6v6h-6ZM33 68h6v6h-6Z"
+                fill="var(--oc-bg)"
+              />
+              <path
+                className="oc-sketch-pointer"
+                d="m101 62 19 10-9 2-3 9Z"
+                fill="var(--oc-accent)"
+                stroke="var(--oc-bg)"
+                strokeWidth="2"
+              />
+            </svg>
+          </button>
         )}
 
-        {showSavedView && latestBrief ? (
-          <div className="mt-4 space-y-3">
-            <div
-              data-testid="empty-stage-saved-prompt"
-              className="rounded-xl border p-3.5 text-[13px] leading-relaxed whitespace-pre-wrap"
-              style={{
-                backgroundColor: 'var(--oc-surface)',
-                borderColor: 'var(--oc-border)',
-                color: 'var(--oc-ink)',
-              }}
-            >
-              {latestBrief.prompt}
-            </div>
+        <h1
+          role="status"
+          className="text-[30px] max-sm:text-[25px] font-semibold tracking-[-1.2px] mt-5 mb-2.5"
+          style={{ color: 'var(--oc-text)' }}
+        >
+          {heading}
+        </h1>
+        <p
+          className="text-[14px] leading-[1.6] max-w-[390px] mx-auto mb-6"
+          style={{ color: 'var(--oc-text-muted)' }}
+        >
+          {subtitle}
+        </p>
 
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
-                {!isViewer && (
+        {isError && saveError && (
+          <p className="text-[12.5px] font-medium mb-3" style={{ color: 'var(--oc-alert)' }}>
+            {saveError}
+          </p>
+        )}
+
+        <div
+          className="rounded-[22px] p-5 max-sm:p-4 text-left focus-within:outline-solid focus-within:outline-2 focus-within:outline-[var(--oc-accent)]"
+          style={{
+            background: 'var(--oc-surface)',
+            boxShadow: 'var(--oc-depth)',
+          }}
+        >
+          {showSavedView && latestBrief ? (
+            <>
+              <div
+                data-testid="empty-stage-saved-prompt"
+                className="min-h-[96px] text-[15px] leading-[1.6] whitespace-pre-wrap"
+                style={{ color: 'var(--oc-text)' }}
+              >
+                {latestBrief.prompt}
+              </div>
+              <div className="flex items-center justify-between gap-2 mt-3">
+                {!isViewer ? (
                   <button
                     type="button"
                     data-testid="empty-stage-edit-btn"
@@ -310,76 +366,58 @@ export function EmptyBoardPromptStage({
                       setIsEditing(true);
                       setSaveError(null);
                     }}
-                    className="h-8 px-3 rounded-lg border text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
-                    style={{
-                      backgroundColor: 'var(--oc-surface)',
-                      borderColor: 'var(--oc-border)',
-                      color: 'var(--oc-ink)',
-                    }}
+                    className="min-h-[42px] px-4 rounded-full text-[13px] font-semibold cursor-pointer hover:bg-[var(--oc-active)] transition-colors"
+                    style={{ color: 'var(--oc-text-muted)' }}
                   >
-                    <Pencil className="w-3.5 h-3.5" />
                     Edit prompt
                   </button>
+                ) : (
+                  <span />
                 )}
                 <button
                   type="button"
                   data-testid="empty-stage-copy-btn"
                   onClick={() => void handleCopy(latestBrief.prompt)}
-                  className="h-8 px-3 rounded-lg border text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                  className="min-h-[42px] px-5 rounded-full text-[13px] font-semibold cursor-pointer transition-opacity hover:opacity-95"
                   style={{
-                    backgroundColor: 'var(--oc-surface)',
-                    borderColor: 'var(--oc-border)',
-                    color: 'var(--oc-ink)',
+                    background: 'var(--oc-brand)',
+                    color: '#ffffff',
                   }}
                 >
-                  {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                   {copied ? 'Copied' : 'Copy prompt'}
                 </button>
               </div>
-
-              {!isViewer && (
-                <button
-                  type="button"
-                  data-testid="empty-stage-add-screen-btn"
-                  disabled={addingScreen}
-                  onClick={() => void handleAddScreen()}
-                  className="h-8 px-3 rounded-lg border text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                  style={{
-                    backgroundColor: 'var(--oc-surface)',
-                    borderColor: 'var(--oc-border)',
-                    color: 'var(--oc-ink)',
-                  }}
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  Add screen manually
-                </button>
-              )}
-            </div>
-          </div>
-        ) : (
-          <div className="mt-4 space-y-3">
-            <label htmlFor="empty-stage-prompt-input" className="sr-only">
-              Initial board prompt
-            </label>
-            <textarea
-              id="empty-stage-prompt-input"
-              data-testid="empty-stage-prompt-input"
-              rows={4}
-              value={draft}
-              disabled={isViewer}
-              onChange={(e) => setDraft(e.target.value)}
-              placeholder="Describe the screens, layout, and user flows you want to design..."
-              className="w-full rounded-xl border p-3 text-[13px] leading-relaxed resize-y"
-              style={{
-                backgroundColor: 'var(--oc-surface)',
-                borderColor: 'var(--oc-border)',
-                color: 'var(--oc-ink)',
-              }}
-            />
-
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
-                {!isViewer && (
+            </>
+          ) : (
+            <>
+              <label htmlFor="empty-stage-prompt-input" className="sr-only">
+                First prompt
+              </label>
+              <textarea
+                id="empty-stage-prompt-input"
+                data-testid="empty-stage-prompt-input"
+                value={draft}
+                disabled={isViewer}
+                onChange={(e) => {
+                  setDraft(e.target.value);
+                  if (saveError) setSaveError(null);
+                }}
+                placeholder="Describe your first screen…"
+                className="w-full h-[96px] max-sm:h-[128px] resize-none bg-transparent border-0 outline-none text-[15px] max-sm:text-[16px] leading-[1.6]"
+                style={{ color: 'var(--oc-text)' }}
+              />
+              <div className="flex items-center justify-between gap-2 mt-3">
+                {isError || isDisconnected ? (
+                  <button
+                    type="button"
+                    data-testid="empty-stage-copy-error-btn"
+                    onClick={() => void handleCopy(draft)}
+                    className="min-h-[42px] px-4 max-sm:px-3 rounded-full text-[13px] font-semibold cursor-pointer hover:bg-[var(--oc-active)] transition-colors"
+                    style={{ color: 'var(--oc-text-muted)' }}
+                  >
+                    {copied ? 'Copied' : 'Copy text'}
+                  </button>
+                ) : !isViewer ? (
                   <button
                     type="button"
                     data-testid="empty-stage-sample-btn"
@@ -387,55 +425,58 @@ export function EmptyBoardPromptStage({
                       setDraft(SAMPLE_PROMPT);
                       setSaveError(null);
                     }}
-                    className="h-8 px-3 rounded-lg border text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
-                    style={{
-                      backgroundColor: 'var(--oc-surface)',
-                      borderColor: 'var(--oc-border)',
-                      color: 'var(--oc-ink)',
-                    }}
+                    className="min-h-[42px] px-4 max-sm:px-3 rounded-full text-[13px] font-semibold cursor-pointer hover:bg-[var(--oc-active)] transition-colors"
+                    style={{ color: 'var(--oc-text-muted)' }}
                   >
-                    <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--oc-brand-text)' }} />
                     Try sample
                   </button>
+                ) : (
+                  <span />
                 )}
 
-                {!isViewer && (
+                {isDisconnected ? (
                   <button
                     type="button"
-                    data-testid="empty-stage-add-screen-btn"
-                    disabled={addingScreen}
-                    onClick={() => void handleAddScreen()}
-                    className="h-8 px-3 rounded-lg border text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                    style={{
-                      backgroundColor: 'var(--oc-surface)',
-                      borderColor: 'var(--oc-border)',
-                      color: 'var(--oc-ink)',
-                    }}
+                    data-testid="empty-stage-reconnect-btn"
+                    onClick={onReconnectWs}
+                    className="min-h-[42px] px-5 max-sm:px-4 rounded-full text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    style={{ background: 'var(--oc-brand)', color: '#ffffff' }}
                   >
-                    <Plus className="w-3.5 h-3.5" />
-                    Add screen manually
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Reconnect</span>
                   </button>
+                ) : (
+                  !isViewer && (
+                    <button
+                      type="button"
+                      data-testid={isError ? 'empty-stage-retry-btn' : 'empty-stage-save-btn'}
+                      disabled={saving}
+                      onClick={() => void handleSave()}
+                      className="min-h-[42px] px-5 max-sm:px-4 rounded-full text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      style={{ background: 'var(--oc-brand)', color: '#ffffff' }}
+                    >
+                      <span>{saving ? 'Saving…' : isError ? 'Try again' : 'Save prompt'}</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  )
                 )}
               </div>
+            </>
+          )}
+        </div>
 
-              {!isViewer && (
-                <button
-                  type="button"
-                  data-testid="empty-stage-save-btn"
-                  disabled={saving}
-                  onClick={() => void handleSave()}
-                  className="oc-sky-cta h-8 px-3.5 rounded-lg text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                  style={{
-                    backgroundColor: 'var(--oc-brand)',
-                    color: '#ffffff',
-                  }}
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  {saving ? 'Saving...' : 'Save prompt'}
-                </button>
-              )}
-            </div>
-          </div>
+        {!isViewer && (
+          <button
+            type="button"
+            data-testid="empty-stage-add-screen-btn"
+            disabled={addingScreen}
+            onClick={() => void handleAddScreen()}
+            className="mt-3 mx-auto min-h-[42px] px-4 rounded-full text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:bg-[var(--oc-active)] transition-colors disabled:opacity-50"
+            style={{ color: 'var(--oc-text-muted)' }}
+          >
+            <Plus className="w-4 h-4" />
+            <span>Add screen manually</span>
+          </button>
         )}
       </div>
     </div>

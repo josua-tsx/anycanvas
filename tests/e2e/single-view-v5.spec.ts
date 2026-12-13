@@ -40,7 +40,7 @@ test('Single View SV01-SV04: 3 top pills, single Export menu, bottom dock, focus
   });
 
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto(`${server.url}/#board=${board.id}`);
+  await page.goto(`${server.url}/boards/${board.id}`);
   await expect(page.getByTestId(`artboard-frame-${a1.id}`)).toBeVisible();
 
   await page.getByTestId(`artboard-drag-handle-${a1.id}`).click();

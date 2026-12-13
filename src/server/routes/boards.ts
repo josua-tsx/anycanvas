@@ -74,6 +74,18 @@ export function mountBoardRoutes(app: Hono, deps: ApiRouteDeps): void {
     }
   });
 
+  app.get('/api/boards/:boardId/preview', async (c) => {
+    try {
+      const { workspaceId } = getRequestPrincipal(c);
+      const boardId = c.req.param('boardId');
+      await store.assertEntityInWorkspace('board', boardId, workspaceId);
+      const preview = await store.getBoardPreview(boardId);
+      return c.json({ preview });
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
   app.get('/api/boards/:boardId/versions', async (c) => {
     try {
       const { workspaceId } = getRequestPrincipal(c);

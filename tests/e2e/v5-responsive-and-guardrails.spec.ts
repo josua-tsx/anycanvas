@@ -45,7 +45,7 @@ test('AC-7 & AC-12: Desktop D01, Tablet T01 overlay drawer (button/backdrop/Esca
 
   // Help (?) menu guardrail: no theme picker, keeps Quick Tour & Shortcuts
   await page.getByTestId('dock-help-trigger').click();
-  await expect(page.getByTestId('help-quick-tour-btn')).toHaveCount(1);
+  await expect(page.getByTestId('help-interactive-demo-btn')).toHaveCount(1);
   await expect(page.getByTestId('help-shortcuts-btn')).toHaveCount(1);
   await expect(page.getByTestId('help-theme-dark-btn')).toHaveCount(0);
   await expect(page.getByTestId('help-theme-light-btn')).toHaveCount(0);

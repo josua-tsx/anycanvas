@@ -41,7 +41,7 @@ test('Inspect I01-I06: 3 tabs, camera preserved, inline DiscardGuard, board revi
   });
 
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto(`${server.url}/#board=${board.id}`);
+  await page.goto(`${server.url}/boards/${board.id}`);
   await expect(page.getByTestId(`artboard-frame-${a1.id}`)).toBeVisible();
 
   // Capture camera transform before opening Inspect
@@ -120,7 +120,7 @@ test('Inspect I01-I06: 3 tabs, camera preserved, inline DiscardGuard, board revi
   });
 
   await panel.getByRole('button', { name: 'Close Inspector' }).click();
-  await page.goto(`${server.url}/#board=${noHexBoard.id}`);
+  await page.goto(`${server.url}/boards/${noHexBoard.id}`);
   await page.reload();
   await expect(page.getByTestId(`artboard-frame-${b1.id}`)).toBeVisible();
   await page.getByTestId(`artboard-drag-handle-${b1.id}`).click();

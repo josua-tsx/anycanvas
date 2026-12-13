@@ -484,7 +484,7 @@ export const ArtboardFrame = memo(function ArtboardFrame({
               background:
                 flowWiringState.fromArtboardId === artboard.id
                   ? 'rgba(24, 24, 28, 0.35)'
-                  : 'var(--oc-accent-soft)',
+                  : 'var(--oc-flow-drop-tint)',
               borderColor:
                 flowWiringState.fromArtboardId === artboard.id
                   ? 'var(--oc-border-strong)'
@@ -511,7 +511,7 @@ export const ArtboardFrame = memo(function ArtboardFrame({
             data-testid={`flow-target-drop-overlay-${artboard.id}`}
             className="pointer-events-none absolute inset-0 rounded-xl z-20 flex items-center justify-center border-2 transition-colors"
             style={{
-              background: 'var(--oc-accent-soft)',
+              background: 'var(--oc-flow-drop-tint)',
               borderColor: 'var(--oc-accent)',
             }}
           >

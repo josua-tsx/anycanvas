@@ -1,0 +1,454 @@
+import {
+  Box,
+  ChevronDown,
+  ClipboardCopy,
+  Download,
+  MessageSquare,
+  SlidersHorizontal,
+} from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { Artboard, Board } from '../../shared/types.js';
+import type { HandoffScopeOverride, ResolvedHandoffData } from '../hooks/useHandoffWorkspace.js';
+import type { CanvasSection } from '../lib/board-meta.js';
+import type { ActiveFloatingMenu } from '../lib/canvas-menus.js';
+import { type HandoffScopeMode, resolveInitialHandoffScope } from '../lib/handoff-prompt-extras.js';
+import { isArtboardInSection } from '../lib/section-geometry.js';
+
+export interface HandoffSplitButtonProps {
+  board: Board | null;
+  artboards: readonly Artboard[];
+  sections: readonly CanvasSection[];
+  selectedArtboardIds: readonly string[];
+  canvasSelectedSectionId: string | null;
+  resolveHandoffData: (override?: HandoffScopeOverride) => ResolvedHandoffData | null;
+  onOpenDevInspect: (artboardId?: string | null) => void;
+  showToast: (text: string) => void;
+  activeFloatingMenu?: ActiveFloatingMenu;
+  onSetActiveFloatingMenu?: (menu: ActiveFloatingMenu) => void;
+}
+
+export function HandoffSplitButton({
+  board,
+  artboards,
+  sections,
+  selectedArtboardIds,
+  canvasSelectedSectionId,
+  resolveHandoffData,
+  onOpenDevInspect,
+  showToast,
+  activeFloatingMenu,
+  onSetActiveFloatingMenu,
+}: HandoffSplitButtonProps) {
+  const isControlled = activeFloatingMenu !== undefined && onSetActiveFloatingMenu !== undefined;
+  const [localOpen, setLocalOpen] = useState(false);
+  const open = isControlled ? activeFloatingMenu === 'topbar-handoff' : localOpen;
+
+  const setOpen = (next: boolean) => {
+    if (isControlled) {
+      onSetActiveFloatingMenu(next ? 'topbar-handoff' : 'none');
+    } else {
+      setLocalOpen(next);
+    }
+  };
+
+  const [scope, setScope] = useState<HandoffScopeMode>('board');
+  const [selectedSectionId, setSelectedSectionId] = useState<string | null>(null);
+  const [fallbackPromptText, setFallbackPromptText] = useState<string | null>(null);
+  const fallbackRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    if (!open) {
+      setFallbackPromptText(null);
+    }
+  }, [open]);
+
+  useEffect(() => {
+    if (fallbackPromptText !== null && open) {
+      window.requestAnimationFrame(() => {
+        fallbackRef.current?.focus();
+        fallbackRef.current?.select();
+      });
+    }
+  }, [fallbackPromptText, open]);
+
+  const resolvedData = useMemo(
+    () =>
+      resolveHandoffData({
+        scope,
+        sectionId: selectedSectionId,
+      }),
+    [resolveHandoffData, scope, selectedSectionId],
+  );
+
+  const isBoardEmpty = !board || artboards.length === 0;
+  const isScopeEmpty =
+    !resolvedData ||
+    resolvedData.scoped.isEmpty ||
+    resolvedData.scoped.targetArtboards.length === 0;
+
+  const implementCountLabel = useMemo(() => {
+    if (!resolvedData || resolvedData.scoped.isEmpty) return null;
+    const targets = resolvedData.scoped.targetArtboards;
+    const decidedCount = targets.filter((a) => a.status === 'decided').length;
+    if (decidedCount > 0 && decidedCount === targets.length) {
+      return `${decidedCount} decided`;
+    }
+    return `${targets.length} ${targets.length === 1 ? 'screen' : 'screens'}`;
+  }, [resolvedData]);
+
+  const initScopeFromCanvas = () => {
+    const nextScope = resolveInitialHandoffScope({
+      selectedArtboardIds,
+      selectedSectionId: canvasSelectedSectionId,
+      sections,
+    });
+    const nextSectionId = canvasSelectedSectionId ?? sections[0]?.id ?? null;
+    setScope(nextScope);
+    setSelectedSectionId(nextSectionId);
+    return { nextScope, nextSectionId };
+  };
+
+  const handlePrimaryClick = async () => {
+    if (isBoardEmpty) return;
+    const { nextScope, nextSectionId } = initScopeFromCanvas();
+    const fresh = resolveHandoffData({ scope: nextScope, sectionId: nextSectionId });
+    if (!fresh || fresh.scoped.isEmpty || !fresh.scoped.prompt) {
+      setFallbackPromptText(null);
+      setOpen(true);
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(fresh.scoped.prompt);
+      showToast(fresh.scoped.toastText || 'Copied Implement prompt');
+      if (open) setOpen(false);
+    } catch {
+      setFallbackPromptText(fresh.scoped.prompt);
+      setOpen(true);
+    }
+  };
+
+  const handleToggleDropdown = () => {
+    if (open) {
+      setOpen(false);
+      return;
+    }
+    setFallbackPromptText(null);
+    initScopeFromCanvas();
+    setOpen(true);
+  };
+
+  const handleCopyPrompt = async (kind: 'implement' | 'feedback') => {
+    if (!resolvedData || isScopeEmpty) return;
+    const text = kind === 'feedback' ? resolvedData.feedbackPrompt : resolvedData.scoped.prompt;
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      const toastMsg =
+        kind === 'feedback'
+          ? `Copied Feedback prompt (${resolvedData.openCommentCount} open)`
+          : resolvedData.scoped.toastText || 'Copied Implement prompt';
+      showToast(toastMsg);
+      setFallbackPromptText(null);
+      setOpen(false);
+    } catch {
+      setFallbackPromptText(text);
+    }
+  };
+
+  const handleOpenDevInspect = () => {
+    const targetId =
+      resolvedData?.scoped.targetArtboards[0]?.id ??
+      selectedArtboardIds[0] ??
+      artboards[0]?.id ??
+      null;
+    setOpen(false);
+    onOpenDevInspect(targetId);
+  };
+
+  return (
+    <div data-floating-menu="topbar-handoff" className="relative flex items-center">
+      <div className="inline-flex items-center rounded-full overflow-hidden shadow-sm">
+        <button
+          type="button"
+          data-testid="handoff-primary-cta"
+          disabled={isBoardEmpty}
+          onClick={() => void handlePrimaryClick()}
+          className="oc-sky-cta h-8 pl-3 pr-2.5 text-[12.5px] font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+          title="Copy Implement prompt"
+        >
+          <Box className="w-3.5 h-3.5 shrink-0" />
+          <span>Handoff</span>
+        </button>
+        <span
+          aria-hidden="true"
+          className="w-px h-5 self-center"
+          style={{ background: 'rgba(255,255,255,0.22)' }}
+        />
+        <button
+          type="button"
+          data-testid="handoff-dropdown-trigger"
+          aria-label="Handoff options"
+          aria-expanded={open}
+          aria-haspopup="menu"
+          onClick={handleToggleDropdown}
+          className="oc-sky-cta h-8 pl-2 pr-2.5 text-white inline-flex items-center justify-center cursor-pointer"
+        >
+          <ChevronDown
+            className={`w-3.5 h-3.5 transition-transform duration-150 ${open ? 'rotate-180' : ''}`}
+          />
+        </button>
+      </div>
+
+      {open && (
+        <div
+          data-testid="handoff-dropdown-menu"
+          role="menu"
+          aria-label="Handoff options"
+          className="oc-glass-panel oc-pop-in absolute right-0 top-10 w-[296px] max-w-[calc(100vw-24px)] rounded-2xl p-2 z-50 flex flex-col gap-2"
+          style={{ color: 'var(--oc-text)' }}
+        >
+          {/* Inline scope selector */}
+          <div className="px-1 pt-0.5 flex flex-col gap-1.5">
+            <div
+              className="grid gap-1 p-1 rounded-xl"
+              style={{
+                gridTemplateColumns:
+                  sections.length > 0 ? 'repeat(3, minmax(0, 1fr))' : 'repeat(2, minmax(0, 1fr))',
+                background: 'var(--oc-seg-track)',
+              }}
+            >
+              <button
+                type="button"
+                data-testid="handoff-scope-board-btn"
+                aria-pressed={scope === 'board'}
+                onClick={() => {
+                  setFallbackPromptText(null);
+                  setScope('board');
+                }}
+                className="h-7 px-2 rounded-lg text-[11.5px] font-semibold cursor-pointer transition-all"
+                style={{
+                  background: scope === 'board' ? 'var(--oc-seg-active-bg)' : 'transparent',
+                  boxShadow: scope === 'board' ? 'var(--oc-seg-active-shadow)' : 'none',
+                  color: scope === 'board' ? 'var(--oc-text)' : 'var(--oc-text-muted)',
+                }}
+              >
+                Board
+              </button>
+              {sections.length > 0 && (
+                <button
+                  type="button"
+                  data-testid="handoff-scope-section-btn"
+                  aria-pressed={scope === 'section'}
+                  onClick={() => {
+                    setFallbackPromptText(null);
+                    if (!selectedSectionId) {
+                      setSelectedSectionId(canvasSelectedSectionId ?? sections[0]?.id ?? null);
+                    }
+                    setScope('section');
+                  }}
+                  className="h-7 px-2 rounded-lg text-[11.5px] font-semibold cursor-pointer transition-all"
+                  style={{
+                    background: scope === 'section' ? 'var(--oc-seg-active-bg)' : 'transparent',
+                    boxShadow: scope === 'section' ? 'var(--oc-seg-active-shadow)' : 'none',
+                    color: scope === 'section' ? 'var(--oc-text)' : 'var(--oc-text-muted)',
+                  }}
+                >
+                  Section
+                </button>
+              )}
+              <button
+                type="button"
+                data-testid="handoff-scope-selection-btn"
+                aria-pressed={scope === 'selection'}
+                disabled={selectedArtboardIds.length === 0}
+                onClick={() => {
+                  setFallbackPromptText(null);
+                  setScope('selection');
+                }}
+                className="h-7 px-2 rounded-lg text-[11.5px] font-semibold cursor-pointer transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+                style={{
+                  background: scope === 'selection' ? 'var(--oc-seg-active-bg)' : 'transparent',
+                  boxShadow: scope === 'selection' ? 'var(--oc-seg-active-shadow)' : 'none',
+                  color: scope === 'selection' ? 'var(--oc-text)' : 'var(--oc-text-muted)',
+                }}
+              >
+                Selection ({selectedArtboardIds.length})
+              </button>
+            </div>
+
+            {scope === 'section' && sections.length > 0 && (
+              <select
+                data-testid="handoff-section-select"
+                aria-label="Handoff section"
+                value={selectedSectionId ?? sections[0]?.id ?? ''}
+                onChange={(e) => {
+                  setFallbackPromptText(null);
+                  setSelectedSectionId(e.target.value || null);
+                }}
+                className="h-8 px-2.5 rounded-xl text-[12px] font-medium outline-none w-full"
+                style={{
+                  background: 'var(--oc-surface)',
+                  border: '1px solid var(--oc-border)',
+                  color: 'var(--oc-text)',
+                }}
+              >
+                {sections.map((sec) => {
+                  const secCount = artboards.filter((a) => isArtboardInSection(a, sec)).length;
+                  return (
+                    <option key={sec.id} value={sec.id}>
+                      {sec.title} ({secCount})
+                    </option>
+                  );
+                })}
+              </select>
+            )}
+
+            {isScopeEmpty && (
+              <div
+                data-testid="handoff-empty-scope-status"
+                className="px-2 py-1.5 rounded-xl text-[11.5px]"
+                style={{
+                  background: 'var(--oc-surface-2)',
+                  color: 'var(--oc-text-muted)',
+                }}
+              >
+                No screens in this scope. Select another scope or add screens.
+              </div>
+            )}
+          </div>
+
+          {/* Click-and-done actions */}
+          <div className="flex flex-col gap-0.5">
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="handoff-copy-implement-btn"
+              disabled={isScopeEmpty || !resolvedData?.scoped.prompt}
+              onClick={() => void handleCopyPrompt('implement')}
+              className="w-full h-9 px-2.5 rounded-xl text-[12.5px] font-medium flex items-center justify-between gap-2 cursor-pointer transition-colors hover:bg-[var(--oc-active)] disabled:opacity-40 disabled:cursor-not-allowed"
+              style={{ color: 'var(--oc-text)' }}
+            >
+              <span className="inline-flex items-center gap-2 min-w-0">
+                <ClipboardCopy
+                  className="w-3.5 h-3.5 shrink-0"
+                  style={{ color: 'var(--oc-accent)' }}
+                />
+                <span className="truncate">Copy Implement Prompt</span>
+              </span>
+              {implementCountLabel && (
+                <span
+                  className="text-[11px] font-medium tabular-nums shrink-0"
+                  style={{ color: 'var(--oc-accent)' }}
+                >
+                  {implementCountLabel}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="handoff-copy-feedback-btn"
+              disabled={isScopeEmpty || !resolvedData?.feedbackPrompt}
+              onClick={() => void handleCopyPrompt('feedback')}
+              className="w-full h-9 px-2.5 rounded-xl text-[12.5px] font-medium flex items-center justify-between gap-2 cursor-pointer transition-colors hover:bg-[var(--oc-active)] disabled:opacity-40 disabled:cursor-not-allowed"
+              style={{ color: 'var(--oc-text)' }}
+            >
+              <span className="inline-flex items-center gap-2 min-w-0">
+                <MessageSquare
+                  className="w-3.5 h-3.5 shrink-0"
+                  style={{ color: 'var(--oc-text-muted)' }}
+                />
+                <span className="truncate">Copy Feedback Prompt</span>
+              </span>
+              {resolvedData && resolvedData.openCommentCount > 0 && (
+                <span
+                  className="text-[11px] font-medium tabular-nums shrink-0"
+                  style={{ color: 'var(--oc-text-muted)' }}
+                >
+                  {resolvedData.openCommentCount} open
+                </span>
+              )}
+            </button>
+
+            {resolvedData?.zipHref && !isScopeEmpty ? (
+              <a
+                role="menuitem"
+                href={resolvedData.zipHref}
+                download
+                data-testid="handoff-export-zip-btn"
+                onClick={() => setOpen(false)}
+                className="w-full h-9 px-2.5 rounded-xl text-[12.5px] font-medium flex items-center gap-2 cursor-pointer transition-colors hover:bg-[var(--oc-active)]"
+                style={{ color: 'var(--oc-text)' }}
+              >
+                <Download
+                  className="w-3.5 h-3.5 shrink-0"
+                  style={{ color: 'var(--oc-text-muted)' }}
+                />
+                <span className="truncate">Download .zip bundle</span>
+              </a>
+            ) : (
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="handoff-export-zip-btn"
+                disabled
+                className="w-full h-9 px-2.5 rounded-xl text-[12.5px] font-medium flex items-center gap-2 opacity-40 cursor-not-allowed"
+                style={{ color: 'var(--oc-text)' }}
+              >
+                <Download
+                  className="w-3.5 h-3.5 shrink-0"
+                  style={{ color: 'var(--oc-text-muted)' }}
+                />
+                <span className="truncate">Download .zip bundle</span>
+              </button>
+            )}
+
+            <div className="my-1 border-t" style={{ borderColor: 'var(--oc-border)' }} />
+
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="handoff-dev-inspect-btn"
+              disabled={isBoardEmpty}
+              onClick={handleOpenDevInspect}
+              className="w-full h-9 px-2.5 rounded-xl text-[12.5px] font-medium flex items-center gap-2 cursor-pointer transition-colors hover:bg-[var(--oc-active)] disabled:opacity-40 disabled:cursor-not-allowed"
+              style={{ color: 'var(--oc-text)' }}
+            >
+              <SlidersHorizontal
+                className="w-3.5 h-3.5 shrink-0"
+                style={{ color: 'var(--oc-text-muted)' }}
+              />
+              <span className="truncate">Dev Inspect</span>
+            </button>
+          </div>
+
+          {fallbackPromptText !== null && (
+            <div
+              className="pt-2 border-t flex flex-col gap-1.5"
+              style={{ borderColor: 'var(--oc-border)' }}
+            >
+              <textarea
+                ref={fallbackRef}
+                data-testid="handoff-clipboard-fallback"
+                readOnly
+                value={fallbackPromptText}
+                rows={4}
+                aria-label="Generated handoff prompt"
+                className="w-full rounded-xl p-2 oc-font-mono text-[10.5px] leading-relaxed outline-none resize-none"
+                style={{
+                  background: 'var(--oc-surface)',
+                  border: '1px solid var(--oc-border)',
+                  color: 'var(--oc-text)',
+                }}
+              />
+              <div className="text-[11px] px-0.5" style={{ color: 'var(--oc-text-muted)' }}>
+                Clipboard unavailable — press ⌘C / Ctrl+C to copy.
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

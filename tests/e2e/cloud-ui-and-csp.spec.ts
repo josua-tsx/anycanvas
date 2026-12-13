@@ -78,7 +78,7 @@ test('adapts DesignSystemSourcesTab and SingleViewLiveCompare for cloud mode (AC
     html: '<main class="p-6"><h1>Cloud Landing</h1></main>',
   });
 
-  await page.goto(`${server.url}/#board=${board.id}`);
+  await page.goto(`${server.url}/boards/${board.id}`);
   await expect(page.getByTestId(`artboard-frame-${artboard.id}`)).toBeVisible();
 
   // 1. DesignSystemSourcesTab hides local-disk inputs while keeping Blueprints & Styles tab
@@ -143,7 +143,7 @@ test('enforces strict cloud CSP on artboard iframes while allowing Tailwind and 
     `,
   });
 
-  await page.goto(`${server.url}/#board=${board.id}`);
+  await page.goto(`${server.url}/boards/${board.id}`);
   const iframeEl = page.locator(`iframe[data-artboard-id="${artboard.id}"]`);
   await expect(iframeEl).toBeVisible();
 
@@ -188,7 +188,7 @@ test('defers mounting artboard srcdoc iframes until /api/runtime resolves in clo
     await route.fulfill({ status: response.status(), headers, body });
   });
 
-  await page.goto(`${server.url}/#board=${board.id}`);
+  await page.goto(`${server.url}/boards/${board.id}`);
   await expect(page.getByTestId('auth-loading')).toBeVisible();
 
   // While /api/runtime is still pending, no un-CSP'd srcdoc iframe may mount.
@@ -287,7 +287,7 @@ test('pasting a screenshot in cloud/assetBaseUrl mode omits data-asset-path and 
         res.request().method() === 'GET' &&
         res.status() === 200,
     );
-    await page.goto(`${server.url}/#board=${board.id}`);
+    await page.goto(`${server.url}/boards/${board.id}`);
     await expect(page.getByTestId('canvas-viewport')).toBeVisible();
     await boardLoadPromise;
 

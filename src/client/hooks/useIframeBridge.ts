@@ -42,7 +42,7 @@ export interface UseIframeBridgeOptions {
   ) => void;
   markLocalMutation: (artboardId: string) => void;
   recordHistory: (cmd: HistoryCommand) => void;
-  loadArtboards: (boardId: string | null) => Promise<void>;
+  loadArtboards: (boardId: string | null) => Promise<unknown>;
   setIsSpacePressed: Dispatch<SetStateAction<boolean>>;
   setRuntimeErrors: Dispatch<SetStateAction<Record<string, string>>>;
   setPendingCommentPick: Dispatch<SetStateAction<PendingCommentPick | null>>;

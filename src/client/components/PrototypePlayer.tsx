@@ -544,9 +544,7 @@ export function PrototypePlayer({
             <div className="relative z-10 flex flex-col gap-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="oc-cloud-badge">
-                    <CloudEmblem size={20} />
-                  </span>
+                  <CloudEmblem variant="tile" size={34} />
                   <div className="min-w-0 flex flex-col">
                     <span
                       className="text-[13px] font-bold leading-tight tracking-[-0.015em] truncate"

@@ -8,6 +8,7 @@ import type {
   Board,
   BoardFont,
   BoardFontStyle,
+  BoardPreviewPayload,
   BoardReference,
   BoardReferenceRole,
   BoardShare,
@@ -149,6 +150,13 @@ export async function revokePersonalAccessToken(tokenId: string): Promise<void> 
   await requestJson<{ revoked: boolean }>(`/api/auth/tokens/${encodeURIComponent(tokenId)}`, {
     method: 'DELETE',
   });
+}
+
+export async function getBoardPreview(boardId: string): Promise<BoardPreviewPayload | null> {
+  const data = await requestJson<{ preview: BoardPreviewPayload | null }>(
+    `/api/boards/${encodeURIComponent(boardId)}/preview`,
+  );
+  return data.preview;
 }
 
 export async function listBoards(): Promise<Board[]> {

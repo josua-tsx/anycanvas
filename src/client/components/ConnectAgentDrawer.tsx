@@ -130,7 +130,7 @@ export function ConnectAgentDrawer({
     <aside
       data-testid="connect-agent-drawer"
       aria-label="Agent Hub"
-      className="sm:w-[340px] shrink-0 flex flex-col fixed inset-x-0 bottom-0 w-full h-auto max-h-[75dvh] rounded-t-2xl border-t z-40 sm:relative sm:inset-auto sm:h-full sm:max-h-none sm:rounded-none sm:border-t-0 sm:z-20"
+      className="sm:w-[340px] shrink-0 flex flex-col fixed inset-x-0 bottom-0 w-full h-auto max-h-[75dvh] rounded-t-[24px] border-t z-40 shadow-[var(--oc-depth)] sm:relative sm:inset-auto sm:h-full sm:my-0 sm:mr-0 sm:max-h-none sm:rounded-none sm:border-t-0 sm:z-20 sm:shadow-none overflow-hidden"
       style={{
         background: 'var(--oc-surface)',
         borderColor: 'var(--oc-border)',
@@ -144,7 +144,7 @@ export function ConnectAgentDrawer({
           <h2 className="text-[14.5px] font-bold tracking-[-0.015em] truncate">Agent Hub</h2>
           <span
             data-testid="agent-hub-status-badge"
-            className="oc-font-mono px-2 py-0.5 rounded-full text-[9.5px] font-semibold uppercase tracking-[0.04em] shrink-0"
+            className="px-2 py-0.5 rounded-full text-[11px] font-semibold shrink-0"
             style={{ background: statusBadge.bg, color: statusBadge.color }}
           >
             {statusBadge.label}
@@ -338,7 +338,7 @@ export function ConnectAgentDrawer({
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <span
-                className="text-[10.5px] font-bold uppercase tracking-[0.06em]"
+                className="text-[11.5px] font-semibold"
                 style={{ color: 'var(--oc-text-subtle)' }}
               >
                 Activity

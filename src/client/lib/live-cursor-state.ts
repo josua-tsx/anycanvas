@@ -1,3 +1,4 @@
+import { normalizeAgentClientName } from '../../shared/agent-name.js';
 import {
   type AgentActivitySnapshot,
   type Artboard,
@@ -8,13 +9,25 @@ import {
 } from '../../shared/types.js';
 
 export type LiveCursorMotionMode = 'animated' | 'static';
+export type LiveCursorPhase = 'active' | 'flourish';
+
+export const LIVE_CURSOR_FLOURISH_MS = 2_000;
+
+export interface LiveFlourishEntry {
+  artboardId: string;
+  agentName: string;
+  kind: 'create' | 'update';
+  expiresAt: number;
+}
 
 export interface LiveEditCursorTarget {
   eventId: string;
   artboardId: string;
   agentName: string;
   startedAt: string;
-  labels: readonly ['Copy', 'Art'];
+  phase: LiveCursorPhase;
+  kind: 'create' | 'update';
+  labels: readonly ['Layout', 'Copy', 'Style'];
 }
 
 export interface LiveBuildDraftTarget {
@@ -37,14 +50,25 @@ export interface LiveCursorTargets {
 export interface DeriveLiveCursorOptions {
   clearedArtboardIds?: ReadonlySet<string>;
   clearedBuildCount?: number;
+  flourishes?: ReadonlyMap<string, LiveFlourishEntry>;
+  nowMs?: number;
 }
 
-const EDIT_LABELS = ['Copy', 'Art'] as const;
+const EDIT_LABELS = ['Layout', 'Copy', 'Style'] as const;
 const BUILD_LABELS = ['Layout', 'Art', 'Copy'] as const;
 
+function resolveDisplayAgentName(
+  eventAgent: string | null | undefined,
+  snapshotAgent: string | null | undefined,
+): string {
+  return (
+    normalizeAgentClientName(eventAgent) ?? normalizeAgentClientName(snapshotAgent) ?? 'MCP Agent'
+  );
+}
+
 /**
- * Derives live MCP edit and build cursor targets strictly from in-flight
- * `activeCount > 0` events, ignoring the server's 3.5 s burst-grace window.
+ * Derives live MCP edit and build cursor targets from in-flight `activeCount > 0`
+ * events merged with unexpired post-write `flourish` arrivals.
  */
 export function deriveLiveCursorTargets(
   agentActivity: AgentActivitySnapshot | null,
@@ -52,39 +76,65 @@ export function deriveLiveCursorTargets(
   artboards: readonly Pick<Artboard, 'id' | 'x' | 'y' | 'width' | 'height'>[],
   options: DeriveLiveCursorOptions = {},
 ): LiveCursorTargets {
-  if (!agentActivity || agentActivity.activeCount <= 0 || !activeBoardId) {
+  if (!activeBoardId) {
     return { editTargets: [], buildDrafts: [] };
   }
 
+  const nowMs = options.nowMs ?? Date.now();
   const clearedArtboardIds = options.clearedArtboardIds;
   const clearedBuildCount = Math.max(0, options.clearedBuildCount ?? 0);
   const artboardIds = new Set(artboards.map((a) => a.id));
-  const runningEvents = agentActivity.recentEvents.filter((e) => e.status === 'running');
 
   const editTargets: LiveEditCursorTarget[] = [];
   const seenEditArtboards = new Set<string>();
-  const pendingCreates: typeof runningEvents = [];
+  const pendingCreates: NonNullable<AgentActivitySnapshot['recentEvents']> = [];
 
-  for (const event of runningEvents) {
-    const agentName = event.agentName?.trim() || agentActivity.agentName?.trim() || 'MCP Agent';
-    if (event.toolName === 'update_artboard') {
+  if (agentActivity && agentActivity.activeCount > 0) {
+    const runningEvents = agentActivity.recentEvents.filter((e) => e.status === 'running');
+    for (const event of runningEvents) {
+      const agentName = resolveDisplayAgentName(event.agentName, agentActivity.agentName);
+      if (event.toolName === 'update_artboard') {
+        if (
+          event.artboardId &&
+          artboardIds.has(event.artboardId) &&
+          !clearedArtboardIds?.has(event.artboardId) &&
+          !seenEditArtboards.has(event.artboardId)
+        ) {
+          seenEditArtboards.add(event.artboardId);
+          editTargets.push({
+            eventId: event.id,
+            artboardId: event.artboardId,
+            agentName,
+            startedAt: event.startedAt,
+            phase: 'active',
+            kind: 'update',
+            labels: EDIT_LABELS,
+          });
+        }
+      } else if (event.toolName === 'create_artboard' && event.boardId === activeBoardId) {
+        pendingCreates.push(event);
+      }
+    }
+  }
+
+  if (options.flourishes) {
+    for (const entry of options.flourishes.values()) {
       if (
-        event.artboardId &&
-        artboardIds.has(event.artboardId) &&
-        !clearedArtboardIds?.has(event.artboardId) &&
-        !seenEditArtboards.has(event.artboardId)
+        entry.expiresAt > nowMs &&
+        artboardIds.has(entry.artboardId) &&
+        !seenEditArtboards.has(entry.artboardId)
       ) {
-        seenEditArtboards.add(event.artboardId);
+        seenEditArtboards.add(entry.artboardId);
         editTargets.push({
-          eventId: event.id,
-          artboardId: event.artboardId,
-          agentName,
-          startedAt: event.startedAt,
+          eventId: `flourish-${entry.artboardId}`,
+          artboardId: entry.artboardId,
+          agentName: resolveDisplayAgentName(entry.agentName, agentActivity?.agentName),
+          startedAt: new Date(entry.expiresAt - LIVE_CURSOR_FLOURISH_MS).toISOString(),
+          phase: 'flourish',
+          kind: entry.kind,
           labels: EDIT_LABELS,
         });
       }
-    } else if (event.toolName === 'create_artboard' && event.boardId === activeBoardId) {
-      pendingCreates.push(event);
     }
   }
 
@@ -106,7 +156,7 @@ export function deriveLiveCursorTargets(
     return {
       eventId: event.id,
       boardId: activeBoardId,
-      agentName: event.agentName?.trim() || agentActivity.agentName?.trim() || 'MCP Agent',
+      agentName: resolveDisplayAgentName(event.agentName, agentActivity?.agentName),
       startedAt: event.startedAt,
       x,
       y: 0,

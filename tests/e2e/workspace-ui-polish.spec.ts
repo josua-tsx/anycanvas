@@ -88,7 +88,7 @@ test('AC-2: Single View docked top bar has zero overlap with 390x800 mobile scre
   page,
 }) => {
   const { board, a1 } = await seedTwoMobileScreens(page);
-  await page.goto(`${server.url}/#board=${board.id}`);
+  await page.goto(`${server.url}/boards/${board.id}`);
   await expect(page.getByTestId(`artboard-frame-${a1.id}`)).toBeVisible();
 
   await page.getByTestId(`artboard-drag-handle-${a1.id}`).click();
@@ -120,7 +120,7 @@ test('AC-4 & AC-5: Expanded Code drawer is opaque with compact footer, and Brief
   page,
 }) => {
   const { board, a1 } = await seedTwoMobileScreens(page);
-  await page.goto(`${server.url}/#board=${board.id}`);
+  await page.goto(`${server.url}/boards/${board.id}`);
   await expect(page.getByTestId(`artboard-frame-${a1.id}`)).toBeVisible();
   await expect(page.getByTestId('sidebar-briefs-btn')).toHaveCount(0);
 
@@ -147,7 +147,7 @@ test('AC-6: Grouping artboards auto-names Section 1 and Sidebar delete removes s
   page,
 }) => {
   const { board, a1, a2 } = await seedTwoMobileScreens(page);
-  await page.goto(`${server.url}/#board=${board.id}`);
+  await page.goto(`${server.url}/boards/${board.id}`);
   await expect(page.getByTestId(`artboard-frame-${a1.id}`)).toBeVisible();
 
   await page.getByTestId(`artboard-drag-handle-${a1.id}`).click();
@@ -173,7 +173,7 @@ test('AC-7: Prototype Mode surfaces toasts, Jump exits Prototype/Single View, an
   page,
 }) => {
   const { board, a1, a2 } = await seedTwoMobileScreens(page);
-  await page.goto(`${server.url}/#board=${board.id}`);
+  await page.goto(`${server.url}/boards/${board.id}`);
   await expect(page.getByTestId(`artboard-frame-${a1.id}`)).toBeVisible();
 
   // Stale server missing prototypeStartArtboardId key surfaces restart warning without setting Start badge

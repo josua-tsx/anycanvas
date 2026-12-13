@@ -68,7 +68,7 @@ test('AC-1: migrates legacy localStorage sections idempotently, syncs across tab
     { boardId: board.id },
   );
 
-  await page.goto(`${server.url}/#board=${board.id}`);
+  await page.goto(`${server.url}/boards/${board.id}`);
 
   // Migrated section appears on canvas and in sidebar with clamped >= 240x200 and default title
   const migratedSec = page.getByTestId('canvas-section-legacy-sec-e2e');
@@ -104,7 +104,7 @@ test('AC-1: migrates legacy localStorage sections idempotently, syncs across tab
   await page2.addInitScript(() => {
     window.localStorage.setItem('open-canvas:ui-prefs', JSON.stringify({ hasSeenQuickTour: true }));
   });
-  await page2.goto(`${server.url}/#board=${board.id}`);
+  await page2.goto(`${server.url}/boards/${board.id}`);
   await expect(page2.getByTestId('canvas-section-legacy-sec-e2e')).toBeVisible();
 
   // Create a new section via REST/API or UI -> appears in both tabs
@@ -188,7 +188,7 @@ test('AC-3: marks 2+ screens Decided simultaneously via "Set Decided only (keep 
   });
   const { artboard: art2 } = (await a2Res.json()) as { artboard: Artboard };
 
-  await page.goto(`${server.url}/#board=${board.id}`);
+  await page.goto(`${server.url}/boards/${board.id}`);
   await expect(page.getByTestId(`artboard-frame-${art1.id}`)).toBeVisible();
 
   // Select art1, click Set as Decided, choose "Set Decided only (keep Design System)"

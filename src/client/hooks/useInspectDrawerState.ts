@@ -14,13 +14,17 @@ export interface UseInspectDrawerStateOptions {
   activeBoardIdRef: MutableRefObject<string | null>;
   setActiveBoardId: Dispatch<SetStateAction<string | null>>;
   setRuntimeErrors: Dispatch<SetStateAction<Record<string, string>>>;
+  onBoardSwitched?: (boardId: string) => void;
 }
 
 export function useInspectDrawerState({
   activeBoardIdRef,
   setActiveBoardId,
   setRuntimeErrors,
+  onBoardSwitched,
 }: UseInspectDrawerStateOptions) {
+  const onBoardSwitchedRef = useRef(onBoardSwitched);
+  onBoardSwitchedRef.current = onBoardSwitched;
   const [rightDrawer, setRightDrawer] = useState<RightDrawerKind>(null);
   const [inspectTab, setInspectTab] = useState<ArtboardInspectTab>('tweaks');
   const [tweakArtboardId, setTweakArtboardId] = useState<string | null>(null);
@@ -58,6 +62,7 @@ export function useInspectDrawerState({
         setTweakArtboardId(intent.artboardId);
       } else if (intent.kind === 'switch-board') {
         setActiveBoardId(intent.boardId);
+        onBoardSwitchedRef.current?.(intent.boardId);
       }
     },
     [setActiveBoardId],
@@ -134,12 +139,13 @@ export function useInspectDrawerState({
   );
 
   const guardedSelectBoard = useCallback(
-    (boardId: string) => {
+    (boardId: string): boolean => {
       if (boardId !== activeBoardIdRef.current) {
-        tryTransition({ kind: 'switch-board', boardId });
-        return;
+        return tryTransition({ kind: 'switch-board', boardId });
       }
       setActiveBoardId(boardId);
+      onBoardSwitchedRef.current?.(boardId);
+      return true;
     },
     [activeBoardIdRef, setActiveBoardId, tryTransition],
   );

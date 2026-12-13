@@ -22,16 +22,10 @@ import {
   Tablet,
   Undo2,
 } from 'lucide-react';
-import { type RefObject, useEffect, useRef, useState } from 'react';
+import { type RefObject, useRef, useState } from 'react';
 import type { ViewportPreset } from '../../shared/types.js';
+import type { ActiveFloatingMenu } from '../lib/canvas-menus.js';
 import type { ToolMode } from '../lib/iframe-bridge.js';
-
-export type ActiveFloatingMenu =
-  | 'none'
-  | 'utility-help'
-  | 'dock-zoom'
-  | 'radial-add'
-  | 'screen-actions';
 
 const DOCK_TOOL_ITEMS = [
   { id: 'select', label: 'Select', shortcut: 'V', icon: MousePointer2 },
@@ -140,19 +134,6 @@ export function CanvasDock({
   const zoomOpen = activeFloatingMenu === 'dock-zoom';
   const helpOpen = activeFloatingMenu === 'utility-help';
 
-  useEffect(() => {
-    if (!radialOpen && !zoomOpen && !helpOpen) {
-      return;
-    }
-    const onPointerDown = (e: PointerEvent) => {
-      if (dockRef.current && !dockRef.current.contains(e.target as Node)) {
-        onSetActiveFloatingMenu('none');
-      }
-    };
-    window.addEventListener('pointerdown', onPointerDown);
-    return () => window.removeEventListener('pointerdown', onPointerDown);
-  }, [radialOpen, zoomOpen, helpOpen, onSetActiveFloatingMenu]);
-
   const dockTools = readOnly
     ? DOCK_TOOL_ITEMS.filter(
         (item) =>
@@ -163,7 +144,7 @@ export function CanvasDock({
       )
     : DOCK_TOOL_ITEMS;
   const activeToolIndex = dockTools.findIndex((item) => item.id === toolMode);
-  const btnSizePx = isCompact ? 24 : 34;
+  const btnSizePx = freeBottomWidth < 360 ? 24 : isCompact ? 30 : 37;
   const btnGapPx = isCompact ? 1 : 2;
 
   return (
@@ -181,7 +162,7 @@ export function CanvasDock({
     >
       <div
         className={`oc-dock relative flex items-center max-w-full max-sm:overflow-x-auto ${
-          isCompact ? 'h-9 px-1 gap-0.5' : 'h-[46px] px-[7px] gap-1'
+          isCompact ? 'h-10 px-1.5 gap-0.5' : 'h-[49px] px-1.5 gap-0.5'
         }`}
       >
         {/* Tools Group with Sliding Active Indicator */}
@@ -256,7 +237,7 @@ export function CanvasDock({
         {!readOnly && (
           <>
             {/* Integrated Spring Radial "+" Quick-Add Orb */}
-            <div className="relative">
+            <div className="relative" data-floating-menu="radial-add">
               <button
                 type="button"
                 data-testid="dock-radial-add-btn"
@@ -268,11 +249,11 @@ export function CanvasDock({
                 onMouseLeave={() =>
                   setHoveredTip((prev) => (prev?.id === 'radial-add' ? null : prev))
                 }
-                className="inline-flex items-center justify-center rounded-full cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed transition-transform duration-200"
+                className="inline-flex items-center justify-center rounded-full cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed transition-transform duration-200 mx-1.5"
                 style={{
                   width: `${btnSizePx}px`,
                   height: `${btnSizePx}px`,
-                  background: radialOpen ? 'var(--oc-brand)' : 'var(--oc-orb)',
+                  background: radialOpen ? 'var(--oc-brand)' : 'var(--oc-active)',
                   color: radialOpen ? '#ffffff' : 'var(--oc-text)',
                   transform: radialOpen ? 'rotate(45deg)' : 'rotate(0deg)',
                   transitionTimingFunction: 'var(--oc-ease-spring)',
@@ -365,7 +346,7 @@ export function CanvasDock({
         <span className="w-px h-4 mx-0.5 shrink-0" style={{ background: 'var(--oc-border)' }} />
 
         {/* Zoom% Popover Trigger */}
-        <div className="relative">
+        <div className="relative" data-floating-menu="dock-zoom">
           <button
             type="button"
             data-testid="dock-zoom-trigger"
@@ -513,7 +494,7 @@ export function CanvasDock({
         </div>
 
         {/* "?" Utility Popover Trigger */}
-        <div className="relative">
+        <div className="relative" data-floating-menu="utility-help">
           <button
             type="button"
             data-testid="dock-help-trigger"
@@ -539,7 +520,7 @@ export function CanvasDock({
             >
               <button
                 type="button"
-                data-testid="help-quick-tour-btn"
+                data-testid="help-interactive-demo-btn"
                 onClick={() => {
                   onSetActiveFloatingMenu('none');
                   onOpenQuickTour();
@@ -549,7 +530,7 @@ export function CanvasDock({
               >
                 <span className="flex items-center gap-2">
                   <Compass className="w-3.5 h-3.5" />
-                  <span>Quick Tour</span>
+                  <span>Interactive Demo</span>
                 </span>
               </button>
 

@@ -41,6 +41,8 @@ export interface CanvasViewportOverlaysProps {
   briefs: BoardBrief[];
   wsStatus: WsConnectionStatus;
   onReconnectWs: () => void;
+  boardLoadError?: string | null;
+  onRetryBoardLoad?: () => void;
   flowWiringKind?: string;
   toolMode?: ToolMode;
   suppressFlowHint?: boolean;
@@ -59,6 +61,8 @@ export interface CanvasViewportOverlaysProps {
   onDismissInlineEditWarning: () => void;
   onInspectArtboard: (artboard: Artboard) => void;
   onOpenSingleView: (artboardId: string) => void;
+  onEnterEditText?: (artboard: Artboard) => void;
+  onMarkLocalMutation?: (artboardId: string) => void;
   onSetBoards: Dispatch<SetStateAction<Board[]>>;
   onSetArtboards: Dispatch<SetStateAction<Artboard[]>>;
   onSetDecidedPromotePreview: Dispatch<
@@ -96,6 +100,8 @@ export function CanvasViewportOverlays({
   briefs,
   wsStatus,
   onReconnectWs,
+  boardLoadError = null,
+  onRetryBoardLoad,
   flowWiringKind = 'idle',
   toolMode = 'select',
   suppressFlowHint = false,
@@ -114,6 +120,8 @@ export function CanvasViewportOverlays({
   onDismissInlineEditWarning,
   onInspectArtboard,
   onOpenSingleView,
+  onEnterEditText,
+  onMarkLocalMutation,
   onSetBoards,
   onSetArtboards,
   onSetDecidedPromotePreview,
@@ -170,9 +178,11 @@ export function CanvasViewportOverlays({
           onSetMoreMenuOpen={onSetMoreMenuOpen}
           onInspectArtboard={onInspectArtboard}
           onOpenSingleView={(art) => onOpenSingleView(art.id)}
+          onEnterEditText={onEnterEditText}
           onRenameArtboard={onRenameArtboard}
           onViewCode={onViewCode}
           onToggleDecided={async (art) => {
+            onMarkLocalMutation?.(art.id);
             if (art.status === 'decided') {
               const updated = await api.updateArtboard(art.id, { status: 'draft' });
               onSetArtboards((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
@@ -304,13 +314,22 @@ export function CanvasViewportOverlays({
       )}
 
       {(firstVisit.stage === 'loading' ||
+        firstVisit.stage === 'load-error' ||
         (firstVisit.stage === 'empty-prompt' && !rightDrawer)) && (
         <EmptyBoardPromptStage
           key={activeBoard?.id ?? 'no-board'}
-          mode={firstVisit.stage === 'loading' ? 'loading' : 'empty-prompt'}
+          mode={
+            firstVisit.stage === 'loading'
+              ? 'loading'
+              : firstVisit.stage === 'load-error'
+                ? 'load-error'
+                : 'empty-prompt'
+          }
           activeBoard={activeBoard}
           briefs={briefs}
           wsStatus={wsStatus}
+          boardLoadError={boardLoadError}
+          onRetryBoardLoad={onRetryBoardLoad}
           actorRole={actorRole}
           onReconnectWs={onReconnectWs}
           onSaveNewPrompt={firstVisit.saveNewPrompt}

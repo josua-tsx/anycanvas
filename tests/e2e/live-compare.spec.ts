@@ -99,7 +99,7 @@ test('AC-1 & AC-2: Handoff entry (empty disabled + decided default), URL validat
   const { board: emptyBoard } = (await emptyBoardRes.json()) as { board: Board };
 
   await suppressQuickTour(page);
-  await page.goto(`${server.url}/#board=${emptyBoard.id}`);
+  await page.goto(`${server.url}/boards/${emptyBoard.id}`);
   await expect(page.getByTestId('active-board-title')).toHaveText('Empty Board');
 
   await expect(page.getByTestId('mode-prototype-btn')).toBeDisabled();
@@ -247,7 +247,7 @@ test('AC-3 & AC-4: Live iframe without sandbox, reload, ephemeral viewport lock,
   });
 
   await suppressQuickTour(page);
-  await page.goto(`${server.url}/#board=${board.id}`);
+  await page.goto(`${server.url}/boards/${board.id}`);
   await page.getByTestId(`outline-artboard-${artboard.id}`).click();
   await page.getByLabel('Selection Single View').click();
   await expect(page.getByTestId('single-view-modal')).toBeVisible();
@@ -329,7 +329,7 @@ test('AC-5 & AC-6: Snapshot capture on X-Frame-Options: DENY, unreachable port e
   await createArtboard('Screen Two', 960);
 
   await suppressQuickTour(page);
-  await page.goto(`${server.url}/#board=${board.id}`);
+  await page.goto(`${server.url}/boards/${board.id}`);
   await page.getByTestId(`outline-artboard-${screenOne.id}`).click();
   await page.getByTestId('selection-more-btn').click();
   await page.getByTestId('selection-live-compare-btn').click();

@@ -32,6 +32,7 @@ export interface SelectionActionBarProps {
   onSetMoreMenuOpen?: (open: boolean) => void;
   onInspectArtboard: (artboard: Artboard) => void;
   onOpenSingleView: (artboard: Artboard) => void;
+  onEnterEditText?: (artboard: Artboard) => void;
   onToggleDecided?: (artboard: Artboard) => Promise<boolean>;
   onRenameArtboard?: (artboard: Artboard) => void;
   onViewCode?: (artboard: Artboard) => void;
@@ -58,6 +59,7 @@ export function SelectionActionBar({
   onSetMoreMenuOpen,
   onInspectArtboard,
   onOpenSingleView,
+  onEnterEditText,
   onToggleDecided,
   onRenameArtboard,
   onViewCode,
@@ -90,19 +92,6 @@ export function SelectionActionBar({
       }
     };
   }, []);
-
-  useEffect(() => {
-    if (!moreMenuOpen || !onSetMoreMenuOpen) {
-      return;
-    }
-    const onPointerDown = (e: PointerEvent) => {
-      if (barRef.current && !barRef.current.contains(e.target as Node)) {
-        onSetMoreMenuOpen(false);
-      }
-    };
-    window.addEventListener('pointerdown', onPointerDown);
-    return () => window.removeEventListener('pointerdown', onPointerDown);
-  }, [moreMenuOpen, onSetMoreMenuOpen]);
 
   if (selectedArtboards.length === 0) {
     return null;
@@ -175,6 +164,21 @@ export function SelectionActionBar({
       {single && (
         <button
           type="button"
+          data-testid="selection-view-btn"
+          title="Single View"
+          aria-label="Selection Single View"
+          onClick={() => onOpenSingleView(single)}
+          className="h-7 px-2.5 rounded-full inline-flex items-center gap-1 cursor-pointer hover:bg-[var(--oc-active)]"
+          style={{ color: 'var(--oc-text)' }}
+        >
+          <Maximize2 className="w-3.5 h-3.5" />
+          <span className="text-[11px] font-medium">View</span>
+        </button>
+      )}
+
+      {single && (
+        <button
+          type="button"
           data-testid="selection-inspect-btn"
           title="Inspect Artboard (Tweaks / Code / Audit)"
           aria-label="Inspect Artboard"
@@ -190,17 +194,17 @@ export function SelectionActionBar({
         </button>
       )}
 
-      {single && (
+      {!readOnly && single && onEnterEditText && (
         <button
           type="button"
-          title="Single View"
-          aria-label="Selection Single View"
-          onClick={() => onOpenSingleView(single)}
-          className="h-7 px-2 rounded-full inline-flex items-center gap-1 cursor-pointer"
+          data-testid="selection-edit-text-btn"
+          title="Edit text inside screen"
+          onClick={() => onEnterEditText(single)}
+          className="h-7 px-2 rounded-full inline-flex items-center gap-1 cursor-pointer hover:bg-[var(--oc-active)] whitespace-nowrap"
           style={{ color: 'var(--oc-text-muted)' }}
         >
-          <Maximize2 className="w-3.5 h-3.5" />
-          <span className="text-[11px]">View</span>
+          <Pencil className="w-3.5 h-3.5" />
+          <span className="text-[11px]">Edit text</span>
         </button>
       )}
 
@@ -232,9 +236,7 @@ export function SelectionActionBar({
               <Sparkles className="w-3.5 h-3.5" />
             )}
           </span>
-          <span className="text-[11px]">
-            {single.status === 'decided' ? 'Decided' : 'Set as Decided'}
-          </span>
+          <span className="text-[11px]">Decide</span>
         </button>
       )}
 
@@ -290,20 +292,22 @@ export function SelectionActionBar({
         </>
       )}
 
-      <button
-        type="button"
-        data-testid="selection-handoff-btn"
-        title="Open scoped Handoff & Dev Inspect"
-        onClick={() => onOpenHandoff(selectedArtboards)}
-        className="h-7 px-2 rounded-full inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
-        style={{ color: 'var(--oc-text)' }}
-      >
-        <Package className="w-3.5 h-3.5" />
-        <span className="text-[11px]">Handoff</span>
-      </button>
+      {selectedArtboards.length > 1 && (
+        <button
+          type="button"
+          data-testid="selection-handoff-btn"
+          title="Copy scoped Handoff prompt"
+          onClick={() => onOpenHandoff(selectedArtboards)}
+          className="h-7 px-2 rounded-full inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+          style={{ color: 'var(--oc-text)' }}
+        >
+          <Package className="w-3.5 h-3.5" />
+          <span className="text-[11px]">Handoff</span>
+        </button>
+      )}
 
       {/* More Actions ("⋯") Frosted Popover */}
-      <div className="relative">
+      <div className="relative" data-floating-menu="screen-actions">
         <button
           type="button"
           data-testid="selection-more-btn"
@@ -333,6 +337,19 @@ export function SelectionActionBar({
           >
             {single && (
               <>
+                <button
+                  type="button"
+                  data-testid="more-action-handoff"
+                  onClick={() => {
+                    onSetMoreMenuOpen?.(false);
+                    onOpenHandoff(selectedArtboards);
+                  }}
+                  className="h-8 px-2.5 rounded-xl text-left text-[12px] flex items-center gap-2 cursor-pointer"
+                  style={{ color: 'var(--oc-text)' }}
+                >
+                  <Package className="w-3.5 h-3.5" />
+                  <span>Handoff</span>
+                </button>
                 {!readOnly && onRenameArtboard && (
                   <button
                     type="button"

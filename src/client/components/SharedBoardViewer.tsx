@@ -282,7 +282,7 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
         className="min-h-screen w-full flex flex-col items-center justify-center gap-3 px-6 text-center"
         style={{ background: 'var(--oc-bg)', color: 'var(--oc-text)' }}
       >
-        <CloudEmblem size={28} />
+        <CloudEmblem variant="tile" size={36} />
         <h1 className="text-lg font-semibold">Share link unavailable</h1>
         <p className="text-[13px] max-w-sm" style={{ color: 'var(--oc-text-muted)' }}>
           This share link has been disabled, rotated, or does not exist.
@@ -314,7 +314,7 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
         className="oc-glass-pill fixed top-4 left-4 right-4 z-40 h-11 px-3 rounded-full flex items-center justify-between gap-3"
       >
         <div className="flex items-center gap-2 min-w-0">
-          <CloudEmblem size={18} />
+          <CloudEmblem variant="tile" size={24} />
           <span className="text-[13px] font-semibold truncate">{payload.board.name}</span>
           <span
             className="hidden sm:inline-flex text-[10.5px] px-2 py-0.5 rounded-full font-medium"

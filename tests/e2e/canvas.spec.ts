@@ -467,6 +467,7 @@ test('Pro canvas interactions: Undo/Redo move, delete confirmation cancel+confir
   await expect.poll(async () => (await server.store.listArtboards(board.id)).length).toBe(2);
 
   // Command palette & Shortcuts modal
+  await page.getByTestId('topbar-more-btn').click();
   await page.getByRole('button', { name: 'Command Palette' }).click();
   await expect(page.getByTestId('command-palette')).toBeVisible();
   await page.keyboard.press('Escape');

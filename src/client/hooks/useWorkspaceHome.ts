@@ -27,6 +27,8 @@ export interface UseWorkspaceHomeInput {
   uiPrefs: UiPrefs;
   setUiPrefs: Dispatch<SetStateAction<UiPrefs>>;
   initialOpen?: boolean;
+  onRouteHome?: (section: WorkspaceHomeSection) => void;
+  onRouteBackToBoard?: () => void;
 }
 
 export function useWorkspaceHome({
@@ -37,7 +39,13 @@ export function useWorkspaceHome({
   uiPrefs,
   setUiPrefs,
   initialOpen = false,
+  onRouteHome,
+  onRouteBackToBoard,
 }: UseWorkspaceHomeInput) {
+  const onRouteHomeRef = useRef(onRouteHome);
+  onRouteHomeRef.current = onRouteHome;
+  const onRouteBackToBoardRef = useRef(onRouteBackToBoard);
+  onRouteBackToBoardRef.current = onRouteBackToBoard;
   const [homeOpen, setHomeOpen] = useState(initialOpen);
   const [homeSection, setHomeSection] = useState<WorkspaceHomeSection>('boards');
   const [filter, setFilter] = useState<GalleryFilter>('all');
@@ -120,12 +128,14 @@ export function useWorkspaceHome({
       }
       setHomeSection(section);
       setHomeOpen(true);
+      onRouteHomeRef.current?.(section);
     },
     [],
   );
 
   const closeHome = useCallback(() => {
     setHomeOpen(false);
+    onRouteBackToBoardRef.current?.();
     const trigger = triggerRef.current;
     triggerRef.current = null;
     requestAnimationFrame(() => {
@@ -175,6 +185,7 @@ export function useWorkspaceHome({
 
   return {
     homeOpen,
+    setHomeOpen,
     homeSection,
     setHomeSection,
     filter,

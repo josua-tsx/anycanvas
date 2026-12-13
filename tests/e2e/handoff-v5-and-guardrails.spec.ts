@@ -28,15 +28,14 @@ test('AC-10: Handoff Inspect mode picks elements, displays computed CSS, opens A
   });
 
   await suppressQuickTour(page);
-  await page.goto(`${server.url}/#board=${board.id}`);
+  await page.goto(`${server.url}/boards/${board.id}`);
   await expect(page.getByTestId('active-board-title')).toHaveText('Inspect Spec Board');
 
-  const cta = page.getByTestId('handoff-primary-cta');
-  await cta.click();
-  const overlay = page.getByTestId('handoff-workspace-overlay');
+  await page.getByTestId('handoff-dropdown-trigger').click();
+  await page.getByTestId('handoff-dev-inspect-btn').click();
+  const overlay = page.getByTestId('dev-inspect-overlay');
   await expect(overlay).toBeVisible();
 
-  await overlay.getByTestId('handoff-mode-inspect-btn').click();
   await expect(overlay.getByTestId('handoff-inspect-panel')).toBeVisible();
   await expect(overlay.getByTestId('handoff-inspect-empty')).toBeVisible();
 
@@ -74,7 +73,7 @@ test('AC-10: Handoff Inspect mode picks elements, displays computed CSS, opens A
 
   await page.keyboard.press('Escape');
   await expect(overlay).toHaveCount(0);
-  await expect(cta).toBeFocused();
+  await expect(page.getByTestId('handoff-dropdown-trigger')).toBeVisible();
 
   // Artboard HTML was never mutated
   const latest = await server.store.getArtboard(a1.id);
@@ -94,24 +93,19 @@ test('AC-11 & AC-12: Scoped Handoff extras toggles, disabled empty scopes, dupli
   });
 
   await suppressQuickTour(page);
-  await page.goto(`${server.url}/#board=${board.id}`);
+  await page.goto(`${server.url}/boards/${board.id}`);
   await expect(page.getByTestId('active-board-title')).toHaveText('Scoped Overflow Board');
 
-  // Open Handoff with 0 sections and 0 selected screens
-  await page.getByTestId('handoff-primary-cta').click();
-  const overlay = page.getByTestId('handoff-workspace-overlay');
-  await expect(overlay).toBeVisible();
-  await expect(overlay.getByTestId('handoff-scope-section-btn')).toBeDisabled();
-  await expect(overlay.getByTestId('handoff-scope-selection-btn')).toBeDisabled();
+  // Open Handoff dropdown with 0 sections and 0 selected screens
+  await page.getByTestId('handoff-dropdown-trigger').click();
+  const menu = page.getByTestId('handoff-dropdown-menu');
+  await expect(menu).toBeVisible();
+  await expect(menu.getByTestId('handoff-scope-section-btn')).toHaveCount(0);
+  await expect(menu.getByTestId('handoff-scope-selection-btn')).toBeDisabled();
 
-  // Extras toggles reflect in generated prompt
-  const preview = overlay.getByTestId('handoff-prompt-preview');
-  const initialPrompt = await preview.inputValue();
-  await overlay.getByTestId('handoff-extra-shared-styles').uncheck();
-  await overlay.getByTestId('handoff-extra-assets').uncheck();
-  await overlay.getByTestId('handoff-extra-prototype-links').uncheck();
-  const trimmedPrompt = await preview.inputValue();
-  expect(trimmedPrompt.length).toBeLessThanOrEqual(initialPrompt.length);
+  await menu.getByTestId('handoff-dev-inspect-btn').click();
+  const overlay = page.getByTestId('dev-inspect-overlay');
+  await expect(overlay).toBeVisible();
 
   // Check overflow across Desktop (1280x800), Tablet (768x1024), Phone (390x844)
   for (const vp of [
@@ -120,13 +114,6 @@ test('AC-11 & AC-12: Scoped Handoff extras toggles, disabled empty scopes, dupli
     { width: 390, height: 844 },
   ]) {
     await page.setViewportSize(vp);
-    await overlay.getByTestId('handoff-mode-bundle-btn').click();
-    const bundleOverflow = await page.evaluate(
-      () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
-    );
-    expect(bundleOverflow).toBe(false);
-
-    await overlay.getByTestId('handoff-mode-inspect-btn').click();
     const inspectOverflow = await page.evaluate(
       () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
     );
@@ -139,7 +126,8 @@ test('AC-11 & AC-12: Scoped Handoff extras toggles, disabled empty scopes, dupli
 
   // Canvas idle + VisualHistoryOverlay overflow check
   await page.getByTestId(`outline-artboard-${a1.id}`).click();
-  await expect(page.getByTestId('selection-handoff-btn')).toBeVisible();
+  await page.getByTestId('selection-more-btn').click();
+  await expect(page.getByTestId('more-action-handoff')).toBeVisible();
   await expect(page.getByTestId('selection-prompt-btn')).toHaveCount(0);
 
   await page.getByTestId('sidebar-history-btn').click();

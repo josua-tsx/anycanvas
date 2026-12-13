@@ -130,8 +130,12 @@ export function CommentsPanel({
   return (
     <aside
       data-testid="comments-panel"
-      className="w-[300px] shrink-0 flex flex-col h-full px-3.5 pt-2 pb-4 relative z-20"
-      style={{ color: 'var(--oc-text)' }}
+      className="sm:w-[300px] shrink-0 flex flex-col fixed inset-x-0 bottom-0 w-full h-auto max-h-[75dvh] rounded-t-[24px] border-t z-40 shadow-[var(--oc-depth)] sm:relative sm:inset-auto sm:h-full sm:my-0 sm:mr-0 sm:max-h-none sm:rounded-none sm:border-t-0 sm:z-20 sm:shadow-none px-4 pt-3 pb-4 overflow-hidden"
+      style={{
+        background: 'var(--oc-surface)',
+        borderColor: 'var(--oc-border)',
+        color: 'var(--oc-text)',
+      }}
     >
       <div className="h-9 flex items-center justify-between gap-2 shrink-0">
         <h2 className="text-[13px] font-semibold truncate">Comments</h2>

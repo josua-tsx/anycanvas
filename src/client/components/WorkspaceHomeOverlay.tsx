@@ -14,10 +14,13 @@ export interface WorkspaceHomeOverlayProps {
   activeBoardId: string | null;
   maxTeamsPerOwner: number;
   emailEnabled: boolean;
-  onSelectBoard: (boardId: string) => void;
+  onSelectBoard: (boardId: string) => unknown;
   onCreateBoard: (name: string) => Promise<void>;
   onRenameBoard: (boardId: string, name: string) => Promise<void>;
   onDeleteBoard: (boardId: string) => Promise<void>;
+  onOpenInteractiveDemo?: () => void;
+  assetBaseUrl?: string | null;
+  cloudCsp?: boolean;
   membersView?: ReactNode;
 }
 
@@ -31,6 +34,9 @@ export function WorkspaceHomeOverlay({
   onCreateBoard,
   onRenameBoard,
   onDeleteBoard,
+  onOpenInteractiveDemo,
+  assetBaseUrl = null,
+  cloudCsp = false,
   membersView,
 }: WorkspaceHomeOverlayProps) {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -80,13 +86,17 @@ export function WorkspaceHomeOverlay({
   }
 
   const handleOpenBoard = (boardId: string) => {
-    onSelectBoard(boardId);
-    workspaceHome.closeHome();
+    const switched = onSelectBoard(boardId);
+    if (switched === false) {
+      workspaceHome.closeHome();
+    } else {
+      workspaceHome.setHomeOpen(false);
+    }
   };
 
   const handleCreateAndOpen = async (name: string) => {
     await onCreateBoard(name);
-    workspaceHome.closeHome();
+    workspaceHome.setHomeOpen(false);
   };
 
   const sidebarNode = (
@@ -94,7 +104,7 @@ export function WorkspaceHomeOverlay({
       auth={auth}
       activeSection={workspaceHome.homeSection}
       onChangeSection={(section) => {
-        workspaceHome.setHomeSection(section);
+        workspaceHome.openHome(section);
         setMobileNavOpen(false);
       }}
       starredBoards={starredBoards}
@@ -104,9 +114,10 @@ export function WorkspaceHomeOverlay({
       onBackToCanvas={workspaceHome.closeHome}
       onOpenCreateTeam={(trigger) => workspaceHome.openCreateTeam(trigger)}
       onOpenMembers={() => {
-        workspaceHome.setHomeSection('members');
+        workspaceHome.openHome('members');
         setMobileNavOpen(false);
       }}
+      onOpenInteractiveDemo={onOpenInteractiveDemo}
       maxTeamsPerOwner={maxTeamsPerOwner}
       memberCount={currentSummary?.memberCount ?? null}
     />
@@ -213,6 +224,9 @@ export function WorkspaceHomeOverlay({
           onRenameBoard={onRenameBoard}
           onDeleteBoard={onDeleteBoard}
           onOpenInviteModal={workspaceHome.openInviteModal}
+          onOpenInteractiveDemo={onOpenInteractiveDemo}
+          assetBaseUrl={assetBaseUrl}
+          cloudCsp={cloudCsp}
         />
       )}
     </div>,

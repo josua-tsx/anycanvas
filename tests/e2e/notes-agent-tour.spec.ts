@@ -38,7 +38,7 @@ test('AC-5 & AC-6: Returning board skips O02, ? -> Quick Tour opens Try-First, a
   });
   const { board } = (await bRes.json()) as { board: Board };
 
-  await page.goto(`${server.url}/#board=${board.id}`);
+  await page.goto(`${server.url}/boards/${board.id}`);
   await expect(page.getByTestId('try-first-onboarding')).toHaveCount(0);
   await expect(page.getByTestId('empty-board-prompt-stage')).toBeVisible();
 
@@ -55,9 +55,9 @@ test('AC-5 & AC-6: Returning board skips O02, ? -> Quick Tour opens Try-First, a
   await page.keyboard.press('f');
   await expect(page.getByTestId('first-visit-mode-tip')).toHaveCount(0);
 
-  // Re-open Try-First onboarding via ? -> Quick Tour
+  // Re-open Try-First onboarding via ? -> Interactive Demo
   await page.getByTestId('dock-help-trigger').click();
-  await page.getByTestId('help-quick-tour-btn').click();
+  await page.getByTestId('help-interactive-demo-btn').click();
   await expect(page.getByTestId('try-first-onboarding')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('try-first-onboarding')).toHaveCount(0);
@@ -96,7 +96,7 @@ test('AC-1 & AC-4: Note (N) create, swatch, resize W x H px, reload persistence,
   });
   const { artboard: seeded } = (await seedRes.json()) as { artboard: { id: string } };
 
-  await page.goto(`${server.url}/#board=${board.id}`);
+  await page.goto(`${server.url}/boards/${board.id}`);
   await expect(page.getByTestId(`artboard-frame-${seeded.id}`)).toBeVisible();
 
   // Press N and click empty canvas to drop a Note card

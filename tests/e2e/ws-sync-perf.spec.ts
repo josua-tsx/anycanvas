@@ -44,7 +44,7 @@ test('syncs artboard:layout (0 HTTP), artboard:changed (1 getArtboard, 0 listArt
     }
   });
 
-  await page.goto(`${server.url}/#board=${board.id}`);
+  await page.goto(`${server.url}/boards/${board.id}`);
   const frame1 = page.getByTestId(`artboard-frame-${a1.id}`);
   const frame2 = page.getByTestId(`artboard-frame-${a2.id}`);
   await expect(frame1).toBeVisible();
@@ -118,7 +118,7 @@ test('preserves newer local layout on in-flight artboard:changed and prevents de
     await route.continue();
   });
 
-  await page.goto(`${server.url}/#board=${board.id}`);
+  await page.goto(`${server.url}/boards/${board.id}`);
   const frame1 = page.getByTestId(`artboard-frame-${a1.id}`);
   await expect(frame1).toBeVisible();
 
@@ -212,7 +212,7 @@ test('performs a full board resync when WebSocket reconnects after a drop (AC-4)
     }
   });
 
-  await page.goto(`${server.url}/#board=${board.id}`);
+  await page.goto(`${server.url}/boards/${board.id}`);
   await expect(page.getByTestId(`artboard-frame-${a1.id}`)).toBeVisible();
   await expect.poll(() => closeFirstSocket).not.toBeNull();
   const initialReloads = fullBoardReloads;

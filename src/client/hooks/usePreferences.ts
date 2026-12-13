@@ -10,7 +10,7 @@ import * as api from '../lib/api.js';
 import { applyMotionToDocument, type UiPrefs } from '../lib/ui-prefs.js';
 import type { AuthState } from './useAuth.js';
 
-export type PreferencesTab = 'appearance' | 'account';
+export type PreferencesTab = 'appearance' | 'account' | 'tokens';
 
 export interface CreatedWorkspacePat {
   tokenId: string;
@@ -27,7 +27,6 @@ export interface UsePreferencesOptions {
 export function usePreferences({ uiPrefs, setUiPrefs, auth }: UsePreferencesOptions) {
   const [preferencesOpen, setPreferencesOpen] = useState(false);
   const [preferencesTab, setPreferencesTab] = useState<PreferencesTab>('appearance');
-  const [accessTokensOpen, setAccessTokensOpen] = useState(false);
   const [createdPat, setCreatedPat] = useState<CreatedWorkspacePat | null>(null);
   const [osReduceMotion, setOsReduceMotion] = useState(() =>
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -36,7 +35,6 @@ export function usePreferences({ uiPrefs, setUiPrefs, auth }: UsePreferencesOpti
   );
 
   const prefsTriggerRef = useRef<HTMLElement | null>(null);
-  const tokensTriggerRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
@@ -53,6 +51,14 @@ export function usePreferences({ uiPrefs, setUiPrefs, auth }: UsePreferencesOpti
   useEffect(() => {
     applyMotionToDocument(effectiveReduceMotion, uiPrefs.cloudMotion);
   }, [effectiveReduceMotion, uiPrefs.cloudMotion]);
+
+  useEffect(() => {
+    const onToggle = () => {
+      setUiPrefs((prev) => ({ ...prev, cloudMotion: !prev.cloudMotion }));
+    };
+    window.addEventListener('oc:toggle-cloud-motion', onToggle);
+    return () => window.removeEventListener('oc:toggle-cloud-motion', onToggle);
+  }, [setUiPrefs]);
 
   const workspaceId = auth?.workspace?.id ?? null;
   useEffect(() => {
@@ -78,20 +84,16 @@ export function usePreferences({ uiPrefs, setUiPrefs, auth }: UsePreferencesOpti
     }
   }, []);
 
-  const openAccessTokens = useCallback((trigger?: HTMLElement | null) => {
-    tokensTriggerRef.current =
-      trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
-    setAccessTokensOpen(true);
-  }, []);
+  const openAccessTokens = useCallback(
+    (trigger?: HTMLElement | null) => {
+      openPreferences('tokens', trigger);
+    },
+    [openPreferences],
+  );
 
   const closeAccessTokens = useCallback(() => {
-    setAccessTokensOpen(false);
-    const trigger = tokensTriggerRef.current;
-    tokensTriggerRef.current = null;
-    if (trigger?.isConnected) {
-      window.requestAnimationFrame(() => trigger.focus());
-    }
-  }, []);
+    closePreferences();
+  }, [closePreferences]);
 
   const setCloudMotion = useCallback(
     (cloudMotion: boolean) => {
@@ -146,7 +148,7 @@ export function usePreferences({ uiPrefs, setUiPrefs, auth }: UsePreferencesOpti
     setPreferencesTab,
     openPreferences,
     closePreferences,
-    accessTokensOpen,
+    accessTokensOpen: preferencesOpen && preferencesTab === 'tokens',
     openAccessTokens,
     closeAccessTokens,
     effectiveReduceMotion,

@@ -2,13 +2,9 @@ import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import type {
   AgentActivitySnapshot,
   Artboard,
-  ArtboardAuditReport,
   Board,
-  BoardBrief,
   BoardFont,
   BoardReference,
-  Comment,
-  Flow,
   PublicRuntimeConfig,
   ViewportPreset,
 } from '../../shared/types.js';
@@ -20,19 +16,18 @@ import type { usePreferences } from '../hooks/usePreferences.js';
 import type { useVisualHistory } from '../hooks/useVisualHistory.js';
 import type { useWorkspaceHome } from '../hooks/useWorkspaceHome.js';
 import * as api from '../lib/api.js';
-import type { BoardMeta, CanvasSection } from '../lib/board-meta.js';
+import type { BoardMeta } from '../lib/board-meta.js';
 import type { UiPrefs, UiThemePreference } from '../lib/ui-prefs.js';
 import { AccessRecoveryScreen } from './AccessRecoveryScreen.js';
 import { CanvasModals, type CanvasModalsProps } from './CanvasModals.js';
 import { CanvasToast, type ToastState } from './CanvasToast.js';
 import { CodeViewerModal, type LiveCodeDraftSnapshot } from './CodeViewerModal.js';
 import { DesignSystemWorkspaceOverlay } from './DesignSystemWorkspaceOverlay.js';
+import { DevInspectOverlay } from './DevInspectOverlay.js';
 import { FirstVisitModeTip, type FirstVisitTipMode } from './FirstVisitModeTip.js';
-import { HandoffWorkspaceOverlay } from './HandoffWorkspaceOverlay.js';
 import { PreferencesModal } from './PreferencesModal.js';
 import { TryFirstOnboarding } from './TryFirstOnboarding.js';
 import { VisualHistoryOverlay } from './VisualHistoryOverlay.js';
-import { WorkspaceAccessTokensModal } from './WorkspaceAccessTokensModal.js';
 import { WorkspaceHomeOverlay } from './WorkspaceHomeOverlay.js';
 import { CreateTeamModal } from './workspace/CreateTeamModal.js';
 import { InviteTeammatesModal } from './workspace/InviteTeammatesModal.js';
@@ -72,7 +67,7 @@ export interface AppOverlaysProps {
   exportArtboardPng: (artboard: Artboard, copyToClipboard: boolean) => Promise<void>;
   setContextMenu: Dispatch<SetStateAction<CanvasModalsProps['contextMenu']>>;
   setConfirmDelete: Dispatch<SetStateAction<CanvasModalsProps['confirmDelete']>>;
-  loadBoards: (preferredBoardId?: string | null) => Promise<void>;
+  loadBoards: (preferredBoardId?: string | null) => Promise<unknown>;
   executeDeleteArtboards: (targets: Artboard[]) => Promise<void>;
   setShowCommandPalette: Dispatch<SetStateAction<boolean>>;
   setShowShortcutsModal: Dispatch<SetStateAction<boolean>>;
@@ -93,17 +88,10 @@ export interface AppOverlaysProps {
   agentActivity: AgentActivitySnapshot;
   visualHistory?: ReturnType<typeof useVisualHistory>;
   handoffWorkspace?: ReturnType<typeof useHandoffWorkspace>;
-  sections?: CanvasSection[];
-  flows?: Flow[];
-  notesCount?: number;
-  openComments?: Comment[];
-  pendingBriefs?: BoardBrief[];
-  auditByArtboardId?: Record<string, ArtboardAuditReport>;
-  selectedArtboardIds?: string[];
   designSystemWorkspace?: ReturnType<typeof useDesignSystemWorkspace>;
   workspaceHome?: ReturnType<typeof useWorkspaceHome>;
   boards?: Board[];
-  onSelectBoard?: (boardId: string) => void;
+  onSelectBoard?: (boardId: string) => unknown;
   onCreateBoard?: (name: string) => Promise<void>;
   onRenameBoard?: (boardId: string, name: string) => Promise<void>;
   boardReferences?: BoardReference[];
@@ -166,13 +154,6 @@ export function AppOverlays({
   agentActivity,
   visualHistory,
   handoffWorkspace,
-  sections = [],
-  flows = [],
-  notesCount = 0,
-  openComments = [],
-  pendingBriefs = [],
-  auditByArtboardId = {},
-  selectedArtboardIds = [],
   designSystemWorkspace,
   workspaceHome,
   boards = [],
@@ -267,7 +248,23 @@ export function AppOverlays({
           setConfirmDelete(null);
           if (target.type === 'board') {
             await api.deleteBoard(target.board.id);
-            await loadBoards(activeBoardId === target.board.id ? null : activeBoardId);
+            const remaining = boards.filter((b) => b.id !== target.board.id);
+            const nextId =
+              activeBoardId === target.board.id
+                ? remaining.length === 1
+                  ? remaining[0]!.id
+                  : null
+                : activeBoardId;
+            await loadBoards(nextId);
+            if (activeBoardId === target.board.id) {
+              if (remaining.length === 1) {
+                onSelectBoard?.(remaining[0]!.id);
+              } else if (remaining.length >= 2) {
+                workspaceHome?.openHome('boards');
+              } else if (typeof window !== 'undefined') {
+                window.history.replaceState(null, '', '/');
+              }
+            }
           } else {
             await executeDeleteArtboards(target.artboards);
           }
@@ -348,11 +345,6 @@ export function AppOverlays({
         onSaveDisplayName={prefs.saveDisplayName}
         auth={auth}
         agentActivity={agentActivity}
-      />
-
-      <WorkspaceAccessTokensModal
-        open={prefs.accessTokensOpen}
-        onClose={prefs.closeAccessTokens}
         cloudAuthEnabled={auth?.required === true}
         isGuest={auth?.workspace?.kind === 'guest'}
         lifetimeTokensCreated={auth?.usage?.lifetimeTokensCreated ?? 0}
@@ -397,34 +389,17 @@ export function AppOverlays({
       )}
 
       {handoffWorkspace && (
-        <HandoffWorkspaceOverlay
-          open={handoffWorkspace.handoffOpen}
+        <DevInspectOverlay
+          open={handoffWorkspace.devInspectOpen}
           board={activeBoard}
           artboards={artboards}
-          sections={sections}
-          flows={flows}
-          notesCount={notesCount}
-          openComments={openComments}
-          pendingBriefs={pendingBriefs}
-          auditByArtboardId={auditByArtboardId}
-          selectedArtboardIds={selectedArtboardIds}
+          activeArtboardId={handoffWorkspace.activeArtboardId}
+          onChangeActiveArtboardId={handoffWorkspace.setActiveArtboardId}
           boardFonts={boardFonts}
           vendorBaseUrl={vendorBaseUrl}
           assetBaseUrl={assetBaseUrl}
           cloudCsp={cloudCsp}
-          viewMode={handoffWorkspace.viewMode}
-          onChangeViewMode={handoffWorkspace.setViewMode}
-          scope={handoffWorkspace.scope}
-          onChangeScope={handoffWorkspace.setScope}
-          selectedSectionId={handoffWorkspace.selectedSectionId}
-          onChangeSelectedSectionId={handoffWorkspace.setSelectedSectionId}
-          activeArtboardId={handoffWorkspace.activeArtboardId}
-          onChangeActiveArtboardId={handoffWorkspace.setActiveArtboardId}
-          extras={handoffWorkspace.extras}
-          onChangeExtras={handoffWorkspace.setExtras}
-          promptKind={handoffWorkspace.promptKind}
-          onChangePromptKind={handoffWorkspace.setPromptKind}
-          onClose={handoffWorkspace.closeHandoff}
+          onClose={handoffWorkspace.closeDevInspect}
         />
       )}
 
@@ -510,6 +485,9 @@ export function AppOverlays({
             onSelectBoard={onSelectBoard}
             onCreateBoard={onCreateBoard}
             onRenameBoard={onRenameBoard}
+            onOpenInteractiveDemo={firstVisit.openOnboardingTour}
+            assetBaseUrl={assetBaseUrl}
+            cloudCsp={cloudCsp}
             onDeleteBoard={async (boardId) => {
               await api.deleteBoard(boardId);
               await loadBoards(activeBoardId === boardId ? null : activeBoardId);

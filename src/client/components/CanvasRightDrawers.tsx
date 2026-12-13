@@ -230,10 +230,10 @@ export function CanvasRightDrawers({
           data-testid="artboard-inspect-panel"
           className={`${
             inspectTab === 'code' && codeExpanded ? 'sm:w-[560px]' : 'sm:w-[316px]'
-          } shrink-0 flex flex-col fixed inset-x-0 bottom-0 w-full h-auto max-h-[75dvh] rounded-t-2xl border-t z-40 sm:relative sm:inset-auto sm:h-full sm:max-h-none sm:rounded-none sm:border-t-0 sm:z-20 px-3.5 pt-2 pb-4 transition-[width] duration-150`}
+          } shrink-0 flex flex-col fixed inset-x-0 bottom-0 w-full h-auto max-h-[75dvh] rounded-t-[24px] border-t z-40 shadow-[var(--oc-depth)] sm:relative sm:inset-auto sm:h-full sm:my-0 sm:mr-0 sm:max-h-none sm:rounded-none sm:border-t-0 sm:z-20 sm:shadow-none px-4 pt-3 pb-4 transition-[width] duration-150 overflow-hidden`}
           style={{
             color: 'var(--oc-text)',
-            background: 'var(--oc-bg)',
+            background: 'var(--oc-surface)',
             borderColor: 'var(--oc-border)',
           }}
         >
@@ -291,8 +291,8 @@ export function CanvasRightDrawers({
           )}
 
           <div
-            className="flex items-center gap-4 pt-1 pb-2 text-[11.5px] shrink-0"
-            style={{ borderBottom: '1px solid var(--oc-border)' }}
+            className="flex items-center gap-1 p-1 rounded-full my-1.5 text-[11.5px] shrink-0"
+            style={{ background: 'var(--oc-active)' }}
           >
             {(
               [
@@ -311,11 +311,12 @@ export function CanvasRightDrawers({
                   type="button"
                   data-testid={`inspect-tab-${tab.id}`}
                   onClick={() => onChangeInspectTab(tab.id)}
-                  className="pb-1 cursor-pointer transition-colors"
+                  className="flex-1 py-1.5 px-2.5 rounded-full cursor-pointer transition-colors"
                   style={{
+                    background: active ? 'var(--oc-surface)' : 'transparent',
                     color: active ? 'var(--oc-text)' : 'var(--oc-text-muted)',
-                    fontWeight: active ? 500 : 400,
-                    borderBottom: active ? '1.5px solid var(--oc-text)' : '1.5px solid transparent',
+                    fontWeight: active ? 600 : 500,
+                    boxShadow: active ? 'var(--oc-depth)' : 'none',
                   }}
                 >
                   {tab.label}

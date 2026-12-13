@@ -26,6 +26,21 @@ import type { ContextMenuEntry } from '../components/ContextMenu.js';
 
 export type RightDrawerKind = 'comments' | 'flows' | 'artboard-inspect' | 'connect-agent' | null;
 
+export type ActiveFloatingMenu =
+  | 'none'
+  | 'radial-add'
+  | 'dock-zoom'
+  | 'utility-help'
+  | 'screen-actions'
+  | 'topbar-share'
+  | 'topbar-handoff'
+  | 'topbar-more'
+  | 'topbar-account'
+  | 'topbar-guest'
+  | 'sidebar-workspace'
+  | 'sidebar-board'
+  | 'sidebar-add';
+
 export function slugFileBase(title: string): string {
   return (
     title

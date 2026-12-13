@@ -343,7 +343,7 @@ export function DesignSystemWorkspaceOverlay({
       {/* Main Responsive 2-Column Stage */}
       <div className="relative z-10 flex-1 min-h-0 px-4 pb-4 grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-4 overflow-y-auto lg:overflow-hidden">
         {/* Left: Live Screen Preview + Split Compare + Thumbnail Strip */}
-        <section className="flex flex-col min-h-[320px] lg:min-h-0 gap-3">
+        <section className="flex flex-col min-w-0 min-h-[320px] lg:min-h-0 gap-3">
           <div className="flex items-center justify-between gap-2">
             <div className="text-[12.5px] font-semibold truncate">
               {activeArtboard ? `${board.name} / ${activeArtboard.title}` : 'No screens yet'}

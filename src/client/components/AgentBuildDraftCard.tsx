@@ -22,10 +22,15 @@ export function AgentBuildDraftLayer({
   );
 }
 
-const DRAFT_CURSOR_OFFSETS: ReadonlyArray<{ left: string; top: string; accent: string }> = [
-  { left: '16%', top: '24%', accent: 'var(--oc-brand)' },
-  { left: '54%', top: '42%', accent: 'var(--oc-sky-blue)' },
-  { left: '34%', top: '68%', accent: 'var(--oc-accent)' },
+const DRAFT_CURSOR_OFFSETS: ReadonlyArray<{
+  left: string;
+  top: string;
+  accent: string;
+  tint: string;
+}> = [
+  { left: '16%', top: '24%', accent: 'var(--oc-cursor-0)', tint: 'var(--oc-cursor-0-tint)' },
+  { left: '54%', top: '42%', accent: 'var(--oc-cursor-1)', tint: 'var(--oc-cursor-1-tint)' },
+  { left: '34%', top: '68%', accent: 'var(--oc-cursor-2)', tint: 'var(--oc-cursor-2-tint)' },
 ];
 
 export function AgentBuildDraftCard({ draft, motionMode }: AgentBuildDraftCardProps) {
@@ -91,10 +96,24 @@ export function AgentBuildDraftCard({ draft, motionMode }: AgentBuildDraftCardPr
         <div className="relative flex-1">
           {draft.labels.map((label, idx) => {
             const pos = DRAFT_CURSOR_OFFSETS[idx % DRAFT_CURSOR_OFFSETS.length]!;
+            const slot = idx % 3;
+            return (
+              <div
+                key={`${label}-marquee`}
+                className={`absolute rounded-lg oc-cursor-marquee-${slot}`}
+                style={{
+                  border: `1.5px dashed ${pos.accent}`,
+                  background: pos.tint,
+                }}
+              />
+            );
+          })}
+          {draft.labels.map((label, idx) => {
+            const pos = DRAFT_CURSOR_OFFSETS[idx % DRAFT_CURSOR_OFFSETS.length]!;
             return (
               <div
                 key={label}
-                className="absolute flex items-start gap-1 animate-pulse"
+                className={`absolute flex items-start gap-1 oc-cursor-drag-${idx % 3}`}
                 style={{ left: pos.left, top: pos.top }}
               >
                 <MousePointer2

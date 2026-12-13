@@ -75,8 +75,8 @@ export interface UseBoardActionsOptions {
   markLocalMutation: (artboardId: string) => void;
   recordHistory: (cmd: HistoryCommand) => void;
   updateBoardMeta: (updater: (prev: BoardMeta) => BoardMeta) => void;
-  loadBoards: (selectBoardId?: string | null) => Promise<void>;
-  loadArtboards: (boardId: string | null) => Promise<void>;
+  loadBoards: (selectBoardId?: string | null) => Promise<unknown>;
+  loadArtboards: (boardId: string | null) => Promise<unknown>;
   loadFlows: (boardId: string | null) => Promise<void>;
   loadNotes: (boardId: string | null) => Promise<void>;
   loadSections: (boardId: string | null) => Promise<void>;
@@ -84,6 +84,7 @@ export interface UseBoardActionsOptions {
   historyArtboardId: string | null;
   fitArtboards: (list: Artboard[], animate?: boolean) => void;
   showToast: (text: string) => void;
+  onBoardCreated?: (boardId: string) => void;
   authRequired?: boolean;
   setBoards: Dispatch<SetStateAction<Board[]>>;
   setArtboards: Dispatch<SetStateAction<Artboard[]>>;
@@ -133,6 +134,7 @@ export function useBoardActions(options: UseBoardActionsOptions) {
     historyArtboardId,
     fitArtboards,
     showToast,
+    onBoardCreated,
     authRequired = false,
     setBoards,
     setArtboards,
@@ -581,7 +583,7 @@ export function useBoardActions(options: UseBoardActionsOptions) {
     if (!activeBoardIdRef.current) {
       return;
     }
-    const url = `${window.location.origin}/#board=${encodeURIComponent(activeBoardIdRef.current)}`;
+    const url = `${window.location.origin}/boards/${encodeURIComponent(activeBoardIdRef.current)}`;
     try {
       await navigator.clipboard.writeText(url);
       showToast('Copied link to board');
@@ -776,14 +778,15 @@ export function useBoardActions(options: UseBoardActionsOptions) {
     async (name: string) => {
       const created = await api.createBoard({ name });
       await loadBoards(created.id);
+      onBoardCreated?.(created.id);
     },
-    [loadBoards],
+    [loadBoards, onBoardCreated],
   );
 
   const handleRenameBoard = useCallback(
     async (boardId: string, name: string) => {
       await api.updateBoard(boardId, { name });
-      await loadBoards(boardId);
+      await loadBoards();
     },
     [loadBoards],
   );

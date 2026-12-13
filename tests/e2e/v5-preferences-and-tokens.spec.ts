@@ -53,7 +53,7 @@ test('AC-2 & AC-3: Preferences centralizes Appearance/Motion/Account, persists a
   await page.getByTestId('dock-help-trigger').click();
   const helpPopover = page.getByTestId('dock-help-popover');
   await expect(helpPopover).toBeVisible();
-  await expect(helpPopover.getByTestId('help-quick-tour-btn')).toBeVisible();
+  await expect(helpPopover.getByTestId('help-interactive-demo-btn')).toBeVisible();
   await expect(helpPopover.getByTestId('help-shortcuts-btn')).toBeVisible();
   await expect(helpPopover.locator('[data-testid^="theme-option-"]')).toHaveCount(0);
   await page.keyboard.press('Escape');
