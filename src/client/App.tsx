@@ -58,6 +58,7 @@ import { usePreferences } from './hooks/usePreferences.js';
 import { useReportPresenceEditing } from './hooks/usePresence.js';
 import { DEFAULT_LOCAL_RUNTIME_CONFIG } from './hooks/useRuntimeConfig.js';
 import { useStudioModals } from './hooks/useStudioModals.js';
+import { useVisualHistory } from './hooks/useVisualHistory.js';
 import { useWorkspaceChrome } from './hooks/useWorkspaceChrome.js';
 import { type BoardMeta, loadBoardMeta, saveBoardMeta } from './lib/board-meta.js';
 import { buildCommandPaletteActions } from './lib/canvas-menus.js';
@@ -148,8 +149,8 @@ export function App({
   const [playingAnimationIds, setPlayingAnimationIds] = useState<string[]>([]);
 
   const [historyArtboardId, setHistoryArtboardId] = useState<string | null>(null);
-  const [historyVersions, setHistoryVersions] = useState<ArtboardVersion[]>([]);
-  const [historyLoading, setHistoryLoading] = useState(false);
+  const [_historyVersions, setHistoryVersions] = useState<ArtboardVersion[]>([]);
+  const [_historyLoading, setHistoryLoading] = useState(false);
 
   const [selectedArtboardIds, setSelectedArtboardIds] = useState<string[]>([]);
   const {
@@ -215,7 +216,6 @@ export function App({
     codeDiscardNonce,
     inspectGuardProps,
     guardedSelectBoard,
-    openHistoryDrawer,
     handlePreviewHtmlChange,
     handleDiscardPreview,
     resetInspectDrawerOnBoardChange,
@@ -612,7 +612,7 @@ export function App({
     setCopiedPrompt,
     setCompareIds,
     setHistoryArtboardId,
-    onOpenHistoryDrawer: openHistoryDrawer,
+    onOpenHistoryDrawer: (artId) => visualHistory.openHistory(artId),
     setRuntimeErrors,
     setConfirmDelete,
   });
@@ -789,7 +789,7 @@ export function App({
     setPlayingAnimationIds,
     setClipboardSnapshots,
     setHistoryArtboardId,
-    onOpenHistoryDrawer: openHistoryDrawer,
+    onOpenHistoryDrawer: (artId) => visualHistory.openHistory(artId),
     setShowShortcutsModal,
   });
 
@@ -895,10 +895,12 @@ export function App({
     return { minX, minY, maxX, maxY };
   }, [camera, viewportSize]);
 
-  const historyArtboard = useMemo(
-    () => artboards.find((a) => a.id === historyArtboardId) ?? null,
-    [artboards, historyArtboardId],
-  );
+  const visualHistory = useVisualHistory({
+    activeBoardId,
+    artboards,
+    selectedArtboardIds,
+    onRevertVersion: handleRevertVersion,
+  });
 
   const commandPaletteActions = useMemo<CommandPaletteAction[]>(
     () =>
@@ -1482,6 +1484,7 @@ export function App({
               setDesignSystemTab('sources');
             }
           }}
+          onOpenHistory={() => visualHistory.openHistory()}
           onOpenCommandPalette={() => setShowCommandPalette(true)}
           onToggleConnectAgent={() =>
             guardedSetRightDrawer((curr) => (curr === 'connect-agent' ? null : 'connect-agent'))
@@ -1518,9 +1521,6 @@ export function App({
             flows={flows}
             flowSelectorStatusById={flowSelectorStatusById}
             auditByArtboardId={auditByArtboardId}
-            historyArtboard={historyArtboard}
-            historyVersions={historyVersions}
-            historyLoading={historyLoading}
             tweakArtboardId={tweakArtboardId}
             pendingCommentPick={pendingCommentPick}
             comments={comments}
@@ -1546,7 +1546,6 @@ export function App({
             onCodeDraftSnapshotChange={setLiveCodeDraft}
             onOpenCodeViewerModal={(artboardId) => setCodeModalArtboardId(artboardId)}
             onPreviewHtmlChange={handlePreviewHtmlChange}
-            onRevertVersion={handleRevertVersion}
             onSelectComment={navigateToComment}
             onCopyCommentPrompt={handleCopySingleCommentPrompt}
             onTogglePrototypeStart={handleTogglePrototypeStart}
@@ -1575,7 +1574,6 @@ export function App({
             setBoardFonts={setBoardFonts}
             setComments={setComments}
             setPendingCommentPick={setPendingCommentPick}
-            setHistoryArtboardId={setHistoryArtboardId}
             setRightDrawer={guardedSetRightDrawer}
           />
         </div>
@@ -1670,6 +1668,7 @@ export function App({
         auth={auth}
         agentActivity={agentActivity}
         oauthProviders={runtimeConfig.auth?.providers ?? []}
+        visualHistory={visualHistory}
       />
     </div>
   );

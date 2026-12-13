@@ -30,7 +30,6 @@ export type RightDrawerKind =
   | 'flows'
   | 'artboard-inspect'
   | 'connect-agent'
-  | 'version-history'
   | null;
 
 export function slugFileBase(title: string): string {

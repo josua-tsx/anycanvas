@@ -5,6 +5,7 @@ import {
   ClipboardCopy,
   FolderOpen,
   GitBranch,
+  History,
   Layers,
   Lock,
   MessageSquare,
@@ -54,6 +55,7 @@ export interface SidebarProps {
   onFocusArtboard: (artboard: Artboard) => void;
   onFocusNote?: (note: BoardNote) => void;
   onToggleRightDrawer: (kind: Exclude<RightDrawerKind, null>) => void;
+  onOpenHistory?: () => void;
   onOpenCommandPalette: () => void;
   onToggleConnectAgent: () => void;
   onDeleteSection?: (section: CanvasSection) => void;
@@ -89,6 +91,7 @@ export function Sidebar({
   onFocusArtboard,
   onFocusNote,
   onToggleRightDrawer,
+  onOpenHistory,
   onOpenCommandPalette,
   onToggleConnectAgent,
   onDeleteSection,
@@ -564,6 +567,20 @@ export function Sidebar({
               </button>
             );
           })}
+          {onOpenHistory && (
+            <button
+              type="button"
+              data-testid="sidebar-history-btn"
+              onClick={onOpenHistory}
+              className="oc-tree-row !px-2.5 text-[12px] cursor-pointer"
+              style={{ color: 'var(--oc-text-muted)', fontWeight: 500 }}
+            >
+              <span className="flex items-center gap-2">
+                <History className="w-3.5 h-3.5 shrink-0" />
+                <span>History</span>
+              </span>
+            </button>
+          )}
         </nav>
 
         {/* Footer: [🔍] Search Orb + Cloud-Orbit & Sweeping Light-Rim Agent Pill */}

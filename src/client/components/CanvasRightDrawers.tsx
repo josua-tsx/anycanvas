@@ -11,7 +11,6 @@ import type {
   AgentActivitySnapshot,
   Artboard,
   ArtboardAuditReport,
-  ArtboardVersion,
   Board,
   BoardFont,
   BoardReference,
@@ -34,7 +33,6 @@ import { DesignSystemPanel, type DesignSystemTab } from './DesignSystemPanel.js'
 import { FlowsPanel } from './FlowsPanel.js';
 import { InspectAuditSection } from './InspectAuditSection.js';
 import { TweakPanel } from './TweakPanel.js';
-import { VersionHistoryDrawer } from './VersionHistoryDrawer.js';
 
 export type ArtboardInspectTab = 'tweaks' | 'code' | 'audit';
 
@@ -53,9 +51,6 @@ export interface CanvasRightDrawersProps {
   flows: Flow[];
   flowSelectorStatusById: Record<string, boolean>;
   auditByArtboardId: Record<string, ArtboardAuditReport>;
-  historyArtboard: Artboard | null;
-  historyVersions: ArtboardVersion[];
-  historyLoading: boolean;
   tweakArtboardId: string | null;
   pendingCommentPick: PendingCommentPick | null;
   comments: Comment[];
@@ -95,7 +90,6 @@ export interface CanvasRightDrawersProps {
   onCodeDraftSnapshotChange?: (snapshot: LiveCodeDraftSnapshot | null) => void;
   onOpenCodeViewerModal?: (artboardId: string) => void;
   onPreviewHtmlChange: (artboardId: string, html: string | null) => void;
-  onRevertVersion: (artboardId: string, versionId: string) => Promise<void>;
   onSelectComment: (comment: Comment) => void;
   onCopyCommentPrompt: (comment: Comment) => Promise<void>;
   onTogglePrototypeStart: (artboardId: string, nextStart: boolean) => Promise<void>;
@@ -115,7 +109,6 @@ export interface CanvasRightDrawersProps {
   setBoardFonts: Dispatch<SetStateAction<BoardFont[]>>;
   setComments: Dispatch<SetStateAction<Comment[]>>;
   setPendingCommentPick: Dispatch<SetStateAction<PendingCommentPick | null>>;
-  setHistoryArtboardId: Dispatch<SetStateAction<string | null>>;
   setRightDrawer: Dispatch<SetStateAction<RightDrawerKind>>;
 }
 
@@ -134,9 +127,6 @@ export function CanvasRightDrawers({
   flows,
   flowSelectorStatusById,
   auditByArtboardId,
-  historyArtboard,
-  historyVersions,
-  historyLoading,
   tweakArtboardId,
   pendingCommentPick,
   comments,
@@ -163,7 +153,6 @@ export function CanvasRightDrawers({
   onCodeDraftSnapshotChange,
   onOpenCodeViewerModal,
   onPreviewHtmlChange,
-  onRevertVersion,
   onSelectComment,
   onCopyCommentPrompt,
   onTogglePrototypeStart,
@@ -178,16 +167,12 @@ export function CanvasRightDrawers({
   setBoardFonts,
   setComments,
   setPendingCommentPick,
-  setHistoryArtboardId,
   setRightDrawer,
 }: CanvasRightDrawersProps) {
   const [codeExpanded, setCodeExpanded] = useState(false);
 
   const inspectedArtboard =
-    artboards.find(
-      (a) => a.id === (tweakArtboardId ?? selectedArtboardIds[0] ?? historyArtboard?.id),
-    ) ??
-    historyArtboard ??
+    artboards.find((a) => a.id === (tweakArtboardId ?? selectedArtboardIds[0])) ??
     artboards[0] ??
     null;
   const inspectedAudit = inspectedArtboard ? auditByArtboardId[inspectedArtboard.id] : undefined;
@@ -549,19 +534,6 @@ export function CanvasRightDrawers({
             )}
           </div>
         </aside>
-      )}
-
-      {rightDrawer === 'version-history' && activeBoard && inspectedArtboard && (
-        <VersionHistoryDrawer
-          artboard={inspectedArtboard}
-          versions={historyVersions}
-          loading={historyLoading}
-          onRevert={onRevertVersion}
-          onClose={() => {
-            setHistoryArtboardId(null);
-            setRightDrawer(null);
-          }}
-        />
       )}
 
       {rightDrawer === 'comments' && activeBoard && (

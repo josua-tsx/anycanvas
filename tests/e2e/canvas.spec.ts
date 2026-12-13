@@ -345,9 +345,9 @@ test('Captures runtime JS errors in sandboxed iframe and recovers via 1-click Re
   // Open Version History via context menu and confirm v3 revert snapshot was recorded
   await page.getByTestId(`artboard-drag-handle-${art.id}`).click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Version History' }).click();
-  const drawer = page.getByTestId('version-history-drawer');
-  await expect(drawer).toBeVisible();
-  await expect(drawer.getByTestId('version-item-3')).toContainText('Reverted to v1');
+  const overlay = page.getByTestId('visual-history-overlay');
+  await expect(overlay).toBeVisible();
+  await expect(overlay.getByTestId('visual-history-active-card')).toContainText('Reverted to v1');
 });
 
 test('Virtualizes off-screen iframes when board exceeds 12 artboards (NFR-Perf-Virt)', async ({

@@ -146,10 +146,6 @@ export function useInspectDrawerState({
     [activeBoardIdRef, setActiveBoardId, tryTransition],
   );
 
-  const openHistoryDrawer = useCallback(() => {
-    tryTransition({ kind: 'switch-drawer', drawer: 'version-history' });
-  }, [tryTransition]);
-
   const guardInspectBeforeModeChange = useCallback((): boolean => {
     return tryTransition({ kind: 'close' });
   }, [tryTransition]);
@@ -235,7 +231,6 @@ export function useInspectDrawerState({
       onConfirmDiscard: confirmDiscard,
     },
     guardedSelectBoard,
-    openHistoryDrawer,
     guardInspectBeforeModeChange,
     handlePreviewHtmlChange,
     handleDiscardPreview,

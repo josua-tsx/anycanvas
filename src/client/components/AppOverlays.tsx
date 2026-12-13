@@ -10,6 +10,7 @@ import type {
 import type { AuthState } from '../hooks/useAuth.js';
 import type { useFirstVisit } from '../hooks/useFirstVisit.js';
 import type { usePreferences } from '../hooks/usePreferences.js';
+import type { useVisualHistory } from '../hooks/useVisualHistory.js';
 import * as api from '../lib/api.js';
 import type { BoardMeta } from '../lib/board-meta.js';
 import type { UiPrefs, UiThemePreference } from '../lib/ui-prefs.js';
@@ -19,6 +20,7 @@ import { CodeViewerModal, type LiveCodeDraftSnapshot } from './CodeViewerModal.j
 import { FirstVisitModeTip, type FirstVisitTipMode } from './FirstVisitModeTip.js';
 import { PreferencesModal } from './PreferencesModal.js';
 import { TryFirstOnboarding } from './TryFirstOnboarding.js';
+import { VisualHistoryOverlay } from './VisualHistoryOverlay.js';
 import { WorkspaceAccessTokensModal } from './WorkspaceAccessTokensModal.js';
 
 export interface AppOverlaysProps {
@@ -77,6 +79,7 @@ export interface AppOverlaysProps {
   auth?: AuthState;
   agentActivity: AgentActivitySnapshot;
   oauthProviders?: OAuthProvider[];
+  visualHistory?: ReturnType<typeof useVisualHistory>;
 }
 
 export function AppOverlays({
@@ -135,6 +138,7 @@ export function AppOverlays({
   auth,
   agentActivity,
   oauthProviders = [],
+  visualHistory,
 }: AppOverlaysProps) {
   const codeModalTarget = codeModalArtboardId
     ? artboards.find((a) => a.id === codeModalArtboardId)
@@ -309,6 +313,37 @@ export function AppOverlays({
         onTokenRevoked={prefs.handleTokenRevoked}
         onRefreshAuth={auth?.refresh}
       />
+
+      {visualHistory && (
+        <VisualHistoryOverlay
+          open={visualHistory.historyOpen}
+          board={activeBoard}
+          artboards={artboards}
+          boardFonts={boardFonts}
+          vendorBaseUrl={vendorBaseUrl}
+          assetBaseUrl={assetBaseUrl}
+          cloudCsp={cloudCsp}
+          activeArtboardId={visualHistory.activeArtboardId}
+          versions={visualHistory.activeVersions}
+          boardVersionEntries={visualHistory.boardVersionEntries}
+          loading={visualHistory.loading}
+          errorMessage={visualHistory.errorMessage}
+          selectedIndex={visualHistory.selectedIndex}
+          compareMode={visualHistory.compareMode}
+          compareSplitPct={visualHistory.compareSplitPct}
+          restoreConfirmOpen={visualHistory.restoreConfirmOpen}
+          restoring={visualHistory.restoring}
+          onSelectIndex={visualHistory.setSelectedIndex}
+          onSelectArtboard={visualHistory.selectArtboard}
+          onToggleCompare={() => visualHistory.setCompareMode((c) => !c)}
+          onChangeCompareSplit={visualHistory.setCompareSplitPct}
+          onRequestRestore={() => visualHistory.setRestoreConfirmOpen(true)}
+          onCancelRestore={() => visualHistory.setRestoreConfirmOpen(false)}
+          onConfirmRestore={visualHistory.confirmRestore}
+          onRetry={visualHistory.retryLoad}
+          onClose={visualHistory.closeHistory}
+        />
+      )}
     </>
   );
 }

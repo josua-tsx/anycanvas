@@ -97,7 +97,7 @@ export interface UseBoardActionsOptions {
   setCopiedPrompt: Dispatch<SetStateAction<boolean>>;
   setCompareIds: Dispatch<SetStateAction<string[]>>;
   setHistoryArtboardId: Dispatch<SetStateAction<string | null>>;
-  onOpenHistoryDrawer: () => void;
+  onOpenHistoryDrawer: (artboardId?: string) => void;
   setRuntimeErrors: Dispatch<SetStateAction<Record<string, string>>>;
   setConfirmDelete: Dispatch<
     SetStateAction<
@@ -145,7 +145,6 @@ export function useBoardActions(options: UseBoardActionsOptions) {
     setHistoryStack,
     setCopiedPrompt,
     setCompareIds,
-    setHistoryArtboardId,
     onOpenHistoryDrawer,
     setRuntimeErrors,
     setConfirmDelete,
@@ -842,14 +841,11 @@ export function useBoardActions(options: UseBoardActionsOptions) {
     });
   }, []);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: setHistoryArtboardId is a stable state setter
   const handleOpenHistory = useCallback(
     (artboard: Artboard) => {
-      setHistoryArtboardId(artboard.id);
-      onOpenHistoryDrawer();
-      void loadVersions(artboard.id);
+      onOpenHistoryDrawer(artboard.id);
     },
-    [loadVersions, onOpenHistoryDrawer],
+    [onOpenHistoryDrawer],
   );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: iframeRefs is a stable React RefObject
