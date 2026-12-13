@@ -560,10 +560,18 @@ export function useBoardActions(options: UseBoardActionsOptions) {
         selectedArtboardIds: scope?.artboardIds,
         selectedSectionId: scope?.sectionId ?? null,
       });
-      await navigator.clipboard.writeText(result.prompt);
-      setCopiedPrompt(true);
-      window.setTimeout(() => setCopiedPrompt(false), 2000);
-      showToast(result.toastText);
+      if (result.isEmpty || !result.prompt) {
+        showToast(result.toastText);
+        return;
+      }
+      try {
+        await navigator.clipboard.writeText(result.prompt);
+        setCopiedPrompt(true);
+        window.setTimeout(() => setCopiedPrompt(false), 2000);
+        showToast(result.toastText);
+      } catch {
+        showToast('Failed to copy handoff prompt to clipboard');
+      }
     },
     [boards, showToast],
   );

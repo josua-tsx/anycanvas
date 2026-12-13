@@ -68,20 +68,45 @@ function formatNotesMd(payload: HandoffPayload): string {
 }
 
 function formatHandoffMd(payload: HandoffPayload, assigned: AssignedArtboardFile[]): string {
+  const targets = assigned.filter(({ artboard }) => artboard.role === 'target');
+  const refs = assigned.filter(({ artboard }) => artboard.role === 'responsive-reference');
   const lines = [
     `# Handoff — ${payload.board.name}`,
     '',
     `- **Scope:** \`${payload.scope.mode}\`${payload.scope.sectionTitle ? ` (${payload.scope.sectionTitle})` : ''} · status \`${payload.scope.status}\`${payload.scope.fallbackToDrafts ? ' (fallback to drafts)' : ''}`,
-    `- **Screens:** ${assigned.length}`,
+    `- **Targets:** ${targets.length} · **Responsive References:** ${refs.length}`,
     '',
-    '## Screens',
-    ...assigned.map(
-      ({ artboard, filename }) =>
-        `- **${artboard.title}** (\`${filename}\`, status: \`${artboard.status}\`, v${artboard.versionNumber})`,
-    ),
+    '## Target Build Order',
+    ...(targets.length === 0
+      ? ['_No screens in scope._']
+      : targets.map(({ artboard, filename }, idx) => {
+          const startTag = artboard.id === payload.board.prototypeStartArtboardId ? ' [Start]' : '';
+          const previewNote = artboard.preview?.filename
+            ? `, preview: \`${artboard.preview.filename}\``
+            : artboard.preview?.reason
+              ? `, preview skipped: ${artboard.preview.reason}`
+              : '';
+          return `${idx + 1}. **${artboard.title}**${startTag} (\`${filename}\`, \`${artboard.viewportPreset}\` ${artboard.width}x${artboard.height}, status: \`${artboard.status}\`, v${artboard.versionNumber} / \`${artboard.versionId}\`${previewNote})`;
+        })),
+    ...(refs.length > 0
+      ? [
+          '',
+          '## Responsive References',
+          ...refs.map(({ artboard, filename }) => {
+            const previewNote = artboard.preview?.filename
+              ? `, preview: \`${artboard.preview.filename}\``
+              : artboard.preview?.reason
+                ? `, preview skipped: ${artboard.preview.reason}`
+                : '';
+            return `- **${artboard.title}** (\`${filename}\`, \`${artboard.viewportPreset}\` ${artboard.width}x${artboard.height}, referenceFor: [${artboard.referenceFor.join(', ')}], v${artboard.versionNumber} / \`${artboard.versionId}\`${previewNote})`;
+          }),
+        ]
+      : []),
     '',
     '## Checklist',
-    ...payload.handoffChecklist.map((item) => `- [ ] ${item}`),
+    ...(payload.handoffChecklist.length === 0
+      ? ['_No implementation steps (empty scope)._']
+      : payload.handoffChecklist.map((item) => `- [ ] ${item}`)),
   ];
   if (payload.warnings.length > 0) {
     lines.push('', '## Warnings', ...payload.warnings.map((w) => `- ${w}`));
@@ -145,6 +170,13 @@ export function buildHandoffZip(
       tweakControls: artboard.tweakControls,
       source: artboard.source,
       versionNumber: artboard.versionNumber,
+      versionId: artboard.versionId,
+      width: artboard.width,
+      height: artboard.height,
+      viewportPreset: artboard.viewportPreset,
+      role: artboard.role,
+      referenceFor: artboard.referenceFor,
+      ...(artboard.preview ? { preview: artboard.preview } : {}),
     })),
     resolvedComments: payload.resolvedComments,
     flows: payload.flows,

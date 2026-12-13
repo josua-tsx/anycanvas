@@ -39,6 +39,12 @@ describe('viewer handoff asset extraction', () => {
       tweakControls: [],
       source: {},
       versionNumber: 1,
+      versionId: 'ver-1',
+      width: 1280,
+      height: 800,
+      viewportPreset: 'desktop',
+      role: 'target',
+      referenceFor: [],
     };
     const warnings: string[] = [];
     const extracted = await extractHandoffAssets({

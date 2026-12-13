@@ -520,6 +520,13 @@ export interface ResolveFeedbackBatchResult {
   completedBriefIds: string[];
 }
 
+export type HandoffArtboardRole = 'target' | 'responsive-reference';
+
+export interface HandoffArtboardPreview {
+  filename?: string;
+  reason?: string;
+}
+
 export interface HandoffArtboard {
   id: string;
   title: string;
@@ -529,6 +536,13 @@ export interface HandoffArtboard {
   tweakControls: TweakControl[];
   source: ArtboardSource;
   versionNumber: number;
+  versionId: string;
+  width: number;
+  height: number;
+  viewportPreset: ViewportPreset;
+  role: HandoffArtboardRole;
+  referenceFor: string[];
+  preview?: HandoffArtboardPreview;
 }
 
 export type FlowTransition = 'instant' | 'fade' | 'slide-left';

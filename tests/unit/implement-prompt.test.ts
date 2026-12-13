@@ -154,4 +154,100 @@ describe('buildImplementPrompt precedence & formatting (AC-7)', () => {
     expect(res.toastText).toBe('Copied Implement Prompt · Product Suite (4 drafts · none Decided)');
     expect(res.prompt).toContain('No screens are marked Decided yet');
   });
+
+  it('keeps board/section prompt length O(1), counts responsive references, and rejects empty scopes', () => {
+    const twoScreens = [
+      makeArtboard({ id: 's1', title: 'Screen 1', status: 'decided', x: 0, y: 0 }),
+      makeArtboard({ id: 's2', title: 'Screen 2', status: 'decided', x: 500, y: 0 }),
+    ];
+    const twentyScreens = Array.from({ length: 20 }, (_, idx) =>
+      makeArtboard({
+        id: `screen-${idx + 1}`,
+        title: `Screen ${idx + 1}`,
+        status: 'decided',
+        x: idx * 450,
+        y: 0,
+      }),
+    );
+
+    const prompt2 = buildImplementPrompt({ board, artboards: twoScreens });
+    const prompt20 = buildImplementPrompt({ board, artboards: twentyScreens });
+    expect(Math.abs(prompt20.prompt.length - prompt2.prompt.length)).toBeLessThan(20);
+    expect(prompt20.prompt).not.toContain('Screen 20');
+
+    // Exact-source draft at different viewport attaches as responsive reference
+    const desktopTarget = makeArtboard({
+      id: 'e01',
+      title: 'Empty Board Desktop',
+      status: 'decided',
+      viewportPreset: 'desktop',
+      width: 1280,
+      height: 800,
+      html: '<main>Empty</main>',
+      x: 100,
+      y: 100,
+    });
+    const tabletRef = makeArtboard({
+      id: 't01',
+      title: 'Empty Board Tablet',
+      status: 'draft',
+      viewportPreset: 'tablet',
+      width: 768,
+      height: 1024,
+      html: '<main>Empty</main>',
+      x: 1500,
+      y: 100,
+    });
+    const nonMatchingDraft = makeArtboard({
+      id: 'alt-1',
+      title: 'Alt Desktop',
+      status: 'draft',
+      viewportPreset: 'tablet',
+      width: 768,
+      height: 1024,
+      html: '<main>Different</main>',
+      x: 2400,
+      y: 100,
+    });
+
+    const withRef = buildImplementPrompt({
+      board,
+      artboards: [desktopTarget, tabletRef, nonMatchingDraft],
+    });
+    expect(withRef.targetArtboards.map((a) => a.id)).toEqual(['e01']);
+    expect(withRef.responsiveReferences.map((a) => a.id)).toEqual(['t01']);
+    expect(withRef.toastText).toBe(
+      'Copied Implement Prompt · Product Suite (1 Decided) · 1 responsive ref',
+    );
+
+    // Empty board & empty section return isEmpty: true with empty prompt
+    const emptyBoard = buildImplementPrompt({ board, artboards: [] });
+    expect(emptyBoard.scopeKind).toBe('empty');
+    expect(emptyBoard.isEmpty).toBe(true);
+    expect(emptyBoard.prompt).toBe('');
+    expect(emptyBoard.toastText).toContain('No screens to hand off');
+
+    const emptySec = buildImplementPrompt({
+      board,
+      artboards: [desktopTarget],
+      sections: [makeSection({ id: 'sec-empty', title: 'Empty Sec', x: 5000, y: 5000 })],
+      selectedSectionId: 'sec-empty',
+    });
+    expect(emptySec.isEmpty).toBe(true);
+    expect(emptySec.prompt).toBe('');
+    expect(emptySec.toastText).toBe('No screens to hand off in "Empty Sec"');
+  });
+
+  it('orders targets with Prototype Start first, then canvas reading order', () => {
+    const startBoard = makeBoard({ prototypeStartArtboardId: 'o02' });
+    const c14 = makeArtboard({ id: 'c14', title: 'C14', status: 'decided', x: 0, y: 800 });
+    const e01 = makeArtboard({ id: 'e01', title: 'E01', status: 'decided', x: 500, y: 100 });
+    const o02 = makeArtboard({ id: 'o02', title: 'O02', status: 'decided', x: 100, y: 100 });
+
+    const res = buildImplementPrompt({
+      board: startBoard,
+      artboards: [c14, e01, o02],
+    });
+    expect(res.targetArtboards.map((a) => a.id)).toEqual(['o02', 'e01', 'c14']);
+  });
 });

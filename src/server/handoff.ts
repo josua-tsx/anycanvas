@@ -1,10 +1,9 @@
-import { isArtboardInSection } from '../shared/section-geometry.js';
+import { resolveHandoffScope } from '../shared/handoff-scope.js';
 import {
-  type Artboard,
+  type BoardSection,
   type HandoffArtboard,
   type HandoffPayload,
   type HandoffPreviewMeta,
-  type HandoffScope,
   type HandoffStatusFilter,
   StoreError,
 } from '../shared/types.js';
@@ -62,6 +61,56 @@ function validateHandoffStatus(raw: string | undefined): HandoffStatusFilter {
   );
 }
 
+function buildHandoffChecklist(
+  artboards: HandoffArtboard[],
+  prototypeStartArtboardId: string | null,
+  assetsCount: number,
+  notesCount: number,
+): string[] {
+  if (artboards.length === 0) {
+    return [];
+  }
+
+  const targets = artboards.filter((a) => a.role === 'target');
+  const refs = artboards.filter((a) => a.role === 'responsive-reference');
+  const byId = new Map(artboards.map((a) => [a.id, a]));
+
+  const targetOrderSummary = targets
+    .map((t, idx) => {
+      const startTag = t.id === prototypeStartArtboardId ? ' [Start]' : '';
+      return `${idx + 1}. ${t.title} (${t.id}${startTag}, ${t.viewportPreset} ${t.width}x${t.height})`;
+    })
+    .join('; ');
+
+  const refSummary =
+    refs.length > 0
+      ? refs
+          .map((r) => {
+            const parentLabels = r.referenceFor.map((id) => byId.get(id)?.title ?? id).join(', ');
+            return `${r.title} (${r.id}, ${r.viewportPreset} ${r.width}x${r.height} -> ${parentLabels})`;
+          })
+          .join('; ')
+      : null;
+
+  return [
+    'Review DESIGN.md and apply canonical tokensCss variables before writing custom styles.',
+    `Build ${targets.length} target screen(s) in order: ${targetOrderSummary}.`,
+    ...(refSummary
+      ? [
+          `Adapt responsive layouts using ${refs.length} linked responsive-reference draft(s): ${refSummary}.`,
+        ]
+      : []),
+    ...(assetsCount > 0
+      ? [`Copy ${assetsCount} extracted asset(s) from assets/ or /oc-assets/* URLs.`]
+      : []),
+    ...(notesCount > 0
+      ? [`Check ${notesCount} board note(s) for implementation constraints and edge cases.`]
+      : []),
+    'Exercise interactive states, transitions, and animations beyond the opening frame; distinguish demo-only behavior from production behavior where documented.',
+    'For any screen without a preview image, render it locally from the supplied HTML and assets at its recorded width x height; compare same-size before/after, fix discrepancies, and report every target and responsive reference explicitly (naming any unverified or unreachable screen with its reason rather than claiming a match).',
+  ];
+}
+
 /**
  * Assembles the scoped handoff bundle (payload, materialized assets, and opt-in previews).
  */
@@ -85,106 +134,84 @@ export async function buildHandoffBundle(
   const statusFilter = validateHandoffStatus(input.status);
   const warnings: string[] = [];
 
-  const [allArtboards, allSections, allNotes, allResolvedComments, allFlows] = await Promise.all([
-    store.listArtboards(input.boardId),
-    store.listBoardSections(input.boardId),
-    store.listBoardNotes(input.boardId),
-    store.listComments(input.boardId, { status: 'resolved' }),
-    store.listFlows(input.boardId),
-  ]);
+  const [allArtboards, allSections, allNotes, allResolvedComments, allFlows, boardFonts] =
+    await Promise.all([
+      store.listArtboards(input.boardId),
+      store.listBoardSections(input.boardId),
+      store.listBoardNotes(input.boardId),
+      store.listComments(input.boardId, { status: 'resolved' }),
+      store.listFlows(input.boardId),
+      store.listBoardFonts(input.boardId),
+    ]);
 
-  let selectedArtboards: Artboard[] = [];
+  if (boardFonts.length > 0) {
+    warnings.push(
+      `${boardFonts.length} uploaded BoardFont(s) are not bundled in offline handoff exports and may require manual font installation.`,
+    );
+  }
+
+  const boardUpdatedAtSnapshot = board.updatedAt;
+  const artboardSnapshots = new Map(
+    allArtboards.map((a) => [
+      a.id,
+      { currentVersionId: a.currentVersionId, updatedAt: a.updatedAt },
+    ]),
+  );
+
+  let mode: 'selection' | 'section' | 'board' = 'board';
+  let selectedArtboardIds: string[] | undefined;
+  let targetSection: BoardSection | undefined;
   let scopedSections = allSections;
-  let scope: HandoffScope;
 
   if (input.artboardIds !== undefined) {
+    mode = 'selection';
     const byId = new Map(allArtboards.map((a) => [a.id, a]));
     const seen = new Set<string>();
+    const uniqueIds: string[] = [];
     for (const rawId of input.artboardIds) {
       const id = rawId.trim();
-      const found = byId.get(id);
-      if (!found) {
+      if (!byId.has(id)) {
         throw new StoreError('NOT_FOUND', `Artboard ${id} not found on board ${input.boardId}`);
       }
       if (!seen.has(id)) {
         seen.add(id);
-        selectedArtboards.push(found);
+        uniqueIds.push(id);
       }
     }
-    scope = {
-      mode: 'selection',
-      status: statusFilter,
-      fallbackToDrafts: false,
-    };
+    selectedArtboardIds = uniqueIds;
   } else if (input.sectionId !== undefined) {
+    mode = 'section';
     const trimmedSecId = input.sectionId.trim();
     if (trimmedSecId.length === 0) {
       throw new StoreError('VALIDATION_ERROR', 'sectionId must be a non-empty string.');
     }
-    const targetSection = await store.getBoardSection(trimmedSecId);
-    if (!targetSection) {
+    const foundSection = await store.getBoardSection(trimmedSecId);
+    if (!foundSection) {
       throw new StoreError('NOT_FOUND', `Section not found: ${trimmedSecId}`);
     }
-    if (targetSection.boardId !== input.boardId) {
+    if (foundSection.boardId !== input.boardId) {
       throw new StoreError(
         'VALIDATION_ERROR',
         `Section ${trimmedSecId} does not belong to board ${input.boardId}`,
       );
     }
-    scopedSections = [targetSection];
-    const inSection = allArtboards.filter((a) => isArtboardInSection(a, targetSection));
-    let fallbackToDrafts = false;
-    if (inSection.length === 0) {
-      warnings.push(`Section "${targetSection.title}" contains 0 artboards.`);
-      selectedArtboards = [];
-    } else if (statusFilter === 'all') {
-      selectedArtboards = inSection;
-    } else {
-      const decidedInSection = inSection.filter((a) => a.status === 'decided');
-      if (decidedInSection.length > 0) {
-        selectedArtboards = decidedInSection;
-      } else {
-        fallbackToDrafts = true;
-        selectedArtboards = inSection;
-        warnings.push(
-          `No decided screens in section "${targetSection.title}"; falling back to ${inSection.length} draft(s) in that section.`,
-        );
-      }
-    }
-    scope = {
-      mode: 'section',
-      sectionId: targetSection.id,
-      sectionTitle: targetSection.title,
-      status: statusFilter,
-      fallbackToDrafts,
-    };
-  } else {
-    let fallbackToDrafts = false;
-    if (statusFilter === 'all') {
-      selectedArtboards = allArtboards;
-    } else {
-      const decided = allArtboards.filter((a) => a.status === 'decided');
-      if (decided.length > 0) {
-        selectedArtboards = decided;
-      } else {
-        fallbackToDrafts = true;
-        selectedArtboards = allArtboards;
-        if (allArtboards.length > 0) {
-          warnings.push(
-            `No decided screens on board "${board.name}"; falling back to ${allArtboards.length} draft(s).`,
-          );
-        }
-      }
-    }
-    scope = {
-      mode: 'board',
-      status: statusFilter,
-      fallbackToDrafts,
-    };
+    targetSection = foundSection;
+    scopedSections = [foundSection];
   }
 
+  const resolved = resolveHandoffScope({
+    board,
+    artboards: allArtboards,
+    sections: allSections,
+    mode,
+    selectedArtboardIds,
+    targetSection,
+    statusFilter,
+  });
+  warnings.push(...resolved.warnings);
+
   const rawHandoffArtboards: HandoffArtboard[] = await Promise.all(
-    selectedArtboards.map(async (artboard) => {
+    resolved.entries.map(async ({ artboard, role, referenceFor }) => {
       const currentVersion = await store.getArtboardVersion(artboard.currentVersionId);
       return {
         id: artboard.id,
@@ -195,11 +222,17 @@ export async function buildHandoffBundle(
         tweakControls: artboard.tweakControls,
         source: artboard.source,
         versionNumber: currentVersion?.versionNumber ?? 1,
+        versionId: artboard.currentVersionId,
+        width: artboard.width,
+        height: artboard.height,
+        viewportPreset: artboard.viewportPreset,
+        role,
+        referenceFor,
       };
     }),
   );
 
-  const selectedIds = new Set(selectedArtboards.map((a) => a.id));
+  const selectedIds = new Set(resolved.entries.map((e) => e.artboard.id));
   const resolvedComments = allResolvedComments.filter((c) => selectedIds.has(c.artboardId));
   const flows = allFlows.filter(
     (f) => selectedIds.has(f.fromArtboardId) && selectedIds.has(f.toArtboardId),
@@ -214,16 +247,12 @@ export async function buildHandoffBundle(
     readOnlyAssets: deps.readOnlyAssets === true,
   });
 
-  const handoffChecklist = [
-    'Review DESIGN.md and apply canonical tokensCss variables before writing custom styles.',
-    `Implement ${extracted.artboards.length} scoped screen(s) matching locked layout and typography.`,
-    ...(extracted.assets.length > 0
-      ? [`Copy ${extracted.assets.length} extracted asset(s) from assets/ or /oc-assets/* URLs.`]
-      : []),
-    ...(allNotes.length > 0
-      ? [`Check ${allNotes.length} board note(s) for implementation constraints and edge cases.`]
-      : []),
-  ];
+  const handoffChecklist = buildHandoffChecklist(
+    extracted.artboards,
+    board.prototypeStartArtboardId,
+    extracted.assets.length,
+    allNotes.length,
+  );
 
   const previewImages = new Map<string, { bytes: Uint8Array; mimeType: string }>();
   let previews: HandoffPreviewMeta[] | undefined;
@@ -234,8 +263,15 @@ export async function buildHandoffBundle(
     const eligibility = checkVisionEligibility(deps.runtimeConfig, deps.visionContext);
     if (!eligibility.allowed) {
       warnings.push(eligibility.reason);
+      for (const artboard of extracted.artboards) {
+        artboard.preview = { reason: eligibility.reason };
+      }
     } else if (!renderer || !(await renderer.isAvailable())) {
-      warnings.push('Headless Chromium is unavailable; visual previews were skipped.');
+      const reason = 'Headless Chromium is unavailable; visual previews were skipped.';
+      warnings.push(reason);
+      for (const artboard of extracted.artboards) {
+        artboard.preview = { reason };
+      }
     } else {
       const previewFormat = deps.previewFormat ?? 'jpeg';
       const ext = previewFormat === 'png' ? 'png' : 'jpg';
@@ -246,21 +282,29 @@ export async function buildHandoffBundle(
       for (let i = 0; i < assigned.length; i += 1) {
         const entry = assigned[i]!;
         if (i >= MAX_HANDOFF_PREVIEWS) {
+          const reason = `Preview cap (${MAX_HANDOFF_PREVIEWS}) reached.`;
           const skipped = assigned
             .slice(MAX_HANDOFF_PREVIEWS)
             .map((a) => a.artboard.title)
             .join(', ');
           warnings.push(`Preview cap (${MAX_HANDOFF_PREVIEWS}) reached; skipped: ${skipped}.`);
+          for (let j = i; j < assigned.length; j += 1) {
+            assigned[j]!.artboard.preview = { reason };
+          }
           break;
         }
         const elapsed = Date.now() - startedAt;
         const remaining = TOTAL_PREVIEW_BUDGET_MS - elapsed;
         if (remaining <= 0) {
+          const reason = 'Preview time budget exceeded.';
           const skipped = assigned
             .slice(i)
             .map((a) => a.artboard.title)
             .join(', ');
           warnings.push(`Preview time budget exceeded; skipped: ${skipped}.`);
+          for (let j = i; j < assigned.length; j += 1) {
+            assigned[j]!.artboard.preview = { reason };
+          }
           break;
         }
         const timeoutMs = Math.min(PER_PREVIEW_TIMEOUT_MS, remaining);
@@ -283,9 +327,33 @@ export async function buildHandoffBundle(
             undefined,
             deps.runtimeConfig,
           );
+          const [latestArtboard, latestBoard] = await Promise.all([
+            store.getArtboard(entry.artboard.id),
+            store.getBoard(input.boardId),
+          ]);
+          const expectedSnapshot = artboardSnapshots.get(entry.artboard.id);
+          const revisionChanged =
+            !latestArtboard ||
+            !latestBoard ||
+            !expectedSnapshot ||
+            latestArtboard.currentVersionId !== expectedSnapshot.currentVersionId ||
+            latestArtboard.updatedAt !== expectedSnapshot.updatedAt ||
+            latestBoard.updatedAt !== boardUpdatedAtSnapshot;
+
+          if (revisionChanged) {
+            const reason =
+              'Source changed during preview capture; refresh the handoff to recapture.';
+            entry.artboard.preview = { reason };
+            warnings.push(
+              `Skipped stale preview for "${entry.artboard.title}" because the source changed during capture; refresh the handoff to recapture.`,
+            );
+            continue;
+          }
+
           if (captured.imageBytes && captured.mimeType) {
             const slugBase = entry.filename.replace(/\.html$/i, '');
             const previewFilename = `previews/${slugBase}.${ext}`;
+            entry.artboard.preview = { filename: previewFilename };
             previews.push({
               artboardId: entry.artboard.id,
               title: entry.artboard.title,
@@ -298,17 +366,23 @@ export async function buildHandoffBundle(
               mimeType: captured.mimeType,
             });
           } else {
-            const fallbackMsg = `Preview unavailable for "${entry.artboard.title}": ${captured.report.fallbackReason ?? 'capture skipped'}.`;
+            const reason = captured.report.fallbackReason ?? 'capture skipped';
+            entry.artboard.preview = { reason };
+            const fallbackMsg = `Preview unavailable for "${entry.artboard.title}": ${reason}.`;
             warnings.push(fallbackMsg);
             if (
               deps.runtimeConfig?.mode === 'cloud' &&
               captured.report.mode === 'static_fallback'
             ) {
+              for (let j = i + 1; j < assigned.length; j += 1) {
+                assigned[j]!.artboard.preview = { reason };
+              }
               break;
             }
           }
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
+          entry.artboard.preview = { reason: msg };
           warnings.push(`Preview failed for "${entry.artboard.title}": ${msg}`);
         }
       }
@@ -324,7 +398,7 @@ export async function buildHandoffBundle(
       sections: scopedSections,
       assets: extracted.assets,
       handoffChecklist,
-      scope,
+      scope: resolved.scope,
       warnings,
       artboards: extracted.artboards,
       resolvedComments,
@@ -337,7 +411,7 @@ export async function buildHandoffBundle(
 }
 
 /**
- * Assembles the structured FR-13 handoff JSON payload for a board and optional subset of artboards.
+ * Assembles the structured FR-13 handoff JSON payload for a board and optional optional subset of artboards.
  */
 export async function buildHandoffPayload(
   store: CanvasStore,
