@@ -168,6 +168,56 @@ describe('team invite and membership store', () => {
       'FORBIDDEN',
     );
 
+    expect(
+      authStore.getInvitePreview({ token: 'unknown-token', userId: null, viewerKind: 'anonymous' }),
+    ).toEqual({ status: 'invalid' });
+
+    const openPreview = authStore.getInvitePreview({
+      token: link.token,
+      userId: null,
+      viewerKind: 'anonymous',
+    });
+    expect(openPreview).toEqual({
+      status: 'open',
+      preview: {
+        workspaceName: 'Studio',
+        role: 'editor',
+        expiresAt: link.expiresAt,
+        alreadyMember: false,
+        viewerKind: 'anonymous',
+      },
+    });
+
+    const exhaustedPreview = authStore.getInvitePreview({
+      token: single.token,
+      userId: null,
+      viewerKind: 'anonymous',
+    });
+    expect(exhaustedPreview).toEqual({
+      status: 'expired',
+      workspaceName: 'Studio',
+    });
+
+    const expiringInvite = authStore.createWorkspaceInvite({
+      workspaceId: team.workspace.id,
+      userId: alice.user.id,
+      role: 'viewer',
+      email: null,
+      expiresInDays: 1,
+      emailCap: null,
+    });
+    nowMs += 2 * 86_400_000;
+    expect(
+      authStore.getInvitePreview({
+        token: expiringInvite.token,
+        userId: null,
+        viewerKind: 'anonymous',
+      }),
+    ).toEqual({
+      status: 'expired',
+      workspaceName: 'Studio',
+    });
+
     authStore.revokeWorkspaceInvite({
       workspaceId: team.workspace.id,
       userId: alice.user.id,
@@ -175,7 +225,10 @@ describe('team invite and membership store', () => {
     });
     expect(
       authStore.getInvitePreview({ token: link.token, userId: null, viewerKind: 'anonymous' }),
-    ).toBeNull();
+    ).toEqual({
+      status: 'expired',
+      workspaceName: 'Studio',
+    });
     expectCode(
       () =>
         authStore.acceptWorkspaceInvite({
@@ -301,6 +354,7 @@ describe('team invite and membership store', () => {
       targetUserId: bob.user.id,
     });
     expect(removed.closedSessionIds).toEqual([bobSession.session.id]);
+    expect(removed.workspaceName).toBe('Studio');
     expect(authStore.getSessionById(bobSession.session.id)?.workspaceId).toBe(bob.workspace.id);
     expect(authStore.getWorkspaceRole(team.workspace.id, bob.user.id)).toBeNull();
 

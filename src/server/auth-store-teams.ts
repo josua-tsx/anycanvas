@@ -86,6 +86,11 @@ export interface AddWorkspaceMemberInput {
   role: 'editor' | 'viewer';
 }
 
+export type InvitePreviewLookupResult =
+  | { status: 'open'; preview: InvitePreviewResponse }
+  | { status: 'expired'; workspaceName: string }
+  | { status: 'invalid' };
+
 interface AuthStoreTeamsContext {
   readonly db: DatabaseSyncType;
   withTransaction<T>(fn: () => T): T;
@@ -521,7 +526,7 @@ export function createAuthStoreTeams(ctx: AuthStoreTeamsContext) {
     workspaceId: string;
     actorUserId: string;
     targetUserId: string;
-  }): { closedSessionIds: string[] } => {
+  }): { closedSessionIds: string[]; workspaceName: string } => {
     return ctx.withTransaction(() => {
       assertCanManageTeam(input.workspaceId, input.actorUserId);
       if (input.actorUserId === input.targetUserId) {
@@ -534,13 +539,17 @@ export function createAuthStoreTeams(ctx: AuthStoreTeamsContext) {
       if (current === 'owner') {
         throw new StoreError('VALIDATION_ERROR', 'The team owner cannot be removed.');
       }
+      const workspace = loadWorkspace(db, input.workspaceId);
       revokeTeamPats(input.workspaceId, input.targetUserId);
       const moved = moveUserSessionsHome(input.workspaceId, input.targetUserId);
       db.prepare('DELETE FROM workspace_members WHERE workspace_id = ? AND user_id = ?').run(
         input.workspaceId,
         input.targetUserId,
       );
-      return { closedSessionIds: moved.closedSessionIds };
+      return {
+        closedSessionIds: moved.closedSessionIds,
+        workspaceName: workspace?.name ?? '',
+      };
     });
   };
 
@@ -710,23 +719,29 @@ export function createAuthStoreTeams(ctx: AuthStoreTeamsContext) {
     token: string;
     userId: string | null;
     viewerKind: InviteViewerKind;
-  }): InvitePreviewResponse | null => {
+  }): InvitePreviewLookupResult => {
     const row = loadInviteByToken(input.token);
-    if (!row || !inviteIsOpen(row, ctx.nowIso())) {
-      return null;
+    if (!row) {
+      return { status: 'invalid' };
     }
     const workspace = loadWorkspace(db, row.workspace_id);
     if (workspace?.kind !== 'team') {
-      return null;
+      return { status: 'invalid' };
+    }
+    if (!inviteIsOpen(row, ctx.nowIso())) {
+      return { status: 'expired', workspaceName: workspace.name };
     }
     const alreadyMember =
       input.userId !== null && getWorkspaceRole(workspace.id, input.userId) !== null;
     return {
-      workspaceName: workspace.name,
-      role: row.role === 'editor' ? 'editor' : 'viewer',
-      expiresAt: row.expires_at,
-      alreadyMember,
-      viewerKind: input.viewerKind,
+      status: 'open',
+      preview: {
+        workspaceName: workspace.name,
+        role: row.role === 'editor' ? 'editor' : 'viewer',
+        expiresAt: row.expires_at,
+        alreadyMember,
+        viewerKind: input.viewerKind,
+      },
     };
   };
 

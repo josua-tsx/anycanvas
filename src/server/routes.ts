@@ -38,6 +38,7 @@ export function mountApiRoutes(
   authStore?: SqliteAuthStore,
   onWorkspaceSessionsChanged?: (sessionIds: readonly string[]) => void,
   rateLimiter?: SlidingWindowRateLimiter,
+  onWorkspaceMembersRevoked?: (sessionIds: readonly string[], workspaceName: string) => void,
 ): void {
   const deps: ApiRouteDeps = {
     store,
@@ -51,6 +52,7 @@ export function mountApiRoutes(
     rateLimiter,
     startedAt: new Date().toISOString(),
     onWorkspaceSessionsChanged,
+    onWorkspaceMembersRevoked,
   };
 
   app.get('/api/runtime', (c) => {

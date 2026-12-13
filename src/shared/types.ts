@@ -130,6 +130,12 @@ export interface InvitePreviewResponse {
   viewerKind: InviteViewerKind;
 }
 
+export interface InviteErrorResponse {
+  error: string;
+  code: 'INVITE_INVALID' | 'INVITE_EXPIRED';
+  workspaceName?: string;
+}
+
 export interface EmailDeliveryStatus {
   attempted: boolean;
   sent: boolean;

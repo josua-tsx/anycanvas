@@ -47,9 +47,27 @@ function rejectUpgrade(socket: Duplex, status: number, statusText: string, body:
   socket.destroy();
 }
 
+export const WS_CLOSE_REASON_MAX_BYTES = 123;
+
+export function formatMembershipRevokedReason(workspaceName: string): string {
+  const full = `Membership revoked:${workspaceName}`;
+  let result = '';
+  let usedBytes = 0;
+  for (const ch of full) {
+    const chBytes = Buffer.byteLength(ch, 'utf8');
+    if (usedBytes + chBytes > WS_CLOSE_REASON_MAX_BYTES) {
+      break;
+    }
+    result += ch;
+    usedBytes += chBytes;
+  }
+  return result;
+}
+
 export interface WebSocketServerHandle {
   closeSessionSockets: (sessionId: string) => void;
   closeSessionsForWorkspaceChange: (sessionIds: readonly string[]) => void;
+  closeSessionsForMembershipRevoked: (sessionIds: readonly string[], workspaceName: string) => void;
   close: () => Promise<void>;
 }
 
@@ -470,6 +488,18 @@ export function attachWebSocketServer(
       for (const [ws, meta] of clients) {
         if (meta.sessionId !== null && ids.has(meta.sessionId)) {
           disconnectClient(ws, 4409, 'Workspace changed');
+        }
+      }
+    },
+    closeSessionsForMembershipRevoked: (sessionIds: readonly string[], workspaceName: string) => {
+      if (sessionIds.length === 0) {
+        return;
+      }
+      const ids = new Set(sessionIds);
+      const reason = formatMembershipRevokedReason(workspaceName);
+      for (const [ws, meta] of clients) {
+        if (meta.sessionId !== null && ids.has(meta.sessionId)) {
+          disconnectClient(ws, 4403, reason);
         }
       }
     },

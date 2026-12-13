@@ -28,6 +28,7 @@ import {
   type SwitchSessionWorkspaceInput,
   type SwitchSessionWorkspaceResult,
 } from './auth-store-teams.js';
+import { hasControlCharacter } from './header-safety.js';
 import { hashOpaqueToken, isLinkableVerifiedEmail, normalizeEmail } from './oauth.js';
 import { quotaLimitMessage } from './quota-messages.js';
 import { initializeSqliteSchema } from './store/sqlite-schema.js';
@@ -40,6 +41,7 @@ export const GUEST_SESSION_TTL_HOURS = 24;
 export const SESSION_REFRESH_INTERVAL_MS = 24 * 60 * 60 * 1000;
 export const PAT_LAST_USED_THROTTLE_MS = 60 * 1000;
 export const MAX_PAT_LABEL_LENGTH = 80;
+export const MAX_USER_DISPLAY_NAME_LENGTH = 28;
 
 interface UserRow {
   id: string;
@@ -429,7 +431,11 @@ export class SqliteAuthStore {
           this.db
             .prepare(
               `UPDATE users
-               SET name = ?, avatar_url = ?, email = ?, email_verified = 1, updated_at = ?
+               SET name = CASE WHEN name_customized = 0 THEN ? ELSE name END,
+                   avatar_url = ?,
+                   email = ?,
+                   email_verified = 1,
+                   updated_at = ?
                WHERE id = ?`,
             )
             .run(displayName, input.avatarUrl, normalizedEmail, ts, existingOAuth.user_id);
@@ -437,7 +443,9 @@ export class SqliteAuthStore {
           this.db
             .prepare(
               `UPDATE users
-               SET name = ?, avatar_url = ?, updated_at = ?
+               SET name = CASE WHEN name_customized = 0 THEN ? ELSE name END,
+                   avatar_url = ?,
+                   updated_at = ?
                WHERE id = ?`,
             )
             .run(displayName, input.avatarUrl, ts, existingOAuth.user_id);
@@ -448,7 +456,7 @@ export class SqliteAuthStore {
         const userRow = this.db
           .prepare('SELECT * FROM users WHERE id = ?')
           .get(existingOAuth.user_id) as unknown as UserRow;
-        const workspaceRow = this.getOrCreatePersonalWorkspaceTx(userRow.id, displayName, ts);
+        const workspaceRow = this.getOrCreatePersonalWorkspaceTx(userRow.id, userRow.name, ts);
 
         return {
           user: mapUser(userRow),
@@ -1416,6 +1424,39 @@ export class SqliteAuthStore {
 
   acceptWorkspaceInvite(input: Parameters<AuthStoreTeams['acceptWorkspaceInvite']>[0]) {
     return this.teams.acceptWorkspaceInvite(input);
+  }
+
+  updateUserName(userId: string, name: string): AuthUser {
+    const trimmed = name.trim();
+    if (trimmed.length < 1 || trimmed.length > MAX_USER_DISPLAY_NAME_LENGTH) {
+      throw new StoreError(
+        'VALIDATION_ERROR',
+        `Display name must be between 1 and ${MAX_USER_DISPLAY_NAME_LENGTH} characters.`,
+      );
+    }
+    if (hasControlCharacter(trimmed)) {
+      throw new StoreError(
+        'VALIDATION_ERROR',
+        'Display name must not contain line breaks or control characters.',
+      );
+    }
+    const ts = this.nowIso();
+    return this.withTransaction(() => {
+      const res = this.db
+        .prepare(
+          `UPDATE users
+           SET name = ?, name_customized = 1, updated_at = ?
+           WHERE id = ?`,
+        )
+        .run(trimmed, ts, userId);
+      if (Number(res.changes) === 0) {
+        throw new StoreError('NOT_FOUND', 'User not found.');
+      }
+      const userRow = this.db
+        .prepare('SELECT * FROM users WHERE id = ?')
+        .get(userId) as unknown as UserRow;
+      return mapUser(userRow);
+    });
   }
 
   close(): void {

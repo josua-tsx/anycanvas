@@ -226,3 +226,4 @@ For the concise cross-release overview, see [docs/features.md](features.md).
 - [Cloud Team Workspaces, RBAC, Invitations & Live Presence (Milestone 3B)](specs/cloud-team-workspaces/spec.md) — `status: shipped`
 - [Cloud Vision Sidecar (Milestone 4)](specs/cloud-vision-sidecar/spec.md) — `status: shipped`
 - [Smart Handoff](specs/smart-handoff/spec.md) — `status: shipped`
+- [Open Canvas v5 — Spec 1: Backend APIs, Brand Foundation, Shell, Settings & Recovery](specs/v5-foundation-shell-settings/spec.md) — `status: ready`

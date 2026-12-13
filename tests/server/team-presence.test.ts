@@ -355,7 +355,7 @@ describe('team board presence', () => {
       { ...aliceHeaders(alice), Host: HOST, Origin: ORIGIN },
     );
     expect(removed.status).toBe(200);
-    expect(await carolSock.closePromise).toBe(4409);
+    expect(await carolSock.closePromise).toBe(4403);
     const afterRemoval = await waitForPresence(
       aliceSock.messages,
       boardA.id,

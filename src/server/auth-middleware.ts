@@ -65,7 +65,6 @@ export function getRequestPrincipal(c: Context): RequestPrincipal {
 const PUBLIC_API_PATHS = new Set([
   '/api/runtime',
   '/api/health',
-  '/api/auth/me',
   '/api/auth/logout',
   '/api/auth/guest',
 ]);
@@ -83,11 +82,13 @@ export function createApiAuthMiddleware(
       return;
     }
 
-    const isInvitePreview =
-      c.req.method.toUpperCase() === 'GET' && /^\/api\/invites\/[^/]+$/.test(c.req.path);
+    const method = c.req.method.toUpperCase();
+    const isAuthMeRead = method === 'GET' && c.req.path === '/api/auth/me';
+    const isInvitePreview = method === 'GET' && /^\/api\/invites\/[^/]+$/.test(c.req.path);
     if (
       PUBLIC_API_PATHS.has(c.req.path) ||
       c.req.path.startsWith('/api/shares/') ||
+      isAuthMeRead ||
       isInvitePreview
     ) {
       await next();
