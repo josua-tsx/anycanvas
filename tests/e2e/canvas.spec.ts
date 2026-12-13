@@ -203,7 +203,7 @@ test('Live WS sync, offline Tailwind/Lucide sandboxed rendering, badges, auto-st
   await expect(
     singleViewModal.locator(`iframe[data-single-view-artboard-id="${art1.id}"]`),
   ).toHaveCSS('width', '390px');
-  await singleViewModal.getByRole('button', { name: 'Close Single View' }).click();
+  await singleViewModal.getByTestId('single-view-back-btn').click();
   await expect(singleViewModal).toBeHidden();
 
   await expect(iframe1).toHaveCSS('width', '390px');
@@ -342,10 +342,9 @@ test('Captures runtime JS errors in sandboxed iframe and recovers via 1-click Re
     page.frameLocator(`iframe[data-artboard-id="${art.id}"]`).locator('#status'),
   ).toHaveText('Healthy v1');
 
-  // Open Inspect -> Versions tab and confirm v3 revert snapshot was recorded
-  await page.getByTestId(`artboard-drag-handle-${art.id}`).click();
-  await page.getByTestId('selection-inspect-btn').click();
-  await page.getByTestId('inspect-tab-versions').click();
+  // Open Version History via context menu and confirm v3 revert snapshot was recorded
+  await page.getByTestId(`artboard-drag-handle-${art.id}`).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Version History' }).click();
   const drawer = page.getByTestId('version-history-drawer');
   await expect(drawer).toBeVisible();
   await expect(drawer.getByTestId('version-item-3')).toContainText('Reverted to v1');

@@ -1,11 +1,11 @@
 import { RotateCcw, SlidersHorizontal, X } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
-import {
-  resolveEffectiveTokens,
-  resolveEffectiveTweakValue,
-  upsertRootCssVariables,
-} from '../../shared/css-tokens.js';
+import { useMemo, useState } from 'react';
+import { resolveEffectiveTweakValue, upsertRootCssVariables } from '../../shared/css-tokens.js';
 import type { Artboard, Board, CssTokenEntry, TweakControl } from '../../shared/types.js';
+import {
+  type UseInspectTweaksDraftResult,
+  useInspectTweaksDraft,
+} from '../hooks/useInspectTweaksDraft.js';
 
 export interface TweakPreviewPayload {
   layer?: 'artboard' | 'board';
@@ -28,6 +28,7 @@ export interface TweakPanelProps {
   ) => Promise<void>;
   onSaveBoardTokens: (tokensCss: string) => Promise<void>;
   onClose: () => void;
+  draftState?: UseInspectTweaksDraftResult;
 }
 
 const HEX6_RE = /^#[0-9a-f]{6}$/i;
@@ -91,30 +92,33 @@ export function TweakPanel({
   onSaveArtboardTweaks,
   onSaveBoardTokens,
   onClose,
+  draftState,
 }: TweakPanelProps) {
   const selectedArtboard = useMemo(
     () => artboards.find((a) => a.id === selectedArtboardId) ?? artboards[0] ?? null,
     [artboards, selectedArtboardId],
   );
 
-  const customControls = selectedArtboard?.tweakControls ?? [];
-
-  const effectiveTokens = useMemo(() => {
-    if (!selectedArtboard) {
-      return resolveEffectiveTokens('', board.tokensCss, null);
-    }
-    return resolveEffectiveTokens(
-      selectedArtboard.html,
-      board.tokensCss,
-      selectedArtboard.tokensCss,
-      selectedArtboard.tweakControls,
-    );
-  }, [selectedArtboard, board.tokensCss]);
-
-  const effectiveTokenMap = useMemo(
-    () => new Map(effectiveTokens.map((t) => [t.name, t])),
-    [effectiveTokens],
-  );
+  const fallbackDraft = useInspectTweaksDraft({
+    board: draftState ? null : board,
+    artboard: draftState ? null : selectedArtboard,
+    onPreviewTweaks,
+  });
+  const activeDraft = draftState ?? fallbackDraft;
+  const {
+    effectiveTokens,
+    effectiveTokenMap,
+    customControls,
+    draftValues,
+    dirtyCssVars,
+    draftControlValues,
+    tweaksDirty: hasDirtyChanges,
+    isDirtyCss,
+    updateTokenDraft,
+    updateCustomControlDraft,
+    resetDraftToSaved,
+    clearDirtyAfterSave,
+  } = activeDraft;
 
   const ownedCssVars = useMemo(() => {
     const set = new Set<string>();
@@ -145,74 +149,23 @@ export function TweakPanel({
     return Array.from(groups.entries());
   }, [customControls]);
 
-  const [draftValues, setDraftValues] = useState<Record<string, string>>({});
-  const [dirtyCssVars, setDirtyCssVars] = useState<Record<string, string>>({});
-  const [draftControlValues, setDraftControlValues] = useState<Record<string, string>>({});
-  const [dirtyDataAttrs, setDirtyDataAttrs] = useState<Record<string, string>>({});
+  const [saveScope, setSaveScope] = useState<'artboard' | 'board'>('artboard');
+  const [reviewingBoardChanges, setReviewingBoardChanges] = useState(false);
   const [saving, setSaving] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reset dirty drafts when selected artboard or saved tokens/controls change
-  useEffect(() => {
-    const nextTokens: Record<string, string> = {};
-    for (const token of effectiveTokens) {
-      nextTokens[token.name] = token.value;
-    }
-    const nextControls: Record<string, string> = {};
-    for (const control of customControls) {
-      nextControls[control.id] = resolveEffectiveTweakValue(control, effectiveTokenMap);
-    }
-    setDraftValues(nextTokens);
-    setDraftControlValues(nextControls);
-    setDirtyCssVars({});
-    setDirtyDataAttrs({});
-  }, [effectiveTokens, effectiveTokenMap, customControls, selectedArtboard?.id]);
-
-  const sendPreview = (
-    nextDirtyCssVars: Record<string, string>,
-    nextDirtyDataAttrs: Record<string, string>,
-  ) => {
-    if (!selectedArtboard) {
-      return;
-    }
-    const css =
-      Object.keys(nextDirtyCssVars).length > 0
-        ? upsertRootCssVariables(selectedArtboard.tokensCss ?? '', nextDirtyCssVars)
-        : (selectedArtboard.tokensCss ?? '');
-    onPreviewTweaks(selectedArtboard.id, {
-      layer: 'artboard',
-      css,
-      dataAttrs: Object.keys(nextDirtyDataAttrs).length > 0 ? nextDirtyDataAttrs : undefined,
-    });
-  };
-
   const handleTokenChange = (name: string, nextVal: string) => {
-    setDraftValues((prev) => ({ ...prev, [name]: nextVal }));
-    const nextDirtyCss = { ...dirtyCssVars, [name]: nextVal };
-    setDirtyCssVars(nextDirtyCss);
     setStatusMessage(null);
-    sendPreview(nextDirtyCss, dirtyDataAttrs);
+    setErrorMessage(null);
+    updateTokenDraft(name, nextVal);
   };
 
   const handleCustomControlChange = (control: TweakControl, nextVal: string) => {
-    setDraftControlValues((prev) => ({ ...prev, [control.id]: nextVal }));
     setStatusMessage(null);
-    if (control.target.type === 'css-var') {
-      const nextDirtyCss = { ...dirtyCssVars, [control.target.name]: nextVal };
-      setDraftValues((prev) => ({ ...prev, [control.target.name]: nextVal }));
-      setDirtyCssVars(nextDirtyCss);
-      sendPreview(nextDirtyCss, dirtyDataAttrs);
-    } else {
-      const nextDirtyAttrs = { ...dirtyDataAttrs, [control.target.name]: nextVal };
-      setDirtyDataAttrs(nextDirtyAttrs);
-      sendPreview(dirtyCssVars, nextDirtyAttrs);
-    }
+    setErrorMessage(null);
+    updateCustomControlDraft(control, nextVal);
   };
-
-  const isDirtyCss = Object.keys(dirtyCssVars).length > 0;
-  const isDirtyAttrs = Object.keys(dirtyDataAttrs).length > 0;
-  const hasDirtyChanges = isDirtyCss || isDirtyAttrs;
 
   const hasPersistedNonDefault = useMemo(
     () =>
@@ -251,8 +204,7 @@ export function TweakPanel({
         return nextVal !== undefined ? { ...control, value: nextVal } : control;
       });
       await onSaveArtboardTweaks(selectedArtboard.id, nextCss, nextControls);
-      setDirtyCssVars({});
-      setDirtyDataAttrs({});
+      clearDirtyAfterSave(true);
       setStatusMessage(`Saved overrides to ${selectedArtboard.title}.`);
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : 'Failed to save artboard tweaks.');
@@ -262,7 +214,7 @@ export function TweakPanel({
   };
 
   const handleSaveBoard = async () => {
-    if (!isDirtyCss) {
+    if (!isDirtyCss || saving) {
       return;
     }
     setSaving(true);
@@ -271,8 +223,9 @@ export function TweakPanel({
     try {
       const nextCss = upsertRootCssVariables(board.tokensCss, dirtyCssVars);
       await onSaveBoardTokens(nextCss);
-      setDirtyCssVars({});
-      setStatusMessage('Saved tokens to board.');
+      clearDirtyAfterSave(false);
+      setReviewingBoardChanges(false);
+      setStatusMessage(`Applied changes to ${artboards.length} screen(s).`);
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : 'Failed to save board tokens.');
     } finally {
@@ -288,29 +241,7 @@ export function TweakPanel({
     setErrorMessage(null);
 
     if (!hasPersistedNonDefault) {
-      // Live-only draft: restore saved state locally with zero server write.
-      const savedTokens: Record<string, string> = {};
-      for (const token of effectiveTokens) {
-        savedTokens[token.name] = token.value;
-      }
-      const savedControls: Record<string, string> = {};
-      const savedDataAttrs: Record<string, string> = {};
-      for (const control of customControls) {
-        const val = resolveEffectiveTweakValue(control, effectiveTokenMap);
-        savedControls[control.id] = val;
-        if (control.target.type === 'data-attr') {
-          savedDataAttrs[control.target.name] = val;
-        }
-      }
-      setDraftValues(savedTokens);
-      setDraftControlValues(savedControls);
-      setDirtyCssVars({});
-      setDirtyDataAttrs({});
-      onPreviewTweaks(selectedArtboard.id, {
-        layer: 'artboard',
-        css: selectedArtboard.tokensCss ?? '',
-        dataAttrs: Object.keys(savedDataAttrs).length > 0 ? savedDataAttrs : undefined,
-      });
+      resetDraftToSaved();
       return;
     }
 
@@ -344,8 +275,7 @@ export function TweakPanel({
         nextControls,
         `Reset tweaks on ${selectedArtboard.title}`,
       );
-      setDirtyCssVars({});
-      setDirtyDataAttrs({});
+      clearDirtyAfterSave(true);
       setStatusMessage(`Reset tweaks to defaults on ${selectedArtboard.title}.`);
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : 'Failed to reset tweaks.');
@@ -674,28 +604,119 @@ export function TweakPanel({
         className={embedded ? 'pt-3 mt-2 flex flex-col gap-2' : 'p-4 flex flex-col gap-2'}
         style={{ borderTop: '1px solid var(--oc-border)' }}
       >
-        <button
-          type="button"
-          disabled={saving || !selectedArtboard || !hasDirtyChanges}
-          onClick={() => void handleSaveArtboard()}
-          className="w-full rounded-md disabled:opacity-40 py-2 text-xs font-semibold text-white cursor-pointer"
-          style={{ background: 'var(--oc-brand)' }}
+        <div
+          role="group"
+          aria-label="Save scope"
+          className="grid grid-cols-2 rounded-lg p-0.5 border text-[11px] font-medium"
+          style={{ background: 'var(--oc-surface)', borderColor: 'var(--oc-border)' }}
         >
-          Save to Artboard
-        </button>
-        <button
-          type="button"
-          disabled={saving || !isDirtyCss}
-          onClick={() => void handleSaveBoard()}
-          className="w-full rounded-md border disabled:opacity-40 py-2 text-xs font-semibold cursor-pointer"
-          style={{
-            background: 'var(--oc-surface-2)',
-            borderColor: 'var(--oc-border-strong)',
-            color: 'var(--oc-text)',
-          }}
-        >
-          Save to Board
-        </button>
+          <button
+            type="button"
+            data-testid="tweaks-scope-artboard"
+            onClick={() => {
+              setSaveScope('artboard');
+              setReviewingBoardChanges(false);
+            }}
+            className="h-7 rounded-md cursor-pointer transition-colors"
+            style={
+              saveScope === 'artboard'
+                ? { background: 'var(--oc-surface-2)', color: 'var(--oc-text)', fontWeight: 600 }
+                : { color: 'var(--oc-text-muted)' }
+            }
+          >
+            This artboard
+          </button>
+          <button
+            type="button"
+            data-testid="tweaks-scope-board"
+            onClick={() => setSaveScope('board')}
+            className="h-7 rounded-md cursor-pointer transition-colors"
+            style={
+              saveScope === 'board'
+                ? { background: 'var(--oc-surface-2)', color: 'var(--oc-text)', fontWeight: 600 }
+                : { color: 'var(--oc-text-muted)' }
+            }
+          >
+            Entire board
+          </button>
+        </div>
+
+        {saveScope === 'board' && reviewingBoardChanges ? (
+          <div
+            data-testid="tweaks-board-review"
+            className="rounded-lg border p-2.5 space-y-2 text-[11px]"
+            style={{ background: 'var(--oc-surface)', borderColor: 'var(--oc-border)' }}
+          >
+            <div className="font-semibold">
+              Review board changes ({Object.keys(dirtyCssVars).length} token
+              {Object.keys(dirtyCssVars).length === 1 ? '' : 's'} · {artboards.length} screen
+              {artboards.length === 1 ? '' : 's'})
+            </div>
+            <ul className="space-y-1 max-h-28 overflow-y-auto oc-font-mono text-[10.5px]">
+              {Object.entries(dirtyCssVars).map(([name, nextVal]) => {
+                const prevVal = effectiveTokenMap.get(name)?.value ?? '(unset)';
+                return (
+                  <li key={name} className="flex items-center justify-between gap-2 truncate">
+                    <span className="truncate" style={{ color: 'var(--oc-text)' }}>
+                      {name}
+                    </span>
+                    <span className="shrink-0" style={{ color: 'var(--oc-text-muted)' }}>
+                      {prevVal} → {nextVal}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="button"
+                data-testid="tweaks-review-keep-editing"
+                disabled={saving}
+                onClick={() => setReviewingBoardChanges(false)}
+                className="flex-1 rounded-md border py-1.5 text-[11.5px] font-medium cursor-pointer"
+                style={{
+                  background: 'var(--oc-surface-2)',
+                  borderColor: 'var(--oc-border)',
+                  color: 'var(--oc-text)',
+                }}
+              >
+                Keep editing
+              </button>
+              <button
+                type="button"
+                data-testid="tweaks-apply-board-btn"
+                disabled={saving || !isDirtyCss}
+                onClick={() => void handleSaveBoard()}
+                className="flex-1 rounded-md py-1.5 text-[11.5px] font-semibold text-white cursor-pointer disabled:opacity-40"
+                style={{ background: 'var(--oc-brand)' }}
+              >
+                {saving ? 'Applying…' : `Apply to ${artboards.length} screens`}
+              </button>
+            </div>
+          </div>
+        ) : saveScope === 'board' ? (
+          <button
+            type="button"
+            data-testid="tweaks-review-board-btn"
+            disabled={saving || !isDirtyCss}
+            onClick={() => setReviewingBoardChanges(true)}
+            className="w-full rounded-md disabled:opacity-40 py-2 text-xs font-semibold text-white cursor-pointer"
+            style={{ background: 'var(--oc-brand)' }}
+          >
+            Review board changes
+          </button>
+        ) : (
+          <button
+            type="button"
+            data-testid="tweaks-save-artboard-btn"
+            disabled={saving || !selectedArtboard || !hasDirtyChanges}
+            onClick={() => void handleSaveArtboard()}
+            className="w-full rounded-md disabled:opacity-40 py-2 text-xs font-semibold text-white cursor-pointer"
+            style={{ background: 'var(--oc-brand)' }}
+          >
+            Save to Artboard
+          </button>
+        )}
         {customControls.length > 0 && (
           <button
             type="button"

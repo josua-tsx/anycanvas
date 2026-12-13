@@ -15,7 +15,12 @@ import {
   RotateCcw,
   Search,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  extractStyleBlocksFromHtml,
+  resolveEffectiveTokens,
+  serializeRootTokensCss,
+} from '../../shared/css-tokens.js';
 import { type Artboard, MAX_ARTBOARD_HTML_BYTES } from '../../shared/types.js';
 import {
   beginCodeSave,
@@ -34,6 +39,7 @@ import type { LiveCodeDraftSnapshot } from './CodeViewerModal.js';
 
 export interface CodeEditorPanelProps {
   artboard: Artboard;
+  boardTokensCss?: string;
   expanded: boolean;
   discardSignal: number;
   onToggleExpand: () => void;
@@ -98,6 +104,7 @@ const OC_HIGHLIGHT_STYLE = HighlightStyle.define([
 
 export function CodeEditorPanel({
   artboard,
+  boardTokensCss = '',
   expanded,
   discardSignal,
   onToggleExpand,
@@ -110,8 +117,11 @@ export function CodeEditorPanel({
   const [buffer, setBuffer] = useState<CodeBufferState>(() =>
     createCodeBufferState(artboard.html, artboard.currentVersionId),
   );
+  const [codeMode, setCodeMode] = useState<'html' | 'css'>('html');
   const [copied, setCopied] = useState(false);
+  const [copyFallbackHint, setCopyFallbackHint] = useState(false);
   const [savedFlash, setSavedFlash] = useState(false);
+  const cssViewerRef = useRef<HTMLTextAreaElement | null>(null);
 
   const bufferRef = useRef(buffer);
   bufferRef.current = buffer;
@@ -329,13 +339,40 @@ export function CodeEditorPanel({
     setBuffer((prev) => resolveConflictKeepMine(prev));
   };
 
+  const resolvedCssText = useMemo(() => {
+    const tokens = resolveEffectiveTokens(
+      buffer.draftHtml,
+      boardTokensCss,
+      artboard.tokensCss,
+      artboard.tweakControls,
+    );
+    const tokenRecord: Record<string, string> = {};
+    for (const token of tokens) {
+      tokenRecord[token.name] = token.value;
+    }
+    const rootCss = serializeRootTokensCss(tokenRecord);
+    const styleBlocks = extractStyleBlocksFromHtml(buffer.draftHtml)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    return (
+      [rootCss, ...styleBlocks].filter(Boolean).join('\n\n') ||
+      '/* No CSS tokens or style rules defined */'
+    );
+  }, [artboard.tokensCss, artboard.tweakControls, boardTokensCss, buffer.draftHtml]);
+
   const handleCopy = async () => {
+    const textToCopy = codeMode === 'css' ? resolvedCssText : buffer.draftHtml;
+    setCopyFallbackHint(false);
     try {
-      await navigator.clipboard.writeText(buffer.draftHtml);
+      await navigator.clipboard.writeText(textToCopy);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1500);
     } catch {
-      // Ignore clipboard failures in restricted environments
+      if (codeMode === 'css' && cssViewerRef.current) {
+        cssViewerRef.current.focus();
+        cssViewerRef.current.select();
+      }
+      setCopyFallbackHint(true);
     }
   };
 
@@ -345,37 +382,83 @@ export function CodeEditorPanel({
   return (
     <div data-testid="code-editor-panel" className="flex-1 min-h-0 flex flex-col pt-2.5 gap-2">
       <div className="flex items-center justify-between gap-1.5 shrink-0">
-        <span
-          data-testid="code-byte-counter"
-          className="text-[10.5px] font-mono tabular-nums"
-          style={{ color: buffer.oversized ? 'var(--oc-danger)' : 'var(--oc-text-muted)' }}
-        >
-          {kbUsed} / {maxKb} KB
-        </span>
+        <div className="flex items-center gap-1.5">
+          <div
+            role="group"
+            aria-label="Code view mode"
+            className="inline-flex items-center rounded-md p-0.5 border text-[10.5px] font-medium"
+            style={{ background: 'var(--oc-surface)', borderColor: 'var(--oc-border)' }}
+          >
+            <button
+              type="button"
+              data-testid="code-tab-html"
+              onClick={() => {
+                setCodeMode('html');
+                setCopyFallbackHint(false);
+              }}
+              className="px-2 py-0.5 rounded cursor-pointer"
+              style={
+                codeMode === 'html'
+                  ? { background: 'var(--oc-surface-2)', color: 'var(--oc-text)', fontWeight: 600 }
+                  : { color: 'var(--oc-text-muted)' }
+              }
+            >
+              HTML
+            </button>
+            <button
+              type="button"
+              data-testid="code-tab-css"
+              onClick={() => {
+                setCodeMode('css');
+                setCopyFallbackHint(false);
+              }}
+              className="px-2 py-0.5 rounded cursor-pointer"
+              style={
+                codeMode === 'css'
+                  ? { background: 'var(--oc-surface-2)', color: 'var(--oc-text)', fontWeight: 600 }
+                  : { color: 'var(--oc-text-muted)' }
+              }
+            >
+              CSS
+            </button>
+          </div>
+          {codeMode === 'html' && (
+            <span
+              data-testid="code-byte-counter"
+              className="text-[10.5px] font-mono tabular-nums"
+              style={{ color: buffer.oversized ? 'var(--oc-danger)' : 'var(--oc-text-muted)' }}
+            >
+              {kbUsed} / {maxKb} KB
+            </span>
+          )}
+        </div>
 
         <div className="flex items-center gap-1">
+          {codeMode === 'html' && (
+            <button
+              type="button"
+              aria-label="Search in HTML"
+              title="Find (⌘F)"
+              onClick={() => {
+                if (viewRef.current) {
+                  viewRef.current.focus();
+                  openSearchPanel(viewRef.current);
+                }
+              }}
+              className="h-6 px-2 rounded border inline-flex items-center gap-1 text-[11px] cursor-pointer"
+              style={{
+                background: 'var(--oc-surface)',
+                borderColor: 'var(--oc-border)',
+                color: 'var(--oc-text-muted)',
+              }}
+            >
+              <Search className="w-3 h-3" />
+            </button>
+          )}
           <button
             type="button"
-            aria-label="Search in HTML"
-            title="Find (⌘F)"
-            onClick={() => {
-              if (viewRef.current) {
-                viewRef.current.focus();
-                openSearchPanel(viewRef.current);
-              }
-            }}
-            className="h-6 px-2 rounded border inline-flex items-center gap-1 text-[11px] cursor-pointer"
-            style={{
-              background: 'var(--oc-surface)',
-              borderColor: 'var(--oc-border)',
-              color: 'var(--oc-text-muted)',
-            }}
-          >
-            <Search className="w-3 h-3" />
-          </button>
-          <button
-            type="button"
-            aria-label="Copy HTML"
+            data-testid={codeMode === 'css' ? 'code-copy-css-btn' : 'code-copy-html-btn'}
+            aria-label={codeMode === 'css' ? 'Copy CSS' : 'Copy HTML'}
             onClick={() => void handleCopy()}
             className="h-6 px-2 rounded border inline-flex items-center gap-1 text-[11px] cursor-pointer"
             style={{
@@ -385,6 +468,7 @@ export function CodeEditorPanel({
             }}
           >
             {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+            <span>{codeMode === 'css' ? 'Copy CSS' : 'Copy'}</span>
           </button>
           <button
             type="button"
@@ -490,54 +574,86 @@ export function CodeEditorPanel({
         </div>
       )}
 
+      {copyFallbackHint && (
+        <div
+          data-testid="code-copy-fallback-hint"
+          className="rounded-md border px-2.5 py-1.5 text-[11px] shrink-0"
+          style={{
+            background: 'var(--oc-surface)',
+            borderColor: 'var(--oc-border)',
+            color: 'var(--oc-text-muted)',
+          }}
+        >
+          Clipboard unavailable — press ⌘C / Ctrl+C to copy selected code.
+        </div>
+      )}
+
+      {codeMode === 'css' && (
+        <textarea
+          ref={cssViewerRef}
+          readOnly
+          data-testid="code-css-viewer"
+          aria-label="Resolved CSS"
+          value={resolvedCssText}
+          className="flex-1 min-h-0 w-full rounded-md border p-2.5 text-[11.5px] oc-font-mono resize-none outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]"
+          style={{
+            background: 'var(--oc-bg)',
+            borderColor: 'var(--oc-border)',
+            color: 'var(--oc-text)',
+          }}
+        />
+      )}
+
       <div
         ref={editorHostRef}
         data-testid="code-editor-host"
-        className="flex-1 min-h-0 rounded-md border overflow-hidden"
+        className={`${codeMode === 'css' ? 'hidden' : 'flex-1'} min-h-0 rounded-md border overflow-hidden`}
         style={{
           background: 'var(--oc-bg)',
           borderColor: 'var(--oc-border)',
         }}
       />
 
-      <div
-        className="pt-2.5 flex items-center justify-end gap-2 shrink-0"
-        style={{ borderTop: '1px solid var(--oc-border)' }}
-      >
-        <button
-          type="button"
-          data-testid="code-discard-btn"
-          disabled={!dirty || buffer.saving}
-          onClick={handleDiscard}
-          className="inline-flex items-center gap-1 rounded-md border disabled:opacity-40 px-3 py-1.5 text-xs font-medium cursor-pointer whitespace-nowrap"
-          style={{
-            background: 'var(--oc-surface-2)',
-            borderColor: 'var(--oc-border-strong)',
-            color: 'var(--oc-text)',
-          }}
+      {codeMode === 'html' && (
+        <div
+          className="pt-2.5 flex items-center justify-end gap-2 shrink-0"
+          style={{ borderTop: '1px solid var(--oc-border)' }}
         >
-          <RotateCcw className="w-3 h-3" />
-          <span>Discard</span>
-        </button>
-        <button
-          type="button"
-          data-testid="code-save-btn"
-          disabled={!dirty || buffer.oversized || buffer.saving}
-          onClick={() => void handleSave()}
-          className="inline-flex items-center justify-center gap-1.5 rounded-md disabled:opacity-40 px-3 py-1.5 text-xs font-semibold text-white cursor-pointer whitespace-nowrap min-w-[92px]"
-          style={{ background: 'var(--oc-brand)' }}
-        >
-          {savedFlash && (
-            <span
-              data-testid="code-save-medallion"
-              className="w-3.5 h-3.5 rounded-full bg-white/25 inline-flex items-center justify-center"
-            >
-              <Check className="w-2.5 h-2.5" />
-            </span>
-          )}
-          <span>{buffer.saving ? 'Saving…' : 'Save (⌘S)'}</span>
-        </button>
-      </div>
+          <button
+            type="button"
+            data-testid="code-discard-btn"
+            disabled={!dirty || buffer.saving}
+            onClick={handleDiscard}
+            className="inline-flex items-center gap-1 rounded-md border disabled:opacity-40 px-3 py-1.5 text-xs font-medium cursor-pointer whitespace-nowrap"
+            style={{
+              background: 'var(--oc-surface-2)',
+              borderColor: 'var(--oc-border-strong)',
+              color: 'var(--oc-text)',
+            }}
+          >
+            <RotateCcw className="w-3 h-3" />
+            <span>Discard</span>
+          </button>
+          <button
+            type="button"
+            data-testid="code-save-btn"
+            disabled={!dirty || buffer.oversized || buffer.saving}
+            onClick={() => void handleSave()}
+            className="inline-flex items-center justify-center gap-1.5 rounded-md disabled:opacity-40 px-3 py-1.5 text-xs font-semibold text-white cursor-pointer whitespace-nowrap min-w-[92px]"
+            style={{ background: 'var(--oc-brand)' }}
+          >
+            {savedFlash && (
+              <span
+                data-testid="code-save-medallion"
+                className="w-3.5 h-3.5 rounded-full bg-white/25 inline-flex items-center justify-center"
+              >
+                <Check className="w-2.5 h-2.5" />
+              </span>
+            )}
+            <span>{buffer.saving ? 'Saving…' : 'Save (⌘S)'}</span>
+          </button>
+        </div>
+      )}
     </div>
   );
 }

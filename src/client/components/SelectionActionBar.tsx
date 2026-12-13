@@ -188,7 +188,7 @@ export function SelectionActionBar({
         <button
           type="button"
           data-testid="selection-inspect-btn"
-          title="Inspect Artboard (Tweaks / Versions / Audit)"
+          title="Inspect Artboard (Tweaks / Code / Audit)"
           aria-label="Inspect Artboard"
           onClick={() => onInspectArtboard(single)}
           className="h-7 px-2.5 rounded-full inline-flex items-center gap-1 cursor-pointer"

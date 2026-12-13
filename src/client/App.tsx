@@ -210,9 +210,10 @@ export function App({
     tweakArtboardId,
     setTweakArtboardId: guardedSetTweakArtboardId,
     setCodeDirty,
-    confirmDiscardDirtyCode,
+    guardInspectBeforeModeChange,
     previewHtmlByArtboardId,
     codeDiscardNonce,
+    inspectGuardProps,
     guardedSelectBoard,
     openHistoryDrawer,
     handlePreviewHtmlChange,
@@ -625,7 +626,7 @@ export function App({
         if (artboardsRef.current.length === 0) {
           return;
         }
-        if (!confirmDiscardDirtyCode()) {
+        if (!guardInspectBeforeModeChange()) {
           return;
         }
         setSelectedFlowId(null);
@@ -634,7 +635,7 @@ export function App({
       }
       setWorkspaceMode(nextMode);
     },
-    [confirmDiscardDirtyCode, setFlowWiringState, setSelectedFlowId, workspaceMode],
+    [guardInspectBeforeModeChange, setFlowWiringState, setSelectedFlowId, workspaceMode],
   );
 
   const firstVisit = useFirstVisit({
@@ -1176,19 +1177,13 @@ export function App({
               onSelectNote={(noteId) => {
                 setSelectedArtboardIds([]);
                 setSelectedNoteId(noteId);
-                setSelectedTextNoteId(noteId);
               }}
               onStartEditNote={(noteId) => {
                 setSelectedArtboardIds([]);
                 setSelectedNoteId(noteId);
                 setEditingNoteId(noteId);
-                setSelectedTextNoteId(noteId);
-                setEditingTextNoteId(noteId);
               }}
-              onStopEditNote={() => {
-                setEditingNoteId(null);
-                setEditingTextNoteId(null);
-              }}
+              onStopEditNote={() => setEditingNoteId(null)}
               onCommitPatch={commitNotePatch}
               onDuplicateNote={duplicateNote}
               onDeleteNote={deleteNote}
@@ -1547,6 +1542,7 @@ export function App({
             onPreviewTweaks={handlePreviewTweaks}
             codeDiscardNonce={codeDiscardNonce}
             onCodeDirtyChange={setCodeDirty}
+            inspectGuardProps={inspectGuardProps}
             onCodeDraftSnapshotChange={setLiveCodeDraft}
             onOpenCodeViewerModal={(artboardId) => setCodeModalArtboardId(artboardId)}
             onPreviewHtmlChange={handlePreviewHtmlChange}
