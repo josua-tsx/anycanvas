@@ -170,7 +170,13 @@ export function Sidebar({
     const isStart = activeBoard?.prototypeStartArtboardId === artboard.id;
     const isLocked = lockedIds.includes(artboard.id);
     const isWorking =
-      agentActivity.status === 'creating' && agentActivity.artboardId === artboard.id;
+      agentActivity.activeCount > 0 &&
+      agentActivity.recentEvents.some(
+        (e) =>
+          e.status === 'running' &&
+          e.toolName === 'update_artboard' &&
+          e.artboardId === artboard.id,
+      );
     const isEditing = renamingArtboardId === artboard.id;
 
     return (

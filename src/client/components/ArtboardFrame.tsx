@@ -21,6 +21,8 @@ import {
   type ResolvedPinPosition,
   type ToolMode,
 } from '../lib/iframe-bridge.js';
+import type { LiveCursorMotionMode, LiveEditCursorTarget } from '../lib/live-cursor-state.js';
+import { AgentCursorOverlay } from './AgentCursorOverlay.js';
 import type { PendingCommentPick } from './CommentsPanel.js';
 
 export type FlowWiringState =
@@ -70,6 +72,8 @@ export interface ArtboardFrameProps {
   isSelectedForCompare: boolean;
   isMcpHighlighted?: boolean;
   isAgentWorking?: boolean;
+  editCursorTarget?: LiveEditCursorTarget | null;
+  cursorMotionMode?: LiveCursorMotionMode;
   forceEditingTitle?: boolean;
   onEndRenameTitle?: () => void;
   openComments: Comment[];
@@ -126,6 +130,8 @@ export const ArtboardFrame = memo(function ArtboardFrame({
   isSelectedForCompare,
   isMcpHighlighted = false,
   isAgentWorking = false,
+  editCursorTarget = null,
+  cursorMotionMode = 'animated',
   forceEditingTitle = false,
   onEndRenameTitle,
   openComments,
@@ -599,6 +605,10 @@ export const ArtboardFrame = memo(function ArtboardFrame({
             }`}
             style={{ background: 'transparent' }}
           />
+        )}
+
+        {editCursorTarget && (
+          <AgentCursorOverlay target={editCursorTarget} motionMode={cursorMotionMode} zoom={zoom} />
         )}
 
         {(isSelected || isSelectedForCompare || isMcpHighlighted || isAgentWorking) && (

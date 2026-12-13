@@ -14,6 +14,7 @@ import type {
   Flow,
   PublicRuntimeConfig,
 } from '../shared/types.js';
+import { AgentBuildDraftLayer } from './components/AgentBuildDraftCard.js';
 import { AppOverlays } from './components/AppOverlays.js';
 import { ArtboardFrame } from './components/ArtboardFrame.js';
 import { BoardNotesLayer } from './components/BoardNotesLayer.js';
@@ -52,6 +53,7 @@ import { useFirstVisit } from './hooks/useFirstVisit.js';
 import { useFlowWiring } from './hooks/useFlowWiring.js';
 import { useIframeBridge } from './hooks/useIframeBridge.js';
 import { useInspectDrawerState } from './hooks/useInspectDrawerState.js';
+import { useLiveAgentCursors } from './hooks/useLiveAgentCursors.js';
 import { usePreferences } from './hooks/usePreferences.js';
 import { useReportPresenceEditing } from './hooks/usePresence.js';
 import { DEFAULT_LOCAL_RUNTIME_CONFIG } from './hooks/useRuntimeConfig.js';
@@ -368,12 +370,9 @@ export function App({
   });
 
   const addTextNoteAt = useCallback(
-    (worldX: number, worldY: number) => {
-      void createNoteAt(worldX, worldY);
-    },
+    (worldX: number, worldY: number) => void createNoteAt(worldX, worldY),
     [createNoteAt],
   );
-
   const setSelectedTextNoteId = setSelectedNoteId;
   const setEditingTextNoteId = setEditingNoteId;
 
@@ -477,6 +476,15 @@ export function App({
       setRuntimeErrors({});
       resetFlowUiState();
     },
+    onArtboardChangedEvent: (e) => liveCursors.handleArtboardChangedEventRef.current(e),
+  });
+
+  const liveCursors = useLiveAgentCursors({
+    agentActivity,
+    activeBoardId,
+    artboards,
+    reduceMotion: uiPrefs.reduceMotion,
+    cloudMotion: uiPrefs.cloudMotion,
   });
 
   const { isArtboardAnimating, registerIframe } = useIframeBridge({
@@ -1120,9 +1128,9 @@ export function App({
                   isPrototypeStart={activeBoard.prototypeStartArtboardId === artboard.id}
                   isSelectedForCompare={compareIds.includes(artboard.id)}
                   isMcpHighlighted={mcpHighlightedArtboardId === artboard.id}
-                  isAgentWorking={
-                    agentActivity.status === 'creating' && agentActivity.artboardId === artboard.id
-                  }
+                  isAgentWorking={liveCursors.editTargetByArtboardId.has(artboard.id)}
+                  editCursorTarget={liveCursors.editTargetByArtboardId.get(artboard.id) ?? null}
+                  cursorMotionMode={liveCursors.cursorMotionMode}
                   forceEditingTitle={
                     renamingTarget?.surface === 'canvas' &&
                     renamingTarget.artboardId === artboard.id
@@ -1155,7 +1163,10 @@ export function App({
                 />
               );
             })}
-
+            <AgentBuildDraftLayer
+              drafts={liveCursors.liveCursorTargets.buildDrafts}
+              motionMode={liveCursors.cursorMotionMode}
+            />
             <BoardNotesLayer
               notes={notes}
               selectedNoteId={selectedNoteId}
@@ -1549,9 +1560,7 @@ export function App({
               const pair = artboards.filter(
                 (a) => a.id === flow.fromArtboardId || a.id === flow.toArtboardId,
               );
-              if (pair.length > 0) {
-                fitArtboards(pair, true);
-              }
+              if (pair.length > 0) fitArtboards(pair, true);
               setSelectedFlowId(flow.id);
             }}
             onStartRePickFlow={(flow) => {

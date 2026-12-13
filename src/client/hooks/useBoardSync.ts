@@ -90,6 +90,7 @@ export interface UseBoardSyncOptions {
   setRuntimeErrors: Dispatch<SetStateAction<Record<string, string>>>;
   setMcpHighlightedArtboardId: Dispatch<SetStateAction<string | null>>;
   onBoardChanged: (boardId: string | null) => void;
+  onArtboardChangedEvent?: (event: import('../../shared/types.js').StoreChangeEvent) => void;
   cloudMode?: boolean;
   onUnauthorized?: () => void;
   onWorkspaceChanged?: () => void;
@@ -136,6 +137,7 @@ export function useBoardSync(options: UseBoardSyncOptions) {
     setRuntimeErrors,
     setMcpHighlightedArtboardId,
     onBoardChanged,
+    onArtboardChangedEvent,
     cloudMode = false,
     onUnauthorized,
     onWorkspaceChanged,
@@ -158,6 +160,8 @@ export function useBoardSync(options: UseBoardSyncOptions) {
   onUnauthorizedRef.current = onUnauthorized;
   const onWorkspaceChangedRef = useRef(onWorkspaceChanged);
   onWorkspaceChangedRef.current = onWorkspaceChanged;
+  const onArtboardChangedEventRef = useRef(onArtboardChangedEvent);
+  onArtboardChangedEventRef.current = onArtboardChangedEvent;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: React state setters are stable
   const loadBoards = useCallback(async (preferredBoardId?: string | null) => {
@@ -552,6 +556,7 @@ export function useBoardSync(options: UseBoardSyncOptions) {
           pruneArtboardState(event.entityId);
         }
         if (event.type === 'artboard:changed' && event.boardId === activeBoardIdRef.current) {
+          onArtboardChangedEventRef.current?.(event);
           const localAt = recentLocalMutationRef.current.get(event.entityId);
           let isLocal = localAt !== undefined && Date.now() - localAt < 2500;
           if (!isLocal && pendingLocalCreateCountRef.current > 0) {
