@@ -606,4 +606,52 @@ describe('SqliteCanvasStore contract', () => {
       },
     });
   });
+
+  it('includes artboardCount in listBoards and lists board versions newest-first without html (AC-11)', async () => {
+    const board = await store.createBoard({ name: 'Versions Board' });
+    expect((await store.listBoards()).find((b) => b.id === board.id)?.artboardCount).toBe(0);
+
+    const a1 = await store.createArtboard({
+      boardId: board.id,
+      title: 'Screen One',
+      html: '<div>v1-a1</div>',
+    });
+    const a2 = await store.createArtboard({
+      boardId: board.id,
+      title: 'Screen Two',
+      html: '<div>v1-a2</div>',
+    });
+    expect((await store.listBoards()).find((b) => b.id === board.id)?.artboardCount).toBe(2);
+
+    await store.updateArtboard(a1.id, { html: '<div>v2-a1</div>', note: 'Second edit' });
+    await store.updateArtboard(a2.id, { html: '<div>v2-a2</div>', note: 'Latest edit' });
+
+    const versions = await store.listBoardVersions(board.id);
+    expect(versions).toHaveLength(4);
+    expect(versions.map((v) => `${v.artboardTitle}:v${v.versionNumber}`)).toEqual([
+      'Screen Two:v2',
+      'Screen One:v2',
+      'Screen Two:v1',
+      'Screen One:v1',
+    ]);
+    for (const entry of versions) {
+      expect('html' in entry).toBe(false);
+    }
+
+    const limited = await store.listBoardVersions(board.id, 2);
+    expect(limited).toHaveLength(2);
+    expect(limited.map((v) => `${v.artboardTitle}:v${v.versionNumber}`)).toEqual([
+      'Screen Two:v2',
+      'Screen One:v2',
+    ]);
+
+    await expectStoreError(store.listBoardVersions(board.id, 0), 'VALIDATION_ERROR');
+    await expectStoreError(store.listBoardVersions(board.id, -1), 'VALIDATION_ERROR');
+    await expectStoreError(store.listBoardVersions(board.id, 251), 'VALIDATION_ERROR');
+    await expectStoreError(store.listBoardVersions(board.id, 1.5), 'VALIDATION_ERROR');
+    await expectStoreError(store.listBoardVersions('missing-board'), 'NOT_FOUND');
+
+    await store.deleteArtboard(a2.id);
+    expect((await store.listBoards()).find((b) => b.id === board.id)?.artboardCount).toBe(1);
+  });
 });

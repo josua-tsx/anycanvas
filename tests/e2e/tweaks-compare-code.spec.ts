@@ -166,26 +166,30 @@ test('AC-1 & AC-2: Custom tweakControls group/dedupe, live <50ms preview without
   await expect(autoSection.getByTestId('tweak-token---card-pad')).toHaveCount(0);
   await expect(autoSection.getByTestId('tweak-token---accent')).toHaveCount(0);
 
-  // Toggling data-attr alone keeps Save to Board disabled
-  const saveBoardBtn = tweakPanel.getByRole('button', { name: 'Save to Board' });
+  // Toggling data-attr alone keeps Review board changes disabled
   const saveArtboardBtn = tweakPanel.getByRole('button', { name: 'Save to Artboard' });
   const resetBtn = tweakPanel.getByTestId('tweak-reset-defaults');
 
-  await expect(saveBoardBtn).toBeDisabled();
   await expect(saveArtboardBtn).toBeDisabled();
   await expect(resetBtn).toBeDisabled();
 
   await customSection.getByRole('switch', { name: 'Dark Mode' }).click();
   await expect(frame.locator('html')).toHaveAttribute('data-theme', 'dark');
   await expect(frame.locator('#card')).toHaveCSS('background-color', 'rgb(15, 23, 42)');
-  await expect(saveBoardBtn).toBeDisabled();
   await expect(saveArtboardBtn).toBeEnabled();
   await expect(resetBtn).toBeEnabled();
+
+  await tweakPanel.getByTestId('tweaks-scope-board').click();
+  const reviewBoardBtn = tweakPanel.getByTestId('tweaks-review-board-btn');
+  await expect(reviewBoardBtn).toBeDisabled();
+  await tweakPanel.getByTestId('tweaks-scope-artboard').click();
 
   // Adjust slider and verify live preview without iframe reload
   await customSection.getByRole('slider', { name: 'Card Padding' }).fill('32');
   await expect(frame.locator('#card')).toHaveCSS('padding-top', '32px');
-  await expect(saveBoardBtn).toBeEnabled();
+  await tweakPanel.getByTestId('tweaks-scope-board').click();
+  await expect(reviewBoardBtn).toBeEnabled();
+  await tweakPanel.getByTestId('tweaks-scope-artboard').click();
 
   const markerAfterDraft = await frame
     .locator('#card')

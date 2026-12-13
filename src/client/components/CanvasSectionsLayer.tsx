@@ -1,4 +1,4 @@
-import { ClipboardCopy, Folder, Ungroup } from 'lucide-react';
+import { Folder, Ungroup } from 'lucide-react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import type { Artboard } from '../../shared/types.js';
 import type { CanvasSection } from '../lib/board-meta.js';
@@ -24,7 +24,6 @@ export interface CanvasSectionsLayerProps {
   onCommitEdit: (section: CanvasSection) => void;
   onCancelEdit: () => void;
   onDeleteSection: (section: CanvasSection) => void;
-  onCopySectionHandoff?: (section: CanvasSection) => void;
 }
 
 const CORNER_HANDLES: ReadonlyArray<{
@@ -54,7 +53,6 @@ export function CanvasSectionsLayer({
   onCommitEdit,
   onCancelEdit,
   onDeleteSection,
-  onCopySectionHandoff,
 }: CanvasSectionsLayerProps) {
   const pillScale = zoom < 0.65 ? Math.min(2.2, 0.65 / Math.max(zoom, 0.1)) : 1;
   const handlePx = Math.max(10, Math.round(12 * invZoom));
@@ -156,24 +154,6 @@ export function CanvasSectionsLayer({
               >
                 {count} {count === 1 ? 'screen' : 'screens'}
               </span>
-              {onCopySectionHandoff && (
-                <button
-                  type="button"
-                  data-testid={`section-handoff-btn-${section.id}`}
-                  aria-label={`Copy Implement Prompt for ${section.title}`}
-                  title={`Copy Implement Prompt for ${section.title}`}
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onCopySectionHandoff(section);
-                  }}
-                  className="h-6 px-2 rounded-full inline-flex items-center gap-1 text-[10.5px] font-semibold cursor-pointer transition-colors"
-                  style={{ background: 'var(--oc-accent-soft)', color: 'var(--oc-accent)' }}
-                >
-                  <ClipboardCopy className="w-3 h-3" />
-                  <span>Handoff</span>
-                </button>
-              )}
               <button
                 type="button"
                 data-testid={`section-ungroup-btn-${section.id}`}

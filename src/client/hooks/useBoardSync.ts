@@ -23,9 +23,10 @@ import type {
   WorkspaceKind,
   WorkspaceRole,
 } from '../../shared/types.js';
+import { invalidateBoardPreviewCache } from '../components/workspace/BoardPreviewThumbnail.js';
 import * as api from '../lib/api.js';
 import type { RightDrawerKind } from '../lib/canvas-menus.js';
-import { connectCanvasWs } from '../lib/ws.js';
+import { connectCanvasWs, type WsConnectionStatus } from '../lib/ws.js';
 
 export const INITIAL_AGENT_ACTIVITY: AgentActivitySnapshot = {
   status: 'idle',
@@ -40,15 +41,6 @@ export const INITIAL_AGENT_ACTIVITY: AgentActivitySnapshot = {
   lastError: null,
   recentEvents: [],
 };
-
-function readHashBoardId(): string | null {
-  const hash = window.location.hash;
-  if (!hash.startsWith('#board=')) {
-    return null;
-  }
-  const id = decodeURIComponent(hash.slice('#board='.length)).trim();
-  return id || null;
-}
 
 export interface UseBoardSyncOptions {
   activeBoardId: string | null;
@@ -90,9 +82,14 @@ export interface UseBoardSyncOptions {
   setRuntimeErrors: Dispatch<SetStateAction<Record<string, string>>>;
   setMcpHighlightedArtboardId: Dispatch<SetStateAction<string | null>>;
   onBoardChanged: (boardId: string | null) => void;
+  onArtboardChangedEvent?: (
+    event: import('../../shared/types.js').StoreChangeEvent,
+    meta?: { isLocal?: boolean },
+  ) => void;
   cloudMode?: boolean;
   onUnauthorized?: () => void;
   onWorkspaceChanged?: () => void;
+  onMembershipRevoked?: (workspaceName: string) => void;
   workspaceId?: string | null;
   workspaceKind?: WorkspaceKind | null;
   workspaceRole?: WorkspaceRole | null;
@@ -136,15 +133,22 @@ export function useBoardSync(options: UseBoardSyncOptions) {
     setRuntimeErrors,
     setMcpHighlightedArtboardId,
     onBoardChanged,
+    onArtboardChangedEvent,
     cloudMode = false,
     onUnauthorized,
     onWorkspaceChanged,
+    onMembershipRevoked,
     workspaceId = null,
     workspaceKind = null,
     workspaceRole = null,
   } = options;
   const [presenceUsers, setPresenceUsers] = useState<BoardPresenceUser[]>([]);
+  const [boardsLoaded, setBoardsLoaded] = useState(false);
+  const [boardLoadError, setBoardLoadError] = useState<string | null>(null);
+  const [wsStatus, setWsStatus] = useState<WsConnectionStatus>('connecting');
+  const retryInFlightRef = useRef(false);
   const presenceSendRef = useRef<(payload: unknown) => void>(() => {});
+  const wsReconnectRef = useRef<() => void>(() => {});
   const editingArtboardIdRef = useRef<string | null>(null);
   const workspaceKindRef = useRef(workspaceKind);
   const workspaceRoleRef = useRef(workspaceRole);
@@ -155,33 +159,46 @@ export function useBoardSync(options: UseBoardSyncOptions) {
   onUnauthorizedRef.current = onUnauthorized;
   const onWorkspaceChangedRef = useRef(onWorkspaceChanged);
   onWorkspaceChangedRef.current = onWorkspaceChanged;
+  const onMembershipRevokedRef = useRef(onMembershipRevoked);
+  onMembershipRevokedRef.current = onMembershipRevoked;
+  const onArtboardChangedEventRef = useRef(onArtboardChangedEvent);
+  onArtboardChangedEventRef.current = onArtboardChangedEvent;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: React state setters are stable
-  const loadBoards = useCallback(async (preferredBoardId?: string | null) => {
-    const nextBoards = await api.listBoards();
-    setBoards(nextBoards);
-    setActiveBoardId((prev) => {
-      const hashTarget = prev === null ? readHashBoardId() : null;
-      const target = preferredBoardId !== undefined ? preferredBoardId : (prev ?? hashTarget);
-      if (target && nextBoards.some((b) => b.id === target)) {
-        return target;
-      }
-      return nextBoards[0]?.id ?? null;
-    });
+  const loadBoards = useCallback(async (preferredBoardId?: string | null): Promise<boolean> => {
+    try {
+      const nextBoards = await api.listBoards();
+      setBoardLoadError(null);
+      setBoards(nextBoards);
+      setActiveBoardId((prev) => {
+        const target = preferredBoardId !== undefined ? preferredBoardId : prev;
+        if (target && nextBoards.some((b) => b.id === target)) {
+          return target;
+        }
+        return null;
+      });
+      return true;
+    } catch (err) {
+      setBoardLoadError(err instanceof Error ? err.message : 'Failed to load boards.');
+      return false;
+    } finally {
+      setBoardsLoaded(true);
+    }
   }, []);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: refs and React state setters are stable
   const loadArtboards = useCallback(
-    async (boardId: string | null) => {
+    async (boardId: string | null): Promise<boolean> => {
       if (!boardId) {
         setArtboards([]);
-        return;
+        return true;
       }
       try {
         const next = await api.listArtboards(boardId);
         if (activeBoardIdRef.current !== boardId) {
-          return;
+          return false;
         }
+        setBoardLoadError(null);
         setArtboards(next);
         setCompareIds((prev) => prev.filter((id) => next.some((a) => a.id === id)));
         setSelectedArtboardIds((prev) => prev.filter((id) => next.some((a) => a.id === id)));
@@ -216,10 +233,12 @@ export function useBoardSync(options: UseBoardSyncOptions) {
             fitArtboards(next, false);
           }
         }
-      } catch {
+        return true;
+      } catch (err) {
         if (activeBoardIdRef.current === boardId) {
-          setArtboards([]);
+          setBoardLoadError(err instanceof Error ? err.message : 'Failed to load screens.');
         }
+        return false;
       }
     },
     [fitArtboards],
@@ -383,6 +402,7 @@ export function useBoardSync(options: UseBoardSyncOptions) {
     if (workspaceId === undefined) {
       return;
     }
+    setBoardsLoaded(false);
     void loadBoards();
     void loadAgentActivity();
   }, [loadBoards, loadAgentActivity, workspaceId]);
@@ -425,18 +445,16 @@ export function useBoardSync(options: UseBoardSyncOptions) {
       mcpHighlightTimerRef.current = null;
     }
     setMcpHighlightedArtboardId(null);
-    if (activeBoardId) {
-      window.history.replaceState(null, '', `#board=${encodeURIComponent(activeBoardId)}`);
-    }
     onBoardChangedRef.current(activeBoardId);
+    setBoardLoadError(null);
     setLoadedBoardId(null);
     void Promise.all([
       loadArtboards(activeBoardId),
       loadFlows(activeBoardId),
       loadNotes(activeBoardId),
       loadSections(activeBoardId),
-    ]).then(() => {
-      if (activeBoardIdRef.current === activeBoardId) {
+    ]).then(([artboardsOk]) => {
+      if (artboardsOk && activeBoardIdRef.current === activeBoardId) {
         setLoadedBoardId(activeBoardId);
       }
     });
@@ -490,6 +508,14 @@ export function useBoardSync(options: UseBoardSyncOptions) {
       cloudMode,
       onUnauthorized: () => onUnauthorizedRef.current?.(),
       onWorkspaceChanged: () => onWorkspaceChangedRef.current?.(),
+      onStatusChange: (status) => setWsStatus(status),
+      onMembershipRevoked: (workspaceName) => {
+        setBoards([]);
+        setArtboards([]);
+        setActiveBoardId(null);
+        onMembershipRevokedRef.current?.(workspaceName);
+        onWorkspaceChangedRef.current?.();
+      },
       onMessage: (message) => {
         if (message.type === 'presence:state') {
           if (message.boardId === activeBoardIdRef.current) {
@@ -531,6 +557,9 @@ export function useBoardSync(options: UseBoardSyncOptions) {
             }),
           );
         }
+        if (event.type === 'artboard:deleted' || event.type === 'artboard:changed') {
+          invalidateBoardPreviewCache(event.boardId);
+        }
         if (event.type === 'artboard:deleted' && event.boardId === activeBoardIdRef.current) {
           bumpArtboardFetchSeq(event.entityId);
           pruneArtboardState(event.entityId);
@@ -543,6 +572,7 @@ export function useBoardSync(options: UseBoardSyncOptions) {
             markLocalMutation(event.entityId);
             isLocal = true;
           }
+          onArtboardChangedEventRef.current?.(event, { isLocal });
 
           const seq = bumpArtboardFetchSeq(event.entityId);
           void api
@@ -692,6 +722,7 @@ export function useBoardSync(options: UseBoardSyncOptions) {
         }
       },
     });
+    wsReconnectRef.current = socket.reconnect;
     presenceSendRef.current = socket.send;
     return () => {
       socket.close();
@@ -749,7 +780,53 @@ export function useBoardSync(options: UseBoardSyncOptions) {
     [activeBoardIdRef],
   );
 
+  const reconnectWs = useCallback(() => {
+    wsReconnectRef.current();
+  }, []);
+
+  const retryBoardLoad = useCallback(() => {
+    if (retryInFlightRef.current) {
+      return;
+    }
+    retryInFlightRef.current = true;
+    setBoardLoadError(null);
+    const targetBoardId = activeBoardIdRef.current;
+    void (async () => {
+      try {
+        if (!boardsLoaded || targetBoardId === null) {
+          await loadBoards(targetBoardId ?? undefined);
+          return;
+        }
+        const ok = await loadArtboards(targetBoardId);
+        if (ok && activeBoardIdRef.current === targetBoardId) {
+          setLoadedBoardId(targetBoardId);
+          void Promise.all([
+            loadFlows(targetBoardId),
+            loadNotes(targetBoardId),
+            loadSections(targetBoardId),
+          ]);
+        }
+      } finally {
+        retryInFlightRef.current = false;
+      }
+    })();
+  }, [
+    activeBoardIdRef,
+    boardsLoaded,
+    loadArtboards,
+    loadBoards,
+    loadFlows,
+    loadNotes,
+    loadSections,
+    setLoadedBoardId,
+  ]);
+
   return {
+    boardsLoaded,
+    boardLoadError,
+    retryBoardLoad,
+    wsStatus,
+    reconnectWs,
     loadBoards,
     loadArtboards,
     loadFlows,

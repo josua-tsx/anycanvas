@@ -90,6 +90,7 @@ export interface CreateCanvasAppOptions {
   seedGuestBoard?: (store: CanvasStore, workspaceId: string) => Promise<unknown>;
   onSessionRevoked?: (sessionId: string) => void;
   onWorkspaceSessionsChanged?: (sessionIds: readonly string[]) => void;
+  onWorkspaceMembersRevoked?: (sessionIds: readonly string[], workspaceName: string) => void;
   assetsDir?: string;
   assetStore?: AssetStore;
   screenshotRenderer?: ScreenshotRenderer;
@@ -108,6 +109,9 @@ const STATIC_MIME_TYPES: Record<string, string> = {
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
   '.ico': 'image/x-icon',
   '.woff2': 'font/woff2',
 };
@@ -238,6 +242,7 @@ export function createCanvasApp(options: CreateCanvasAppOptions): Hono {
     options.authStore,
     options.onWorkspaceSessionsChanged,
     rateLimiter,
+    options.onWorkspaceMembersRevoked,
   );
   if (options.mountMcp) {
     options.mountMcp(app);
@@ -327,6 +332,8 @@ export async function startCanvasServer(
     onSessionRevoked: (sessionId) => wsHandle?.closeSessionSockets(sessionId),
     onWorkspaceSessionsChanged: (sessionIds) =>
       wsHandle?.closeSessionsForWorkspaceChange(sessionIds),
+    onWorkspaceMembersRevoked: (sessionIds, workspaceName) =>
+      wsHandle?.closeSessionsForMembershipRevoked(sessionIds, workspaceName),
     assetsDir,
     assetStore,
     screenshotRenderer,

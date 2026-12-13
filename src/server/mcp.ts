@@ -1,6 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import type { Hono } from 'hono';
+import { normalizeAgentClientName } from '../shared/agent-name.js';
 import { OPEN_CANVAS_MCP_INSTRUCTIONS } from '../shared/mcp-instructions.js';
 import { authenticateMcpRequest } from './auth-middleware.js';
 import { type CanvasMcpDeps, resolveMcpDeps } from './mcp/helpers.js';
@@ -36,12 +37,15 @@ function instrumentMcpToolRegistration(
         source?: { agent?: unknown };
       };
       const sourceAgent =
-        typeof toolInput.source?.agent === 'string' ? toolInput.source.agent : null;
+        typeof toolInput.source?.agent === 'string'
+          ? normalizeAgentClientName(toolInput.source.agent)
+          : null;
       const boardId = typeof toolInput.boardId === 'string' ? toolInput.boardId : null;
       const artboardId = typeof toolInput.artboardId === 'string' ? toolInput.artboardId : null;
       return tracker.track(
         {
           toolName: name,
+          sessionId: deps.requestSessionId,
           agentName: sourceAgent ?? deps.requestClientName,
           boardId,
           artboardId,
@@ -82,13 +86,9 @@ export function createCanvasMcpServer(storeOrDeps: CanvasStore | CanvasMcpDeps):
 function resolveRequestClientName(req: Request): string | null {
   const explicit = req.headers.get('x-mcp-client')?.trim();
   if (explicit) {
-    return explicit;
+    return normalizeAgentClientName(explicit);
   }
-  const ua = req.headers.get('user-agent')?.trim();
-  if (!ua || ua.toLowerCase().startsWith('node') || ua.toLowerCase().startsWith('undici')) {
-    return null;
-  }
-  return ua.split(/[ /\s]/)[0] || null;
+  return normalizeAgentClientName(req.headers.get('user-agent')?.trim());
 }
 
 /**
@@ -128,6 +128,7 @@ export function mountMcpRoutes(app: Hono, storeOrDeps: CanvasStore | CanvasMcpDe
       workspaceKind: auth.principal.workspaceKind,
       workspacePlan: auth.principal.workspacePlan,
       workspaceRole: auth.principal.workspaceRole,
+      requestSessionId: sessionKey,
       requestClientName: clientName,
     });
     const transport = new WebStandardStreamableHTTPServerTransport({

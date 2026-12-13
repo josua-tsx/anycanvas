@@ -96,6 +96,39 @@ export function buildFlowBridgeHelpers(): string {
     });
   }
 
+  function measureFlowTrigger(requestId, flowId, triggerSelector) {
+    var vw = window.innerWidth || 1280;
+    var vh = window.innerHeight || 800;
+    var found = false;
+    var rectPayload = null;
+    if (triggerSelector && typeof triggerSelector === 'string') {
+      try {
+        var el = document.querySelector(triggerSelector);
+        if (el) {
+          var r = el.getBoundingClientRect();
+          if (r.width > 0 || r.height > 0) {
+            found = true;
+            rectPayload = {
+              left: r.left,
+              top: r.top,
+              width: r.width,
+              height: r.height
+            };
+          }
+        }
+      } catch (_err) {}
+    }
+    post({
+      type: 'oc:flow-trigger-rect',
+      artboardId: artboardId,
+      requestId: requestId,
+      flowId: flowId || '',
+      found: found,
+      rect: rectPayload,
+      viewport: { width: vw, height: vh }
+    });
+  }
+
   function isShellTag(node) {
     if (!node || !node.tagName) {
       return true;
@@ -266,5 +299,7 @@ export function buildFlowBridgeMessageBranch(): string {
       flashHotspots(msg.durationMs);
     } else if (msg.type === 'oc:check-flow-selectors') {
       checkFlowSelectors(msg.flows);
+    } else if (msg.type === 'oc:flow-measure-trigger' && typeof msg.requestId === 'string') {
+      measureFlowTrigger(msg.requestId, msg.flowId || '', msg.triggerSelector || null);
     }`;
 }

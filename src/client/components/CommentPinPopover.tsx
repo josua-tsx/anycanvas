@@ -18,6 +18,7 @@ export interface CommentPinPopoverProps {
   onCopyPrompt: (comment: Comment) => void | Promise<void>;
   onDelete: (commentId: string) => void | Promise<void>;
   onClose: () => void;
+  readOnly?: boolean;
   actorRole?: WorkspaceRole | null;
   actorUserId?: string | null;
 }
@@ -51,6 +52,7 @@ export function CommentPinPopover({
   onCopyPrompt,
   onDelete,
   onClose,
+  readOnly = false,
   actorRole = null,
   actorUserId = null,
 }: CommentPinPopoverProps) {
@@ -260,7 +262,8 @@ export function CommentPinPopover({
           </span>
         </div>
         <div className="flex items-center gap-0.5 shrink-0">
-          {comment.status === 'open' &&
+          {!readOnly &&
+            comment.status === 'open' &&
             (actorRole !== 'viewer' || comment.authorUserId === actorUserId) && (
               <button
                 type="button"
@@ -273,17 +276,19 @@ export function CommentPinPopover({
                 <CheckCircle2 className="w-3.5 h-3.5" />
               </button>
             )}
-          <button
-            type="button"
-            title="Copy prompt for this comment"
-            aria-label="Copy prompt for pinned comment"
-            onClick={() => void onCopyPrompt(comment)}
-            className="p-1 rounded hover:bg-white/10 cursor-pointer"
-            style={{ color: 'var(--oc-text-muted)' }}
-          >
-            <ClipboardCopy className="w-3.5 h-3.5" />
-          </button>
-          {(actorRole !== 'viewer' || comment.authorUserId === actorUserId) && (
+          {!readOnly && (
+            <button
+              type="button"
+              title="Copy prompt for this comment"
+              aria-label="Copy prompt for pinned comment"
+              onClick={() => void onCopyPrompt(comment)}
+              className="p-1 rounded hover:bg-white/10 cursor-pointer"
+              style={{ color: 'var(--oc-text-muted)' }}
+            >
+              <ClipboardCopy className="w-3.5 h-3.5" />
+            </button>
+          )}
+          {!readOnly && (actorRole !== 'viewer' || comment.authorUserId === actorUserId) && (
             <button
               type="button"
               title="Delete comment"

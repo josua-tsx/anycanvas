@@ -88,7 +88,7 @@ test('AC-2: Single View docked top bar has zero overlap with 390x800 mobile scre
   page,
 }) => {
   const { board, a1 } = await seedTwoMobileScreens(page);
-  await page.goto(`${server.url}/#board=${board.id}`);
+  await page.goto(`${server.url}/boards/${board.id}`);
   await expect(page.getByTestId(`artboard-frame-${a1.id}`)).toBeVisible();
 
   await page.getByTestId(`artboard-drag-handle-${a1.id}`).click();
@@ -107,34 +107,22 @@ test('AC-2: Single View docked top bar has zero overlap with 390x800 mobile scre
   expect(fitBox).not.toBeNull();
   expect(fitBox!.y).toBeGreaterThanOrEqual(topBox!.y + topBox!.height);
 
-  await topBar.getByRole('button', { name: '100%', exact: true }).click();
+  await modal.getByRole('button', { name: '100%', exact: true }).click();
   const fullBox = await iframe.boundingBox();
   expect(fullBox).not.toBeNull();
   expect(fullBox!.y).toBeGreaterThanOrEqual(topBox!.y + topBox!.height);
 
-  await topBar.getByRole('button', { name: 'Close Single View' }).click();
+  await topBar.getByTestId('single-view-back-btn').click();
   await expect(modal).toHaveCount(0);
 });
 
-test('AC-4 & AC-5: Expanded Code drawer is opaque with compact footer, and Briefs drawer fits within 310px', async ({
+test('AC-4 & AC-5: Expanded Code drawer is opaque with compact footer, and Briefs sidebar entry is retired', async ({
   page,
 }) => {
   const { board, a1 } = await seedTwoMobileScreens(page);
-  await page.goto(`${server.url}/#board=${board.id}`);
+  await page.goto(`${server.url}/boards/${board.id}`);
   await expect(page.getByTestId(`artboard-frame-${a1.id}`)).toBeVisible();
-
-  // Briefs drawer button containment at 310px
-  await page.getByTestId('sidebar-briefs-btn').click();
-  const briefsPanel = page.getByTestId('briefs-panel');
-  await expect(briefsPanel).toBeVisible();
-  const panelBox = await briefsPanel.boundingBox();
-  const queueBox = await briefsPanel.getByTestId('brief-queue-btn').boundingBox();
-  const copyBox = await briefsPanel.getByTestId('brief-copy-prompt-btn').boundingBox();
-  expect(panelBox).not.toBeNull();
-  expect(queueBox).not.toBeNull();
-  expect(copyBox).not.toBeNull();
-  expect(queueBox!.x + queueBox!.width).toBeLessThanOrEqual(panelBox!.x + panelBox!.width + 1);
-  expect(copyBox!.x).toBeGreaterThanOrEqual(panelBox!.x - 1);
+  await expect(page.getByTestId('sidebar-briefs-btn')).toHaveCount(0);
 
   // Expanded Code drawer (560px) opaque backdrop & no horizontal overflow
   await page.getByTestId(`artboard-drag-handle-${a1.id}`).click();
@@ -159,7 +147,7 @@ test('AC-6: Grouping artboards auto-names Section 1 and Sidebar delete removes s
   page,
 }) => {
   const { board, a1, a2 } = await seedTwoMobileScreens(page);
-  await page.goto(`${server.url}/#board=${board.id}`);
+  await page.goto(`${server.url}/boards/${board.id}`);
   await expect(page.getByTestId(`artboard-frame-${a1.id}`)).toBeVisible();
 
   await page.getByTestId(`artboard-drag-handle-${a1.id}`).click();
@@ -185,7 +173,7 @@ test('AC-7: Prototype Mode surfaces toasts, Jump exits Prototype/Single View, an
   page,
 }) => {
   const { board, a1, a2 } = await seedTwoMobileScreens(page);
-  await page.goto(`${server.url}/#board=${board.id}`);
+  await page.goto(`${server.url}/boards/${board.id}`);
   await expect(page.getByTestId(`artboard-frame-${a1.id}`)).toBeVisible();
 
   // Stale server missing prototypeStartArtboardId key surfaces restart warning without setting Start badge

@@ -49,6 +49,7 @@ export interface CanvasMcpDeps {
   screenshotRenderer?: ScreenshotRenderer;
   getBaseUrl?: () => string;
   agentActivity?: AgentActivityTracker;
+  requestSessionId?: string | null;
   requestClientName?: string | null;
   runtimeConfig?: ServerRuntimeConfig;
 }
@@ -65,6 +66,7 @@ export interface ResolvedCanvasMcpDeps {
   screenshotRenderer: ScreenshotRenderer;
   getBaseUrl: () => string;
   agentActivity?: AgentActivityTracker;
+  requestSessionId: string | null;
   requestClientName: string | null;
   runtimeConfig: ServerRuntimeConfig;
 }
@@ -96,6 +98,7 @@ export function resolveMcpDeps(storeOrDeps: CanvasStore | CanvasMcpDeps): Resolv
     screenshotRenderer: deps.screenshotRenderer ?? createDefaultScreenshotRenderer(runtimeConfig),
     getBaseUrl: deps.getBaseUrl ?? (() => `http://${DEFAULT_HOST}:${DEFAULT_PORT}`),
     agentActivity: deps.agentActivity,
+    requestSessionId: deps.requestSessionId ?? null,
     requestClientName: deps.requestClientName ?? null,
     runtimeConfig,
   };

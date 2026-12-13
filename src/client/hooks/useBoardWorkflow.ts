@@ -170,6 +170,10 @@ export function useBoardWorkflow({
       const vw = canvasViewportRef.current?.clientWidth || viewportSizeRef.current.width || 1280;
       const vh = canvasViewportRef.current?.clientHeight || viewportSizeRef.current.height || 800;
       const targetZoom = clampZoom(Math.max(cameraRef.current.zoom, 0.85));
+      const reducedMotion =
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
       animateCameraTo(
         {
@@ -177,7 +181,7 @@ export function useBoardWorkflow({
           panY: vh / 2 - worldY * targetZoom,
           zoom: targetZoom,
         },
-        260,
+        reducedMotion ? 0 : 260,
       );
     },
     [animateCameraTo, setActivePinCommentId, setHighlightedCommentId, setSelectedArtboardIds],
@@ -185,10 +189,9 @@ export function useBoardWorkflow({
 
   const handleSelectPin = useCallback(
     (comment: Comment) => {
-      setActivePinCommentId(comment.id);
-      setHighlightedCommentId(comment.id);
+      navigateToComment(comment);
     },
-    [setActivePinCommentId, setHighlightedCommentId],
+    [navigateToComment],
   );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: canvasViewportRef is a stable React ref

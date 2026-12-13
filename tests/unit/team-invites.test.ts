@@ -6,6 +6,7 @@ import {
   parseRuntimeConfig,
   toPublicRuntimeConfig,
 } from '../../src/server/runtime-config.js';
+import { formatMembershipRevokedReason } from '../../src/server/ws.js';
 
 const CLOUD_ENV = {
   OPEN_CANVAS_MODE: 'cloud',
@@ -117,5 +118,20 @@ describe('invite returnTo, Resend config, and email helper', () => {
         })) as typeof fetch,
     });
     expect(timedOut).toEqual({ sent: false, reason: 'timeout' });
+  });
+
+  it('formats WS 4403 membership-revoked close reasons within 123 UTF-8 bytes without splitting code points', () => {
+    expect(formatMembershipRevokedReason('Studio')).toBe('Membership revoked:Studio');
+
+    const longAscii = 'A'.repeat(150);
+    const asciiReason = formatMembershipRevokedReason(longAscii);
+    expect(asciiReason.startsWith('Membership revoked:')).toBe(true);
+    expect(Buffer.byteLength(asciiReason, 'utf8')).toBeLessThanOrEqual(123);
+
+    const longMultibyte = '🚀スタジオ'.repeat(30);
+    const multibyteReason = formatMembershipRevokedReason(longMultibyte);
+    expect(multibyteReason.startsWith('Membership revoked:')).toBe(true);
+    expect(Buffer.byteLength(multibyteReason, 'utf8')).toBeLessThanOrEqual(123);
+    expect(multibyteReason.includes('\uFFFD')).toBe(false);
   });
 });

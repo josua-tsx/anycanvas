@@ -226,3 +226,11 @@ For the concise cross-release overview, see [docs/features.md](features.md).
 - [Cloud Team Workspaces, RBAC, Invitations & Live Presence (Milestone 3B)](specs/cloud-team-workspaces/spec.md) — `status: shipped`
 - [Cloud Vision Sidecar (Milestone 4)](specs/cloud-vision-sidecar/spec.md) — `status: shipped`
 - [Smart Handoff](specs/smart-handoff/spec.md) — `status: shipped`
+- [Open Canvas v5 — Spec 1: Backend APIs, Brand Foundation, Shell, Settings & Recovery](specs/v5-foundation-shell-settings/spec.md) — `status: shipped`
+- [Open Canvas v5 — Spec 2: Live Agent Cursors, Single View, Inspect, Watch Flow, Visual History & Scoped Handoff](specs/v5-canvas-inspect-handoff/spec.md) — `status: shipped`
+- [Open Canvas v5 — Spec 3: Design System Workspace, Agent Hub & Comments Overhaul](specs/v5-design-system-agent-comments/spec.md) — `status: shipped`
+- [Open Canvas v5 — Spec 4: Workspace Gallery, Board Management & Team Journeys](specs/v5-workspace-gallery-teams/spec.md) — `status: shipped`
+- [Open Canvas v5.1 — Track A: Broken UI, Popover Exclusivity & Chrome Hygiene](specs/v51-chrome-hygiene-fixes/spec.md) — `status: ready`
+- [Open Canvas v5.1 — Track B: Sidebar Craft, Portaled Switchers, Low-Tap Chrome & Live Agent Motion](specs/v51-sidebar-switchers-agent-motion/spec.md) — `status: ready`
+- [Open Canvas v5.1 — Track C: Workspace Home Real SPA Routes & Visual Board Gallery](specs/v51-workspace-home-routing-gallery/spec.md) — `status: ready`
+- [Open Canvas v5.1 — Track D: Dropdown-Only Handoff & O02 Try First Discovery](specs/v51-handoff-dropdown-try-first/spec.md) — `status: ready`

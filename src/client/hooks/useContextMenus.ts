@@ -52,7 +52,7 @@ export interface UseContextMenusOptions {
   setPlayingAnimationIds: Dispatch<SetStateAction<string[]>>;
   setClipboardSnapshots: Dispatch<SetStateAction<ArtboardSnapshot[]>>;
   setHistoryArtboardId: Dispatch<SetStateAction<string | null>>;
-  onOpenHistoryDrawer: () => void;
+  onOpenHistoryDrawer: (artboardId?: string) => void;
   setShowShortcutsModal: Dispatch<SetStateAction<boolean>>;
 }
 
@@ -88,7 +88,6 @@ export function useContextMenus(options: UseContextMenusOptions) {
     setGlobalPlayAnimations,
     setPlayingAnimationIds,
     setClipboardSnapshots,
-    setHistoryArtboardId,
     onOpenHistoryDrawer,
     setShowShortcutsModal,
   } = options;
@@ -154,9 +153,7 @@ export function useContextMenus(options: UseContextMenusOptions) {
           onCopyPng: (targetArtboard) => void exportArtboardPng(targetArtboard, true),
           onCopyAgentPrompt: (ids) => void handleCopyFeedbackPrompt(ids),
           onOpenHistory: (id) => {
-            setHistoryArtboardId(id);
-            onOpenHistoryDrawer();
-            void loadVersions(id);
+            onOpenHistoryDrawer(id);
           },
           onDelete: requestDeleteArtboards,
         }),

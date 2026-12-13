@@ -96,15 +96,7 @@ export function QuickTourModal({ open, onClose }: QuickTourModalProps) {
       >
         {/* Top bar: centered sky-tinted Cloud mark + right close orb */}
         <div className="relative h-8 flex items-center justify-center">
-          <span
-            className="w-[34px] h-[34px] rounded-[11px] inline-flex items-center justify-center"
-            style={{
-              background: 'var(--oc-note-sky)',
-              border: '1px solid var(--oc-section-border)',
-            }}
-          >
-            <CloudEmblem size={20} />
-          </span>
+          <CloudEmblem variant="tile" size={34} />
           <button
             type="button"
             data-testid="quick-tour-close-btn"

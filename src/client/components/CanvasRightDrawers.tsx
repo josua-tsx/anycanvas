@@ -1,41 +1,42 @@
 import { ShieldAlert, X } from 'lucide-react';
-import { type Dispatch, type MutableRefObject, type SetStateAction, useState } from 'react';
+import {
+  type Dispatch,
+  type MutableRefObject,
+  type SetStateAction,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import type {
   AgentActivitySnapshot,
   Artboard,
   ArtboardAuditReport,
-  ArtboardVersion,
   Board,
-  BoardBrief,
-  BoardFont,
-  BoardReference,
-  BriefFidelity,
-  BriefIntent,
   Comment,
   Flow,
   FlowTransition,
-  OAuthProvider,
   UpdateFlowInput,
   WorkspaceRole,
 } from '../../shared/types.js';
+import { useInspectTweaksDraft } from '../hooks/useInspectTweaksDraft.js';
 import * as api from '../lib/api.js';
 import type { RightDrawerKind } from '../lib/canvas-menus.js';
 import type { HistoryCommand } from '../lib/history.js';
-import { BriefsPanel } from './BriefsPanel.js';
+import type { InspectDiscardIntent } from '../lib/inspect-guard.js';
 import { CodeEditorPanel } from './CodeEditorPanel.js';
 import type { LiveCodeDraftSnapshot } from './CodeViewerModal.js';
 import { CommentsPanel, type PendingCommentPick } from './CommentsPanel.js';
 import { ConnectAgentDrawer } from './ConnectAgentDrawer.js';
-import { DesignSystemPanel, type DesignSystemTab } from './DesignSystemPanel.js';
 import { FlowsPanel } from './FlowsPanel.js';
+import { InspectAuditSection } from './InspectAuditSection.js';
 import { TweakPanel } from './TweakPanel.js';
-import { VersionHistoryDrawer } from './VersionHistoryDrawer.js';
 
-export type ArtboardInspectTab = 'tweaks' | 'code' | 'versions' | 'audit';
+export type ArtboardInspectTab = 'tweaks' | 'code' | 'audit';
 
 export interface CanvasRightDrawersProps {
+  workspaceMode: 'design' | 'prototype';
+  rightDrawerWrapperRef: MutableRefObject<HTMLDivElement | null>;
   rightDrawer: RightDrawerKind;
-  designSystemTab: DesignSystemTab;
   inspectTab: ArtboardInspectTab;
   onChangeInspectTab: (tab: ArtboardInspectTab) => void;
   activeBoard: Board | null;
@@ -43,15 +44,9 @@ export interface CanvasRightDrawersProps {
   selectedArtboardIds: string[];
   artboardsRef: MutableRefObject<Artboard[]>;
   activeBoardIdRef: MutableRefObject<string | null>;
-  boardReferences: BoardReference[];
-  boardFonts: BoardFont[];
-  briefs: BoardBrief[];
   flows: Flow[];
   flowSelectorStatusById: Record<string, boolean>;
   auditByArtboardId: Record<string, ArtboardAuditReport>;
-  historyArtboard: Artboard | null;
-  historyVersions: ArtboardVersion[];
-  historyLoading: boolean;
   tweakArtboardId: string | null;
   pendingCommentPick: PendingCommentPick | null;
   comments: Comment[];
@@ -60,14 +55,11 @@ export interface CanvasRightDrawersProps {
   activeCommentId: string | null;
   agentActivity: AgentActivitySnapshot;
   vendorBaseUrl: string;
-  localFsEnabled?: boolean;
   cloudAuthEnabled?: boolean;
-  isGuest?: boolean;
-  lifetimeTokensCreated?: number;
+  createdBearerToken?: string | null;
+  onOpenAccessTokens?: () => void;
   workspaceRole?: WorkspaceRole | null;
   actorUserId?: string | null;
-  oauthProviders?: OAuthProvider[];
-  onRefreshAuth?: () => Promise<void>;
   markLocalMutation: (artboardId: string) => void;
   recordHistory: (cmd: HistoryCommand) => void;
   loadComments: (boardId: string | null) => Promise<void>;
@@ -82,20 +74,18 @@ export interface CanvasRightDrawersProps {
   ) => void;
   codeDiscardNonce: number;
   onCodeDirtyChange: (dirty: boolean) => void;
+  inspectGuardProps?: {
+    tweakDiscardNonce: number;
+    onTweaksDirtyChange: (dirty: boolean) => void;
+    pendingDiscardIntent: InspectDiscardIntent | null;
+    onKeepEditing: () => void;
+    onConfirmDiscard: () => void;
+  };
   onCodeDraftSnapshotChange?: (snapshot: LiveCodeDraftSnapshot | null) => void;
   onOpenCodeViewerModal?: (artboardId: string) => void;
   onPreviewHtmlChange: (artboardId: string, html: string | null) => void;
-  onRevertVersion: (artboardId: string, versionId: string) => Promise<void>;
   onSelectComment: (comment: Comment) => void;
   onCopyCommentPrompt: (comment: Comment) => Promise<void>;
-  onCreateBrief: (input: {
-    intent: BriefIntent;
-    fidelity: BriefFidelity;
-    prompt: string;
-    targetArtboardIds: string[];
-  }) => Promise<void>;
-  onUpdateBriefStatus: (briefId: string, status: 'pending' | 'done') => Promise<void>;
-  onDeleteBrief: (briefId: string) => Promise<void>;
   onTogglePrototypeStart: (artboardId: string, nextStart: boolean) => Promise<void>;
   onCreateFlow: (input: {
     fromArtboardId: string;
@@ -107,19 +97,19 @@ export interface CanvasRightDrawersProps {
   onDeleteFlow: (flowId: string) => Promise<void>;
   onJumpToFlow: (flow: Flow) => void;
   onStartRePickFlow: (flow: Flow) => void;
+  onShowArtboard?: (artboardId: string) => void;
+  onVerifiedActivity?: (snapshot: AgentActivitySnapshot) => void;
   setBoards: Dispatch<SetStateAction<Board[]>>;
   setArtboards: Dispatch<SetStateAction<Artboard[]>>;
-  setBoardReferences: Dispatch<SetStateAction<BoardReference[]>>;
-  setBoardFonts: Dispatch<SetStateAction<BoardFont[]>>;
   setComments: Dispatch<SetStateAction<Comment[]>>;
   setPendingCommentPick: Dispatch<SetStateAction<PendingCommentPick | null>>;
-  setHistoryArtboardId: Dispatch<SetStateAction<string | null>>;
   setRightDrawer: Dispatch<SetStateAction<RightDrawerKind>>;
 }
 
 export function CanvasRightDrawers({
+  workspaceMode,
+  rightDrawerWrapperRef,
   rightDrawer,
-  designSystemTab,
   inspectTab,
   onChangeInspectTab,
   activeBoard,
@@ -127,15 +117,9 @@ export function CanvasRightDrawers({
   selectedArtboardIds,
   artboardsRef,
   activeBoardIdRef,
-  boardReferences,
-  boardFonts,
-  briefs,
   flows,
   flowSelectorStatusById,
   auditByArtboardId,
-  historyArtboard,
-  historyVersions,
-  historyLoading,
   tweakArtboardId,
   pendingCommentPick,
   comments,
@@ -144,14 +128,11 @@ export function CanvasRightDrawers({
   activeCommentId,
   agentActivity,
   vendorBaseUrl,
-  localFsEnabled = true,
   cloudAuthEnabled = false,
-  isGuest = false,
-  lifetimeTokensCreated = 0,
+  createdBearerToken = null,
+  onOpenAccessTokens,
   workspaceRole = null,
   actorUserId = null,
-  oauthProviders = [],
-  onRefreshAuth,
   markLocalMutation,
   recordHistory,
   loadComments,
@@ -159,118 +140,75 @@ export function CanvasRightDrawers({
   onPreviewTweaks,
   codeDiscardNonce,
   onCodeDirtyChange,
+  inspectGuardProps,
   onCodeDraftSnapshotChange,
   onOpenCodeViewerModal,
   onPreviewHtmlChange,
-  onRevertVersion,
   onSelectComment,
   onCopyCommentPrompt,
-  onCreateBrief,
-  onUpdateBriefStatus,
-  onDeleteBrief,
   onTogglePrototypeStart,
   onCreateFlow,
   onUpdateFlow,
   onDeleteFlow,
   onJumpToFlow,
   onStartRePickFlow,
+  onShowArtboard,
+  onVerifiedActivity,
   setBoards,
   setArtboards,
-  setBoardReferences,
-  setBoardFonts,
   setComments,
   setPendingCommentPick,
-  setHistoryArtboardId,
   setRightDrawer,
 }: CanvasRightDrawersProps) {
   const [codeExpanded, setCodeExpanded] = useState(false);
 
   const inspectedArtboard =
-    artboards.find(
-      (a) => a.id === (tweakArtboardId ?? selectedArtboardIds[0] ?? historyArtboard?.id),
-    ) ??
-    historyArtboard ??
+    artboards.find((a) => a.id === (tweakArtboardId ?? selectedArtboardIds[0])) ??
     artboards[0] ??
     null;
   const inspectedAudit = inspectedArtboard ? auditByArtboardId[inspectedArtboard.id] : undefined;
+
+  const tweakDiscardNonce = inspectGuardProps?.tweakDiscardNonce ?? 0;
+  const onTweaksDirtyChange = inspectGuardProps?.onTweaksDirtyChange;
+  const pendingDiscardIntent = inspectGuardProps?.pendingDiscardIntent ?? null;
+  const onKeepEditing = inspectGuardProps?.onKeepEditing;
+  const onConfirmDiscard = inspectGuardProps?.onConfirmDiscard;
+
+  const tweaksDraft = useInspectTweaksDraft({
+    board: rightDrawer === 'artboard-inspect' ? activeBoard : null,
+    artboard: rightDrawer === 'artboard-inspect' ? inspectedArtboard : null,
+    onPreviewTweaks,
+  });
+
+  useEffect(() => {
+    onTweaksDirtyChange?.(rightDrawer === 'artboard-inspect' && tweaksDraft.tweaksDirty);
+  }, [onTweaksDirtyChange, rightDrawer, tweaksDraft.tweaksDirty]);
+
+  const lastTweakDiscardNonceRef = useRef(tweakDiscardNonce);
+  useEffect(() => {
+    if (tweakDiscardNonce !== lastTweakDiscardNonceRef.current) {
+      lastTweakDiscardNonceRef.current = tweakDiscardNonce;
+      tweaksDraft.resetDraftToSaved();
+    }
+  }, [tweakDiscardNonce, tweaksDraft]);
 
   const handleCloseInspectDrawer = () => {
     setRightDrawer(null);
   };
 
+  if (workspaceMode !== 'design' || rightDrawer === null) {
+    return null;
+  }
+
   return (
-    <>
-      {rightDrawer === 'design-system' && activeBoard && (
-        <DesignSystemPanel
-          board={activeBoard}
-          initialTab={designSystemTab}
-          localFsEnabled={localFsEnabled}
-          isGuest={isGuest}
-          references={boardReferences}
-          fonts={boardFonts}
-          onSaveDesignSystem={async (input) => {
-            const updated = await api.updateBoard(activeBoard.id, input);
-            setBoards((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
-          }}
-          onRefreshFromDisk={async (path) => {
-            const updated = await api.refreshBoardDesignMd(activeBoard.id, path);
-            setBoards((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
-          }}
-          onUnlinkPath={async () => {
-            const updated = await api.updateBoard(activeBoard.id, {
-              linkedDesignMdPath: null,
-            });
-            setBoards((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
-          }}
-          onScanCodebase={async (input) => {
-            const res = await api.scanCodebaseDesignSystem(activeBoard.id, input);
-            if (!input.dryRun) {
-              setBoards((prev) => prev.map((b) => (b.id === res.board.id ? res.board : b)));
-            }
-            return res.scan;
-          }}
-          onApplyPreset={async (presetId, mode) => {
-            const updated = await api.applyDesignPreset(activeBoard.id, presetId, mode);
-            setBoards((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
-          }}
-          onImportTokens={async (input) => {
-            const res = await api.importDesignTokens(activeBoard.id, input);
-            setBoards((prev) => prev.map((b) => (b.id === res.board.id ? res.board : b)));
-            return res.importedCount;
-          }}
-          onUploadReference={async (input) => {
-            const created = await api.uploadBoardReference(activeBoard.id, input);
-            setBoardReferences((prev) => [...prev, created]);
-          }}
-          onDeleteReference={async (referenceId) => {
-            await api.deleteBoardReference(referenceId);
-            setBoardReferences((prev) => prev.filter((r) => r.id !== referenceId));
-          }}
-          onUploadFont={async (input) => {
-            const created = await api.uploadBoardFont(activeBoard.id, input);
-            setBoardFonts((prev) => [...prev, created]);
-          }}
-          onDeleteFont={async (fontId) => {
-            await api.deleteBoardFont(fontId);
-            setBoardFonts((prev) => prev.filter((f) => f.id !== fontId));
-          }}
-          onClose={() => setRightDrawer(null)}
-        />
-      )}
-
-      {rightDrawer === 'briefs' && activeBoard && (
-        <BriefsPanel
-          board={activeBoard}
-          artboards={artboards}
-          selectedArtboardIds={selectedArtboardIds}
-          briefs={briefs}
-          onCreateBrief={onCreateBrief}
-          onUpdateBriefStatus={onUpdateBriefStatus}
-          onDeleteBrief={onDeleteBrief}
-          onClose={() => setRightDrawer(null)}
-        />
-      )}
-
+    <div
+      ref={rightDrawerWrapperRef}
+      className="absolute top-0 bottom-0 right-0 z-20 flex pointer-events-auto"
+      style={{
+        background: 'var(--oc-bg)',
+        borderLeft: '1px solid var(--oc-border)',
+      }}
+    >
       {rightDrawer === 'flows' && activeBoard && (
         <FlowsPanel
           board={activeBoard}
@@ -291,9 +229,13 @@ export function CanvasRightDrawers({
         <aside
           data-testid="artboard-inspect-panel"
           className={`${
-            inspectTab === 'code' && codeExpanded ? 'w-[560px]' : 'w-[316px]'
-          } shrink-0 flex flex-col h-full px-3.5 pt-2 pb-4 relative z-20 transition-[width] duration-150`}
-          style={{ color: 'var(--oc-text)' }}
+            inspectTab === 'code' && codeExpanded ? 'sm:w-[560px]' : 'sm:w-[316px]'
+          } shrink-0 flex flex-col fixed inset-x-0 bottom-0 w-full h-auto max-h-[75dvh] rounded-t-[24px] border-t z-40 shadow-[var(--oc-depth)] sm:relative sm:inset-auto sm:h-full sm:my-0 sm:mr-0 sm:max-h-none sm:rounded-none sm:border-t-0 sm:z-20 sm:shadow-none px-4 pt-3 pb-4 transition-[width] duration-150 overflow-hidden`}
+          style={{
+            color: 'var(--oc-text)',
+            background: 'var(--oc-surface)',
+            borderColor: 'var(--oc-border)',
+          }}
         >
           <div className="h-9 flex items-center justify-between gap-2 shrink-0">
             <h2 className="text-[13px] font-semibold truncate">{inspectedArtboard.title}</h2>
@@ -308,15 +250,54 @@ export function CanvasRightDrawers({
             </button>
           </div>
 
+          {pendingDiscardIntent && (
+            <div
+              data-testid="inspect-discard-guard"
+              className="my-2 rounded-lg border p-2.5 space-y-2 text-[11.5px] shrink-0"
+              style={{
+                background: 'var(--oc-surface)',
+                borderColor: 'var(--oc-warning)',
+              }}
+            >
+              <div className="font-semibold">Discard unsaved changes?</div>
+              <p className="text-[11px]" style={{ color: 'var(--oc-text-muted)' }}>
+                You have unsaved edits in Inspect. Keep editing or discard them to continue.
+              </p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  data-testid="inspect-discard-keep"
+                  onClick={() => onKeepEditing?.()}
+                  className="flex-1 rounded-md border py-1.5 text-[11.5px] font-medium cursor-pointer"
+                  style={{
+                    background: 'var(--oc-surface-2)',
+                    borderColor: 'var(--oc-border)',
+                    color: 'var(--oc-text)',
+                  }}
+                >
+                  Keep editing
+                </button>
+                <button
+                  type="button"
+                  data-testid="inspect-discard-confirm"
+                  onClick={() => onConfirmDiscard?.()}
+                  className="flex-1 rounded-md py-1.5 text-[11.5px] font-semibold text-white cursor-pointer"
+                  style={{ background: 'var(--oc-danger)' }}
+                >
+                  Discard changes
+                </button>
+              </div>
+            </div>
+          )}
+
           <div
-            className="flex items-center gap-4 pt-1 pb-2 text-[11.5px] shrink-0"
-            style={{ borderBottom: '1px solid var(--oc-border)' }}
+            className="flex items-center gap-1 p-1 rounded-full my-1.5 text-[11.5px] shrink-0"
+            style={{ background: 'var(--oc-active)' }}
           >
             {(
               [
                 { id: 'tweaks', label: 'Tweaks' },
                 { id: 'code', label: 'Code' },
-                { id: 'versions', label: 'Versions' },
                 {
                   id: 'audit',
                   label: `Audit (${inspectedAudit?.issues.length ?? 0})`,
@@ -330,11 +311,12 @@ export function CanvasRightDrawers({
                   type="button"
                   data-testid={`inspect-tab-${tab.id}`}
                   onClick={() => onChangeInspectTab(tab.id)}
-                  className="pb-1 cursor-pointer transition-colors"
+                  className="flex-1 py-1.5 px-2.5 rounded-full cursor-pointer transition-colors"
                   style={{
+                    background: active ? 'var(--oc-surface)' : 'transparent',
                     color: active ? 'var(--oc-text)' : 'var(--oc-text-muted)',
-                    fontWeight: active ? 500 : 400,
-                    borderBottom: active ? '1.5px solid var(--oc-text)' : '1.5px solid transparent',
+                    fontWeight: active ? 600 : 500,
+                    boxShadow: active ? 'var(--oc-depth)' : 'none',
                   }}
                 >
                   {tab.label}
@@ -352,6 +334,7 @@ export function CanvasRightDrawers({
                 selectedArtboardId={inspectedArtboard.id}
                 onSelectArtboard={onSelectTweakArtboard}
                 onPreviewTweaks={onPreviewTweaks}
+                draftState={tweaksDraft}
                 onSaveArtboardTweaks={async (artboardId, tokensCss, tweakControls, label) => {
                   const existing = artboardsRef.current.find((a) => a.id === artboardId);
                   markLocalMutation(artboardId);
@@ -392,6 +375,7 @@ export function CanvasRightDrawers({
             {inspectTab === 'code' && (
               <CodeEditorPanel
                 artboard={inspectedArtboard}
+                boardTokensCss={activeBoard.tokensCss}
                 expanded={codeExpanded}
                 discardSignal={codeDiscardNonce}
                 onToggleExpand={() => setCodeExpanded((prev) => !prev)}
@@ -425,25 +409,17 @@ export function CanvasRightDrawers({
               />
             )}
 
-            {inspectTab === 'versions' && (
-              <VersionHistoryDrawer
-                embedded
-                artboard={inspectedArtboard}
-                versions={historyVersions}
-                loading={historyLoading}
-                onRevert={onRevertVersion}
-                onClose={() => {
-                  setHistoryArtboardId(null);
-                  setRightDrawer(null);
-                }}
-              />
-            )}
-
             {inspectTab === 'audit' && (
               <div
                 data-testid={`artboard-audit-drawer-${inspectedArtboard.id}`}
                 className="flex-1 overflow-y-auto pt-3 space-y-2.5 text-xs"
               >
+                <InspectAuditSection
+                  effectiveTokens={tweaksDraft.effectiveTokens}
+                  draftOverrides={tweaksDraft.dirtyCssVars}
+                  previewFixApplied={tweaksDraft.previewFixApplied}
+                  onPreviewFix={tweaksDraft.previewTokenFix}
+                />
                 <div className="flex items-center justify-between">
                   <span className="font-medium">Score: {inspectedAudit?.score ?? 100}/100</span>
                   <span
@@ -533,6 +509,11 @@ export function CanvasRightDrawers({
             const resolved = await api.resolveComment(commentId);
             setComments((prev) => prev.map((c) => (c.id === resolved.id ? resolved : c)));
           }}
+          onReopenComment={async (commentId) => {
+            const reopened = await api.reopenComment(commentId);
+            setComments((prev) => prev.map((c) => (c.id === reopened.id ? reopened : c)));
+            onSelectComment(reopened);
+          }}
           onResolveAll={async () => {
             const openList = commentsRef.current.filter((c) => c.status === 'open');
             await Promise.all(openList.map((c) => api.resolveComment(c.id)));
@@ -554,17 +535,17 @@ export function CanvasRightDrawers({
       {rightDrawer === 'connect-agent' && (
         <ConnectAgentDrawer
           serverOrigin={vendorBaseUrl}
-          boardId={activeBoard?.id ?? null}
+          artboards={artboards}
           agentActivity={agentActivity}
           cloudAuthEnabled={cloudAuthEnabled}
-          isGuest={isGuest}
-          lifetimeTokensCreated={lifetimeTokensCreated}
-          oauthProviders={oauthProviders}
-          onRefreshAuth={onRefreshAuth}
+          createdBearerToken={createdBearerToken}
+          onOpenAccessTokens={onOpenAccessTokens}
+          onShowArtboard={onShowArtboard}
+          onVerifiedActivity={onVerifiedActivity}
           onClose={() => setRightDrawer(null)}
           workspaceRole={workspaceRole}
         />
       )}
-    </>
+    </div>
   );
 }

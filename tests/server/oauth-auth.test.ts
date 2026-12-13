@@ -723,4 +723,160 @@ describe('OAuth PKCE & Session HTTP Integration (AC-1, AC-2)', () => {
     expect(unsafe.status).toBe(302);
     expect(unsafe.headers.location).toBe('/');
   });
+
+  it('updates display name via PATCH /api/auth/me, validates inputs, rejects guests/local, and preserves across OAuth re-login (AC-3)', async () => {
+    // Local mode -> 404
+    const localHandle = await startCanvasServer({
+      port: 0,
+      host: '127.0.0.1',
+      dbPath: join(tempDir, 'local-patch-me.db'),
+    });
+    handles.push(localHandle);
+    const localRes = await rawRequest(localHandle.port, {
+      method: 'PATCH',
+      path: '/api/auth/me',
+      headers: {
+        Host: `127.0.0.1:${localHandle.port}`,
+        Origin: `http://127.0.0.1:${localHandle.port}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ name: 'Local User' }),
+    });
+    expect(localRes.status).toBe(404);
+
+    // Cloud mode
+    const idp = await startMockOAuthIdp();
+    cleanups.push(idp.close);
+    const handle = await startCanvasServer({
+      port: 0,
+      host: '127.0.0.1',
+      dbPath: join(tempDir, 'cloud-patch-me.db'),
+      oauthEndpoints: idp.endpoints,
+      env: {
+        OPEN_CANVAS_MODE: 'cloud',
+        OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com',
+        OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-client-id',
+        OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-client-secret',
+      },
+    });
+    handles.push(handle);
+
+    // Unauthenticated -> 401
+    const unauth = await rawRequest(handle.port, {
+      method: 'PATCH',
+      path: '/api/auth/me',
+      headers: {
+        Host: 'app.example.com',
+        Origin: 'https://app.example.com',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ name: 'Anon' }),
+    });
+    expect(unauth.status).toBe(401);
+
+    // Guest -> 403
+    const guestRes = await rawRequest(handle.port, {
+      method: 'POST',
+      path: '/api/auth/guest',
+      headers: {
+        Host: 'app.example.com',
+        Origin: 'https://app.example.com',
+        'Content-Type': 'application/json',
+      },
+    });
+    expect(guestRes.status).toBe(201);
+    const guestToken = extractCookieValue(getSetCookies(guestRes.headers), 'oc_session') ?? '';
+    const guestPatch = await rawRequest(handle.port, {
+      method: 'PATCH',
+      path: '/api/auth/me',
+      headers: {
+        Host: 'app.example.com',
+        Origin: 'https://app.example.com',
+        Cookie: `oc_session=${guestToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ name: 'Guest Rename' }),
+    });
+    expect(guestPatch.status).toBe(403);
+
+    // Signed-in user via OAuth
+    const loginRes = await completeOAuthLogin({
+      appPort: handle.port,
+      hostHeader: 'app.example.com',
+      provider: 'github',
+      idp,
+    });
+    expect(loginRes.status).toBe(302);
+    const sessionToken = extractCookieValue(getSetCookies(loginRes.headers), 'oc_session') ?? '';
+    const authHeaders = {
+      Host: 'app.example.com',
+      Origin: 'https://app.example.com',
+      Cookie: `oc_session=${sessionToken}`,
+      'Content-Type': 'application/json',
+    };
+
+    // Validation failures -> 400
+    const badJson = await rawRequest(handle.port, {
+      method: 'PATCH',
+      path: '/api/auth/me',
+      headers: authHeaders,
+      body: '{bad',
+    });
+    expect(badJson.status).toBe(400);
+
+    for (const payload of [
+      { name: 123 },
+      { name: '' },
+      { name: '   ' },
+      { name: 'x'.repeat(29) },
+      { name: 'Bad\nName' },
+    ]) {
+      const bad = await rawRequest(handle.port, {
+        method: 'PATCH',
+        path: '/api/auth/me',
+        headers: authHeaders,
+        body: JSON.stringify(payload),
+      });
+      expect(bad.status).toBe(400);
+    }
+
+    // Valid update -> 200 { user }
+    const updated = await rawRequest(handle.port, {
+      method: 'PATCH',
+      path: '/api/auth/me',
+      headers: authHeaders,
+      body: JSON.stringify({ name: '  Ada Lovelace  ' }),
+    });
+    expect(updated.status).toBe(200);
+    expect(JSON.parse(updated.body).user.name).toBe('Ada Lovelace');
+
+    const me = await rawRequest(handle.port, {
+      method: 'GET',
+      path: '/api/auth/me',
+      headers: { Host: 'app.example.com', Cookie: `oc_session=${sessionToken}` },
+    });
+    expect(me.status).toBe(200);
+    expect(JSON.parse(me.body).user.name).toBe('Ada Lovelace');
+
+    // Subsequent OAuth re-login with different provider profile name preserves 'Ada Lovelace'
+    idp.state.githubProfile = {
+      ...idp.state.githubProfile,
+      name: 'GitHub Override',
+    };
+    const relogin = await completeOAuthLogin({
+      appPort: handle.port,
+      hostHeader: 'app.example.com',
+      provider: 'github',
+      idp,
+    });
+    expect(relogin.status).toBe(302);
+    const newSessionToken = extractCookieValue(getSetCookies(relogin.headers), 'oc_session') ?? '';
+    const meAfterRelogin = await rawRequest(handle.port, {
+      method: 'GET',
+      path: '/api/auth/me',
+      headers: { Host: 'app.example.com', Cookie: `oc_session=${newSessionToken}` },
+    });
+    expect(meAfterRelogin.status).toBe(200);
+    expect(JSON.parse(meAfterRelogin.body).user.name).toBe('Ada Lovelace');
+  });
 });

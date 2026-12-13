@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ActiveFloatingMenu } from '../components/CanvasDock.js';
-import type { RightDrawerKind } from '../lib/canvas-menus.js';
+import type { ActiveFloatingMenu, RightDrawerKind } from '../lib/canvas-menus.js';
 import {
   applyThemeToDocument,
   loadUiPrefs,
@@ -25,12 +24,49 @@ export function useWorkspaceChrome({ workspaceMode, rightDrawer }: UseWorkspaceC
       ? window.matchMedia('(prefers-color-scheme: dark)').matches
       : true,
   );
-  const [showQuickTour, setShowQuickTour] = useState(() => !uiPrefs.hasSeenQuickTour);
+  const [isCompactViewport, setIsCompactViewport] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 1024 : false,
+  );
+  const [compactDrawerOpen, setCompactDrawerOpen] = useState(false);
+  const [showQuickTour, setShowQuickTour] = useState(false);
   const [activeFloatingMenu, setActiveFloatingMenu] = useState<ActiveFloatingMenu>('none');
   const activeFloatingMenuRef = useRef<ActiveFloatingMenu>(activeFloatingMenu);
   activeFloatingMenuRef.current = activeFloatingMenu;
   const [rightDrawerWidth, setRightDrawerWidth] = useState(0);
   const rightDrawerWrapperRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      return;
+    }
+    const onPointerDownCapture = (e: PointerEvent) => {
+      const current = activeFloatingMenuRef.current;
+      if (current === 'none') {
+        return;
+      }
+      const target = e.target as Element | null;
+      if (target?.closest?.(`[data-floating-menu="${current}"]`)) {
+        return;
+      }
+      setActiveFloatingMenu('none');
+      if (target?.closest?.('[data-testid="canvas-viewport"]')) {
+        e.stopPropagation();
+      }
+    };
+    const onKeyDownCapture = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && activeFloatingMenuRef.current !== 'none') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        setActiveFloatingMenu('none');
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDownCapture, true);
+    window.addEventListener('keydown', onKeyDownCapture, true);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDownCapture, true);
+      window.removeEventListener('keydown', onKeyDownCapture, true);
+    };
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
@@ -40,6 +76,22 @@ export function useWorkspaceChrome({ workspaceMode, rightDrawer }: UseWorkspaceC
     const onChange = (e: MediaQueryListEvent) => setOsPrefersDark(e.matches);
     mq.addEventListener('change', onChange);
     return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      return;
+    }
+    const onResize = () => {
+      const compact = window.innerWidth < 1024;
+      setIsCompactViewport(compact);
+      if (!compact) {
+        setCompactDrawerOpen(false);
+      }
+    };
+    onResize();
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
   }, []);
 
   const resolvedTheme = useMemo(
@@ -77,9 +129,27 @@ export function useWorkspaceChrome({ workspaceMode, rightDrawer }: UseWorkspaceC
     setUiPrefs((prev) => ({ ...prev, theme }));
   }, []);
 
+  const effectiveSidebarCollapsed = isCompactViewport
+    ? !compactDrawerOpen
+    : uiPrefs.sidebarCollapsed;
+
   const toggleSidebar = useCallback(() => {
+    if (isCompactViewport) {
+      setCompactDrawerOpen((prev) => {
+        if (prev) {
+          requestAnimationFrame(() => {
+            const trigger = document.querySelector<HTMLElement>(
+              'button[aria-label="Expand sidebar"]',
+            );
+            trigger?.focus();
+          });
+        }
+        return !prev;
+      });
+      return;
+    }
     setUiPrefs((prev) => ({ ...prev, sidebarCollapsed: !prev.sidebarCollapsed }));
-  }, []);
+  }, [isCompactViewport]);
 
   const togglePrototypeSidebar = useCallback(() => {
     setUiPrefs((prev) => ({ ...prev, prototypeSidebarOpen: !prev.prototypeSidebarOpen }));
@@ -93,6 +163,8 @@ export function useWorkspaceChrome({ workspaceMode, rightDrawer }: UseWorkspaceC
     uiPrefs,
     setUiPrefs,
     resolvedTheme,
+    isCompactViewport,
+    effectiveSidebarCollapsed,
     setThemePreference,
     toggleSidebar,
     togglePrototypeSidebar,

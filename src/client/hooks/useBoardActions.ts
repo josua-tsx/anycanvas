@@ -1,4 +1,10 @@
-import { type Dispatch, type MutableRefObject, type SetStateAction, useCallback } from 'react';
+import {
+  type Dispatch,
+  type MutableRefObject,
+  type SetStateAction,
+  useCallback,
+  useRef,
+} from 'react';
 import { auditArtboardStatic } from '../../shared/artboard-audit.js';
 import {
   type Artboard,
@@ -69,8 +75,8 @@ export interface UseBoardActionsOptions {
   markLocalMutation: (artboardId: string) => void;
   recordHistory: (cmd: HistoryCommand) => void;
   updateBoardMeta: (updater: (prev: BoardMeta) => BoardMeta) => void;
-  loadBoards: (selectBoardId?: string | null) => Promise<void>;
-  loadArtboards: (boardId: string | null) => Promise<void>;
+  loadBoards: (selectBoardId?: string | null) => Promise<unknown>;
+  loadArtboards: (boardId: string | null) => Promise<unknown>;
   loadFlows: (boardId: string | null) => Promise<void>;
   loadNotes: (boardId: string | null) => Promise<void>;
   loadSections: (boardId: string | null) => Promise<void>;
@@ -78,6 +84,8 @@ export interface UseBoardActionsOptions {
   historyArtboardId: string | null;
   fitArtboards: (list: Artboard[], animate?: boolean) => void;
   showToast: (text: string) => void;
+  onBoardCreated?: (boardId: string) => void;
+  authRequired?: boolean;
   setBoards: Dispatch<SetStateAction<Board[]>>;
   setArtboards: Dispatch<SetStateAction<Artboard[]>>;
   setFlows: Dispatch<SetStateAction<Flow[]>>;
@@ -90,7 +98,7 @@ export interface UseBoardActionsOptions {
   setCopiedPrompt: Dispatch<SetStateAction<boolean>>;
   setCompareIds: Dispatch<SetStateAction<string[]>>;
   setHistoryArtboardId: Dispatch<SetStateAction<string | null>>;
-  onOpenHistoryDrawer: () => void;
+  onOpenHistoryDrawer: (artboardId?: string) => void;
   setRuntimeErrors: Dispatch<SetStateAction<Record<string, string>>>;
   setConfirmDelete: Dispatch<
     SetStateAction<
@@ -126,6 +134,8 @@ export function useBoardActions(options: UseBoardActionsOptions) {
     historyArtboardId,
     fitArtboards,
     showToast,
+    onBoardCreated,
+    authRequired = false,
     setBoards,
     setArtboards,
     setFlows,
@@ -137,66 +147,103 @@ export function useBoardActions(options: UseBoardActionsOptions) {
     setHistoryStack,
     setCopiedPrompt,
     setCompareIds,
-    setHistoryArtboardId,
     onOpenHistoryDrawer,
     setRuntimeErrors,
     setConfirmDelete,
   } = options;
 
+  const pngExportInFlightRef = useRef<Set<string>>(new Set());
+
   // biome-ignore lint/correctness/useExhaustiveDependencies: refs are stable React RefObjects passed from App
   const exportArtboardPng = useCallback(
     async (artboard: Artboard, copyToClipboard = false) => {
-      const iframe = iframeRefs.current.get(artboard.id);
-      if (!iframe?.contentWindow) {
-        showToast('Zoom near the artboard first so it is active for PNG export.');
+      if (pngExportInFlightRef.current.has(artboard.id)) {
         return;
       }
-      const requestId = `png-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      const result = await new Promise<{ dataUrl?: string; error?: string }>((resolve) => {
-        const timer = window.setTimeout(() => {
-          pendingPngRequestsRef.current.delete(requestId);
-          resolve({ error: 'Timed out waiting for PNG snapshot' });
-        }, 5000);
-        pendingPngRequestsRef.current.set(requestId, (res) => {
-          window.clearTimeout(timer);
-          resolve(res);
-        });
-        iframe.contentWindow!.postMessage(
-          {
-            type: 'oc:export-png',
-            requestId,
-            width: artboard.width,
-            height: artboard.height,
-          },
-          '*',
-        );
-      });
-
-      if (!result.dataUrl) {
-        showToast(result.error ?? 'Could not export PNG.');
-        return;
-      }
-
-      if (copyToClipboard) {
-        try {
-          const blob = await (await fetch(result.dataUrl)).blob();
-          await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-          showToast(`Copied PNG for "${artboard.title}"`);
-        } catch {
-          showToast('Clipboard PNG copy not permitted; try Download PNG instead.');
+      pngExportInFlightRef.current.add(artboard.id);
+      try {
+        if (!copyToClipboard) {
+          const serverRes = await api.fetchArtboardPngExport(artboard.id);
+          if (serverRes.ok) {
+            const objectUrl = URL.createObjectURL(serverRes.blob);
+            const link = document.createElement('a');
+            link.href = objectUrl;
+            link.download = serverRes.filename;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            URL.revokeObjectURL(objectUrl);
+            showToast(`Downloaded ${serverRes.filename}`);
+            return;
+          }
+          if (serverRes.status === 403 && serverRes.code === 'PLAN_REQUIRED') {
+            showToast(serverRes.message || 'Upgrade to Pro to export PNG images.');
+            return;
+          }
+          if (serverRes.status === 429 && serverRes.code === 'RATE_LIMITED') {
+            showToast(`Rate limited. Retry in ${serverRes.retryAfterSec ?? 10}s.`);
+            return;
+          }
+          if (!api.shouldFallbackToClientPngExport(serverRes, authRequired)) {
+            showToast(serverRes.message);
+            return;
+          }
         }
-        return;
-      }
 
-      const a = document.createElement('a');
-      a.href = result.dataUrl;
-      a.download = `${slugFileBase(artboard.title)}.png`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      showToast(`Downloaded ${slugFileBase(artboard.title)}.png`);
+        const iframe = iframeRefs.current.get(artboard.id);
+        if (!iframe?.contentWindow) {
+          showToast('Zoom near the artboard first so it is active for PNG export.');
+          return;
+        }
+        const requestId = `png-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+        const result = await new Promise<{ dataUrl?: string; error?: string }>((resolve) => {
+          const timer = window.setTimeout(() => {
+            pendingPngRequestsRef.current.delete(requestId);
+            resolve({ error: 'Timed out waiting for PNG snapshot' });
+          }, 5000);
+          pendingPngRequestsRef.current.set(requestId, (res) => {
+            window.clearTimeout(timer);
+            resolve(res);
+          });
+          iframe.contentWindow!.postMessage(
+            {
+              type: 'oc:export-png',
+              requestId,
+              width: artboard.width,
+              height: artboard.height,
+            },
+            '*',
+          );
+        });
+
+        if (!result.dataUrl) {
+          showToast(result.error ?? 'Could not export PNG.');
+          return;
+        }
+
+        if (copyToClipboard) {
+          try {
+            const blob = await (await fetch(result.dataUrl)).blob();
+            await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+            showToast(`Copied PNG for "${artboard.title}"`);
+          } catch {
+            showToast('Clipboard PNG copy not permitted; try Download PNG instead.');
+          }
+          return;
+        }
+
+        const a = document.createElement('a');
+        a.href = result.dataUrl;
+        a.download = `${slugFileBase(artboard.title)}.png`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        showToast(`Downloaded ${slugFileBase(artboard.title)}.png`);
+      } finally {
+        pngExportInFlightRef.current.delete(artboard.id);
+      }
     },
-    [showToast],
+    [authRequired, showToast],
   );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: boardMetaRef is a stable React RefObject
@@ -536,7 +583,7 @@ export function useBoardActions(options: UseBoardActionsOptions) {
     if (!activeBoardIdRef.current) {
       return;
     }
-    const url = `${window.location.origin}/#board=${encodeURIComponent(activeBoardIdRef.current)}`;
+    const url = `${window.location.origin}/boards/${encodeURIComponent(activeBoardIdRef.current)}`;
     try {
       await navigator.clipboard.writeText(url);
       showToast('Copied link to board');
@@ -731,14 +778,15 @@ export function useBoardActions(options: UseBoardActionsOptions) {
     async (name: string) => {
       const created = await api.createBoard({ name });
       await loadBoards(created.id);
+      onBoardCreated?.(created.id);
     },
-    [loadBoards],
+    [loadBoards, onBoardCreated],
   );
 
   const handleRenameBoard = useCallback(
     async (boardId: string, name: string) => {
       await api.updateBoard(boardId, { name });
-      await loadBoards(boardId);
+      await loadBoards();
     },
     [loadBoards],
   );
@@ -796,14 +844,11 @@ export function useBoardActions(options: UseBoardActionsOptions) {
     });
   }, []);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: setHistoryArtboardId is a stable state setter
   const handleOpenHistory = useCallback(
     (artboard: Artboard) => {
-      setHistoryArtboardId(artboard.id);
-      onOpenHistoryDrawer();
-      void loadVersions(artboard.id);
+      onOpenHistoryDrawer(artboard.id);
     },
-    [loadVersions, onOpenHistoryDrawer],
+    [onOpenHistoryDrawer],
   );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: iframeRefs is a stable React RefObject

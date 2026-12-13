@@ -123,7 +123,7 @@ const MOBILE_HTML = `<!doctype html>
 async function ensureTheme(page, targetTheme) {
   const current = await page.locator(':root').getAttribute('data-theme');
   if (current !== targetTheme) {
-    await page.getByTestId('dock-help-trigger').click();
+    await page.getByTestId('local-preferences-trigger').click();
     await page.getByTestId(`theme-option-${targetTheme}`).click();
     await page.keyboard.press('Escape');
     await page.waitForTimeout(150);
@@ -309,8 +309,9 @@ async function run() {
 
     // 9. Light theme Live Compare
     await ensureTheme(page, 'light');
-    await page.getByLabel('Handoff options').click();
-    await page.getByTestId('handoff-live-compare-btn').click();
+    await page.getByTestId(`outline-artboard-${lightArtboard.id}`).click();
+    await page.getByTestId('selection-more-btn').click();
+    await page.getByTestId('selection-live-compare-btn').click();
     await page.getByTestId('single-view-live-compare').waitFor({ state: 'visible' });
     await page.getByTestId('live-app-iframe').waitFor({ state: 'visible' });
     await page.waitForTimeout(250);

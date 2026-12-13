@@ -132,9 +132,7 @@ export function CompareModal({
       {/* Airy Borderless Header */}
       <div className="relative z-10 px-6 pt-5 pb-2.5 flex items-center justify-between gap-4 shrink-0">
         <div className="flex items-center gap-3 min-w-0">
-          <span className="oc-cloud-badge !w-9 !h-9 !rounded-[12px]">
-            <CloudEmblem size={20} />
-          </span>
+          <CloudEmblem variant="tile" size={36} />
           <div className="flex items-baseline gap-2.5 min-w-0">
             <h2 className="oc-font-serif text-[28px] leading-none tracking-[-0.01em]">Compare</h2>
             <span className="text-[12px] shrink-0" style={{ color: 'var(--oc-text-muted)' }}>

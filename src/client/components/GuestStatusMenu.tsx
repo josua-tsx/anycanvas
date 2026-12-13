@@ -1,13 +1,18 @@
-import { ChevronDown, Clock, Code2, KeyRound, LogIn, LogOut } from 'lucide-react';
+import { Clock, Code2, KeyRound, LogIn, SlidersHorizontal } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { AuthWorkspace, OAuthProvider, WorkspaceUsage } from '../../shared/types.js';
+import type { ActiveFloatingMenu } from '../lib/canvas-menus.js';
 
 export interface GuestStatusMenuProps {
   workspace: AuthWorkspace;
   usage: WorkspaceUsage | null;
   providers: OAuthProvider[];
+  onOpenPreferences?: (tab?: 'appearance' | 'account') => void;
   onOpenAgentTokens: () => void;
-  onLogout: () => Promise<void>;
+  onLogout?: () => Promise<void>;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  floatingMenuId?: ActiveFloatingMenu;
 }
 
 function formatRemainingTime(expiresAt: string | null): string {
@@ -26,47 +31,56 @@ export function GuestStatusMenu({
   workspace,
   usage,
   providers,
+  onOpenPreferences,
   onOpenAgentTokens,
-  onLogout,
+  open: controlledOpen,
+  onOpenChange,
+  floatingMenuId = 'topbar-guest',
 }: GuestStatusMenuProps) {
-  const [open, setOpen] = useState(false);
-  const [signingOut, setSigningOut] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const open = controlledOpen !== undefined ? controlledOpen : internalOpen;
+  const setOpen = (next: boolean | ((prev: boolean) => boolean)) => {
+    const resolved = typeof next === 'function' ? next(open) : next;
+    if (onOpenChange) {
+      onOpenChange(resolved);
+    } else {
+      setInternalOpen(resolved);
+    }
+  };
+  const isControlled = controlledOpen !== undefined;
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!open) {
+    if (!open || isControlled) {
       return;
     }
-    const handleClickOutside = (event: MouseEvent) => {
+    const handlePointerDown = (event: PointerEvent) => {
       if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-        setOpen(false);
+        setInternalOpen(false);
       }
     };
-    window.addEventListener('mousedown', handleClickOutside);
-    return () => window.removeEventListener('mousedown', handleClickOutside);
-  }, [open]);
+    window.addEventListener('pointerdown', handlePointerDown);
+    return () => window.removeEventListener('pointerdown', handlePointerDown);
+  }, [open, isControlled]);
 
   const remainingLabel = formatRemainingTime(workspace.expiresAt);
 
   return (
-    <div ref={containerRef} className="relative">
+    <div ref={containerRef} data-floating-menu={floatingMenuId} className="relative">
       <button
         type="button"
         data-testid="guest-status-btn"
+        aria-expanded={open}
         onClick={() => setOpen((prev) => !prev)}
-        className="h-8 px-2.5 rounded-xl text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+        className="h-8 px-3 rounded-full text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors"
         style={{
-          background: 'var(--oc-surface-2)',
-          color: 'var(--oc-text)',
-          border: '1px solid var(--oc-border)',
+          background: 'var(--oc-soft)',
+          color: 'var(--oc-accent)',
         }}
       >
-        <Clock className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--oc-accent)' }} />
+        <Clock className="w-3.5 h-3.5 shrink-0" />
         <span>Guest</span>
-        <span className="oc-font-mono text-[11px]" style={{ color: 'var(--oc-text-muted)' }}>
-          {remainingLabel}
-        </span>
-        <ChevronDown className="w-3 h-3 opacity-70" />
+        <span className="oc-font-mono text-[11px]">{remainingLabel}</span>
       </button>
 
       {open && (
@@ -116,8 +130,8 @@ export function GuestStatusMenu({
                 data-testid="guest-signin-github-btn"
                 className="w-full h-8 px-3 rounded-xl text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 transition-opacity hover:opacity-90"
                 style={{
-                  background: 'var(--oc-accent)',
-                  color: 'var(--oc-accent-fg)',
+                  background: 'var(--oc-brand)',
+                  color: '#ffffff',
                 }}
               >
                 <Code2 className="w-3.5 h-3.5" />
@@ -145,6 +159,22 @@ export function GuestStatusMenu({
             className="flex flex-col gap-1 pt-1"
             style={{ borderTop: '1px solid var(--oc-border)' }}
           >
+            {onOpenPreferences && (
+              <button
+                type="button"
+                data-testid="guest-menu-preferences-btn"
+                onClick={() => {
+                  setOpen(false);
+                  onOpenPreferences('appearance');
+                }}
+                className="h-8 px-2.5 rounded-xl text-left text-[12px] inline-flex items-center gap-2 cursor-pointer transition-colors"
+                style={{ color: 'var(--oc-text)' }}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                <span>Preferences</span>
+              </button>
+            )}
+
             <button
               type="button"
               data-testid="guest-menu-tokens-btn"
@@ -156,27 +186,7 @@ export function GuestStatusMenu({
               style={{ color: 'var(--oc-text)' }}
             >
               <KeyRound className="w-3.5 h-3.5" />
-              <span>MCP Tokens</span>
-            </button>
-
-            <button
-              type="button"
-              data-testid="guest-menu-logout-btn"
-              disabled={signingOut}
-              onClick={async () => {
-                setSigningOut(true);
-                try {
-                  setOpen(false);
-                  await onLogout();
-                } finally {
-                  setSigningOut(false);
-                }
-              }}
-              className="h-8 px-2.5 rounded-xl text-left text-[12px] inline-flex items-center gap-2 cursor-pointer transition-colors disabled:opacity-50"
-              style={{ color: 'var(--oc-danger)' }}
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>{signingOut ? 'Signing out...' : 'Sign out'}</span>
+              <span>Access tokens</span>
             </button>
           </div>
         </div>

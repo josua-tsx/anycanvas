@@ -58,6 +58,9 @@ export interface PublicRuntimeConfig {
   auth: PublicRuntimeAuthConfig;
   plans: PublicRuntimePlansConfig;
   invites: PublicRuntimeInvitesConfig;
+  teams?: {
+    maxTeamsPerOwner: number;
+  };
 }
 
 export interface AuthUser {
@@ -130,6 +133,12 @@ export interface InvitePreviewResponse {
   viewerKind: InviteViewerKind;
 }
 
+export interface InviteErrorResponse {
+  error: string;
+  code: 'INVITE_INVALID' | 'INVITE_EXPIRED';
+  workspaceName?: string;
+}
+
 export interface EmailDeliveryStatus {
   attempted: boolean;
   sent: boolean;
@@ -196,6 +205,7 @@ export interface Board {
   tokensCss: string;
   decidedArtboardId: string | null;
   prototypeStartArtboardId: string | null;
+  artboardCount?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -272,6 +282,10 @@ export interface ArtboardVersion {
   createdAt: string;
 }
 
+export type BoardVersionEntry = Omit<ArtboardVersion, 'html'> & {
+  artboardTitle: string;
+};
+
 export interface Comment {
   id: string;
   boardId: string;
@@ -308,6 +322,7 @@ export type AgentActivityStatus = 'idle' | 'ready' | 'creating';
 
 export interface AgentActivityEvent {
   id: string;
+  sessionId: string | null;
   toolName: string;
   agentName: string | null;
   boardId: string | null;
@@ -507,7 +522,8 @@ export interface CreateBoardBriefInput {
 }
 
 export interface UpdateBoardBriefInput {
-  status: BriefStatus;
+  status?: BriefStatus;
+  prompt?: string;
 }
 
 export interface ResolveFeedbackBatchInput {
@@ -905,4 +921,18 @@ export interface CreateSharedCommentInput {
   wPct?: number | null;
   hPct?: number | null;
   body: string;
+}
+
+export interface BoardPreviewPayload {
+  artboard: {
+    id: string;
+    title: string;
+    width: number;
+    height: number;
+    html: string;
+    tokensCss: string;
+    tweakControls: TweakControl[];
+  };
+  boardTokensCss: string;
+  boardFonts: BoardFont[];
 }

@@ -4,6 +4,18 @@ import {
   buildFlowBridgeKeydownBranch,
   buildFlowBridgeMessageBranch,
 } from './iframe-bridge-flows.js';
+import {
+  buildInspectBridgeClickBranch,
+  buildInspectBridgeHelpers,
+  buildInspectBridgeKeydownBranch,
+  buildInspectBridgeMessageBranch,
+  buildInspectBridgeMousemoveBranch,
+  type InspectedAssetEntry,
+  type InspectedElementPayload,
+  type InspectedElementRect,
+} from './iframe-bridge-inspect.js';
+
+export type { InspectedAssetEntry, InspectedElementPayload, InspectedElementRect };
 
 export type ToolMode =
   | 'select'
@@ -133,6 +145,30 @@ export type IframeBridgeEvent =
       type: 'oc:flow-selector-status';
       artboardId: string;
       statusByFlowId: Record<string, boolean>;
+    }
+  | {
+      type: 'oc:flow-trigger-rect';
+      artboardId: string;
+      requestId: string;
+      flowId: string;
+      found: boolean;
+      rect: { left: number; top: number; width: number; height: number } | null;
+      viewport: { width: number; height: number };
+    }
+  | {
+      type: 'oc:inspect-element-picked';
+      artboardId: string;
+      element: InspectedElementPayload | null;
+    }
+  | {
+      type: 'oc:inspect-assets-list';
+      artboardId: string;
+      requestId?: string;
+      assets: InspectedAssetEntry[];
+    }
+  | {
+      type: 'oc:inspect-escape';
+      artboardId: string;
     };
 
 export interface BuildIframeBridgeOptions {
@@ -161,6 +197,8 @@ export function buildIframeBridgeScript(
   var flowLabelEl = null;
   var activeEditEl = null;
   var activeEditCleanup = null;
+  var inspectMode = false;
+  var inspectSelectedEl = null;
   var ANIMATION_PAUSE_CSS = '*, *::before, *::after { animation-play-state: paused !important; animation-delay: -0.0001s !important; transition-duration: 0s !important; }';
 
   function post(payload) {
@@ -213,6 +251,7 @@ export function buildIframeBridgeScript(
     }
   }
 ${buildFlowBridgeHelpers()}
+${buildInspectBridgeHelpers()}
 
   function escapeIdent(val) {
     if (window.CSS && typeof window.CSS.escape === 'function') {
@@ -516,6 +555,7 @@ ${buildFlowBridgeHelpers()}
   }
 
   document.addEventListener('mousemove', function (e) {
+${buildInspectBridgeMousemoveBranch()}
     if ((mode !== 'comment' && mode !== 'edit' && mode !== 'flow') || activeEditEl) {
       hideHover();
       return;
@@ -682,6 +722,7 @@ ${buildFlowBridgeHelpers()}
   window.addEventListener('blur', cancelRegionDrag);
 
   document.addEventListener('click', function (e) {
+${buildInspectBridgeClickBranch()}
 ${buildFlowBridgeClickBranch()}
     if (mode === 'edit') {
       if (activeEditEl && (e.target === activeEditEl || (e.target instanceof Node && activeEditEl.contains(e.target)))) {
@@ -783,6 +824,7 @@ ${buildFlowBridgeClickBranch()}
       return;
     }
 ${buildFlowBridgeKeydownBranch()}
+${buildInspectBridgeKeydownBranch()}
     if (e.code === 'Space' && !isTypingTarget(e.target)) {
       post({ type: 'oc:space-key', artboardId: artboardId, pressed: true });
     }
@@ -879,7 +921,7 @@ ${buildFlowBridgeKeydownBranch()}
       if (mode !== 'prototype') {
         clearHotspots();
       }
-    } ${buildFlowBridgeMessageBranch()} else if (msg.type === 'oc:set-animations') {
+    } ${buildFlowBridgeMessageBranch()} ${buildInspectBridgeMessageBranch()} else if (msg.type === 'oc:set-animations') {
       var animStyle = document.querySelector('style[data-open-canvas-layer="animation-control"]');
       if (animStyle) {
         animStyle.textContent = msg.playing ? '' : ANIMATION_PAUSE_CSS;

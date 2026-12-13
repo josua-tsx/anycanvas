@@ -883,4 +883,96 @@ describe('SqliteAuthStore & workspace migration', () => {
     expect(ro?.refreshed).toBe(false);
     expect(ro?.workspace.plan).toBe('pro');
   });
+
+  it('updates display name with validation, preserves customized names across OAuth re-login, and migrates legacy users table (AC-3)', () => {
+    const initial = authStore.upsertOAuthUser({
+      provider: 'github',
+      providerUserId: 'gh-rename-1',
+      email: 'rename@example.com',
+      emailVerified: true,
+      name: 'Provider Original',
+      avatarUrl: 'https://avatars.example.com/1.png',
+    });
+
+    // When name_customized = 0, OAuth re-login still syncs provider name.
+    const synced = authStore.upsertOAuthUser({
+      provider: 'github',
+      providerUserId: 'gh-rename-1',
+      email: 'rename@example.com',
+      emailVerified: true,
+      name: 'Provider Synced',
+      avatarUrl: 'https://avatars.example.com/2.png',
+    });
+    expect(synced.user.name).toBe('Provider Synced');
+
+    // Validation rejections
+    for (const invalid of ['', '   ', 'x'.repeat(29), 'Bad\nName', 'Bad\rName', 'Bad\0Name']) {
+      expect(() => authStore.updateUserName(initial.user.id, invalid)).toThrow(StoreError);
+      try {
+        authStore.updateUserName(initial.user.id, invalid);
+      } catch (err) {
+        expect((err as StoreError).code).toBe('VALIDATION_ERROR');
+      }
+    }
+
+    // Unknown user -> NOT_FOUND
+    try {
+      authStore.updateUserName('missing-user-id', 'Ada');
+      expect.unreachable('expected NOT_FOUND');
+    } catch (err) {
+      expect(err).toBeInstanceOf(StoreError);
+      expect((err as StoreError).code).toBe('NOT_FOUND');
+    }
+
+    // Boundary lengths: 1 and 28 chars succeed, whitespace is trimmed
+    const oneChar = authStore.updateUserName(initial.user.id, ' A ');
+    expect(oneChar.name).toBe('A');
+    const maxChar = authStore.updateUserName(initial.user.id, `  ${'Z'.repeat(28)}  `);
+    expect(maxChar.name).toBe('Z'.repeat(28));
+
+    nowMs += 5_000;
+    const updated = authStore.updateUserName(initial.user.id, '  Ada Lovelace  ');
+    expect(updated.name).toBe('Ada Lovelace');
+
+    // Re-login with verified linkable email preserves customized name, updates avatarUrl
+    const afterVerifiedLogin = authStore.upsertOAuthUser({
+      provider: 'github',
+      providerUserId: 'gh-rename-1',
+      email: 'rename@example.com',
+      emailVerified: true,
+      name: 'GitHub Override',
+      avatarUrl: 'https://avatars.example.com/3.png',
+    });
+    expect(afterVerifiedLogin.user.name).toBe('Ada Lovelace');
+    expect(afterVerifiedLogin.user.avatarUrl).toBe('https://avatars.example.com/3.png');
+
+    // Re-login without verified linkable email also preserves customized name
+    const afterUnverifiedLogin = authStore.upsertOAuthUser({
+      provider: 'github',
+      providerUserId: 'gh-rename-1',
+      email: null,
+      emailVerified: false,
+      name: 'GitHub Override 2',
+      avatarUrl: 'https://avatars.example.com/4.png',
+    });
+    expect(afterUnverifiedLogin.user.name).toBe('Ada Lovelace');
+    expect(afterUnverifiedLogin.user.avatarUrl).toBe('https://avatars.example.com/4.png');
+
+    // Idempotent migration on legacy users table without name_customized
+    const legacyDbPath = join(tempDir, 'legacy-users.db');
+    const legacyStore = new SqliteAuthStore(legacyDbPath);
+    const db = legacyStore.getDatabase();
+    db.exec('ALTER TABLE users DROP COLUMN name_customized;');
+    legacyStore.close();
+
+    const migratedStore = new SqliteAuthStore(legacyDbPath);
+    const cols = migratedStore.getDatabase().prepare('PRAGMA table_info(users)').all() as Array<{
+      name: string;
+      dflt_value: string | null;
+    }>;
+    const col = cols.find((c) => c.name === 'name_customized');
+    expect(col).toBeDefined();
+    expect(col?.dflt_value).toBe('0');
+    migratedStore.close();
+  });
 });

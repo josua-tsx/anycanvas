@@ -49,6 +49,11 @@ export function CloudAuthGate() {
         auth={auth}
         providers={runtimeConfig.auth?.providers ?? []}
         onJoined={async () => {
+          window.history.replaceState({}, '', '/boards');
+          setInviteDismissed(true);
+          await auth.refresh();
+        }}
+        onGoPersonal={async () => {
           window.history.replaceState({}, '', '/');
           setInviteDismissed(true);
           await auth.refresh();

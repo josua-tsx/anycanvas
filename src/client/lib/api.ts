@@ -3,13 +3,16 @@ import type {
   ArtboardAuditReport,
   ArtboardVersion,
   AuthMeResponse,
+  AuthUser,
   AuthWorkspace,
   Board,
   BoardFont,
   BoardFontStyle,
+  BoardPreviewPayload,
   BoardReference,
   BoardReferenceRole,
   BoardShare,
+  BoardVersionEntry,
   CodebaseScanResult,
   Comment,
   CreateArtboardInput,
@@ -20,6 +23,7 @@ import type {
   CreateSharedCommentInput,
   DesignPreset,
   DesignSystemApplyMode,
+  EmailDeliveryStatus,
   Flow,
   InlineTextPatch,
   InvitePreviewResponse,
@@ -58,12 +62,14 @@ export function notifyUnauthorized(): void {
 export class ApiError extends Error {
   readonly status: number;
   readonly code?: string;
+  readonly details?: Record<string, unknown>;
 
-  constructor(status: number, message: string, code?: string) {
+  constructor(status: number, message: string, code?: string, details?: Record<string, unknown>) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
+    this.details = details;
   }
 }
 
@@ -94,7 +100,7 @@ async function requestJson<T>(url: string, init: RequestInit = {}): Promise<T> {
         ? parsed.error
         : `Request failed with status ${res.status}`;
     const code = parsed && typeof parsed.code === 'string' ? parsed.code : undefined;
-    throw new ApiError(res.status, msg, code);
+    throw new ApiError(res.status, msg, code, parsed ?? undefined);
   }
   if (parsed === null) {
     throw new ApiError(res.status, 'Invalid JSON response from server');
@@ -108,6 +114,14 @@ export async function getRuntimeConfig(): Promise<PublicRuntimeConfig> {
 
 export async function getAuthMe(): Promise<AuthMeResponse> {
   return requestJson<AuthMeResponse>('/api/auth/me');
+}
+
+export async function updateAuthMe(name: string): Promise<AuthUser> {
+  const data = await requestJson<{ user: AuthUser }>('/api/auth/me', {
+    method: 'PATCH',
+    body: JSON.stringify({ name }),
+  });
+  return data.user;
 }
 
 export async function createGuestSession(): Promise<AuthMeResponse> {
@@ -136,6 +150,13 @@ export async function revokePersonalAccessToken(tokenId: string): Promise<void> 
   await requestJson<{ revoked: boolean }>(`/api/auth/tokens/${encodeURIComponent(tokenId)}`, {
     method: 'DELETE',
   });
+}
+
+export async function getBoardPreview(boardId: string): Promise<BoardPreviewPayload | null> {
+  const data = await requestJson<{ preview: BoardPreviewPayload | null }>(
+    `/api/boards/${encodeURIComponent(boardId)}/preview`,
+  );
+  return data.preview;
 }
 
 export async function listBoards(): Promise<Board[]> {
@@ -245,6 +266,101 @@ export async function listArtboardVersions(artboardId: string): Promise<Artboard
   return data.versions;
 }
 
+export async function listBoardVersions(
+  boardId: string,
+  limit?: number,
+): Promise<BoardVersionEntry[]> {
+  const query = limit !== undefined ? `?limit=${encodeURIComponent(String(limit))}` : '';
+  const data = await requestJson<{ versions: BoardVersionEntry[] }>(
+    `/api/boards/${encodeURIComponent(boardId)}/versions${query}`,
+  );
+  return data.versions;
+}
+
+export type ArtboardPngExportResult =
+  | {
+      ok: true;
+      blob: Blob;
+      filename: string;
+    }
+  | {
+      ok: false;
+      status: number;
+      code?: string;
+      retryAfterSec?: number;
+      message: string;
+    };
+
+function parseContentDispositionFilename(header: string | null): string | null {
+  if (!header) {
+    return null;
+  }
+  const quoted = /filename="([^"]+)"/i.exec(header);
+  if (quoted?.[1]) {
+    return quoted[1];
+  }
+  const unquoted = /filename=([^;\s]+)/i.exec(header);
+  return unquoted?.[1] ?? null;
+}
+
+export async function fetchArtboardPngExport(artboardId: string): Promise<ArtboardPngExportResult> {
+  try {
+    const res = await fetch(`/api/artboards/${encodeURIComponent(artboardId)}/export.png`);
+    if (res.ok) {
+      const blob = await res.blob();
+      const filename =
+        parseContentDispositionFilename(res.headers.get('content-disposition')) ??
+        `artboard-${artboardId}.png`;
+      return { ok: true, blob, filename };
+    }
+
+    if (res.status === 401) {
+      notifyUnauthorized();
+    }
+
+    let parsed: Record<string, unknown> | null = null;
+    try {
+      const text = await res.text();
+      if (text.length > 0) {
+        parsed = JSON.parse(text) as Record<string, unknown>;
+      }
+    } catch {
+      parsed = null;
+    }
+
+    const code = parsed && typeof parsed.code === 'string' ? parsed.code : undefined;
+    const message =
+      parsed && typeof parsed.error === 'string'
+        ? parsed.error
+        : `PNG export failed with status ${res.status}`;
+    const rawRetryAfter = res.headers.get('retry-after');
+    const retryAfterNum = rawRetryAfter ? Number(rawRetryAfter) : Number.NaN;
+    const retryAfterSec =
+      Number.isFinite(retryAfterNum) && retryAfterNum > 0 ? retryAfterNum : undefined;
+
+    return {
+      ok: false,
+      status: res.status,
+      ...(code ? { code } : {}),
+      ...(retryAfterSec !== undefined ? { retryAfterSec } : {}),
+      message,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      message: err instanceof Error ? err.message : 'Network error during PNG export',
+    };
+  }
+}
+
+export function shouldFallbackToClientPngExport(
+  result: Exclude<ArtboardPngExportResult, { ok: true }>,
+  authRequired: boolean,
+): boolean {
+  return !authRequired && result.status === 503;
+}
+
 export async function revertArtboardVersion(
   artboardId: string,
   versionId: string,
@@ -283,6 +399,16 @@ export async function createComment(
 export async function resolveComment(commentId: string): Promise<Comment> {
   const data = await requestJson<{ comment: Comment }>(
     `/api/comments/${encodeURIComponent(commentId)}/resolve`,
+    {
+      method: 'POST',
+    },
+  );
+  return data.comment;
+}
+
+export async function reopenComment(commentId: string): Promise<Comment> {
+  const data = await requestJson<{ comment: Comment }>(
+    `/api/comments/${encodeURIComponent(commentId)}/reopen`,
     {
       method: 'POST',
     },
@@ -668,6 +794,28 @@ export async function createTeamWorkspace(
   return requestJson('/api/workspaces', { method: 'POST', body: JSON.stringify({ name }) });
 }
 
+export async function renameTeamWorkspace(
+  workspaceId: string,
+  name: string,
+): Promise<AuthWorkspace> {
+  const data = await requestJson<{ workspace: AuthWorkspace }>(
+    `/api/workspaces/${encodeURIComponent(workspaceId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ name }),
+    },
+  );
+  return data.workspace;
+}
+
+export async function deleteTeamWorkspace(
+  workspaceId: string,
+): Promise<{ deleted: boolean; fallbackWorkspaceId: string }> {
+  return requestJson(`/api/workspaces/${encodeURIComponent(workspaceId)}`, {
+    method: 'DELETE',
+  });
+}
+
 export async function switchWorkspace(
   workspaceId: string,
 ): Promise<{ workspace: AuthWorkspace; role: string }> {
@@ -712,14 +860,28 @@ export async function leaveWorkspace(
   });
 }
 
+export async function listWorkspaceInvites(workspaceId: string): Promise<WorkspaceInvite[]> {
+  const data = await requestJson<{ invites: WorkspaceInvite[] }>(
+    `/api/workspaces/${encodeURIComponent(workspaceId)}/invites`,
+  );
+  return data.invites;
+}
+
 export async function createWorkspaceInvite(
   workspaceId: string,
   input: { role: 'editor' | 'viewer'; email?: string },
-): Promise<{ invite: WorkspaceInvite; inviteUrl: string; emailDelivery?: { sent: boolean } }> {
+): Promise<{ invite: WorkspaceInvite; inviteUrl: string; emailDelivery?: EmailDeliveryStatus }> {
   return requestJson(`/api/workspaces/${encodeURIComponent(workspaceId)}/invites`, {
     method: 'POST',
     body: JSON.stringify(input),
   });
+}
+
+export async function revokeWorkspaceInvite(workspaceId: string, inviteId: string): Promise<void> {
+  await requestJson(
+    `/api/workspaces/${encodeURIComponent(workspaceId)}/invites/${encodeURIComponent(inviteId)}`,
+    { method: 'DELETE' },
+  );
 }
 
 export async function getInvitePreview(token: string): Promise<InvitePreviewResponse> {

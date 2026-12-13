@@ -21,6 +21,8 @@ import {
   type ResolvedPinPosition,
   type ToolMode,
 } from '../lib/iframe-bridge.js';
+import type { LiveCursorMotionMode, LiveEditCursorTarget } from '../lib/live-cursor-state.js';
+import { AgentCursorOverlay } from './AgentCursorOverlay.js';
 import type { PendingCommentPick } from './CommentsPanel.js';
 
 export type FlowWiringState =
@@ -70,6 +72,8 @@ export interface ArtboardFrameProps {
   isSelectedForCompare: boolean;
   isMcpHighlighted?: boolean;
   isAgentWorking?: boolean;
+  editCursorTarget?: LiveEditCursorTarget | null;
+  cursorMotionMode?: LiveCursorMotionMode;
   forceEditingTitle?: boolean;
   onEndRenameTitle?: () => void;
   openComments: Comment[];
@@ -126,6 +130,8 @@ export const ArtboardFrame = memo(function ArtboardFrame({
   isSelectedForCompare,
   isMcpHighlighted = false,
   isAgentWorking = false,
+  editCursorTarget = null,
+  cursorMotionMode = 'animated',
   forceEditingTitle = false,
   onEndRenameTitle,
   openComments,
@@ -478,7 +484,7 @@ export const ArtboardFrame = memo(function ArtboardFrame({
               background:
                 flowWiringState.fromArtboardId === artboard.id
                   ? 'rgba(24, 24, 28, 0.35)'
-                  : 'var(--oc-accent-soft)',
+                  : 'var(--oc-flow-drop-tint)',
               borderColor:
                 flowWiringState.fromArtboardId === artboard.id
                   ? 'var(--oc-border-strong)'
@@ -505,7 +511,7 @@ export const ArtboardFrame = memo(function ArtboardFrame({
             data-testid={`flow-target-drop-overlay-${artboard.id}`}
             className="pointer-events-none absolute inset-0 rounded-xl z-20 flex items-center justify-center border-2 transition-colors"
             style={{
-              background: 'var(--oc-accent-soft)',
+              background: 'var(--oc-flow-drop-tint)',
               borderColor: 'var(--oc-accent)',
             }}
           >
@@ -601,6 +607,10 @@ export const ArtboardFrame = memo(function ArtboardFrame({
           />
         )}
 
+        {editCursorTarget && (
+          <AgentCursorOverlay target={editCursorTarget} motionMode={cursorMotionMode} zoom={zoom} />
+        )}
+
         {(isSelected || isSelectedForCompare || isMcpHighlighted || isAgentWorking) && (
           <div
             data-testid={`artboard-selection-ring-${artboard.id}`}
@@ -658,7 +668,7 @@ export const ArtboardFrame = memo(function ArtboardFrame({
 
         {!isVirtualized &&
           (openComments.length > 0 || pendingCommentPick?.artboardId === artboard.id) && (
-            <div className="pointer-events-none absolute inset-0 overflow-hidden">
+            <div className="pointer-events-none absolute inset-0 overflow-visible z-10">
               {pendingCommentPick?.artboardId === artboard.id &&
                 typeof pendingCommentPick.wPct === 'number' &&
                 typeof pendingCommentPick.hPct === 'number' && (

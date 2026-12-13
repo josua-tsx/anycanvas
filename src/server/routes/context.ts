@@ -40,6 +40,7 @@ export interface ApiRouteDeps {
   rateLimiter?: SlidingWindowRateLimiter;
   startedAt: string;
   onWorkspaceSessionsChanged?: (sessionIds: readonly string[]) => void;
+  onWorkspaceMembersRevoked?: (sessionIds: readonly string[], workspaceName: string) => void;
 }
 
 export class InvalidJsonError extends Error {

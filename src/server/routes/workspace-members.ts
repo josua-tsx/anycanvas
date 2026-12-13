@@ -1,5 +1,10 @@
 import type { Context, Hono } from 'hono';
-import { type InviteViewerKind, StoreError, type WorkspaceInvite } from '../../shared/types.js';
+import {
+  type InviteErrorResponse,
+  type InviteViewerKind,
+  StoreError,
+  type WorkspaceInvite,
+} from '../../shared/types.js';
 import { getRequestPrincipal } from '../auth-middleware.js';
 import { InviteRateLimitError } from '../auth-store-teams.js';
 import { sendWorkspaceInviteEmail } from '../email.js';
@@ -136,7 +141,11 @@ export function mountWorkspaceMemberRoutes(app: Hono, deps: ApiRouteDeps): void 
         actorUserId: principal.userId,
         targetUserId: c.req.param('userId'),
       });
-      deps.onWorkspaceSessionsChanged?.(removed.closedSessionIds);
+      if (deps.onWorkspaceMembersRevoked) {
+        deps.onWorkspaceMembersRevoked(removed.closedSessionIds, removed.workspaceName);
+      } else {
+        deps.onWorkspaceSessionsChanged?.(removed.closedSessionIds);
+      }
       return c.json({ removed: true });
     } catch (err) {
       return handleError(c, err);
@@ -276,15 +285,27 @@ export function mountWorkspaceMemberRoutes(app: Hono, deps: ApiRouteDeps): void 
         return notFound();
       }
       const viewer = viewerFromCookie(c, deps);
-      const preview = authStore.getInvitePreview({
+      const result = authStore.getInvitePreview({
         token: c.req.param('token'),
         userId: viewer.userId,
         viewerKind: viewer.viewerKind,
       });
-      if (!preview) {
-        return notFound();
+      if (result.status === 'invalid') {
+        const body: InviteErrorResponse = {
+          error: 'Invite not found',
+          code: 'INVITE_INVALID',
+        };
+        return c.json(body, 404);
       }
-      return c.json(preview);
+      if (result.status === 'expired') {
+        const body: InviteErrorResponse = {
+          error: 'This invite is no longer valid',
+          code: 'INVITE_EXPIRED',
+          workspaceName: result.workspaceName,
+        };
+        return c.json(body, 410);
+      }
+      return c.json(result.preview);
     } catch (err) {
       return handleError(c, err);
     }

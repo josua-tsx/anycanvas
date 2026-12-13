@@ -12,6 +12,9 @@ import {
   type ArtboardVersion,
   AUTO_STAGGER_GAP_PX,
   type Board,
+  type BoardFont,
+  type BoardPreviewPayload,
+  type BoardVersionEntry,
   type CreateArtboardInput,
   type CreateBoardInput,
   DEFAULT_ARTBOARD_HEIGHT,
@@ -31,9 +34,11 @@ import {
   type ArtboardVersionRow,
   type BoardRow,
   type BoardSectionRow,
+  type BoardVersionEntryRow,
   mapArtboard,
   mapBoard,
   mapBoardSection,
+  mapBoardVersionEntry,
   mapVersion,
 } from './sqlite-schema.js';
 import type { SqliteStoreContext } from './sqlite-store-context.js';
@@ -56,10 +61,19 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
     async listBoards(workspaceId?: string): Promise<Board[]> {
       const rows = (workspaceId !== undefined
         ? db
-            .prepare('SELECT * FROM boards WHERE workspace_id = ? ORDER BY created_at ASC, id ASC')
+            .prepare(
+              `SELECT boards.*, (SELECT COUNT(*) FROM artboards a WHERE a.board_id = boards.id) AS artboard_count
+               FROM boards
+               WHERE workspace_id = ?
+               ORDER BY created_at ASC, id ASC`,
+            )
             .all(workspaceId)
         : db
-            .prepare('SELECT * FROM boards ORDER BY created_at ASC, id ASC')
+            .prepare(
+              `SELECT boards.*, (SELECT COUNT(*) FROM artboards a WHERE a.board_id = boards.id) AS artboard_count
+               FROM boards
+               ORDER BY created_at ASC, id ASC`,
+            )
             .all()) as unknown as BoardRow[];
       return rows.map(mapBoard);
     },
@@ -429,6 +443,8 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
            VALUES (?, ?, ?, ?, ?, ?, ?)`,
         ).run(versionId, artboardId, 1, input.html, note, sourceJson, ts);
 
+        db.prepare('UPDATE boards SET updated_at = ? WHERE id = ?').run(ts, input.boardId);
+
         const row = db
           .prepare('SELECT * FROM artboards WHERE id = ?')
           .get(artboardId) as unknown as ArtboardRow;
@@ -554,6 +570,8 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
           artboardId,
         );
 
+        db.prepare('UPDATE boards SET updated_at = ? WHERE id = ?').run(ts, existing.board_id);
+
         if (status === 'draft') {
           const boardRes = db
             .prepare(
@@ -658,6 +676,7 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
           )
           .run(ts, existing.board_id, artboardId);
         db.prepare('DELETE FROM artboards WHERE id = ?').run(artboardId);
+        db.prepare('UPDATE boards SET updated_at = ? WHERE id = ?').run(ts, existing.board_id);
         return {
           boardId: existing.board_id,
           clearedBoardRef: Number(clearDecidedRes.changes) > 0 || Number(clearStartRes.changes) > 0,
@@ -680,6 +699,29 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
         )
         .all(artboardId) as unknown as ArtboardVersionRow[];
       return rows.map(mapVersion);
+    },
+
+    async listBoardVersions(boardId: string, limit = 100): Promise<BoardVersionEntry[]> {
+      if (!Number.isInteger(limit) || limit < 1 || limit > 250) {
+        throw new StoreError('VALIDATION_ERROR', 'limit must be an integer between 1 and 250');
+      }
+      const board = db.prepare('SELECT id FROM boards WHERE id = ?').get(boardId) as
+        | { id: string }
+        | undefined;
+      if (!board) {
+        throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
+      }
+      const rows = db
+        .prepare(
+          `SELECT v.id, v.artboard_id, v.version_number, v.note, v.source_json, v.created_at, a.title AS artboard_title
+           FROM artboard_versions v
+           INNER JOIN artboards a ON a.id = v.artboard_id
+           WHERE a.board_id = ?
+           ORDER BY v.created_at DESC, v.rowid DESC
+           LIMIT ?`,
+        )
+        .all(boardId, limit) as unknown as BoardVersionEntryRow[];
+      return rows.map(mapBoardVersionEntry);
     },
 
     async getArtboardVersion(versionId: string): Promise<ArtboardVersion | null> {
@@ -737,6 +779,8 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
            WHERE id = ?`,
         ).run(targetVersion.html, targetVersion.source_json, newVersionId, ts, artboardId);
 
+        db.prepare('UPDATE boards SET updated_at = ? WHERE id = ?').run(ts, artboard.board_id);
+
         const row = db
           .prepare('SELECT * FROM artboards WHERE id = ?')
           .get(artboardId) as unknown as ArtboardRow;
@@ -745,6 +789,74 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
 
       emit('artboard:changed', reverted.boardId, reverted.id, ts);
       return reverted;
+    },
+
+    async getBoardPreview(boardId: string): Promise<BoardPreviewPayload | null> {
+      const board = db
+        .prepare('SELECT id, tokens_css, decided_artboard_id FROM boards WHERE id = ?')
+        .get(boardId) as
+        | { id: string; tokens_css: string; decided_artboard_id: string | null }
+        | undefined;
+      if (!board) {
+        return null;
+      }
+
+      let artRow: ArtboardRow | undefined;
+      if (board.decided_artboard_id) {
+        artRow = db
+          .prepare('SELECT * FROM artboards WHERE id = ? AND board_id = ?')
+          .get(board.decided_artboard_id, boardId) as ArtboardRow | undefined;
+      }
+      if (!artRow) {
+        artRow = db
+          .prepare(
+            'SELECT * FROM artboards WHERE board_id = ? ORDER BY created_at ASC, rowid ASC LIMIT 1',
+          )
+          .get(boardId) as ArtboardRow | undefined;
+      }
+      if (!artRow) {
+        return null;
+      }
+
+      const fontRows = db
+        .prepare('SELECT * FROM board_fonts WHERE board_id = ? ORDER BY created_at ASC, rowid ASC')
+        .all(boardId) as Array<{
+        id: string;
+        board_id: string;
+        family: string;
+        format: string;
+        weight: string;
+        style: string;
+        asset_key: string;
+        bytes: number;
+        created_at: string;
+      }>;
+      const boardFonts: BoardFont[] = fontRows.map((r) => ({
+        id: r.id,
+        boardId: r.board_id,
+        family: r.family,
+        format: r.format as BoardFont['format'],
+        weight: r.weight,
+        style: r.style as BoardFont['style'],
+        assetKey: r.asset_key,
+        bytes: r.bytes,
+        createdAt: r.created_at,
+      }));
+
+      const mapped = mapArtboard(artRow);
+      return {
+        artboard: {
+          id: mapped.id,
+          title: mapped.title,
+          width: mapped.width,
+          height: mapped.height,
+          html: mapped.html,
+          tokensCss: mapped.tokensCss ?? '',
+          tweakControls: mapped.tweakControls,
+        },
+        boardTokensCss: board.tokens_css,
+        boardFonts,
+      };
     },
   };
 }

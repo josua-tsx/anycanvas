@@ -206,25 +206,34 @@ test('supports full cloud OAuth sign-in, PAT creation/revocation, multi-tab 4401
   await expect(page.getByTestId('account-usage-summary')).toContainText('0 / 3');
 
   await page.getByTestId('account-menu-tokens-btn').click();
-  await expect(page.getByTestId('connect-agent-drawer')).toBeVisible();
+  await expect(page.getByTestId('workspace-access-tokens-modal')).toBeVisible();
   await expect(page.getByTestId('cloud-tokens-section')).toBeVisible();
 
-  // Create PAT -> one-time secret + Bearer snippet populated
+  // Create PAT -> one-time secret + Bearer snippet populated in Agent Hub
   await page.getByTestId('pat-label-input').fill('Antigravity E2E');
   await page.getByTestId('pat-create-btn').click();
   await expect(page.getByTestId('pat-created-banner')).toBeVisible();
   const createdToken = (await page.getByTestId('pat-created-value').textContent())?.trim() ?? '';
   expect(createdToken.startsWith('oc_pat_')).toBe(true);
+  await page.getByTestId('workspace-tokens-close-btn').click();
 
-  const snippetText = (await page.getByTestId('connect-agent-drawer').textContent()) ?? '';
+  await page.getByTestId('agent-status-pill').click();
+  const agentDrawer = page.getByTestId('connect-agent-drawer');
+  await expect(agentDrawer).toBeVisible();
+  await agentDrawer.getByTestId('agent-hub-choose-cursor').click();
+  await agentDrawer.locator('summary', { hasText: 'Advanced configuration' }).click();
+  const snippetText = (await agentDrawer.getByTestId('connect-agent-snippet').textContent()) ?? '';
   expect(snippetText).toContain(`Authorization`);
   expect(snippetText).toContain(`Bearer ${createdToken}`);
 
-  // Revoke PAT
+  // Revoke PAT via F04 confirmation dialog
+  await agentDrawer.getByTestId('connect-agent-manage-tokens-btn').click();
   const patList = page.getByTestId('pat-list');
   await expect(patList).toContainText('Antigravity E2E');
   await patList.getByRole('button', { name: /Revoke/i }).click();
+  await page.getByTestId('confirm-dialog-confirm').click();
   await expect(page.getByTestId('pat-list')).toHaveCount(0);
+  await page.getByTestId('workspace-tokens-close-btn').click();
 
   // Open second tab on same session, sign out in Tab 1 -> both tabs return to Sign-In (Tab 2 via WS 4401)
   const page2 = await context.newPage();

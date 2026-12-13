@@ -181,8 +181,10 @@ test('Live Tweak Panel slider updates < 50ms without iframe reload and saves to 
 
   // Change --brand and Save to Board -> applies to art2 as well
   await tweakPanel.getByLabel('Value for --brand').fill('#0ea5e9');
-  await tweakPanel.getByRole('button', { name: 'Save to Board' }).click();
-  await expect(tweakPanel.getByText('Saved tokens to board.')).toBeVisible();
+  await tweakPanel.getByTestId('tweaks-scope-board').click();
+  await tweakPanel.getByTestId('tweaks-review-board-btn').click();
+  await tweakPanel.getByTestId('tweaks-apply-board-btn').click();
+  await expect(tweakPanel.getByText('Applied changes to 2 screen(s).')).toBeVisible();
 
   const savedBoard = await server.store.getBoard(board.id);
   expect(savedBoard?.tokensCss).toContain('--brand: #0ea5e9;');
@@ -311,9 +313,9 @@ test('Copy Feedback Prompt copies boardId, open comment count, and concise tool 
   });
 
   await page.goto(server.url);
-  await page.getByRole('button', { name: 'Handoff options' }).click();
-  await page.getByRole('button', { name: 'Copy Feedback Prompt' }).click();
-  await expect(page.getByRole('button', { name: 'Copied!' })).toBeVisible();
+  await page.getByTestId('handoff-dropdown-trigger').click();
+  await page.getByTestId('handoff-copy-feedback-btn').click();
+  await expect(page.getByTestId('canvas-toast')).toContainText('Copied Feedback prompt');
 
   const clipboardText = await page.evaluate(() => navigator.clipboard.readText());
   expect(clipboardText).toContain(board.id);

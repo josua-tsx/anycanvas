@@ -59,9 +59,9 @@ test('AC-1 & AC-2: Soft Fog-Edge dark default, light theme persistence, collapsi
   await page.goto(server.url);
   await expect(page.getByTestId('active-board-title')).toHaveText('Fog Edge Board');
 
-  // AC-1: Dark default + Light toggle persistence across reload via ? popover
+  // AC-1: Dark default + Light toggle persistence across reload via Preferences modal
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await page.getByTestId('dock-help-trigger').click();
+  await page.getByTestId('local-preferences-trigger').click();
   await page.getByTestId('theme-option-light').click();
   await page.keyboard.press('Escape');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
@@ -99,37 +99,24 @@ test('AC-1 & AC-2: Soft Fog-Edge dark default, light theme persistence, collapsi
   expect(art1.id).toBeTruthy();
 });
 
-test('AC-3 & AC-6: 3-step Guided New-Board Wizard latches through Step 3 and Brief Queue syncs MCP completion', async ({
+test('AC-3 & AC-6: E01 Prompt Stage saves initial brief and MCP resolve_feedback completes it', async ({
   page,
 }) => {
   const board = await server.store.createBoard({ name: 'Guided Studio' });
   await page.goto(server.url);
 
-  const wizard = page.getByTestId('empty-board-onboarding');
-  await expect(wizard).toBeVisible();
-  await expect(wizard.getByTestId('wizard-step-1')).toBeVisible();
+  const stage = page.getByTestId('empty-board-prompt-stage');
+  await expect(stage).toBeVisible();
 
-  // Step 1 -> Step 2
-  await wizard.getByTestId('wizard-output-mobile-app').click();
-  await wizard.getByTestId('wizard-next-btn').click();
-  await expect(wizard.getByTestId('wizard-step-2')).toBeVisible();
+  // Save prompt from E01; Briefs sidebar UI is retired in v5
+  await stage.getByTestId('empty-stage-prompt-input').fill('Create onboarding and paywall screens');
+  await stage.getByTestId('empty-stage-save-btn').click();
+  await expect(stage.getByTestId('empty-stage-saved-prompt')).toContainText(
+    'Create onboarding and paywall screens',
+  );
+  await expect(page.getByTestId('sidebar-briefs-btn')).toHaveCount(0);
 
-  // Start Blank applies preset (setting designMd/tokensCss) AND latches wizard to Step 3
-  await wizard.getByTestId('wizard-start-blank-btn').click();
-  await expect(wizard.getByTestId('wizard-step-3')).toBeVisible();
-
-  // Queue brief from Step 3 -> dismisses wizard and shows brief in Briefs drawer
-  await wizard.getByTestId('wizard-brief-input').fill('Create onboarding and paywall screens');
-  await wizard.getByTestId('wizard-queue-brief-btn').click();
-  await expect(wizard).toHaveCount(0);
-
-  await page.getByTestId('sidebar-briefs-btn').click();
-  const briefsPanel = page.getByTestId('briefs-panel');
-  await expect(briefsPanel).toBeVisible();
-  await expect(briefsPanel).toContainText('Create onboarding and paywall screens');
-  await expect(briefsPanel).toContainText('Pending');
-
-  // Complete brief via MCP resolve_feedback -> UI updates to Done over WebSocket
+  // Complete brief via MCP resolve_feedback -> store updates to Done
   const mcpClient = new Client({ name: 'e2e-brief-agent', version: '1.0.0' });
   await mcpClient.connect(
     new StreamableHTTPClientTransport(new URL(`${server.url}/mcp`), {
@@ -139,11 +126,12 @@ test('AC-3 & AC-6: 3-step Guided New-Board Wizard latches through Step 3 and Bri
   try {
     const briefs = await server.store.listBoardBriefs(board.id, 'pending');
     expect(briefs).toHaveLength(1);
+    expect(briefs[0]?.prompt).toBe('Create onboarding and paywall screens');
     await mcpClient.callTool({
       name: 'resolve_feedback',
       arguments: { briefIds: [briefs[0]!.id] },
     });
-    await expect(briefsPanel).toContainText('Done');
+    expect(await server.store.listBoardBriefs(board.id, 'done')).toHaveLength(1);
   } finally {
     await mcpClient.close();
   }

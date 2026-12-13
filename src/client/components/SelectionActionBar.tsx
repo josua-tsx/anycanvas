@@ -1,6 +1,5 @@
 import {
   Check,
-  ClipboardCopy,
   Code2,
   Columns2,
   Copy,
@@ -12,6 +11,7 @@ import {
   Lock,
   Maximize2,
   MoreHorizontal,
+  Package,
   Pencil,
   SlidersHorizontal,
   Sparkles,
@@ -24,7 +24,6 @@ import type { Artboard } from '../../shared/types.js';
 import type { CanvasSection } from '../lib/board-meta.js';
 
 export interface SelectionActionBarProps {
-  boardId: string;
   selectedArtboards: Artboard[];
   lockedIds: Set<string>;
   screenCenterX: number;
@@ -33,23 +32,25 @@ export interface SelectionActionBarProps {
   onSetMoreMenuOpen?: (open: boolean) => void;
   onInspectArtboard: (artboard: Artboard) => void;
   onOpenSingleView: (artboard: Artboard) => void;
+  onEnterEditText?: (artboard: Artboard) => void;
   onToggleDecided?: (artboard: Artboard) => Promise<boolean>;
   onRenameArtboard?: (artboard: Artboard) => void;
   onViewCode?: (artboard: Artboard) => void;
   onDuplicate: (artboards: Artboard[]) => void;
   onToggleLock: (artboardIds: string[]) => void;
   onDownloadPng: (artboard: Artboard) => void;
-  onCopyScopedPrompt: (artboards: Artboard[]) => Promise<void> | void;
+  onOpenHandoff: (artboards: Artboard[]) => void;
+  onOpenLiveCompare?: (artboards: Artboard[]) => void;
   onCompare: (artboardIds: string[]) => void;
   onTidyRow: (artboards: Artboard[]) => void;
   onGroupSection: (artboards: Artboard[]) => void;
   sharedSection?: CanvasSection | null;
   onUngroupSection?: (section: CanvasSection) => void;
   onRequestDelete: (artboards: Artboard[]) => void;
+  readOnly?: boolean;
 }
 
 export function SelectionActionBar({
-  boardId,
   selectedArtboards,
   lockedIds,
   screenCenterX,
@@ -58,26 +59,27 @@ export function SelectionActionBar({
   onSetMoreMenuOpen,
   onInspectArtboard,
   onOpenSingleView,
+  onEnterEditText,
   onToggleDecided,
   onRenameArtboard,
   onViewCode,
   onDuplicate,
   onToggleLock,
   onDownloadPng,
-  onCopyScopedPrompt,
+  onOpenHandoff,
+  onOpenLiveCompare,
   onCompare,
   onTidyRow,
   onGroupSection,
   sharedSection = null,
   onUngroupSection,
   onRequestDelete,
+  readOnly = false,
 }: SelectionActionBarProps) {
   const [decidedConfirmed, setDecidedConfirmed] = useState(false);
-  const [promptConfirmed, setPromptConfirmed] = useState(false);
   const [copiedHtmlConfirmed, setCopiedHtmlConfirmed] = useState(false);
   const barRef = useRef<HTMLDivElement | null>(null);
   const decidedTimerRef = useRef<number | null>(null);
-  const promptTimerRef = useRef<number | null>(null);
   const htmlTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -85,27 +87,11 @@ export function SelectionActionBar({
       if (decidedTimerRef.current !== null) {
         window.clearTimeout(decidedTimerRef.current);
       }
-      if (promptTimerRef.current !== null) {
-        window.clearTimeout(promptTimerRef.current);
-      }
       if (htmlTimerRef.current !== null) {
         window.clearTimeout(htmlTimerRef.current);
       }
     };
   }, []);
-
-  useEffect(() => {
-    if (!moreMenuOpen || !onSetMoreMenuOpen) {
-      return;
-    }
-    const onPointerDown = (e: PointerEvent) => {
-      if (barRef.current && !barRef.current.contains(e.target as Node)) {
-        onSetMoreMenuOpen(false);
-      }
-    };
-    window.addEventListener('pointerdown', onPointerDown);
-    return () => window.removeEventListener('pointerdown', onPointerDown);
-  }, [moreMenuOpen, onSetMoreMenuOpen]);
 
   if (selectedArtboards.length === 0) {
     return null;
@@ -141,15 +127,6 @@ export function SelectionActionBar({
     }
   };
 
-  const handlePromptClick = async () => {
-    try {
-      await onCopyScopedPrompt(selectedArtboards);
-      flashMedallion(setPromptConfirmed, promptTimerRef);
-    } catch {
-      // Ignore clipboard failures.
-    }
-  };
-
   const handleCopyHtml = async () => {
     if (!single) {
       return;
@@ -175,7 +152,7 @@ export function SelectionActionBar({
       }}
       className="oc-glass-pill fixed z-30 h-10 px-1.5 rounded-full flex items-center gap-0.5 text-xs select-none"
     >
-      {selectedArtboards.length > 1 && (
+      {!readOnly && selectedArtboards.length > 1 && (
         <span
           className="px-2 text-[11px] font-medium shrink-0"
           style={{ color: 'var(--oc-accent)' }}
@@ -187,8 +164,23 @@ export function SelectionActionBar({
       {single && (
         <button
           type="button"
+          data-testid="selection-view-btn"
+          title="Single View"
+          aria-label="Selection Single View"
+          onClick={() => onOpenSingleView(single)}
+          className="h-7 px-2.5 rounded-full inline-flex items-center gap-1 cursor-pointer hover:bg-[var(--oc-active)]"
+          style={{ color: 'var(--oc-text)' }}
+        >
+          <Maximize2 className="w-3.5 h-3.5" />
+          <span className="text-[11px] font-medium">View</span>
+        </button>
+      )}
+
+      {single && (
+        <button
+          type="button"
           data-testid="selection-inspect-btn"
-          title="Inspect Artboard (Tweaks / Versions / Audit)"
+          title="Inspect Artboard (Tweaks / Code / Audit)"
           aria-label="Inspect Artboard"
           onClick={() => onInspectArtboard(single)}
           className="h-7 px-2.5 rounded-full inline-flex items-center gap-1 cursor-pointer"
@@ -202,21 +194,21 @@ export function SelectionActionBar({
         </button>
       )}
 
-      {single && (
+      {!readOnly && single && onEnterEditText && (
         <button
           type="button"
-          title="Single View"
-          aria-label="Selection Single View"
-          onClick={() => onOpenSingleView(single)}
-          className="h-7 px-2 rounded-full inline-flex items-center gap-1 cursor-pointer"
+          data-testid="selection-edit-text-btn"
+          title="Edit text inside screen"
+          onClick={() => onEnterEditText(single)}
+          className="h-7 px-2 rounded-full inline-flex items-center gap-1 cursor-pointer hover:bg-[var(--oc-active)] whitespace-nowrap"
           style={{ color: 'var(--oc-text-muted)' }}
         >
-          <Maximize2 className="w-3.5 h-3.5" />
-          <span className="text-[11px]">View</span>
+          <Pencil className="w-3.5 h-3.5" />
+          <span className="text-[11px]">Edit text</span>
         </button>
       )}
 
-      {single && onToggleDecided && (
+      {!readOnly && single && onToggleDecided && (
         <button
           type="button"
           data-testid="set-decided-artboard-btn"
@@ -244,9 +236,7 @@ export function SelectionActionBar({
               <Sparkles className="w-3.5 h-3.5" />
             )}
           </span>
-          <span className="text-[11px]">
-            {single.status === 'decided' ? 'Decided' : 'Set as Decided'}
-          </span>
+          <span className="text-[11px]">Decide</span>
         </button>
       )}
 
@@ -263,7 +253,7 @@ export function SelectionActionBar({
         </button>
       )}
 
-      {selectedArtboards.length > 1 && (
+      {!readOnly && selectedArtboards.length > 1 && (
         <>
           <button
             type="button"
@@ -299,45 +289,25 @@ export function SelectionActionBar({
             )}
             <span className="text-[11px]">{sharedSection ? 'Ungroup' : 'Group'}</span>
           </button>
-          <a
-            href={`/api/boards/${encodeURIComponent(boardId)}/handoff.zip?artboardIds=${encodeURIComponent(ids.join(','))}`}
-            download
-            title="Export selected handoff (.zip)"
-            className="h-7 px-2 rounded-full inline-flex items-center gap-1 cursor-pointer"
-            style={{ color: 'var(--oc-text-muted)' }}
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span className="text-[11px]">Zip</span>
-          </a>
         </>
       )}
 
-      <button
-        type="button"
-        data-testid="selection-prompt-btn"
-        title="Copy agent feedback prompt for selected screen(s)"
-        onClick={() => void handlePromptClick()}
-        className="h-7 px-2 rounded-full inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
-        style={{ color: 'var(--oc-text)' }}
-      >
-        <span className="w-4 h-4 inline-flex items-center justify-center shrink-0">
-          {promptConfirmed ? (
-            <span
-              data-testid="prompt-success-medallion"
-              className="oc-pop-in w-4 h-4 rounded-full inline-flex items-center justify-center"
-              style={{ background: 'var(--oc-success)', color: '#ffffff' }}
-            >
-              <Check className="w-2.5 h-2.5" />
-            </span>
-          ) : (
-            <ClipboardCopy className="w-3.5 h-3.5" />
-          )}
-        </span>
-        <span className="text-[11px]">Prompt</span>
-      </button>
+      {selectedArtboards.length > 1 && (
+        <button
+          type="button"
+          data-testid="selection-handoff-btn"
+          title="Copy scoped Handoff prompt"
+          onClick={() => onOpenHandoff(selectedArtboards)}
+          className="h-7 px-2 rounded-full inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+          style={{ color: 'var(--oc-text)' }}
+        >
+          <Package className="w-3.5 h-3.5" />
+          <span className="text-[11px]">Handoff</span>
+        </button>
+      )}
 
       {/* More Actions ("⋯") Frosted Popover */}
-      <div className="relative">
+      <div className="relative" data-floating-menu="screen-actions">
         <button
           type="button"
           data-testid="selection-more-btn"
@@ -367,7 +337,20 @@ export function SelectionActionBar({
           >
             {single && (
               <>
-                {onRenameArtboard && (
+                <button
+                  type="button"
+                  data-testid="more-action-handoff"
+                  onClick={() => {
+                    onSetMoreMenuOpen?.(false);
+                    onOpenHandoff(selectedArtboards);
+                  }}
+                  className="h-8 px-2.5 rounded-xl text-left text-[12px] flex items-center gap-2 cursor-pointer"
+                  style={{ color: 'var(--oc-text)' }}
+                >
+                  <Package className="w-3.5 h-3.5" />
+                  <span>Handoff</span>
+                </button>
+                {!readOnly && onRenameArtboard && (
                   <button
                     type="button"
                     data-testid="more-action-rename"
@@ -445,61 +428,91 @@ export function SelectionActionBar({
               </>
             )}
 
-            <button
-              type="button"
-              onClick={() => {
-                onSetMoreMenuOpen?.(false);
-                onDuplicate(selectedArtboards);
-              }}
-              className="h-8 px-2.5 rounded-xl text-left text-[12px] flex items-center justify-between cursor-pointer"
-              style={{ color: 'var(--oc-text)' }}
-            >
-              <span className="flex items-center gap-2">
-                <CopyPlus className="w-3.5 h-3.5" />
-                <span>Duplicate</span>
-              </span>
-              <kbd className="oc-font-mono text-[10px]" style={{ color: 'var(--oc-text-subtle)' }}>
-                ⌘D
-              </kbd>
-            </button>
+            {onOpenLiveCompare && (
+              <button
+                type="button"
+                data-testid="selection-live-compare-btn"
+                onClick={() => {
+                  onSetMoreMenuOpen?.(false);
+                  onOpenLiveCompare(selectedArtboards);
+                }}
+                className="h-8 px-2.5 rounded-xl text-left text-[12px] flex items-center gap-2 cursor-pointer"
+                style={{ color: 'var(--oc-text)' }}
+              >
+                <Columns2 className="w-3.5 h-3.5" />
+                <span>Compare with Live App</span>
+              </button>
+            )}
 
-            <button
-              type="button"
-              aria-label={allLocked ? 'Unlock selection' : 'Lock selection'}
-              onClick={() => {
-                onSetMoreMenuOpen?.(false);
-                onToggleLock(ids);
-              }}
-              className="h-8 px-2.5 rounded-xl text-left text-[12px] flex items-center justify-between cursor-pointer"
-              style={{ color: allLocked ? 'var(--oc-brand)' : 'var(--oc-text)' }}
-            >
-              <span className="flex items-center gap-2">
-                {allLocked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
-                <span>{allLocked ? 'Unlock' : 'Lock'}</span>
-              </span>
-              <kbd className="oc-font-mono text-[10px]" style={{ color: 'var(--oc-text-subtle)' }}>
-                ⌘L
-              </kbd>
-            </button>
+            {!readOnly && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSetMoreMenuOpen?.(false);
+                    onDuplicate(selectedArtboards);
+                  }}
+                  className="h-8 px-2.5 rounded-xl text-left text-[12px] flex items-center justify-between cursor-pointer"
+                  style={{ color: 'var(--oc-text)' }}
+                >
+                  <span className="flex items-center gap-2">
+                    <CopyPlus className="w-3.5 h-3.5" />
+                    <span>Duplicate</span>
+                  </span>
+                  <kbd
+                    className="oc-font-mono text-[10px]"
+                    style={{ color: 'var(--oc-text-subtle)' }}
+                  >
+                    ⌘D
+                  </kbd>
+                </button>
 
-            <button
-              type="button"
-              aria-label="Delete selected"
-              onClick={() => {
-                onSetMoreMenuOpen?.(false);
-                onRequestDelete(selectedArtboards);
-              }}
-              className="h-8 px-2.5 rounded-xl text-left text-[12px] flex items-center justify-between cursor-pointer"
-              style={{ color: 'var(--oc-danger)' }}
-            >
-              <span className="flex items-center gap-2">
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>Delete</span>
-              </span>
-              <kbd className="oc-font-mono text-[10px]" style={{ color: 'var(--oc-danger)' }}>
-                ⌫
-              </kbd>
-            </button>
+                <button
+                  type="button"
+                  aria-label={allLocked ? 'Unlock selection' : 'Lock selection'}
+                  onClick={() => {
+                    onSetMoreMenuOpen?.(false);
+                    onToggleLock(ids);
+                  }}
+                  className="h-8 px-2.5 rounded-xl text-left text-[12px] flex items-center justify-between cursor-pointer"
+                  style={{ color: allLocked ? 'var(--oc-brand)' : 'var(--oc-text)' }}
+                >
+                  <span className="flex items-center gap-2">
+                    {allLocked ? (
+                      <Lock className="w-3.5 h-3.5" />
+                    ) : (
+                      <Unlock className="w-3.5 h-3.5" />
+                    )}
+                    <span>{allLocked ? 'Unlock' : 'Lock'}</span>
+                  </span>
+                  <kbd
+                    className="oc-font-mono text-[10px]"
+                    style={{ color: 'var(--oc-text-subtle)' }}
+                  >
+                    ⌘L
+                  </kbd>
+                </button>
+
+                <button
+                  type="button"
+                  aria-label="Delete selected"
+                  onClick={() => {
+                    onSetMoreMenuOpen?.(false);
+                    onRequestDelete(selectedArtboards);
+                  }}
+                  className="h-8 px-2.5 rounded-xl text-left text-[12px] flex items-center justify-between cursor-pointer"
+                  style={{ color: 'var(--oc-danger)' }}
+                >
+                  <span className="flex items-center gap-2">
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete</span>
+                  </span>
+                  <kbd className="oc-font-mono text-[10px]" style={{ color: 'var(--oc-danger)' }}>
+                    ⌫
+                  </kbd>
+                </button>
+              </>
+            )}
           </div>
         )}
       </div>

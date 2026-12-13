@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { Context, Hono } from 'hono';
-import type { AuthMeResponse, OAuthProvider } from '../shared/types.js';
+import { type AuthMeResponse, type OAuthProvider, StoreError } from '../shared/types.js';
 import { assertWorkspaceRole, getRequestPrincipal } from './auth-middleware.js';
 import type { SqliteAuthStore, VerifiedSessionResult } from './auth-store.js';
 import { seedGuestStarterBoard } from './guest-starter.js';
@@ -10,7 +10,7 @@ import {
   rateLimitExceededResponse,
   SlidingWindowRateLimiter,
 } from './rate-limit.js';
-import { handleError } from './routes/context.js';
+import { handleError, readJsonBody } from './routes/context.js';
 import type { ServerRuntimeConfig } from './runtime-config.js';
 import type { CanvasStore } from './store/canvas-store.js';
 import { resolveWorkspaceLimits } from './workspace-quota.js';
@@ -624,6 +624,23 @@ export function mountAuthRoutes(app: Hono, deps: MountAuthRoutesDeps): void {
       );
     }
     return c.json(authMePayload(authStore, runtimeConfig, verified));
+  });
+
+  app.patch('/api/auth/me', async (c) => {
+    try {
+      const principal = getRequestPrincipal(c);
+      if (principal.workspaceKind === 'guest') {
+        return c.json({ error: 'Guests cannot update account profile.', code: 'FORBIDDEN' }, 403);
+      }
+      const body = await readJsonBody<{ name?: unknown }>(c);
+      if (typeof body.name !== 'string') {
+        throw new StoreError('VALIDATION_ERROR', 'Display name must be a string.');
+      }
+      const user = authStore.updateUserName(principal.userId, body.name);
+      return c.json({ user }, 200);
+    } catch (err) {
+      return handleError(c, err);
+    }
   });
 
   app.post('/api/auth/logout', (c) => {

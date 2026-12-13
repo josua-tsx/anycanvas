@@ -1,6 +1,7 @@
-import { CheckCheck, CheckCircle2, ClipboardCopy, Trash2, X } from 'lucide-react';
-import { type FormEvent, useMemo, useState } from 'react';
+import { CheckCheck, CheckCircle2, ClipboardCopy, RotateCcw, Trash2, X } from 'lucide-react';
+import { type FormEvent, useMemo, useRef, useState } from 'react';
 import type { Comment, CommentTag, WorkspaceRole } from '../../shared/types.js';
+import { canMutateComment, partitionComments } from '../lib/comment-permissions.js';
 
 export interface PendingCommentPick {
   artboardId: string;
@@ -22,6 +23,7 @@ export interface CommentsPanelProps {
   onSubmitComment: (body: string) => Promise<void>;
   onCancelPending: () => void;
   onResolveComment: (commentId: string) => Promise<void>;
+  onReopenComment?: (commentId: string) => Promise<void>;
   onResolveAll?: () => Promise<void>;
   onCopyCommentPrompt?: (comment: Comment) => Promise<void>;
   onDeleteComment: (commentId: string) => Promise<void>;
@@ -56,6 +58,7 @@ export function CommentsPanel({
   onSubmitComment,
   onCancelPending,
   onResolveComment,
+  onReopenComment,
   onResolveAll,
   onCopyCommentPrompt,
   onDeleteComment,
@@ -66,8 +69,9 @@ export function CommentsPanel({
   const [body, setBody] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [resolvingAll, setResolvingAll] = useState(false);
+  const [reopeningIds, setReopeningIds] = useState<Record<string, boolean>>({});
+  const reopeningRef = useRef<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
-  const [filter, setFilter] = useState<'all' | 'open' | 'resolved'>('open');
   const [tagFilter, setTagFilter] = useState<CommentTag | 'all'>('all');
 
   const handleSubmit = async (e: FormEvent) => {
@@ -89,24 +93,31 @@ export function CommentsPanel({
     }
   };
 
-  const openComments = useMemo(() => comments.filter((c) => c.status === 'open'), [comments]);
-  const resolvedComments = useMemo(
-    () => comments.filter((c) => c.status === 'resolved'),
-    [comments],
-  );
-
-  const visibleComments = useMemo(() => {
-    const base =
-      filter === 'open'
-        ? openComments
-        : filter === 'resolved'
-          ? resolvedComments
-          : [...openComments, ...resolvedComments];
-    if (tagFilter === 'all') {
-      return base;
+  const handleReopen = async (commentId: string) => {
+    if (!onReopenComment || reopeningRef.current.has(commentId)) {
+      return;
     }
-    return base.filter((c) => c.tag === tagFilter);
-  }, [filter, tagFilter, openComments, resolvedComments]);
+    reopeningRef.current.add(commentId);
+    setReopeningIds((prev) => ({ ...prev, [commentId]: true }));
+    setError(null);
+    try {
+      await onReopenComment(commentId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to reopen comment');
+    } finally {
+      reopeningRef.current.delete(commentId);
+      setReopeningIds((prev) => {
+        const next = { ...prev };
+        delete next[commentId];
+        return next;
+      });
+    }
+  };
+
+  const { open: openComments, resolved: resolvedComments } = useMemo(
+    () => partitionComments(comments, tagFilter),
+    [comments, tagFilter],
+  );
 
   const openIndexMap = useMemo(() => {
     const map = new Map<string, number>();
@@ -119,8 +130,12 @@ export function CommentsPanel({
   return (
     <aside
       data-testid="comments-panel"
-      className="w-[300px] shrink-0 flex flex-col h-full px-3.5 pt-2 pb-4 relative z-20"
-      style={{ color: 'var(--oc-text)' }}
+      className="sm:w-[300px] shrink-0 flex flex-col fixed inset-x-0 bottom-0 w-full h-auto max-h-[75dvh] rounded-t-[24px] border-t z-40 shadow-[var(--oc-depth)] sm:relative sm:inset-auto sm:h-full sm:my-0 sm:mr-0 sm:max-h-none sm:rounded-none sm:border-t-0 sm:z-20 sm:shadow-none px-4 pt-3 pb-4 overflow-hidden"
+      style={{
+        background: 'var(--oc-surface)',
+        borderColor: 'var(--oc-border)',
+        color: 'var(--oc-text)',
+      }}
     >
       <div className="h-9 flex items-center justify-between gap-2 shrink-0">
         <h2 className="text-[13px] font-semibold truncate">Comments</h2>
@@ -161,30 +176,9 @@ export function CommentsPanel({
         className="pt-1 pb-2.5 flex items-center justify-between gap-2 text-[11.5px] shrink-0"
         style={{ borderBottom: '1px solid var(--oc-border)' }}
       >
-        <div className="flex items-center gap-3">
-          {(
-            [
-              { id: 'open', label: `Open (${openComments.length})` },
-              { id: 'resolved', label: `Resolved (${resolvedComments.length})` },
-              { id: 'all', label: 'All' },
-            ] as const
-          ).map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setFilter(tab.id)}
-              className="pb-1 cursor-pointer transition-colors"
-              style={{
-                color: filter === tab.id ? 'var(--oc-text)' : 'var(--oc-text-muted)',
-                fontWeight: filter === tab.id ? 500 : 400,
-                borderBottom:
-                  filter === tab.id ? '1.5px solid var(--oc-text)' : '1.5px solid transparent',
-              }}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
+        <span className="font-medium" style={{ color: 'var(--oc-text-muted)' }}>
+          Open ({openComments.length})
+        </span>
 
         <select
           aria-label="Filter comments by tag"
@@ -203,12 +197,27 @@ export function CommentsPanel({
       </div>
 
       <div
-        className="flex-1 overflow-y-auto pt-2.5 space-y-1.5"
+        className="flex-1 overflow-y-auto pt-2.5 space-y-2"
         style={{
           maskImage: 'linear-gradient(180deg, black 0%, black 88%, transparent 100%)',
           WebkitMaskImage: 'linear-gradient(180deg, black 0%, black 88%, transparent 100%)',
         }}
       >
+        {error && !pendingPick && (
+          <p
+            data-testid="comment-error"
+            role="alert"
+            className="rounded-lg border px-2.5 py-2 text-[11px]"
+            style={{
+              background: 'var(--oc-danger-bg)',
+              borderColor: 'var(--oc-danger)',
+              color: 'var(--oc-danger)',
+            }}
+          >
+            {error}
+          </p>
+        )}
+
         {pendingPick && (
           <form
             data-testid="comment-composer"
@@ -266,19 +275,29 @@ export function CommentsPanel({
           </form>
         )}
 
-        {visibleComments.length === 0 && !pendingPick && (
-          <p className="text-xs text-center py-8" style={{ color: 'var(--oc-text-subtle)' }}>
-            Press <kbd className="font-mono">C</kbd> or pick Comment, then click or drag a region on
-            any screen to leave feedback.
-          </p>
+        {openComments.length === 0 && !pendingPick && (
+          <div
+            data-testid="comments-empty-state"
+            className="rounded-xl border p-4 text-center space-y-1"
+            style={{ background: 'var(--oc-surface)', borderColor: 'var(--oc-border)' }}
+          >
+            <div className="text-xs font-semibold">
+              {resolvedComments.length > 0 ? 'All comments resolved' : 'No comments yet'}
+            </div>
+            <p className="text-[11.5px]" style={{ color: 'var(--oc-text-muted)' }}>
+              {resolvedComments.length > 0
+                ? 'Resolved comments stay here for reference.'
+                : 'Choose Comment or press C, then click or drag on a screen to leave feedback.'}
+            </p>
+          </div>
         )}
 
-        {visibleComments.map((comment) => {
-          const isOpen = comment.status === 'open';
+        {openComments.map((comment) => {
           const pinNum = openIndexMap.get(comment.id);
           const isActive = activeCommentId === comment.id;
           const artTitle = artboardTitles[comment.artboardId] ?? 'Artboard';
           const isRegion = comment.wPct !== null && comment.hPct !== null;
+          const canMutate = canMutateComment(comment, actorRole, actorUserId);
 
           return (
             <div
@@ -287,26 +306,19 @@ export function CommentsPanel({
               onClick={() => onSelectComment?.(comment)}
               className={`rounded-lg p-2.5 text-xs space-y-1.5 transition-colors ${
                 onSelectComment ? 'cursor-pointer hover:bg-white/[0.04]' : ''
-              } ${!isOpen ? 'opacity-60' : ''}`}
+              }`}
               style={{
                 background: isActive ? 'var(--oc-accent-soft)' : 'transparent',
               }}
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 min-w-0">
-                  {pinNum !== undefined ? (
+                  {pinNum !== undefined && (
                     <span
                       className="w-[18px] h-[18px] rounded-full text-[10px] font-bold text-white flex items-center justify-center shrink-0"
                       style={{ background: 'var(--oc-accent)' }}
                     >
                       {pinNum}
-                    </span>
-                  ) : (
-                    <span
-                      className="w-[18px] h-[18px] rounded-full flex items-center justify-center shrink-0"
-                      style={{ background: 'var(--oc-success-bg)', color: 'var(--oc-success)' }}
-                    >
-                      <CheckCircle2 className="w-3 h-3" />
                     </span>
                   )}
                   {comment.authorType === 'member' && comment.authorName && (
@@ -354,7 +366,7 @@ export function CommentsPanel({
                   className="flex items-center gap-0.5 shrink-0"
                   onClick={(e) => e.stopPropagation()}
                 >
-                  {isOpen && (actorRole !== 'viewer' || comment.authorUserId === actorUserId) && (
+                  {canMutate && (
                     <button
                       type="button"
                       title="Resolve comment"
@@ -378,7 +390,7 @@ export function CommentsPanel({
                       <ClipboardCopy className="w-3.5 h-3.5" />
                     </button>
                   )}
-                  {(actorRole !== 'viewer' || comment.authorUserId === actorUserId) && (
+                  {canMutate && (
                     <button
                       type="button"
                       title="Delete comment"
@@ -393,10 +405,7 @@ export function CommentsPanel({
                 </div>
               </div>
 
-              <p
-                className={`leading-relaxed ${isOpen ? '' : 'line-through'}`}
-                style={{ color: isOpen ? 'var(--oc-text)' : 'var(--oc-text-muted)' }}
-              >
+              <p className="leading-relaxed" style={{ color: 'var(--oc-text)' }}>
                 {comment.body}
               </p>
 
@@ -413,6 +422,86 @@ export function CommentsPanel({
             </div>
           );
         })}
+
+        {resolvedComments.length > 0 && (
+          <details
+            data-testid="comments-resolved-disclosure"
+            open={openComments.length === 0}
+            className="pt-2"
+            style={{ borderTop: '1px solid var(--oc-border)' }}
+          >
+            <summary
+              className="text-[11.5px] font-semibold cursor-pointer py-1.5 select-none"
+              style={{ color: 'var(--oc-text-muted)' }}
+            >
+              Resolved ({resolvedComments.length})
+            </summary>
+            <div className="space-y-1.5 pt-1.5">
+              {resolvedComments.map((comment) => {
+                const artTitle = artboardTitles[comment.artboardId] ?? 'Artboard';
+                const canMutate = canMutateComment(comment, actorRole, actorUserId);
+                const reopening = reopeningIds[comment.id] === true;
+                return (
+                  <div
+                    key={comment.id}
+                    data-testid={`comment-item-${comment.id}`}
+                    className="rounded-xl border p-2.5 text-xs space-y-1.5"
+                    style={{
+                      background: 'var(--oc-surface)',
+                      borderColor: 'var(--oc-border)',
+                    }}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className="text-[10.5px] font-medium truncate"
+                        style={{ color: 'var(--oc-text-muted)' }}
+                      >
+                        {comment.authorName ?? artTitle}
+                      </span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {canMutate && onReopenComment && (
+                          <button
+                            type="button"
+                            data-testid={`reopen-comment-${comment.id}`}
+                            disabled={reopening}
+                            onClick={() => void handleReopen(comment.id)}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold cursor-pointer disabled:opacity-40"
+                            style={{ color: 'var(--oc-accent)' }}
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            <span>{reopening ? 'Reopening...' : 'Reopen'}</span>
+                          </button>
+                        )}
+                        {canMutate && (
+                          <button
+                            type="button"
+                            title="Delete comment"
+                            aria-label="Delete comment"
+                            onClick={() => void onDeleteComment(comment.id)}
+                            className="p-1 rounded hover:bg-white/10 cursor-pointer"
+                            style={{ color: 'var(--oc-text-muted)' }}
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <p className="leading-relaxed" style={{ color: 'var(--oc-text-muted)' }}>
+                      {comment.body}
+                    </p>
+                    <div
+                      className="flex items-center justify-between text-[10px] font-mono"
+                      style={{ color: 'var(--oc-text-subtle)' }}
+                    >
+                      <span className="truncate">{artTitle}</span>
+                      <span className="shrink-0 ml-2">{formatRelativeTime(comment.createdAt)}</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </details>
+        )}
       </div>
     </aside>
   );

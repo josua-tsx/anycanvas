@@ -27,7 +27,7 @@ export interface UseArtboardHistoryOptions {
   historyRef: MutableRefObject<HistoryStack>;
   markLocalMutation: (artboardId: string) => void;
   updateBoardMeta: (updater: (prev: BoardMeta) => BoardMeta) => void;
-  loadArtboards: (boardId: string | null) => Promise<void>;
+  loadArtboards: (boardId: string | null) => Promise<unknown>;
   loadFlows: (boardId: string | null) => Promise<void>;
   loadNotes: (boardId: string | null) => Promise<void>;
   loadSections: (boardId: string | null) => Promise<void>;
@@ -182,7 +182,10 @@ export function useArtboardHistory({
         }
         case 'tokens': {
           if (cmd.scope === 'board') {
-            const updated = await api.updateBoard(cmd.targetId, { tokensCss: cmd.beforeCss });
+            const updated = await api.updateBoard(cmd.targetId, {
+              tokensCss: cmd.beforeCss,
+              ...(cmd.beforeDesignMd !== undefined ? { designMd: cmd.beforeDesignMd } : {}),
+            });
             setBoards((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
           } else {
             markLocalMutation(cmd.targetId);
@@ -383,7 +386,10 @@ export function useArtboardHistory({
         }
         case 'tokens': {
           if (cmd.scope === 'board') {
-            const updated = await api.updateBoard(cmd.targetId, { tokensCss: cmd.afterCss });
+            const updated = await api.updateBoard(cmd.targetId, {
+              tokensCss: cmd.afterCss,
+              ...(cmd.afterDesignMd !== undefined ? { designMd: cmd.afterDesignMd } : {}),
+            });
             setBoards((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
           } else {
             markLocalMutation(cmd.targetId);

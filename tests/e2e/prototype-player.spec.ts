@@ -155,32 +155,34 @@ test('AC-4: Docked Prototype sub-bar non-overlap, custom Screen picker Escape/di
     body: JSON.stringify({ name: 'Empty Board' }),
   });
   const { board: emptyBoard } = (await emptyRes.json()) as { board: Board };
-  await page.goto(`${server.url}/#board=${emptyBoard.id}`);
+  await page.goto(`${server.url}/boards/${emptyBoard.id}`);
   await expect(page.getByTestId('mode-prototype-btn')).toBeDisabled();
 
   // Seeded board
   const { board, a1, a2 } = await seedPrototypeBoard();
   await page.goto('about:blank');
-  await page.goto(`${server.url}/#board=${board.id}`);
+  await page.goto(`${server.url}/boards/${board.id}`);
   await expect(page.getByTestId(`artboard-frame-${a1.id}`)).toBeVisible();
 
   const beforeTransform = await page
     .getByTestId('canvas-surface')
     .evaluate((el) => el.style.transform);
 
-  // Dirty Code-tab guard blocks Prototype switch when dialog is dismissed
+  // Dirty Code-tab inline guard blocks Prototype switch when Keep editing is clicked
   await page.getByTestId(`artboard-drag-handle-${a1.id}`).click();
   await page.getByTestId('selection-inspect-btn').click();
   await page.getByTestId('inspect-tab-code').click();
   const cm = page.locator('.cm-content');
   await cm.click();
   await page.keyboard.type(' ');
-  page.once('dialog', (d) => d.dismiss());
   await page.getByTestId('mode-prototype-btn').click();
+  await expect(page.getByTestId('inspect-discard-guard')).toBeVisible();
+  await page.getByTestId('inspect-discard-keep').click();
   await expect(page.getByTestId('prototype-player')).toHaveCount(0);
 
-  // Accept discard -> enters Prototype Mode with P2 3-island non-overlapping layout
-  page.once('dialog', (d) => d.accept());
+  // Confirm inline discard -> clears dirty Code and allows Prototype Mode
+  await page.getByTestId('mode-prototype-btn').click();
+  await page.getByTestId('inspect-discard-confirm').click();
   await page.getByTestId('mode-prototype-btn').click();
   await expect(page.getByTestId('prototype-player')).toBeVisible();
   await expect(page.getByTestId('prototype-iframe')).toHaveAttribute('data-artboard-id', a1.id);
@@ -229,7 +231,7 @@ test('AC-5 & AC-6: P2 Hotspots (0) actionable popover -> Wire elements in Flow (
     headers: { Origin: server.url },
     data: { title: 'Only Screen', html: '<div>Hello</div>', width: 390, height: 800 },
   });
-  await page.goto(`${server.url}/#board=${zeroBoard.id}`);
+  await page.goto(`${server.url}/boards/${zeroBoard.id}`);
   await page.getByTestId('mode-prototype-btn').click();
   await expect(page.getByTestId('proto-tab-all')).toContainText('All1');
   await expect(page.getByTestId('proto-hotspots-btn')).toBeEnabled();
@@ -251,7 +253,7 @@ test('AC-5 & AC-6: P2 Hotspots (0) actionable popover -> Wire elements in Flow (
   // Seeded board with flows
   const { board, a1, a2, a3, f12, f23 } = await seedPrototypeBoard();
   await page.goto('about:blank');
-  await page.goto(`${server.url}/#board=${board.id}`);
+  await page.goto(`${server.url}/boards/${board.id}`);
   await page.getByTestId('mode-prototype-btn').click();
   await expect(page.getByTestId('prototype-player')).toBeVisible();
 

@@ -68,15 +68,13 @@ test('AC-7: Handoff split button copies Implement Prompt by scope precedence, Se
   await createArtboard({ title: 'Feed Alt', x: 2050, y: 60, status: 'draft' });
 
   await suppressQuickTour(page);
-  await page.goto(`${server.url}/#board=${board.id}`);
+  await page.goto(`${server.url}/boards/${board.id}`);
   await expect(page.getByTestId('active-board-title')).toHaveText('Multi Spec Studio');
   await expect(page.getByTestId(`canvas-section-${secB.id}`)).toBeVisible();
 
-  // 1. Primary Handoff click with nothing selected -> board Decided (3 Decided)
+  // 1. Primary Handoff click copies Board scope (3 Decided) directly without opening a modal
   await page.getByTestId('handoff-primary-cta').click();
-  await expect(page.getByTestId('canvas-toast')).toContainText(
-    'Copied Implement Prompt · Multi Spec Studio (3 Decided)',
-  );
+  await expect(page.getByTestId('canvas-toast')).toContainText('3 Decided');
   let clipboardText = await page.evaluate(() => navigator.clipboard.readText());
   expect(clipboardText).toContain(
     `export_handoff({ boardId: "${board.id}", includePreviews: true })`,
@@ -84,54 +82,48 @@ test('AC-7: Handoff split button copies Implement Prompt by scope precedence, Se
   expect(clipboardText).toContain('3 Decided');
   expect(clipboardText).not.toContain('Feed Alt');
 
-  // 2. Section Pill Header 1-click Handoff -> Spec B (2 Decided)
-  await page.getByTestId(`section-handoff-btn-${secB.id}`).click();
-  await expect(page.getByTestId('canvas-toast')).toContainText(
-    'Copied Implement Prompt · Spec B (2 Decided)',
-  );
-  clipboardText = await page.evaluate(() => navigator.clipboard.readText());
-  expect(clipboardText).toContain(`sectionId: "${secB.id}"`);
-  expect(clipboardText).toContain('Section "Spec B" (2 Decided)');
-
-  // 3. Sidebar Section 1-click Handoff -> Spec A (1 Decided)
+  // 2. Duplicate section handoff trigger on canvas is removed; Sidebar section handoff copies Section scope directly
+  await expect(page.getByTestId(`section-handoff-btn-${secB.id}`)).toHaveCount(0);
   await page.getByTestId(`sidebar-handoff-section-${secA.id}`).click({ force: true });
-  await expect(page.getByTestId('canvas-toast')).toContainText(
-    'Copied Implement Prompt · Spec A (1 Decided)',
-  );
+  await expect(page.getByTestId('canvas-toast')).toContainText('Copied Implement Prompt');
   clipboardText = await page.evaluate(() => navigator.clipboard.readText());
   expect(clipboardText).toContain(`sectionId: "${secA.id}"`);
   expect(clipboardText).toContain('Section "Spec A" (1 Decided)');
 
-  // 4. Selecting an artboard: Handoff primary scopes to selection, SelectionActionBar Prompt stays feedback
+  await page.getByTestId('handoff-dropdown-trigger').click();
+  const menu = page.getByTestId('handoff-dropdown-menu');
+  await menu.getByTestId('handoff-scope-section-btn').click();
+  await menu.getByTestId('handoff-section-select').selectOption(secB.id);
+  await menu.getByTestId('handoff-copy-implement-btn').click();
+  clipboardText = await page.evaluate(() => navigator.clipboard.readText());
+  expect(clipboardText).toContain(`sectionId: "${secB.id}"`);
+  expect(clipboardText).toContain('Section "Spec B" (2 Decided)');
+
+  // 3. Selecting an artboard: SelectionActionBar Handoff copies Selection scope, dropdown supports Feedback & .zip
   await page.getByTestId(`outline-artboard-${a1.id}`).click();
   await expect(page.getByTestId('selection-action-bar')).toBeVisible();
-  await page.getByTestId('handoff-primary-cta').click();
-  await expect(page.getByTestId('canvas-toast')).toContainText(
-    'Copied Implement Prompt · 1 selected screen',
-  );
+  await expect(page.getByTestId('selection-prompt-btn')).toHaveCount(0);
+  await page.getByTestId('selection-more-btn').click();
+  await page.getByTestId('more-action-handoff').click();
   clipboardText = await page.evaluate(() => navigator.clipboard.readText());
   expect(clipboardText).toContain(`artboardIds: ["${a1.id}"]`);
 
-  await page.getByTestId('selection-prompt-btn').click();
+  await page.getByTestId('handoff-dropdown-trigger').click();
+  await menu.getByTestId('handoff-copy-feedback-btn').click();
   clipboardText = await page.evaluate(() => navigator.clipboard.readText());
   expect(clipboardText).toContain('get_board_feedback');
   expect(clipboardText).toContain(`artboardId: "${a1.id}"`);
 
-  // 5. Handoff ▾ offers Copy Feedback Prompt and Export Handoff (.zip)
-  await page.getByRole('button', { name: 'Handoff options' }).click();
-  await expect(page.getByTestId('handoff-menu')).toBeVisible();
-  await page.getByTestId('handoff-copy-feedback-btn').click();
-  clipboardText = await page.evaluate(() => navigator.clipboard.readText());
-  expect(clipboardText).toContain('get_board_feedback');
-
-  await page.getByRole('button', { name: 'Handoff options' }).click();
+  await page.getByTestId('handoff-dropdown-trigger').click();
   const downloadPromise = page.waitForEvent('download');
-  await page.getByTestId('handoff-export-zip-btn').click();
+  await menu.getByTestId('handoff-export-zip-btn').click();
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toContain('handoff.zip');
 });
 
-test('Smart Handoff: empty board warns without overwriting clipboard', async ({ page }) => {
+test('Smart Handoff: empty board disables export without overwriting clipboard', async ({
+  page,
+}) => {
   const bRes = await page.request.post(`${server.url}/api/boards`, {
     headers: { Origin: server.url },
     data: { name: 'Empty Studio' },
@@ -139,14 +131,17 @@ test('Smart Handoff: empty board warns without overwriting clipboard', async ({ 
   const { board } = (await bRes.json()) as { board: Board };
 
   await suppressQuickTour(page);
-  await page.goto(`${server.url}/#board=${board.id}`);
+  await page.goto(`${server.url}/boards/${board.id}`);
   await expect(page.getByTestId('active-board-title')).toHaveText('Empty Studio');
 
   await page.evaluate(() => navigator.clipboard.writeText('PRESERVED_CLIPBOARD'));
-  await page.getByTestId('handoff-primary-cta').click();
-  await expect(page.getByTestId('canvas-toast')).toContainText(
-    'No screens to hand off on "Empty Studio"',
-  );
+  await expect(page.getByTestId('handoff-primary-cta')).toBeDisabled();
+  await page.getByTestId('handoff-dropdown-trigger').click();
+  const menu = page.getByTestId('handoff-dropdown-menu');
+  await expect(menu).toBeVisible();
+  await expect(menu.getByTestId('handoff-empty-scope-status')).toBeVisible();
+  await expect(menu.getByTestId('handoff-copy-implement-btn')).toBeDisabled();
+  await expect(menu.getByTestId('handoff-export-zip-btn')).toBeDisabled();
   const clipboardText = await page.evaluate(() => navigator.clipboard.readText());
   expect(clipboardText).toBe('PRESERVED_CLIPBOARD');
 });

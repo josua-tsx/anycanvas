@@ -78,19 +78,22 @@ test('adapts DesignSystemSourcesTab and SingleViewLiveCompare for cloud mode (AC
     html: '<main class="p-6"><h1>Cloud Landing</h1></main>',
   });
 
-  await page.goto(`${server.url}/#board=${board.id}`);
+  await page.goto(`${server.url}/boards/${board.id}`);
   await expect(page.getByTestId(`artboard-frame-${artboard.id}`)).toBeVisible();
 
-  // 1. DesignSystemSourcesTab hides local-disk inputs while keeping Blueprints & Tokens/Assets tabs
+  // 1. DesignSystemSourcesTab hides local-disk inputs while keeping Blueprints & Styles tab
   await page.getByTestId('sidebar-design-system-btn').click();
+  await page.getByTestId('ds-tab-sources').click();
   await expect(page.getByTestId('ds-panel-sources')).toBeVisible();
+  await expect(page.getByTestId('ds-local-project-section')).toHaveCount(0);
   await expect(page.getByTestId('codebase-scan-section')).toHaveCount(0);
-  await expect(page.getByLabel('Linked local DESIGN.md path')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Refresh from Disk' })).toHaveCount(0);
+  await expect(page.locator('#linked-design-md-path')).toHaveCount(0);
+  await expect(page.getByTestId('ds-refresh-disk-btn')).toHaveCount(0);
   await expect(page.getByTestId('output-blueprints-section')).toBeVisible();
 
-  await page.getByTestId('ds-tab-tokens').click();
-  await expect(page.getByTestId('ds-panel-tokens')).toBeVisible();
+  await page.getByTestId('ds-tab-styles').click();
+  await expect(page.getByTestId('ds-panel-styles')).toBeVisible();
+  await page.getByTestId('ds-back-btn').click();
 
   // 2. SingleViewLiveCompare hides Snapshot switches and enforces public https:// preview URLs
   await page.getByTestId(`artboard-frame-${artboard.id}`).dblclick();
@@ -140,7 +143,7 @@ test('enforces strict cloud CSP on artboard iframes while allowing Tailwind and 
     `,
   });
 
-  await page.goto(`${server.url}/#board=${board.id}`);
+  await page.goto(`${server.url}/boards/${board.id}`);
   const iframeEl = page.locator(`iframe[data-artboard-id="${artboard.id}"]`);
   await expect(iframeEl).toBeVisible();
 
@@ -185,7 +188,7 @@ test('defers mounting artboard srcdoc iframes until /api/runtime resolves in clo
     await route.fulfill({ status: response.status(), headers, body });
   });
 
-  await page.goto(`${server.url}/#board=${board.id}`);
+  await page.goto(`${server.url}/boards/${board.id}`);
   await expect(page.getByTestId('auth-loading')).toBeVisible();
 
   // While /api/runtime is still pending, no un-CSP'd srcdoc iframe may mount.
@@ -284,7 +287,7 @@ test('pasting a screenshot in cloud/assetBaseUrl mode omits data-asset-path and 
         res.request().method() === 'GET' &&
         res.status() === 200,
     );
-    await page.goto(`${server.url}/#board=${board.id}`);
+    await page.goto(`${server.url}/boards/${board.id}`);
     await expect(page.getByTestId('canvas-viewport')).toBeVisible();
     await boardLoadPromise;
 

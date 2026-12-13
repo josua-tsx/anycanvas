@@ -114,7 +114,7 @@ test('Spec A AC-5, AC-7, AC-9: Top-center Radial Toast + Undo, dark CodeViewerMo
   });
 
   await page.goto(server.url);
-  await page.getByTestId('dock-help-trigger').click();
+  await page.getByTestId('local-preferences-trigger').click();
   await page.getByTestId('theme-option-light').click();
   await page.keyboard.press('Escape');
 
@@ -229,13 +229,13 @@ test('Spec A AC-2/AC-6 & Spec B AC-1/AC-2: reduced-motion, post-persistence meda
   let prevY = -1;
   await expect
     .poll(async () => {
-      const box = await page.getByTestId('selection-prompt-btn').boundingBox();
+      const box = await page.getByTestId('selection-view-btn').boundingBox();
       const settled = box !== null && prevY >= 0 && Math.abs(box.y - prevY) < 0.5;
       prevY = box?.y ?? -1;
       return settled;
     })
     .toBe(true);
-  const promptBefore = await page.getByTestId('selection-prompt-btn').boundingBox();
+  const promptBefore = await page.getByTestId('selection-view-btn').boundingBox();
   expect(promptBefore).not.toBeNull();
   await expect(page.getByTestId('decided-success-medallion')).toHaveCount(0);
   await page.getByTestId('set-decided-artboard-btn').click();
@@ -246,7 +246,7 @@ test('Spec A AC-2/AC-6 & Spec B AC-1/AC-2: reduced-motion, post-persistence meda
     await confirmBtn.click();
   }
   await expect(page.getByTestId('decided-success-medallion')).toBeVisible();
-  const promptAfter = await page.getByTestId('selection-prompt-btn').boundingBox();
+  const promptAfter = await page.getByTestId('selection-view-btn').boundingBox();
   expect(promptAfter).not.toBeNull();
   expect(Math.abs(promptAfter!.y - promptBefore!.y)).toBeLessThanOrEqual(2);
 

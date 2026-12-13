@@ -89,15 +89,20 @@ function signIn(
 function connectWs(
   port: number,
   cookie: string,
-): Promise<{ ws: WebSocket; closePromise: Promise<number> }> {
+): Promise<{
+  ws: WebSocket;
+  closePromise: Promise<number>;
+  closeEventPromise: Promise<{ code: number; reason: string }>;
+}> {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, {
       headers: { Host: HOST, Origin: ORIGIN, Cookie: cookie },
     });
-    const closePromise = new Promise<number>((resolveClose) => {
-      ws.on('close', (code) => resolveClose(code));
+    const closeEventPromise = new Promise<{ code: number; reason: string }>((resolveClose) => {
+      ws.on('close', (code, reason) => resolveClose({ code, reason: reason.toString('utf8') }));
     });
-    ws.once('open', () => resolve({ ws, closePromise }));
+    const closePromise = closeEventPromise.then((event) => event.code);
+    ws.once('open', () => resolve({ ws, closePromise, closeEventPromise }));
     ws.once('error', reject);
   });
 }
@@ -618,7 +623,10 @@ describe('team invites and membership HTTP', () => {
     );
     expect(removed.status).toBe(200);
     expect(removed.json.removed).toBe(true);
-    expect(await removeSocket.closePromise).toBe(4409);
+    expect(await removeSocket.closeEventPromise).toEqual({
+      code: 4403,
+      reason: 'Membership revoked:Studio',
+    });
     const home = await requestJson(handle.port, 'GET', '/api/auth/me', cloudHeaders(bob));
     expect(asRecord(home.json.workspace).id).toBe(bob.workspace.id);
 
@@ -651,5 +659,117 @@ describe('team invites and membership HTTP', () => {
     );
     expect(ownerLeave.status).toBe(400);
     expect(ownerLeave.json.code).toBe('VALIDATION_ERROR');
+  });
+
+  it('returns 404 INVITE_INVALID and 410 INVITE_EXPIRED for invite previews and truncates long 4403 reasons safely (AC-10)', async () => {
+    const handle = await boot('invite-errors');
+    const alice = signIn(handle, 'alice', 'alice@example.com');
+    const bob = signIn(handle, 'bob', 'bob@example.com');
+    const longTeamName = `Studio ${'🚀チーム'.repeat(14)}`;
+    const created = await requestJson(handle.port, 'POST', '/api/workspaces', cloudHeaders(alice), {
+      name: longTeamName,
+    });
+    expect(created.status).toBe(201);
+    const teamId = String(asRecord(created.json.workspace).id);
+
+    // Unknown token -> 404 INVITE_INVALID
+    const unknown = await requestJson(handle.port, 'GET', '/api/invites/does-not-exist', {
+      Host: HOST,
+    });
+    expect(unknown.status).toBe(404);
+    expect(unknown.json.code).toBe('INVITE_INVALID');
+
+    // Revoked invite -> 410 INVITE_EXPIRED with workspaceName and no board data
+    const linkInvite = await requestJson(
+      handle.port,
+      'POST',
+      `/api/workspaces/${teamId}/invites`,
+      cloudHeaders(alice),
+      { role: 'editor' },
+    );
+    const linkInviteObj = asRecord(linkInvite.json.invite);
+    await requestJson(
+      handle.port,
+      'DELETE',
+      `/api/workspaces/${teamId}/invites/${String(linkInviteObj.id)}`,
+      cloudHeaders(alice),
+    );
+    const revokedPreview = await requestJson(
+      handle.port,
+      'GET',
+      `/api/invites/${String(linkInviteObj.token)}`,
+      { Host: HOST },
+    );
+    expect(revokedPreview.status).toBe(410);
+    expect(revokedPreview.json).toMatchObject({
+      code: 'INVITE_EXPIRED',
+      workspaceName: longTeamName,
+    });
+    expect(revokedPreview.json.boards).toBeUndefined();
+    expect(revokedPreview.json.artboards).toBeUndefined();
+
+    // Exhausted single-use invite -> 410 INVITE_EXPIRED
+    const singleInvite = await requestJson(
+      handle.port,
+      'POST',
+      `/api/workspaces/${teamId}/invites`,
+      cloudHeaders(alice),
+      { role: 'editor', email: 'bob@example.com' },
+    );
+    const singleToken = String(asRecord(singleInvite.json.invite).token);
+    const accepted = await requestJson(
+      handle.port,
+      'POST',
+      `/api/invites/${singleToken}/accept`,
+      cloudHeaders(bob),
+      {},
+    );
+    expect(accepted.status).toBe(200);
+    const exhaustedPreview = await requestJson(handle.port, 'GET', `/api/invites/${singleToken}`, {
+      Host: HOST,
+    });
+    expect(exhaustedPreview.status).toBe(410);
+    expect(exhaustedPreview.json).toMatchObject({
+      code: 'INVITE_EXPIRED',
+      workspaceName: longTeamName,
+    });
+
+    // Expired invite -> 410 INVITE_EXPIRED
+    const expiringInvite = await requestJson(
+      handle.port,
+      'POST',
+      `/api/workspaces/${teamId}/invites`,
+      cloudHeaders(alice),
+      { role: 'viewer' },
+    );
+    const expiringId = String(asRecord(expiringInvite.json.invite).id);
+    const expiringToken = String(asRecord(expiringInvite.json.invite).token);
+    handle.authStore
+      .getDatabase()
+      .prepare('UPDATE workspace_invites SET expires_at = ? WHERE id = ?')
+      .run('2020-01-01T00:00:00.000Z', expiringId);
+    const expiredPreview = await requestJson(handle.port, 'GET', `/api/invites/${expiringToken}`, {
+      Host: HOST,
+    });
+    expect(expiredPreview.status).toBe(410);
+    expect(expiredPreview.json).toMatchObject({
+      code: 'INVITE_EXPIRED',
+      workspaceName: longTeamName,
+    });
+
+    // Removing member from team with long multi-byte name truncates WS 4403 reason <= 123 bytes
+    const bobWs = await connectWs(handle.port, bob.cookieHeader);
+    const removed = await requestJson(
+      handle.port,
+      'DELETE',
+      `/api/workspaces/${teamId}/members/${bob.user.id}`,
+      cloudHeaders(alice),
+    );
+    expect(removed.status).toBe(200);
+    const closeEv = await bobWs.closeEventPromise;
+    expect(closeEv.code).toBe(4403);
+    expect(closeEv.reason.startsWith('Membership revoked:')).toBe(true);
+    expect(Buffer.byteLength(closeEv.reason, 'utf8')).toBeLessThanOrEqual(123);
+    expect(closeEv.reason.includes('\uFFFD')).toBe(false);
   });
 });

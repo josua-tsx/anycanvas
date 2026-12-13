@@ -83,7 +83,13 @@ describe('AgentActivityTracker', () => {
     expect(tracker.getSnapshot().status).toBe('ready');
     expect(tracker.getSnapshot().sessionCount).toBe(1);
 
-    await tracker.track({ toolName: 'list_boards' }, async () => ({ ok: true }));
+    await tracker.track({ toolName: 'list_boards', sessionId: 'http:local:Cursor' }, async () => ({
+      ok: true,
+    }));
+    expect(tracker.getSnapshot().recentEvents[0]?.sessionId).toBe('http:local:Cursor');
+
+    await tracker.track({ toolName: 'get_board' }, async () => ({ ok: true }));
+    expect(tracker.getSnapshot().recentEvents[0]?.sessionId).toBeNull();
     vi.advanceTimersByTime(3_500);
     expect(tracker.getSnapshot().status).toBe('ready');
 

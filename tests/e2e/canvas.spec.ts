@@ -76,36 +76,42 @@ test('Board CRUD, DESIGN.md editing, and linked local file refresh with error pr
   await page.getByRole('button', { name: 'Confirm rename board' }).click();
   await expect(page.getByTestId('active-board-title')).toHaveText('Marketing Renamed');
 
-  // Open Design System panel, edit DESIGN.md + tokensCss, and save
+  // Open Design System workspace, edit DESIGN.md + tokensCss, and save
   await page.getByTestId('sidebar-design-system-btn').click();
   const dsPanel = page.getByTestId('design-system-panel');
   await dsPanel.getByTestId('ds-tab-guidelines').click();
-  await page.getByLabel('DESIGN.md', { exact: true }).fill('# Marketing Guidelines\nUse indigo.');
-  await dsPanel.getByTestId('ds-tab-tokens').click();
+  await dsPanel.getByTestId('ds-guidelines-textarea').fill('# Marketing Guidelines\nUse indigo.');
+  await dsPanel.getByTestId('ds-save-guidelines-btn').click();
+  await expect(dsPanel.getByTestId('ds-save-guidelines-btn')).toBeDisabled();
+
+  await dsPanel.getByTestId('ds-tab-styles').click();
+  await dsPanel.getByTestId('ds-toggle-raw-css').click();
   await dsPanel.locator('#board-tokens-css').fill(':root { --brand: #4f46e5; }');
-  await page.getByRole('button', { name: 'Save Design System' }).click();
-  await expect(page.getByText('Saved design system.')).toBeVisible();
+  await dsPanel.getByTestId('ds-review-btn').click();
+  await dsPanel.getByTestId('ds-review-apply-btn').click();
+  await expect(dsPanel.getByTestId('ds-undo-apply-btn')).toBeVisible();
 
   // Link a real local DESIGN.md file and refresh from disk
   const designFile = join(tempDir, 'DESIGN.md');
   writeFileSync(designFile, '# Synced From Disk\nPrimary Sky', 'utf8');
   await dsPanel.getByTestId('ds-tab-sources').click();
-  await page.getByLabel('Linked local DESIGN.md path').fill(designFile);
-  await page.getByRole('button', { name: 'Refresh from Disk' }).click();
+  await dsPanel.locator('#linked-design-md-path').fill(designFile);
+  await dsPanel.getByTestId('ds-refresh-disk-btn').click();
   await dsPanel.getByTestId('ds-tab-guidelines').click();
-  await expect(page.getByLabel('DESIGN.md', { exact: true })).toHaveValue(
+  await expect(dsPanel.getByTestId('ds-guidelines-textarea')).toHaveValue(
     '# Synced From Disk\nPrimary Sky',
   );
 
   // Missing path shows error banner and preserves existing content
   await dsPanel.getByTestId('ds-tab-sources').click();
-  await page.getByLabel('Linked local DESIGN.md path').fill(join(tempDir, 'missing.md'));
-  await page.getByRole('button', { name: 'Refresh from Disk' }).click();
-  await expect(page.getByTestId('design-md-error')).toBeVisible();
+  await dsPanel.locator('#linked-design-md-path').fill(join(tempDir, 'missing.md'));
+  await dsPanel.getByTestId('ds-refresh-disk-btn').click();
+  await expect(dsPanel.getByTestId('design-md-error')).toBeVisible();
   await dsPanel.getByTestId('ds-tab-guidelines').click();
-  await expect(page.getByLabel('DESIGN.md', { exact: true })).toHaveValue(
+  await expect(dsPanel.getByTestId('ds-guidelines-textarea')).toHaveValue(
     '# Synced From Disk\nPrimary Sky',
   );
+  await dsPanel.getByTestId('ds-back-btn').click();
 
   // Delete Marketing Renamed shows confirmation dialog first, then deletes
   await page.getByTestId('board-switcher-button').click();
@@ -203,7 +209,7 @@ test('Live WS sync, offline Tailwind/Lucide sandboxed rendering, badges, auto-st
   await expect(
     singleViewModal.locator(`iframe[data-single-view-artboard-id="${art1.id}"]`),
   ).toHaveCSS('width', '390px');
-  await singleViewModal.getByRole('button', { name: 'Close Single View' }).click();
+  await singleViewModal.getByTestId('single-view-back-btn').click();
   await expect(singleViewModal).toBeHidden();
 
   await expect(iframe1).toHaveCSS('width', '390px');
@@ -342,13 +348,12 @@ test('Captures runtime JS errors in sandboxed iframe and recovers via 1-click Re
     page.frameLocator(`iframe[data-artboard-id="${art.id}"]`).locator('#status'),
   ).toHaveText('Healthy v1');
 
-  // Open Inspect -> Versions tab and confirm v3 revert snapshot was recorded
-  await page.getByTestId(`artboard-drag-handle-${art.id}`).click();
-  await page.getByTestId('selection-inspect-btn').click();
-  await page.getByTestId('inspect-tab-versions').click();
-  const drawer = page.getByTestId('version-history-drawer');
-  await expect(drawer).toBeVisible();
-  await expect(drawer.getByTestId('version-item-3')).toContainText('Reverted to v1');
+  // Open Version History via context menu and confirm v3 revert snapshot was recorded
+  await page.getByTestId(`artboard-drag-handle-${art.id}`).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Version History' }).click();
+  const overlay = page.getByTestId('visual-history-overlay');
+  await expect(overlay).toBeVisible();
+  await expect(overlay.getByTestId('visual-history-active-card')).toContainText('Reverted to v1');
 });
 
 test('Virtualizes off-screen iframes when board exceeds 12 artboards (NFR-Perf-Virt)', async ({
@@ -462,6 +467,7 @@ test('Pro canvas interactions: Undo/Redo move, delete confirmation cancel+confir
   await expect.poll(async () => (await server.store.listArtboards(board.id)).length).toBe(2);
 
   // Command palette & Shortcuts modal
+  await page.getByTestId('topbar-more-btn').click();
   await page.getByRole('button', { name: 'Command Palette' }).click();
   await expect(page.getByTestId('command-palette')).toBeVisible();
   await page.keyboard.press('Escape');
@@ -494,7 +500,7 @@ test('Animations pause by default, Jump toast navigates camera, and board text n
     )
     .toBe('paused');
 
-  await page.getByTestId('dock-help-trigger').click();
+  await page.getByTestId('dock-zoom-trigger').click();
   await page.getByRole('button', { name: 'Play animations' }).click();
   await expect
     .poll(async () =>

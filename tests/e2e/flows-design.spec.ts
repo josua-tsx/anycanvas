@@ -81,7 +81,7 @@ test('AC-1 & AC-2: Outer + port drag-to-connect, cancel, inner-button rubber-ban
   const { board, artboards } = await seedBoardWithScreens(2);
   const [a1, a2] = artboards as [Artboard, Artboard];
 
-  await page.goto(`${server.url}/#board=${board.id}`);
+  await page.goto(`${server.url}/boards/${board.id}`);
   await expect(page.getByTestId(`artboard-frame-${a1.id}`)).toBeVisible();
 
   // Entering Flow (F) reveals + edge ports on all 4 edges
@@ -176,7 +176,7 @@ test('AC-3 & AC-7: Flows drawer CRUD, Start Screen Auto clear, validation, live 
   const { board, artboards } = await seedBoardWithScreens(2);
   const [a1, a2] = artboards as [Artboard, Artboard];
 
-  await page.goto(`${server.url}/#board=${board.id}`);
+  await page.goto(`${server.url}/boards/${board.id}`);
   await expect(page.getByTestId(`artboard-frame-${a1.id}`)).toBeVisible();
 
   // Open Flows drawer from Sidebar footer

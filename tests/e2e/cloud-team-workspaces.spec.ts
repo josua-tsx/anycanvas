@@ -190,20 +190,28 @@ test('team switcher, invite, viewer chrome, tokens, presence, and removal', asyn
     await page.getByTestId('create-team-btn').click();
     await page.getByTestId('create-team-name').fill('Studio');
     await page.getByTestId('create-team-submit').click();
+    await expect(page.getByTestId('workspace-home-overlay')).toBeVisible();
     await expect(page.getByTestId('workspace-switcher')).toContainText('Studio');
 
-    await page.getByTestId('workspace-switcher').click();
-    await page.getByTestId('open-team-settings').click();
-    await expect(page.getByTestId('invite-email-input')).toBeVisible();
+    await page.getByTestId('gallery-empty-invite-btn').click();
+    await expect(page.getByTestId('invite-teammates-modal')).toBeVisible();
+    await page.getByTestId('invite-delivery-email').click();
+    await page.getByTestId('invite-role-select').selectOption('editor');
     await page.getByTestId('invite-email-input').fill('bob@example.com');
-    await page.getByTestId('invite-email-send').click();
+    await page.getByTestId('invite-submit-btn').click();
     await expect(page.getByTestId('invite-email-input')).toHaveValue('');
+
+    await page.getByTestId('invite-delivery-link').click();
+    await page.getByTestId('invite-role-select').selectOption('editor');
     const inviteResponse = page.waitForResponse(
       (response) => response.url().includes('/invites') && response.request().method() === 'POST',
     );
-    await page.getByTestId('copy-invite-link').click();
+    await page.getByTestId('invite-submit-btn').click();
     const inviteJson = (await (await inviteResponse).json()) as { inviteUrl: string };
-    await page.getByRole('button', { name: 'Close' }).click();
+    await page
+      .getByTestId('invite-teammates-modal')
+      .getByRole('button', { name: 'Done', exact: true })
+      .click();
 
     const bobContext = await browser.newContext();
     const bob = await bobContext.newPage();
@@ -212,8 +220,8 @@ test('team switcher, invite, viewer chrome, tokens, presence, and removal', asyn
     await bob.getByTestId('invite-sign-in-github').click();
     await expect(bob.getByTestId('invite-join-btn')).toBeVisible();
     await bob.getByTestId('invite-join-btn').click();
+    await expect(bob.getByTestId('workspace-home-overlay')).toBeVisible();
     await expect(bob.getByTestId('workspace-switcher')).toContainText('Studio');
-    await expect(bob.getByTestId('dock-radial-add-btn')).toBeVisible();
 
     const created = await page.evaluate(async () => {
       const meRes = await fetch('/api/auth/me');
@@ -251,8 +259,10 @@ test('team switcher, invite, viewer chrome, tokens, presence, and removal', asyn
         }, created.boardId),
       )
       .toBe(true);
-    await page.goto(`${server.url}/#board=${created.boardId}`);
-    await bob.goto(`${server.url}/#board=${created.boardId}`);
+    await page.goto(`${server.url}/boards/${created.boardId}`);
+    await page.reload();
+    await bob.goto(`${server.url}/boards/${created.boardId}`);
+    await bob.reload();
     await expect(page.getByTestId(`artboard-frame-${created.artboardId}`)).toBeVisible({
       timeout: 15_000,
     });
@@ -286,13 +296,14 @@ test('team switcher, invite, viewer chrome, tokens, presence, and removal', asyn
     await page.getByTestId('pat-label-input').fill('Alice agent');
     await page.getByTestId('pat-create-btn').click();
     await expect(page.getByTestId('pat-list')).toContainText('Alice agent');
-    await page.getByLabel('Close Connect Agent drawer').click();
+    await page.getByTestId('workspace-tokens-close-btn').click();
 
     await bob.getByTestId('account-menu-btn').click();
     await bob.getByTestId('account-menu-tokens-btn').click();
     await bob.getByTestId('pat-label-input').fill('Bob agent');
     await bob.getByTestId('pat-create-btn').click();
     await expect(bob.getByTestId('pat-list')).toContainText('Bob agent');
+    await bob.getByTestId('workspace-tokens-close-btn').click();
 
     await page.getByTestId('account-menu-btn').click();
     await page.getByTestId('account-menu-tokens-btn').click();
@@ -302,11 +313,16 @@ test('team switcher, invite, viewer chrome, tokens, presence, and removal', asyn
       .locator('li', { hasText: 'Bob' })
       .getByRole('button', { name: /Revoke/ })
       .click();
+    await page.getByTestId('confirm-dialog-confirm').click();
     await expect(page.getByTestId('pat-list')).not.toContainText('Bob agent');
+    await page.getByTestId('workspace-tokens-close-btn').click();
 
     await page.getByTestId('workspace-switcher').click();
-    await page.getByTestId('open-team-settings').click();
-    await page.locator('[data-testid^="member-role-"]').selectOption('viewer');
+    await page.getByTestId('open-team-members').click();
+    await expect(page.getByTestId('workspace-members-view')).toBeVisible();
+    await page.locator('[data-testid^="member-role-btn-"]').click();
+    await page.locator('[data-testid^="member-set-role-viewer-"]').click();
+    await page.getByTestId('confirm-dialog-confirm').click();
     await expect(bob.getByTestId('dock-radial-add-btn')).toHaveCount(0);
     await expect(bob.getByTestId('share-popover-btn')).toHaveCount(0);
     await expect(page.getByTestId('dock-radial-add-btn')).toBeVisible();
@@ -314,8 +330,16 @@ test('team switcher, invite, viewer chrome, tokens, presence, and removal', asyn
       (response) =>
         response.request().method() === 'DELETE' && response.url().includes('/members/'),
     );
+    await page.locator('[data-testid^="member-role-btn-"]').click();
     await page.locator('[data-testid^="member-remove-"]').click();
+    await page.getByTestId('confirm-dialog-confirm').click();
     expect((await removedResponse).status()).toBe(200);
+    await expect(bob.getByTestId('access-recovery-screen')).toBeVisible({ timeout: 10_000 });
+    await expect(bob.getByTestId('access-recovery-screen')).toHaveAttribute(
+      'data-recovery-reason',
+      'revoked',
+    );
+    await bob.getByTestId('recovery-home-btn').click();
     await expect(bob.getByTestId('workspace-switcher')).toContainText("Bob's Workspace", {
       timeout: 10_000,
     });

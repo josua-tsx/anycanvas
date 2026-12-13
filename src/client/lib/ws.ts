@@ -1,16 +1,21 @@
 import type { WsServerMessage } from '../../shared/types.js';
 
+export type WsConnectionStatus = 'connecting' | 'connected' | 'disconnected';
+
 export interface CanvasWsOptions {
   onMessage: (message: WsServerMessage) => void;
   onReconnect?: () => void;
+  onStatusChange?: (status: WsConnectionStatus) => void;
   cloudMode?: boolean;
   onUnauthorized?: () => void;
   onWorkspaceChanged?: () => void;
+  onMembershipRevoked?: (workspaceName: string) => void;
 }
 
 export interface CanvasWsHandle {
   close: () => void;
   send: (payload: unknown) => void;
+  reconnect: () => void;
 }
 
 /**
@@ -28,6 +33,7 @@ export function connectCanvasWs(options: CanvasWsOptions): CanvasWsHandle {
     if (closedByCaller) {
       return;
     }
+    options.onStatusChange?.('connecting');
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const url = `${protocol}//${window.location.host}/ws`;
     ws = new WebSocket(url);
@@ -36,6 +42,7 @@ export function connectCanvasWs(options: CanvasWsOptions): CanvasWsHandle {
       const wasReconnect = hasConnectedOnce;
       hasConnectedOnce = true;
       attempt = 0;
+      options.onStatusChange?.('connected');
       if (wasReconnect) {
         options.onReconnect?.();
       }
@@ -64,9 +71,19 @@ export function connectCanvasWs(options: CanvasWsOptions): CanvasWsHandle {
       if (closedByCaller) {
         return;
       }
+      options.onStatusChange?.('disconnected');
       if (event.code === 4401) {
         closedByCaller = true;
         options.onUnauthorized?.();
+        return;
+      }
+      if (event.code === 4403) {
+        const prefix = 'Membership revoked:';
+        const workspaceName = event.reason.startsWith(prefix)
+          ? event.reason.slice(prefix.length).trim()
+          : '';
+        options.onMembershipRevoked?.(workspaceName);
+        options.onWorkspaceChanged?.();
         return;
       }
       if (event.code === 4409) {
@@ -76,7 +93,7 @@ export function connectCanvasWs(options: CanvasWsOptions): CanvasWsHandle {
         if (closedByCaller) {
           return;
         }
-        const delayMs = Math.min(1000 * 2 ** attempt, 10_000);
+        const delayMs = event.code === 4409 ? 50 : Math.min(1000 * 2 ** attempt, 10_000);
         attempt += 1;
         retryTimer = window.setTimeout(connect, delayMs);
       };
@@ -99,11 +116,22 @@ export function connectCanvasWs(options: CanvasWsOptions): CanvasWsHandle {
     };
   };
 
+  const handleForceDrop = () => {
+    if (closedByCaller) {
+      return;
+    }
+    if (ws) {
+      ws.close();
+    }
+  };
+  window.addEventListener('oc:force-ws-drop', handleForceDrop);
+
   connect();
 
   return {
     close: () => {
       closedByCaller = true;
+      window.removeEventListener('oc:force-ws-drop', handleForceDrop);
       if (retryTimer !== null) {
         window.clearTimeout(retryTimer);
         retryTimer = null;
@@ -118,6 +146,21 @@ export function connectCanvasWs(options: CanvasWsOptions): CanvasWsHandle {
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(pendingPayload);
       }
+    },
+    reconnect: () => {
+      if (closedByCaller) {
+        return;
+      }
+      if (retryTimer !== null) {
+        window.clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+      if (ws && ws.readyState !== WebSocket.CLOSED) {
+        ws.onclose = null;
+        ws.close();
+      }
+      attempt = 0;
+      connect();
     },
   };
 }

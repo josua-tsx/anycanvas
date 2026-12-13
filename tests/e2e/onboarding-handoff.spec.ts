@@ -89,8 +89,8 @@ test('1-click Export Handoff downloads .zip archive with DESIGN.md, tokens.css, 
   await expect(page.getByTestId('active-board-title')).toHaveText('Release Handoff');
 
   const downloadPromise = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Handoff options' }).click();
-  await page.getByRole('button', { name: 'Export Handoff (.zip)' }).click();
+  await page.getByTestId('handoff-dropdown-trigger').click();
+  await page.getByTestId('handoff-export-zip-btn').click();
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toBe('release-handoff-handoff.zip');
 
@@ -129,26 +129,20 @@ test('Connect Agent drawer shows dynamic MCP URL, client configs, and SKILL.md c
   await server.store.createBoard({ name: 'Empty Source Board' });
   await page.goto(server.url);
 
-  // Empty board with empty design system shows 3-step Guided New-Board Wizard (AC-3)
-  const onboarding = page.getByTestId('empty-board-onboarding');
-  await expect(onboarding).toBeVisible();
-  await expect(onboarding).toContainText('Output Type');
-  await expect(onboarding).toContainText('Ground Sources');
-  await expect(onboarding).toContainText('First Brief');
-  await page.getByTestId('wizard-next-btn').click();
-  await expect(onboarding.getByTestId('wizard-step-2')).toBeVisible();
-  await expect(onboarding).toContainText('Local Codebase Scan');
-  await page.getByTestId('dismiss-onboarding-btn').click();
-  await expect(onboarding).toHaveCount(0);
+  // Empty board shows E01 Prompt Stage (3-step wizard retired in v5)
+  const stage = page.getByTestId('empty-board-prompt-stage');
+  await expect(stage).toBeVisible();
 
   await page.getByTestId('agent-status-pill').click();
   const drawer = page.getByTestId('connect-agent-drawer');
   await expect(drawer).toBeVisible();
 
   const expectedMcpUrl = `${server.url}/mcp`;
-  await expect(drawer.getByTestId('connect-agent-mcp-url')).toHaveText(expectedMcpUrl);
 
   // Antigravity
+  await drawer.getByTestId('agent-hub-choose-antigravity').click();
+  await expect(drawer.getByTestId('connect-agent-mcp-url')).toHaveText(expectedMcpUrl);
+  await drawer.locator('summary', { hasText: 'Advanced configuration' }).click();
   await expect(drawer.getByTestId('connect-agent-snippet')).toContainText(expectedMcpUrl);
   await drawer.getByRole('button', { name: 'Copy Antigravity config' }).click();
   const antigravityClip = await page.evaluate(() => navigator.clipboard.readText());
@@ -156,25 +150,33 @@ test('Connect Agent drawer shows dynamic MCP URL, client configs, and SKILL.md c
   expect(antigravityClip).toContain(expectedMcpUrl);
 
   // Cursor
-  await drawer.getByRole('button', { name: 'Cursor', exact: true }).click();
+  await drawer.getByRole('button', { name: 'Back' }).click();
+  await drawer.getByTestId('agent-hub-choose-cursor').click();
+  await drawer.locator('summary', { hasText: 'Advanced configuration' }).click();
   await expect(drawer.getByTestId('connect-agent-snippet')).toContainText('"url"');
   await expect(drawer.getByTestId('connect-agent-snippet')).toContainText(expectedMcpUrl);
 
   // Claude Code
-  await drawer.getByRole('button', { name: 'Claude Code', exact: true }).click();
+  await drawer.getByRole('button', { name: 'Back' }).click();
+  await drawer.getByTestId('agent-hub-choose-claudeCode').click();
+  await drawer.locator('summary', { hasText: 'Advanced configuration' }).click();
   await expect(drawer.getByTestId('connect-agent-snippet')).toContainText(
     `claude mcp add --transport http open-canvas ${expectedMcpUrl}`,
   );
 
-  // Generic stdio
-  await drawer.getByRole('button', { name: 'Generic stdio', exact: true }).click();
+  // Generic stdio (Other MCP client)
+  await drawer.getByRole('button', { name: 'Back' }).click();
+  await drawer.getByTestId('agent-hub-choose-stdio').click();
+  await drawer.locator('summary', { hasText: 'Advanced configuration' }).click();
   await expect(drawer.getByTestId('connect-agent-snippet')).toContainText('stdio-bridge.ts');
-  await drawer.getByRole('button', { name: 'Copy Generic stdio config' }).click();
+  await drawer.getByRole('button', { name: 'Copy Other MCP client config' }).click();
   const stdioClip = await page.evaluate(() => navigator.clipboard.readText());
   expect(stdioClip).toContain('--url');
   expect(stdioClip).toContain(expectedMcpUrl);
 
-  // Copy SKILL.md
+  // Step 3 -> Optional agent instructions -> Copy SKILL.md
+  await drawer.getByTestId('agent-hub-setup-continue-btn').click();
+  await drawer.locator('summary', { hasText: 'Optional agent instructions' }).click();
   await drawer.getByRole('button', { name: 'Copy SKILL.md' }).click();
   const skillClip = await page.evaluate(() => navigator.clipboard.readText());
   expect(skillClip).toContain('name: open-canvas');

@@ -7,32 +7,42 @@ import {
   useState,
 } from 'react';
 import type { ArtboardInspectTab } from '../components/CanvasRightDrawers.js';
-import type { DesignSystemTab } from '../components/DesignSystemPanel.js';
 import type { RightDrawerKind } from '../lib/canvas-menus.js';
+import { type InspectDiscardIntent, requiresInspectDiscardGuard } from '../lib/inspect-guard.js';
 
 export interface UseInspectDrawerStateOptions {
   activeBoardIdRef: MutableRefObject<string | null>;
   setActiveBoardId: Dispatch<SetStateAction<string | null>>;
   setRuntimeErrors: Dispatch<SetStateAction<Record<string, string>>>;
+  onBoardSwitched?: (boardId: string) => void;
 }
 
 export function useInspectDrawerState({
   activeBoardIdRef,
   setActiveBoardId,
   setRuntimeErrors,
+  onBoardSwitched,
 }: UseInspectDrawerStateOptions) {
+  const onBoardSwitchedRef = useRef(onBoardSwitched);
+  onBoardSwitchedRef.current = onBoardSwitched;
   const [rightDrawer, setRightDrawer] = useState<RightDrawerKind>(null);
-  const [designSystemTab, setDesignSystemTab] = useState<DesignSystemTab>('sources');
   const [inspectTab, setInspectTab] = useState<ArtboardInspectTab>('tweaks');
   const [tweakArtboardId, setTweakArtboardId] = useState<string | null>(null);
   const [codeDirty, setCodeDirty] = useState(false);
+  const [tweaksDirty, setTweaksDirty] = useState(false);
   const [previewHtmlByArtboardId, setPreviewHtmlByArtboardId] = useState<Record<string, string>>(
     {},
   );
   const [codeDiscardNonce, setCodeDiscardNonce] = useState(0);
+  const [tweakDiscardNonce, setTweakDiscardNonce] = useState(0);
+  const [pendingDiscardIntent, setPendingDiscardIntent] = useState<InspectDiscardIntent | null>(
+    null,
+  );
 
   const codeDirtyRef = useRef(codeDirty);
   codeDirtyRef.current = codeDirty;
+  const tweaksDirtyRef = useRef(tweaksDirty);
+  tweaksDirtyRef.current = tweaksDirty;
   const rightDrawerRef = useRef(rightDrawer);
   rightDrawerRef.current = rightDrawer;
   const inspectTabRef = useRef(inspectTab);
@@ -40,76 +50,109 @@ export function useInspectDrawerState({
   const tweakArtboardIdRef = useRef(tweakArtboardId);
   tweakArtboardIdRef.current = tweakArtboardId;
 
-  const confirmDiscardDirtyCode = useCallback((): boolean => {
-    if (
-      rightDrawerRef.current === 'artboard-inspect' &&
-      inspectTabRef.current === 'code' &&
-      codeDirtyRef.current
-    ) {
-      if (!window.confirm('Discard unsaved HTML edits in Code tab?')) {
+  const executeIntent = useCallback(
+    (intent: InspectDiscardIntent) => {
+      if (intent.kind === 'close') {
+        setRightDrawer(null);
+      } else if (intent.kind === 'switch-drawer') {
+        setRightDrawer(intent.drawer);
+      } else if (intent.kind === 'switch-tab') {
+        setInspectTab(intent.tab);
+      } else if (intent.kind === 'switch-artboard') {
+        setTweakArtboardId(intent.artboardId);
+      } else if (intent.kind === 'switch-board') {
+        setActiveBoardId(intent.boardId);
+        onBoardSwitchedRef.current?.(intent.boardId);
+      }
+    },
+    [setActiveBoardId],
+  );
+
+  const tryTransition = useCallback(
+    (intent: InspectDiscardIntent): boolean => {
+      const needsGuard = requiresInspectDiscardGuard({
+        rightDrawer: rightDrawerRef.current,
+        currentTab: inspectTabRef.current,
+        tweaksDirty: tweaksDirtyRef.current,
+        codeDirty: codeDirtyRef.current,
+        intent,
+      });
+      if (needsGuard) {
+        setPendingDiscardIntent(intent);
         return false;
       }
-      codeDirtyRef.current = false;
-      setCodeDirty(false);
-      setPreviewHtmlByArtboardId({});
-    }
-    return true;
+      executeIntent(intent);
+      return true;
+    },
+    [executeIntent],
+  );
+
+  const keepEditing = useCallback(() => {
+    setPendingDiscardIntent(null);
   }, []);
+
+  const confirmDiscard = useCallback(() => {
+    const intent = pendingDiscardIntent;
+    codeDirtyRef.current = false;
+    tweaksDirtyRef.current = false;
+    setCodeDirty(false);
+    setTweaksDirty(false);
+    setPreviewHtmlByArtboardId({});
+    setCodeDiscardNonce((prev) => prev + 1);
+    setTweakDiscardNonce((prev) => prev + 1);
+    setPendingDiscardIntent(null);
+    if (intent) {
+      executeIntent(intent);
+    }
+  }, [executeIntent, pendingDiscardIntent]);
 
   const guardedSetRightDrawer = useCallback(
     (action: RightDrawerKind | ((prev: RightDrawerKind) => RightDrawerKind)) => {
       const next = typeof action === 'function' ? action(rightDrawerRef.current) : action;
-      if (
-        rightDrawerRef.current === 'artboard-inspect' &&
-        next !== 'artboard-inspect' &&
-        !confirmDiscardDirtyCode()
-      ) {
+      if (rightDrawerRef.current === 'artboard-inspect' && next !== 'artboard-inspect') {
+        tryTransition(next === null ? { kind: 'close' } : { kind: 'switch-drawer', drawer: next });
         return;
       }
       setRightDrawer(next);
     },
-    [confirmDiscardDirtyCode],
+    [tryTransition],
   );
 
   const guardedSetInspectTab = useCallback(
     (action: ArtboardInspectTab | ((prev: ArtboardInspectTab) => ArtboardInspectTab)) => {
       const next = typeof action === 'function' ? action(inspectTabRef.current) : action;
-      if (inspectTabRef.current === 'code' && next !== 'code' && !confirmDiscardDirtyCode()) {
-        return;
-      }
-      setInspectTab(next);
+      tryTransition({ kind: 'switch-tab', tab: next });
     },
-    [confirmDiscardDirtyCode],
+    [tryTransition],
   );
 
   const guardedSetTweakArtboardId = useCallback(
     (action: string | null | ((prev: string | null) => string | null)) => {
       const next = typeof action === 'function' ? action(tweakArtboardIdRef.current) : action;
-      if (next !== tweakArtboardIdRef.current && !confirmDiscardDirtyCode()) {
+      if (next !== tweakArtboardIdRef.current) {
+        tryTransition({ kind: 'switch-artboard', artboardId: next });
         return;
       }
       setTweakArtboardId(next);
     },
-    [confirmDiscardDirtyCode],
+    [tryTransition],
   );
 
   const guardedSelectBoard = useCallback(
-    (boardId: string) => {
-      if (boardId !== activeBoardIdRef.current && !confirmDiscardDirtyCode()) {
-        return;
+    (boardId: string): boolean => {
+      if (boardId !== activeBoardIdRef.current) {
+        return tryTransition({ kind: 'switch-board', boardId });
       }
       setActiveBoardId(boardId);
+      onBoardSwitchedRef.current?.(boardId);
+      return true;
     },
-    [activeBoardIdRef, confirmDiscardDirtyCode, setActiveBoardId],
+    [activeBoardIdRef, setActiveBoardId, tryTransition],
   );
 
-  const openHistoryDrawer = useCallback(() => {
-    if (!confirmDiscardDirtyCode()) {
-      return;
-    }
-    setInspectTab('versions');
-    setRightDrawer('artboard-inspect');
-  }, [confirmDiscardDirtyCode]);
+  const guardInspectBeforeModeChange = useCallback((): boolean => {
+    return tryTransition({ kind: 'close' });
+  }, [tryTransition]);
 
   const handlePreviewHtmlChange = useCallback(
     (artboardId: string, html: string | null) => {
@@ -164,7 +207,10 @@ export function useInspectDrawerState({
 
   const resetInspectDrawerOnBoardChange = useCallback(() => {
     codeDirtyRef.current = false;
+    tweaksDirtyRef.current = false;
     setCodeDirty(false);
+    setTweaksDirty(false);
+    setPendingDiscardIntent(null);
     setRightDrawer(null);
     setPreviewHtmlByArtboardId({});
   }, []);
@@ -172,18 +218,22 @@ export function useInspectDrawerState({
   return {
     rightDrawer,
     setRightDrawer: guardedSetRightDrawer,
-    designSystemTab,
-    setDesignSystemTab,
     inspectTab,
     setInspectTab: guardedSetInspectTab,
     tweakArtboardId,
     setTweakArtboardId: guardedSetTweakArtboardId,
     setCodeDirty,
-    confirmDiscardDirtyCode,
     previewHtmlByArtboardId,
     codeDiscardNonce,
+    inspectGuardProps: {
+      tweakDiscardNonce,
+      onTweaksDirtyChange: setTweaksDirty,
+      pendingDiscardIntent,
+      onKeepEditing: keepEditing,
+      onConfirmDiscard: confirmDiscard,
+    },
     guardedSelectBoard,
-    openHistoryDrawer,
+    guardInspectBeforeModeChange,
     handlePreviewHtmlChange,
     handleDiscardPreview,
     resetInspectDrawerOnBoardChange,
