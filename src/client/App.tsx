@@ -225,6 +225,8 @@ export function App({
     uiPrefs,
     setUiPrefs,
     resolvedTheme,
+    isCompactViewport,
+    effectiveSidebarCollapsed,
     setThemePreference,
     toggleSidebar,
     togglePrototypeSidebar,
@@ -957,14 +959,14 @@ export function App({
 
   const vendorBaseUrl = window.location.origin;
   safeInsetsRef.current = {
-    left: uiPrefs.sidebarCollapsed ? 48 : 272,
+    left: effectiveSidebarCollapsed ? 48 : 272,
     top: 68,
     right: rightDrawer !== null ? Math.max(320, rightDrawerWidth + 24) : 48,
     bottom: 92,
   };
   const liveCam = cameraRef.current;
   const invZoom = 1 / Math.max(liveCam.zoom, 0.1);
-  const sidebarOffset = uiPrefs.sidebarCollapsed ? 12 : 272;
+  const sidebarOffset = effectiveSidebarCollapsed ? 12 : 272;
   const effectiveDrawerWidth = workspaceMode === 'design' ? rightDrawerWidth : 0;
   const toastCenterX =
     workspaceMode === 'prototype'
@@ -1322,7 +1324,7 @@ export function App({
       {workspaceMode === 'design' && (
         <CanvasDock
           hasActiveBoard={Boolean(activeBoard)}
-          sidebarCollapsed={uiPrefs.sidebarCollapsed}
+          sidebarCollapsed={effectiveSidebarCollapsed}
           rightDrawerWidth={rightDrawerWidth}
           viewportWidth={viewportSize.width}
           toolMode={toolMode}
@@ -1359,7 +1361,7 @@ export function App({
           onFitArtboards={() => fitArtboards(artboards, true)}
           onResetZoom={() =>
             commitCamera({
-              panX: uiPrefs.sidebarCollapsed ? 32 : 272,
+              panX: effectiveSidebarCollapsed ? 32 : 272,
               panY: 76,
               zoom: 1,
             })
@@ -1380,7 +1382,7 @@ export function App({
         activeBoard={activeBoard}
         artboardCount={artboards.length}
         sidebarCollapsed={
-          workspaceMode === 'prototype' ? !uiPrefs.prototypeSidebarOpen : uiPrefs.sidebarCollapsed
+          workspaceMode === 'prototype' ? !uiPrefs.prototypeSidebarOpen : effectiveSidebarCollapsed
         }
         rightDrawerWidth={rightDrawerWidth}
         workspaceMode={workspaceMode}
@@ -1425,7 +1427,8 @@ export function App({
 
       {workspaceMode === 'design' && (
         <Sidebar
-          collapsed={uiPrefs.sidebarCollapsed}
+          collapsed={effectiveSidebarCollapsed}
+          isDrawerOverlay={isCompactViewport}
           resolvedTheme={resolvedTheme}
           boards={boards}
           activeBoard={activeBoard}

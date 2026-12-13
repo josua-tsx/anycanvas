@@ -180,7 +180,7 @@ export function CanvasDock({
       }}
     >
       <div
-        className={`oc-dock relative flex items-center ${
+        className={`oc-dock relative flex items-center max-w-full max-sm:overflow-x-auto ${
           isCompact ? 'h-9 px-1 gap-0.5' : 'h-[46px] px-[7px] gap-1'
         }`}
       >

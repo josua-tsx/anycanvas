@@ -123,7 +123,7 @@ const MOBILE_HTML = `<!doctype html>
 async function ensureTheme(page, targetTheme) {
   const current = await page.locator(':root').getAttribute('data-theme');
   if (current !== targetTheme) {
-    await page.getByTestId('dock-help-trigger').click();
+    await page.getByTestId('local-preferences-trigger').click();
     await page.getByTestId(`theme-option-${targetTheme}`).click();
     await page.keyboard.press('Escape');
     await page.waitForTimeout(150);

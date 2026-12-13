@@ -103,7 +103,7 @@ export function CanvasTopBar({
         <div
           data-testid="collapsed-sidebar-pill"
           onPointerDown={(e) => e.stopPropagation()}
-          className="oc-glass-pill oc-pop-in absolute top-4 left-4 z-40 h-10 pl-2.5 pr-1.5 rounded-full flex items-center gap-1.5 select-none"
+          className="oc-glass-pill oc-pop-in absolute top-4 left-4 z-40 h-10 pl-2.5 pr-1.5 rounded-full flex items-center gap-1.5 select-none max-w-[calc(100vw-2rem)]"
           style={{ color: 'var(--oc-text)' }}
         >
           <CloudEmblem size={18} />
@@ -133,7 +133,7 @@ export function CanvasTopBar({
       <header
         data-testid="canvas-top-bar"
         onPointerDown={(e) => e.stopPropagation()}
-        className="oc-glass-pill absolute top-4 z-40 h-10 p-1 rounded-full flex items-center gap-1 select-none transition-[right] duration-200"
+        className={`oc-glass-pill absolute ${sidebarCollapsed ? 'top-16 sm:top-4' : 'top-4'} z-40 h-10 p-1 rounded-full flex items-center gap-1 select-none transition-[right] duration-200 max-w-[calc(100vw-2rem)]`}
         style={{
           right: `${(workspaceMode === 'design' ? rightDrawerWidth : 0) + 16}px`,
           color: 'var(--oc-text)',
