@@ -598,6 +598,7 @@ export function App({
     historyArtboardId,
     fitArtboards,
     showToast,
+    authRequired: auth?.required === true,
     setBoards,
     setArtboards,
     setFlows,

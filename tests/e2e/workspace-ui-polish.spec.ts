@@ -107,12 +107,12 @@ test('AC-2: Single View docked top bar has zero overlap with 390x800 mobile scre
   expect(fitBox).not.toBeNull();
   expect(fitBox!.y).toBeGreaterThanOrEqual(topBox!.y + topBox!.height);
 
-  await topBar.getByRole('button', { name: '100%', exact: true }).click();
+  await modal.getByRole('button', { name: '100%', exact: true }).click();
   const fullBox = await iframe.boundingBox();
   expect(fullBox).not.toBeNull();
   expect(fullBox!.y).toBeGreaterThanOrEqual(topBox!.y + topBox!.height);
 
-  await topBar.getByRole('button', { name: 'Close Single View' }).click();
+  await topBar.getByTestId('single-view-back-btn').click();
   await expect(modal).toHaveCount(0);
 });
 
