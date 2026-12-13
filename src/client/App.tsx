@@ -1593,6 +1593,7 @@ export function App({
           assetBaseUrl={runtimeConfig.assetBaseUrl}
           cloudCsp={runtimeConfig.capabilities.cloudCsp}
           sidebarOpen={uiPrefs.prototypeSidebarOpen}
+          reduceMotion={uiPrefs.reduceMotion}
           onToggleSidebar={togglePrototypeSidebar}
           onTogglePrototypeStart={(artId, nextStart) =>
             void handleTogglePrototypeStart(artId, nextStart)

@@ -23,6 +23,7 @@ import {
 } from '../lib/prototype-filter.js';
 import { CanvasAtmosphere } from './CanvasAtmosphere.js';
 import { CloudEmblem } from './CloudEmblem.js';
+import { PrototypeWatchOverlay } from './PrototypeWatchOverlay.js';
 
 export interface PrototypePlayerProps {
   board: Board;
@@ -41,6 +42,7 @@ export interface PrototypePlayerProps {
   onExit: () => void;
   commentMode?: boolean;
   readOnly?: boolean;
+  reduceMotion?: boolean;
 }
 
 export function PrototypePlayer({
@@ -60,7 +62,9 @@ export function PrototypePlayer({
   onExit,
   commentMode = false,
   readOnly = false,
+  reduceMotion = false,
 }: PrototypePlayerProps) {
+  const [playerMode, setPlayerMode] = useState<'play' | 'watch'>('play');
   const [currentArtboardId, setCurrentArtboardId] = useState<string | null>(() =>
     resolvePrototypeStartArtboardId({ board, artboards, selectedArtboardIds, flows }),
   );
@@ -393,6 +397,8 @@ export function PrototypePlayer({
         e.preventDefault();
         if (hotspotsPopoverOpen) {
           setHotspotsPopoverOpen(false);
+        } else if (playerMode === 'watch') {
+          setPlayerMode('play');
         } else {
           onExit();
         }
@@ -419,7 +425,15 @@ export function PrototypePlayer({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [clickableAreaCount, handleBack, handleRestart, handleStep, hotspotsPopoverOpen, onExit]);
+  }, [
+    clickableAreaCount,
+    handleBack,
+    handleRestart,
+    handleStep,
+    hotspotsPopoverOpen,
+    onExit,
+    playerMode,
+  ]);
 
   const srcdoc = useMemo(() => {
     if (!currentArtboard) return '';
@@ -473,11 +487,57 @@ export function PrototypePlayer({
       {/* First-v4 Canvas Atmosphere */}
       <CanvasAtmosphere />
 
-      {/* Island 2: Floating 248px Left Cloud Crest Sidebar */}
+      {/* Top mode switcher: Edit flow | Play | Watch (P07/P08/T08) */}
+      <div
+        data-testid="prototype-mode-bar"
+        className="fixed top-4 left-1/2 -translate-x-1/2 z-40 oc-glass-pill px-1 py-1 rounded-full flex items-center gap-0.5 select-none max-w-[calc(100vw-2rem)]"
+        style={{ color: 'var(--oc-text)' }}
+      >
+        {!readOnly && (
+          <button
+            type="button"
+            data-testid="prototype-mode-edit-flow"
+            onClick={() => onWireFlows(currentArtboard.id)}
+            className="h-7 px-2.5 rounded-full text-[11.5px] font-medium cursor-pointer whitespace-nowrap inline-flex items-center gap-1"
+            style={{ color: 'var(--oc-text-muted)' }}
+          >
+            <GitBranch className="w-3 h-3" />
+            <span>Edit flow</span>
+          </button>
+        )}
+        <button
+          type="button"
+          data-testid="prototype-mode-play"
+          onClick={() => setPlayerMode('play')}
+          className="h-7 px-3 rounded-full text-[11.5px] font-medium cursor-pointer whitespace-nowrap"
+          style={
+            playerMode === 'play'
+              ? { background: 'var(--oc-brand)', color: '#ffffff', fontWeight: 600 }
+              : { color: 'var(--oc-text-muted)' }
+          }
+        >
+          Play
+        </button>
+        <button
+          type="button"
+          data-testid="prototype-mode-watch"
+          onClick={() => setPlayerMode('watch')}
+          className="h-7 px-3 rounded-full text-[11.5px] font-medium cursor-pointer whitespace-nowrap"
+          style={
+            playerMode === 'watch'
+              ? { background: 'var(--oc-brand)', color: '#ffffff', fontWeight: 600 }
+              : { color: 'var(--oc-text-muted)' }
+          }
+        >
+          Watch
+        </button>
+      </div>
+
+      {/* Island 2: Floating 248px Left Cloud Crest Sidebar (desktop/tablet) */}
       {sidebarOpen && (
         <aside
           data-testid="proto-screens-drawer"
-          className="oc-glass-panel fixed top-4 left-4 bottom-4 w-[248px] z-35 rounded-[22px] flex flex-col overflow-hidden select-none"
+          className="oc-glass-panel hidden sm:flex fixed top-4 left-4 bottom-4 w-[248px] z-35 rounded-[22px] flex-col overflow-hidden select-none"
         >
           {/* Photographic Cloud Crest + Integrated Underline Tabs */}
           <div className="oc-cloud-crest px-3.5 pt-3.5 pb-0 shrink-0">
@@ -751,16 +811,15 @@ export function PrototypePlayer({
       {/* Overflow-safe recessed stage */}
       <div
         ref={stageRef}
-        className="relative z-10 flex-1 overflow-auto flex pt-[68px] pb-[78px] pr-6"
-        style={{
-          paddingLeft: sidebarOpen ? 276 : 24,
-        }}
+        className={`relative z-10 flex-1 overflow-auto flex pt-[68px] pb-[78px] px-4 ${
+          sidebarOpen ? 'sm:pl-[276px] sm:pr-6' : 'sm:px-6'
+        }`}
       >
         <div
           key={`${currentArtboard.id}-${transitionKey}`}
           data-testid="prototype-stage-frame"
           data-transition={activeTransition}
-          className={`m-auto rounded-xl overflow-hidden border shadow-2xl shrink-0 ${transitionClass}`}
+          className={`relative m-auto rounded-xl overflow-hidden border shadow-2xl shrink-0 ${transitionClass}`}
           style={{
             width: currentArtboard.width * scale,
             height: currentArtboard.height * scale,
@@ -783,17 +842,37 @@ export function PrototypePlayer({
             }}
             className="block bg-white border-0"
           />
+          {playerMode === 'watch' && (
+            <PrototypeWatchOverlay
+              flows={flows}
+              artboards={artboards}
+              currentArtboardId={currentArtboard.id}
+              scale={scale}
+              iframeRef={iframeRef}
+              reduceMotion={reduceMotion}
+              onNavigateStep={(step) => {
+                setHistoryStack((prev) => [...prev, currentArtboard.id]);
+                setActiveTransition(step.transition);
+                setTransitionKey((k) => k + 1);
+                setCurrentArtboardId(step.toArtboardId);
+              }}
+              onRestartOrigin={(originId) => {
+                setHistoryStack([]);
+                setActiveTransition('instant');
+                setCurrentArtboardId(originId);
+              }}
+              onExitWatch={() => setPlayerMode('play')}
+            />
+          )}
         </div>
       </div>
 
       {/* Island 3: Monochrome Bottom Stepper Dock */}
       <div
         ref={hotspotsPopoverRef}
-        className="fixed bottom-[18px] z-40 flex flex-col items-center gap-2"
-        style={{
-          left: sidebarOpen ? 'calc(50% + 124px)' : '50%',
-          transform: 'translateX(-50%)',
-        }}
+        className={`fixed bottom-[18px] z-40 flex flex-col items-center gap-2 -translate-x-1/2 left-1/2 ${
+          sidebarOpen ? 'sm:left-[calc(50%+124px)]' : ''
+        }`}
       >
         {hotspotsPopoverOpen && clickableAreaCount === 0 && (
           <div
