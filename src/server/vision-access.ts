@@ -20,8 +20,14 @@ export type VisionAccessDecision =
   | { allowed: true }
   | {
       allowed: false;
-      code: 'VISION_DISABLED' | 'FORBIDDEN' | 'PLAN_REQUIRED' | 'RATE_LIMITED';
+      code: 'VISION_DISABLED' | 'FORBIDDEN' | 'PLAN_REQUIRED';
       reason: string;
+    }
+  | {
+      allowed: false;
+      code: 'RATE_LIMITED';
+      reason: string;
+      retryAfterSec: number;
     };
 
 /**
@@ -104,6 +110,7 @@ export function resolveVisionAccess(
         allowed: false,
         code: 'RATE_LIMITED',
         reason: `Cloud AI Vision rate limit exceeded (${runtimeConfig.vision.rateLimitPerMin}/min). Try again in ${rl.retryAfterSec}s.`,
+        retryAfterSec: rl.retryAfterSec,
       };
     }
   }

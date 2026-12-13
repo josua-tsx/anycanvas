@@ -151,8 +151,9 @@ describe('checkVisionEligibility & resolveVisionAccess (AC-3)', () => {
     expect(resolveVisionAccess(cloudConfig, proTeamViewer, limiter)).toEqual({ allowed: true });
     const limited = resolveVisionAccess(cloudConfig, proTeamViewer, limiter);
     expect(limited).toMatchObject({ allowed: false, code: 'RATE_LIMITED' });
-    if (!limited.allowed) {
+    if (!limited.allowed && limited.code === 'RATE_LIMITED') {
       expect(limited.reason).toContain('2/min');
+      expect(limited.retryAfterSec).toBeGreaterThan(0);
     }
 
     // Separate workspace has its own independent budget
