@@ -102,14 +102,8 @@ test('AC-1 & AC-2: Handoff entry (empty disabled + decided default), URL validat
   await page.goto(`${server.url}/#board=${emptyBoard.id}`);
   await expect(page.getByTestId('active-board-title')).toHaveText('Empty Board');
 
-  await page.getByLabel('Handoff options').click();
-  const emptyLiveBtn = page.getByTestId('handoff-live-compare-btn');
-  await expect(emptyLiveBtn).toBeDisabled();
-  await expect(emptyLiveBtn).toHaveAttribute(
-    'title',
-    'Add at least one screen to compare with a live app',
-  );
-  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('mode-prototype-btn')).toBeDisabled();
+  await expect(page.getByTestId('handoff-live-compare-btn')).toHaveCount(0);
 
   // 2. Populated board -> opens Live mode on decided screen
   const bRes = await page.request.post(`${server.url}/api/boards`, {
@@ -136,14 +130,15 @@ test('AC-1 & AC-2: Handoff entry (empty disabled + decided default), URL validat
   };
 
   await createArtboard('Draft Welcome', 'draft', 80);
-  await createArtboard('Pricing Decided', 'decided', 1440);
+  const pricingDecided = await createArtboard('Pricing Decided', 'decided', 1440);
 
   await page.getByTestId('board-switcher-button').click();
   await page.getByTestId(`board-item-${board.id}`).click();
   await expect(page.getByTestId('active-board-title')).toHaveText('Live Compare Studio');
 
-  await page.getByLabel('Handoff options').click();
-  await page.getByTestId('handoff-live-compare-btn').click();
+  await page.getByTestId(`outline-artboard-${pricingDecided.id}`).click();
+  await page.getByTestId('selection-more-btn').click();
+  await page.getByTestId('selection-live-compare-btn').click();
   await expect(page.getByTestId('single-view-modal')).toBeVisible();
   await expect(page.getByTestId('single-view-live-compare')).toBeVisible();
   await expect(page.getByTestId('single-view-top-bar')).toContainText('Pricing Decided');
@@ -205,8 +200,9 @@ test('AC-1 & AC-2: Handoff entry (empty disabled + decided default), URL validat
   // Reload page and reopen Live mode -> persisted baseUrl and route remain
   await page.reload();
   await expect(page.getByTestId('active-board-title')).toHaveText('Live Compare Studio');
-  await page.getByLabel('Handoff options').click();
-  await page.getByTestId('handoff-live-compare-btn').click();
+  await page.getByTestId(`outline-artboard-${pricingDecided.id}`).click();
+  await page.getByTestId('selection-more-btn').click();
+  await page.getByTestId('selection-live-compare-btn').click();
   await expect(page.getByTestId('live-compare-base-url')).toHaveValue(fixtureBaseUrl);
   await expect(page.getByTestId('live-compare-route')).toHaveValue('/pricing');
   await expect(page.getByTestId('live-app-iframe')).toHaveAttribute(
@@ -329,13 +325,14 @@ test('AC-5 & AC-6: Snapshot capture on X-Frame-Options: DENY, unreachable port e
     return ((await res.json()) as { artboard: Artboard }).artboard;
   };
 
-  await createArtboard('Screen One', 80);
+  const screenOne = await createArtboard('Screen One', 80);
   await createArtboard('Screen Two', 960);
 
   await suppressQuickTour(page);
   await page.goto(`${server.url}/#board=${board.id}`);
-  await page.getByLabel('Handoff options').click();
-  await page.getByTestId('handoff-live-compare-btn').click();
+  await page.getByTestId(`outline-artboard-${screenOne.id}`).click();
+  await page.getByTestId('selection-more-btn').click();
+  await page.getByTestId('selection-live-compare-btn').click();
   await expect(page.getByTestId('single-view-live-compare')).toBeVisible();
 
   // 1. Load /deny-frame and switch to Snapshot -> renders PNG image

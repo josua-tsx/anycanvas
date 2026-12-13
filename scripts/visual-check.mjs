@@ -309,8 +309,9 @@ async function run() {
 
     // 9. Light theme Live Compare
     await ensureTheme(page, 'light');
-    await page.getByLabel('Handoff options').click();
-    await page.getByTestId('handoff-live-compare-btn').click();
+    await page.getByTestId(`outline-artboard-${lightArtboard.id}`).click();
+    await page.getByTestId('selection-more-btn').click();
+    await page.getByTestId('selection-live-compare-btn').click();
     await page.getByTestId('single-view-live-compare').waitFor({ state: 'visible' });
     await page.getByTestId('live-app-iframe').waitFor({ state: 'visible' });
     await page.waitForTimeout(250);

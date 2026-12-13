@@ -1,6 +1,5 @@
 import {
   Check,
-  ClipboardCopy,
   Code2,
   Columns2,
   Copy,
@@ -12,6 +11,7 @@ import {
   Lock,
   Maximize2,
   MoreHorizontal,
+  Package,
   Pencil,
   SlidersHorizontal,
   Sparkles,
@@ -24,7 +24,6 @@ import type { Artboard } from '../../shared/types.js';
 import type { CanvasSection } from '../lib/board-meta.js';
 
 export interface SelectionActionBarProps {
-  boardId: string;
   selectedArtboards: Artboard[];
   lockedIds: Set<string>;
   screenCenterX: number;
@@ -39,7 +38,8 @@ export interface SelectionActionBarProps {
   onDuplicate: (artboards: Artboard[]) => void;
   onToggleLock: (artboardIds: string[]) => void;
   onDownloadPng: (artboard: Artboard) => void;
-  onCopyScopedPrompt: (artboards: Artboard[]) => Promise<void> | void;
+  onOpenHandoff: (artboards: Artboard[]) => void;
+  onOpenLiveCompare?: (artboards: Artboard[]) => void;
   onCompare: (artboardIds: string[]) => void;
   onTidyRow: (artboards: Artboard[]) => void;
   onGroupSection: (artboards: Artboard[]) => void;
@@ -49,7 +49,6 @@ export interface SelectionActionBarProps {
 }
 
 export function SelectionActionBar({
-  boardId,
   selectedArtboards,
   lockedIds,
   screenCenterX,
@@ -64,7 +63,8 @@ export function SelectionActionBar({
   onDuplicate,
   onToggleLock,
   onDownloadPng,
-  onCopyScopedPrompt,
+  onOpenHandoff,
+  onOpenLiveCompare,
   onCompare,
   onTidyRow,
   onGroupSection,
@@ -73,20 +73,15 @@ export function SelectionActionBar({
   onRequestDelete,
 }: SelectionActionBarProps) {
   const [decidedConfirmed, setDecidedConfirmed] = useState(false);
-  const [promptConfirmed, setPromptConfirmed] = useState(false);
   const [copiedHtmlConfirmed, setCopiedHtmlConfirmed] = useState(false);
   const barRef = useRef<HTMLDivElement | null>(null);
   const decidedTimerRef = useRef<number | null>(null);
-  const promptTimerRef = useRef<number | null>(null);
   const htmlTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     return () => {
       if (decidedTimerRef.current !== null) {
         window.clearTimeout(decidedTimerRef.current);
-      }
-      if (promptTimerRef.current !== null) {
-        window.clearTimeout(promptTimerRef.current);
       }
       if (htmlTimerRef.current !== null) {
         window.clearTimeout(htmlTimerRef.current);
@@ -138,15 +133,6 @@ export function SelectionActionBar({
       }
     } catch {
       // Never show confirmation medallion on error.
-    }
-  };
-
-  const handlePromptClick = async () => {
-    try {
-      await onCopyScopedPrompt(selectedArtboards);
-      flashMedallion(setPromptConfirmed, promptTimerRef);
-    } catch {
-      // Ignore clipboard failures.
     }
   };
 
@@ -299,41 +285,19 @@ export function SelectionActionBar({
             )}
             <span className="text-[11px]">{sharedSection ? 'Ungroup' : 'Group'}</span>
           </button>
-          <a
-            href={`/api/boards/${encodeURIComponent(boardId)}/handoff.zip?artboardIds=${encodeURIComponent(ids.join(','))}`}
-            download
-            title="Export selected handoff (.zip)"
-            className="h-7 px-2 rounded-full inline-flex items-center gap-1 cursor-pointer"
-            style={{ color: 'var(--oc-text-muted)' }}
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span className="text-[11px]">Zip</span>
-          </a>
         </>
       )}
 
       <button
         type="button"
-        data-testid="selection-prompt-btn"
-        title="Copy agent feedback prompt for selected screen(s)"
-        onClick={() => void handlePromptClick()}
+        data-testid="selection-handoff-btn"
+        title="Open scoped Handoff & Dev Inspect"
+        onClick={() => onOpenHandoff(selectedArtboards)}
         className="h-7 px-2 rounded-full inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
         style={{ color: 'var(--oc-text)' }}
       >
-        <span className="w-4 h-4 inline-flex items-center justify-center shrink-0">
-          {promptConfirmed ? (
-            <span
-              data-testid="prompt-success-medallion"
-              className="oc-pop-in w-4 h-4 rounded-full inline-flex items-center justify-center"
-              style={{ background: 'var(--oc-success)', color: '#ffffff' }}
-            >
-              <Check className="w-2.5 h-2.5" />
-            </span>
-          ) : (
-            <ClipboardCopy className="w-3.5 h-3.5" />
-          )}
-        </span>
-        <span className="text-[11px]">Prompt</span>
+        <Package className="w-3.5 h-3.5" />
+        <span className="text-[11px]">Handoff</span>
       </button>
 
       {/* More Actions ("⋯") Frosted Popover */}
@@ -443,6 +407,22 @@ export function SelectionActionBar({
                 </button>
                 <div className="my-0.5 h-px" style={{ background: 'var(--oc-border)' }} />
               </>
+            )}
+
+            {onOpenLiveCompare && (
+              <button
+                type="button"
+                data-testid="selection-live-compare-btn"
+                onClick={() => {
+                  onSetMoreMenuOpen?.(false);
+                  onOpenLiveCompare(selectedArtboards);
+                }}
+                className="h-8 px-2.5 rounded-xl text-left text-[12px] flex items-center gap-2 cursor-pointer"
+                style={{ color: 'var(--oc-text)' }}
+              >
+                <Columns2 className="w-3.5 h-3.5" />
+                <span>Compare with Live App</span>
+              </button>
             )}
 
             <button

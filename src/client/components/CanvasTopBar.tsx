@@ -1,13 +1,4 @@
-import {
-  Check,
-  ChevronDown,
-  ClipboardCopy,
-  Columns2,
-  Download,
-  PanelLeftOpen,
-  SlidersHorizontal,
-} from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { PanelLeftOpen, SlidersHorizontal, Sparkles } from 'lucide-react';
 import type { Board, BoardPresenceUser, OAuthProvider } from '../../shared/types.js';
 import type { AuthState } from '../hooks/useAuth.js';
 import { AccountMenu } from './AccountMenu.js';
@@ -25,17 +16,13 @@ export interface CanvasTopBarProps {
   sidebarCollapsed: boolean;
   rightDrawerWidth: number;
   workspaceMode: 'design' | 'prototype';
-  copiedPrompt: boolean;
   onToggleSidebar: () => void;
   onChangeWorkspaceMode: (mode: 'design' | 'prototype') => void;
   onSelectBoard: (boardId: string) => void;
   onCreateBoard: (name: string) => Promise<void>;
   onRenameBoard: (boardId: string, name: string) => Promise<void>;
   onDeleteBoard: (boardId: string) => Promise<void>;
-  onCopyImplementPrompt: () => void;
-  onCopyFeedbackPrompt: () => void;
-  onExportHandoffZip: () => void;
-  onOpenLiveCompare: () => void;
+  onOpenHandoff: () => void;
   auth?: AuthState;
   oauthProviders?: OAuthProvider[];
   proUpgradeUrl?: string | null;
@@ -52,17 +39,13 @@ export function CanvasTopBar({
   sidebarCollapsed,
   rightDrawerWidth,
   workspaceMode,
-  copiedPrompt,
   onToggleSidebar,
   onChangeWorkspaceMode,
   onSelectBoard,
   onCreateBoard,
   onRenameBoard,
   onDeleteBoard,
-  onCopyImplementPrompt,
-  onCopyFeedbackPrompt,
-  onExportHandoffZip,
-  onOpenLiveCompare,
+  onOpenHandoff,
   auth,
   oauthProviders = [],
   proUpgradeUrl = null,
@@ -71,31 +54,6 @@ export function CanvasTopBar({
   onOpenAgentTokens,
   presenceUsers = [],
 }: CanvasTopBarProps) {
-  const [handoffMenuOpen, setHandoffMenuOpen] = useState(false);
-  const handoffMenuRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!handoffMenuOpen) {
-      return;
-    }
-    const onPointerDown = (e: PointerEvent) => {
-      if (handoffMenuRef.current && !handoffMenuRef.current.contains(e.target as Node)) {
-        setHandoffMenuOpen(false);
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setHandoffMenuOpen(false);
-      }
-    };
-    window.addEventListener('pointerdown', onPointerDown);
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      window.removeEventListener('pointerdown', onPointerDown);
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [handoffMenuOpen]);
-
   return (
     <>
       {/* Collapsed Sidebar Top-Left Liquid Glass Fallback Pill */}
@@ -187,92 +145,17 @@ export function CanvasTopBar({
         {activeBoard && workspaceMode === 'design' && (
           <>
             <span className="w-px h-4 mx-0.5" style={{ background: 'var(--oc-border)' }} />
-            <div ref={handoffMenuRef} className="relative">
-              <div className="oc-sky-cta inline-flex items-center rounded-full overflow-hidden">
-                <button
-                  type="button"
-                  data-testid="handoff-primary-cta"
-                  aria-label={copiedPrompt ? 'Copied!' : 'Copy Implement Prompt'}
-                  title="Copy Implement Prompt"
-                  onClick={onCopyImplementPrompt}
-                  className="h-8 pl-3.5 pr-2 text-[12.5px] font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  {copiedPrompt ? (
-                    <Check className="w-3.5 h-3.5" />
-                  ) : (
-                    <ClipboardCopy className="w-3.5 h-3.5" />
-                  )}
-                  <span>{copiedPrompt ? 'Copied!' : 'Handoff'}</span>
-                </button>
-                <button
-                  type="button"
-                  aria-label="Handoff options"
-                  onClick={() => setHandoffMenuOpen((v) => !v)}
-                  className="h-8 pl-1.5 pr-2.5 text-white inline-flex items-center justify-center cursor-pointer"
-                  style={{
-                    borderLeft: '1px solid rgba(255,255,255,0.2)',
-                  }}
-                >
-                  <ChevronDown className="w-3 h-3" />
-                </button>
-              </div>
-
-              {handoffMenuOpen && (
-                <div
-                  data-testid="handoff-menu"
-                  className="oc-glass-panel oc-pop-in absolute right-0 top-10 w-52 rounded-2xl p-1.5 z-50 flex flex-col gap-0.5"
-                >
-                  <button
-                    type="button"
-                    data-testid="handoff-copy-feedback-btn"
-                    onClick={() => {
-                      onCopyFeedbackPrompt();
-                      setHandoffMenuOpen(false);
-                    }}
-                    className="h-8 px-2.5 rounded-xl text-left text-[12px] inline-flex items-center gap-2 cursor-pointer transition-colors"
-                    style={{ color: 'var(--oc-text)' }}
-                  >
-                    <ClipboardCopy className="w-3.5 h-3.5" />
-                    <span>Copy Feedback Prompt</span>
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="handoff-export-zip-btn"
-                    onClick={() => {
-                      onExportHandoffZip();
-                      setHandoffMenuOpen(false);
-                    }}
-                    className="h-8 px-2.5 rounded-xl text-left text-[12px] inline-flex items-center gap-2 cursor-pointer transition-colors"
-                    style={{ color: 'var(--oc-text)' }}
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Export Handoff (.zip)</span>
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="handoff-live-compare-btn"
-                    disabled={artboardCount === 0}
-                    title={
-                      artboardCount === 0
-                        ? 'Add at least one screen to compare with a live app'
-                        : 'Compare a screen with a live localhost app'
-                    }
-                    onClick={() => {
-                      if (artboardCount === 0) {
-                        return;
-                      }
-                      onOpenLiveCompare();
-                      setHandoffMenuOpen(false);
-                    }}
-                    className="h-8 px-2.5 rounded-xl text-left text-[12px] inline-flex items-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-                    style={{ color: 'var(--oc-text)' }}
-                  >
-                    <Columns2 className="w-3.5 h-3.5" />
-                    <span>Compare with Live App</span>
-                  </button>
-                </div>
-              )}
-            </div>
+            <button
+              type="button"
+              data-testid="handoff-primary-cta"
+              aria-label="Handoff"
+              title="Open Handoff & Dev Inspect"
+              onClick={onOpenHandoff}
+              className="oc-sky-cta h-8 px-3.5 rounded-full text-[12.5px] font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Handoff</span>
+            </button>
           </>
         )}
         {auth?.required && auth.role !== 'viewer' && activeBoard && workspaceMode === 'design' && (

@@ -40,7 +40,7 @@ export interface ScopedHandoffPromptResult extends ImplementPromptResult {
 export function resolveInitialHandoffScope(input: {
   selectedArtboardIds: readonly string[];
   selectedSectionId: string | null;
-  sections: readonly BoardSection[];
+  sections: readonly Pick<BoardSection, 'id'>[];
 }): HandoffScopeMode {
   if (input.selectedArtboardIds.length > 0) {
     return 'selection';

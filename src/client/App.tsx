@@ -51,6 +51,7 @@ import { useCanvasToast } from './hooks/useCanvasToast.js';
 import { useContextMenus } from './hooks/useContextMenus.js';
 import { useFirstVisit } from './hooks/useFirstVisit.js';
 import { useFlowWiring } from './hooks/useFlowWiring.js';
+import { useHandoffWorkspace } from './hooks/useHandoffWorkspace.js';
 import { useIframeBridge } from './hooks/useIframeBridge.js';
 import { useInspectDrawerState } from './hooks/useInspectDrawerState.js';
 import { useLiveAgentCursors } from './hooks/useLiveAgentCursors.js';
@@ -143,7 +144,7 @@ export function App({
   const [liveCodeDraft, setLiveCodeDraft] = useState<LiveCodeDraftSnapshot | null>(null);
   const uploadImageInputRef = useRef<HTMLInputElement | null>(null);
   const [mcpHighlightedArtboardId, setMcpHighlightedArtboardId] = useState<string | null>(null);
-  const [copiedPrompt, setCopiedPrompt] = useState(false);
+  const [_copiedPrompt, setCopiedPrompt] = useState(false);
 
   const [globalPlayAnimations, setGlobalPlayAnimations] = useState(false);
   const [playingAnimationIds, setPlayingAnimationIds] = useState<string[]>([]);
@@ -560,7 +561,6 @@ export function App({
     performUndoIfTop,
     performRedo,
     handleCopyBoardLink,
-    handleCopyImplementPrompt,
     handleCopyFeedbackPrompt,
     handleCopySingleCommentPrompt,
     handleTidyRow,
@@ -902,6 +902,14 @@ export function App({
     onRevertVersion: handleRevertVersion,
   });
 
+  const handoffWorkspace = useHandoffWorkspace({
+    activeBoardId,
+    artboards,
+    sections,
+    selectedArtboardIds,
+    selectedSectionId,
+  });
+
   const commandPaletteActions = useMemo<CommandPaletteAction[]>(
     () =>
       buildCommandPaletteActions({
@@ -1090,9 +1098,6 @@ export function App({
               onCommitEdit={(section) => handleCommitSectionEdit(section, sectionDraftTitle)}
               onCancelEdit={() => setEditingSectionId(null)}
               onDeleteSection={handleDeleteSection}
-              onCopySectionHandoff={(section) =>
-                void handleCopyImplementPrompt({ sectionId: section.id })
-              }
             />
 
             {displayedArtboards.map((artboard) => {
@@ -1312,7 +1317,14 @@ export function App({
           onDuplicateSnapshots={(snaps) => void duplicateSnapshots(snaps)}
           onToggleLock={toggleLockArtboards}
           onExportPng={(art) => void exportArtboardPng(art, false)}
-          onCopyScopedPrompt={(ids) => void handleCopyFeedbackPrompt(ids)}
+          onOpenHandoff={(items) =>
+            handoffWorkspace.openHandoff({
+              scope: 'selection',
+              artboardId: items[0]?.id ?? null,
+              viewMode: 'bundle',
+            })
+          }
+          onOpenLiveCompare={(items) => openLiveCompare(items.map((a) => a.id))}
           onCompare={openCompare}
           onTidyRow={(items) => void handleTidyRow(items)}
           onGroupSection={handleGroupIntoSection}
@@ -1395,36 +1407,13 @@ export function App({
         }
         rightDrawerWidth={rightDrawerWidth}
         workspaceMode={workspaceMode}
-        copiedPrompt={copiedPrompt}
         onToggleSidebar={workspaceMode === 'prototype' ? togglePrototypeSidebar : toggleSidebar}
         onChangeWorkspaceMode={handleChangeWorkspaceMode}
         onSelectBoard={guardedSelectBoard}
         onCreateBoard={handleCreateBoard}
         onRenameBoard={handleRenameBoard}
         onDeleteBoard={handleRequestDeleteBoard}
-        onCopyImplementPrompt={() =>
-          void handleCopyImplementPrompt({
-            artboardIds: selectedArtboardIds,
-            sectionId: selectedSectionId,
-          })
-        }
-        onCopyFeedbackPrompt={() => void handleCopyFeedbackPrompt()}
-        onExportHandoffZip={() => {
-          if (!activeBoard) return;
-          const params = new URLSearchParams();
-          if (selectedArtboardIds.length > 0) {
-            params.set('artboardIds', selectedArtboardIds.join(','));
-          } else if (selectedSectionId && sections.some((s) => s.id === selectedSectionId)) {
-            params.set('sectionId', selectedSectionId);
-          }
-          const query = params.toString();
-          window.open(
-            `/api/boards/${encodeURIComponent(activeBoard.id)}/handoff.zip${query ? `?${query}` : ''}`,
-            '_blank',
-            'noopener',
-          );
-        }}
-        onOpenLiveCompare={() => openLiveCompare(selectedArtboardIds)}
+        onOpenHandoff={() => handoffWorkspace.openHandoff()}
         auth={auth}
         oauthProviders={runtimeConfig.auth?.providers ?? []}
         proUpgradeUrl={runtimeConfig.plans?.proUpgradeUrl ?? null}
@@ -1490,8 +1479,12 @@ export function App({
             guardedSetRightDrawer((curr) => (curr === 'connect-agent' ? null : 'connect-agent'))
           }
           onDeleteSection={handleDeleteSection}
-          onCopySectionHandoff={(section) =>
-            void handleCopyImplementPrompt({ sectionId: section.id })
+          onOpenSectionHandoff={(section) =>
+            handoffWorkspace.openHandoff({
+              scope: 'section',
+              sectionId: section.id,
+              viewMode: 'bundle',
+            })
           }
         />
       )}
@@ -1669,6 +1662,14 @@ export function App({
         agentActivity={agentActivity}
         oauthProviders={runtimeConfig.auth?.providers ?? []}
         visualHistory={visualHistory}
+        handoffWorkspace={handoffWorkspace}
+        sections={sections}
+        flows={flows}
+        notesCount={notes.length}
+        openComments={comments.filter((c) => !c.resolvedAt)}
+        pendingBriefs={briefs}
+        auditByArtboardId={auditByArtboardId}
+        selectedArtboardIds={selectedArtboardIds}
       />
     </div>
   );

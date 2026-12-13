@@ -89,8 +89,8 @@ test('1-click Export Handoff downloads .zip archive with DESIGN.md, tokens.css, 
   await expect(page.getByTestId('active-board-title')).toHaveText('Release Handoff');
 
   const downloadPromise = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Handoff options' }).click();
-  await page.getByRole('button', { name: 'Export Handoff (.zip)' }).click();
+  await page.getByTestId('handoff-primary-cta').click();
+  await page.getByTestId('handoff-export-zip-btn').click();
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toBe('release-handoff-handoff.zip');
 

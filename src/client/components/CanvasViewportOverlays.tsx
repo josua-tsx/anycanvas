@@ -70,7 +70,8 @@ export interface CanvasViewportOverlaysProps {
   onDuplicateSnapshots: (snapshots: ArtboardSnapshot[]) => void;
   onToggleLock: (ids: string[]) => void;
   onExportPng: (artboard: Artboard) => void;
-  onCopyScopedPrompt: (ids: string[]) => void;
+  onOpenHandoff: (artboards: Artboard[]) => void;
+  onOpenLiveCompare?: (artboards: Artboard[]) => void;
   onCompare: (artboardIds: string[]) => void;
   onTidyRow: (items: Artboard[]) => void;
   onGroupSection: (items: Artboard[]) => void;
@@ -117,7 +118,8 @@ export function CanvasViewportOverlays({
   onDuplicateSnapshots,
   onToggleLock,
   onExportPng,
-  onCopyScopedPrompt,
+  onOpenHandoff,
+  onOpenLiveCompare,
   onCompare,
   onTidyRow,
   onGroupSection,
@@ -157,7 +159,6 @@ export function CanvasViewportOverlays({
 
       {activeBoard && selectionActionScreenPos && selectedDisplayedArtboards.length > 0 && (
         <SelectionActionBar
-          boardId={activeBoard.id}
           selectedArtboards={selectedDisplayedArtboards}
           lockedIds={lockedSet}
           screenCenterX={selectionActionScreenPos.centerX}
@@ -211,7 +212,8 @@ export function CanvasViewportOverlays({
           onDuplicate={(items) => onDuplicateSnapshots(items.map(snapshotArtboard))}
           onToggleLock={onToggleLock}
           onDownloadPng={onExportPng}
-          onCopyScopedPrompt={(items) => onCopyScopedPrompt(items.map((i) => i.id))}
+          onOpenHandoff={onOpenHandoff}
+          onOpenLiveCompare={onOpenLiveCompare}
           onCompare={onCompare}
           onTidyRow={onTidyRow}
           onGroupSection={onGroupSection}

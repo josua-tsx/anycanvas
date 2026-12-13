@@ -75,11 +75,15 @@ test('supports offline presets, token import, references, bundled & custom fonts
   const auditDrawer = page.getByTestId(`artboard-audit-drawer-${artboard.id}`);
   await expect(auditDrawer).toContainText('LOREM_IPSUM');
 
-  await page.getByRole('button', { name: 'Handoff options' }).click();
-  await page.getByRole('button', { name: 'Copy Feedback Prompt' }).click();
+  await page.getByTestId('handoff-primary-cta').click();
+  const overlay = page.getByTestId('handoff-workspace-overlay');
+  await overlay.getByTestId('handoff-prompt-feedback-btn').click();
+  await overlay.getByTestId('handoff-copy-prompt-btn').click();
   const promptText = await page.evaluate(() => navigator.clipboard.readText());
   expect(promptText).toContain('Open audit issues: ');
   expect(promptText).toContain('get_board_feedback');
+  await overlay.getByTestId('handoff-back-btn').click();
+  await expect(overlay).toHaveCount(0);
 
   // 2. Open Design System panel -> verify Sources tab order -> apply Output-Type blueprint
   await page.getByTestId('sidebar-design-system-btn').click();

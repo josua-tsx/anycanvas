@@ -2,22 +2,28 @@ import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import type {
   AgentActivitySnapshot,
   Artboard,
+  ArtboardAuditReport,
   Board,
+  BoardBrief,
   BoardFont,
+  Comment,
+  Flow,
   OAuthProvider,
   ViewportPreset,
 } from '../../shared/types.js';
 import type { AuthState } from '../hooks/useAuth.js';
 import type { useFirstVisit } from '../hooks/useFirstVisit.js';
+import type { useHandoffWorkspace } from '../hooks/useHandoffWorkspace.js';
 import type { usePreferences } from '../hooks/usePreferences.js';
 import type { useVisualHistory } from '../hooks/useVisualHistory.js';
 import * as api from '../lib/api.js';
-import type { BoardMeta } from '../lib/board-meta.js';
+import type { BoardMeta, CanvasSection } from '../lib/board-meta.js';
 import type { UiPrefs, UiThemePreference } from '../lib/ui-prefs.js';
 import { CanvasModals, type CanvasModalsProps } from './CanvasModals.js';
 import { CanvasToast, type ToastState } from './CanvasToast.js';
 import { CodeViewerModal, type LiveCodeDraftSnapshot } from './CodeViewerModal.js';
 import { FirstVisitModeTip, type FirstVisitTipMode } from './FirstVisitModeTip.js';
+import { HandoffWorkspaceOverlay } from './HandoffWorkspaceOverlay.js';
 import { PreferencesModal } from './PreferencesModal.js';
 import { TryFirstOnboarding } from './TryFirstOnboarding.js';
 import { VisualHistoryOverlay } from './VisualHistoryOverlay.js';
@@ -80,6 +86,14 @@ export interface AppOverlaysProps {
   agentActivity: AgentActivitySnapshot;
   oauthProviders?: OAuthProvider[];
   visualHistory?: ReturnType<typeof useVisualHistory>;
+  handoffWorkspace?: ReturnType<typeof useHandoffWorkspace>;
+  sections?: CanvasSection[];
+  flows?: Flow[];
+  notesCount?: number;
+  openComments?: Comment[];
+  pendingBriefs?: BoardBrief[];
+  auditByArtboardId?: Record<string, ArtboardAuditReport>;
+  selectedArtboardIds?: string[];
 }
 
 export function AppOverlays({
@@ -139,6 +153,14 @@ export function AppOverlays({
   agentActivity,
   oauthProviders = [],
   visualHistory,
+  handoffWorkspace,
+  sections = [],
+  flows = [],
+  notesCount = 0,
+  openComments = [],
+  pendingBriefs = [],
+  auditByArtboardId = {},
+  selectedArtboardIds = [],
 }: AppOverlaysProps) {
   const codeModalTarget = codeModalArtboardId
     ? artboards.find((a) => a.id === codeModalArtboardId)
@@ -342,6 +364,38 @@ export function AppOverlays({
           onConfirmRestore={visualHistory.confirmRestore}
           onRetry={visualHistory.retryLoad}
           onClose={visualHistory.closeHistory}
+        />
+      )}
+
+      {handoffWorkspace && (
+        <HandoffWorkspaceOverlay
+          open={handoffWorkspace.handoffOpen}
+          board={activeBoard}
+          artboards={artboards}
+          sections={sections}
+          flows={flows}
+          notesCount={notesCount}
+          openComments={openComments}
+          pendingBriefs={pendingBriefs}
+          auditByArtboardId={auditByArtboardId}
+          selectedArtboardIds={selectedArtboardIds}
+          boardFonts={boardFonts}
+          vendorBaseUrl={vendorBaseUrl}
+          assetBaseUrl={assetBaseUrl}
+          cloudCsp={cloudCsp}
+          viewMode={handoffWorkspace.viewMode}
+          onChangeViewMode={handoffWorkspace.setViewMode}
+          scope={handoffWorkspace.scope}
+          onChangeScope={handoffWorkspace.setScope}
+          selectedSectionId={handoffWorkspace.selectedSectionId}
+          onChangeSelectedSectionId={handoffWorkspace.setSelectedSectionId}
+          activeArtboardId={handoffWorkspace.activeArtboardId}
+          onChangeActiveArtboardId={handoffWorkspace.setActiveArtboardId}
+          extras={handoffWorkspace.extras}
+          onChangeExtras={handoffWorkspace.setExtras}
+          promptKind={handoffWorkspace.promptKind}
+          onChangePromptKind={handoffWorkspace.setPromptKind}
+          onClose={handoffWorkspace.closeHandoff}
         />
       )}
     </>
