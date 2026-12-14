@@ -56,8 +56,8 @@ export interface CanvasStageProps {
   selectedDisplayedArtboards: Artboard[];
   selectionGroupBox: { x: number; y: number; width: number; height: number } | null;
   snapGuides: SnapGuide[];
-  visibleBounds: { minX: number; minY: number; maxX: number; maxY: number };
-  shouldVirtualize: boolean;
+  hydratedArtboardIds: ReadonlySet<string>;
+  precompiledCssByArtboardId: Record<string, string | undefined>;
   boardFonts: BoardFont[];
   auditByArtboardId: Record<string, ArtboardAuditReport>;
   vendorBaseUrl: string;
@@ -103,6 +103,7 @@ export interface CanvasStageProps {
   onCancelSectionEdit: () => void;
   onDeleteSection: (section: CanvasSection) => void;
   onEndRenameTitle: (artboardId: string) => void;
+  onPromoteArtboard: (artboardId: string) => void;
   registerIframe: (artboardId: string, el: HTMLIFrameElement | null) => void;
   onStartArtboardDrag: (artboard: Artboard, e: PointerEvent<HTMLDivElement>) => void;
   onStartArtboardResize: (
@@ -161,8 +162,8 @@ export function CanvasStage({
   selectedDisplayedArtboards,
   selectionGroupBox,
   snapGuides,
-  visibleBounds,
-  shouldVirtualize,
+  hydratedArtboardIds,
+  precompiledCssByArtboardId,
   boardFonts,
   auditByArtboardId,
   vendorBaseUrl,
@@ -204,6 +205,7 @@ export function CanvasStage({
   onCancelSectionEdit,
   onDeleteSection,
   onEndRenameTitle,
+  onPromoteArtboard,
   registerIframe,
   onStartArtboardDrag,
   onStartArtboardResize,
@@ -290,11 +292,7 @@ export function CanvasStage({
           />
 
           {displayedArtboards.map((artboard) => {
-            const isVisible =
-              artboard.x + artboard.width >= visibleBounds.minX &&
-              artboard.x <= visibleBounds.maxX &&
-              artboard.y + artboard.height >= visibleBounds.minY &&
-              artboard.y <= visibleBounds.maxY;
+            const isVirtualized = !hydratedArtboardIds.has(artboard.id);
 
             return (
               <ArtboardFrame
@@ -312,7 +310,9 @@ export function CanvasStage({
                 zoom={cameraZoom}
                 toolMode={toolMode}
                 flowWiringState={flowWiringState}
-                isVirtualized={shouldVirtualize && !isVisible}
+                isVirtualized={isVirtualized}
+                precompiledTailwindCss={precompiledCssByArtboardId[artboard.id]}
+                onPromoteArtboard={onPromoteArtboard}
                 isInteracting={dragState !== null}
                 isSelected={selectedArtboardIds.includes(artboard.id)}
                 isSingleSelected={

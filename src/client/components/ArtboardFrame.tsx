@@ -83,6 +83,8 @@ export interface ArtboardFrameProps {
   highlightedCommentId?: string | null;
   runtimeError?: string;
   previewHtml?: string;
+  precompiledTailwindCss?: string;
+  onPromoteArtboard?: (artboardId: string) => void;
   registerIframe: (artboardId: string, el: HTMLIFrameElement | null) => void;
   onStartDrag: (artboard: Artboard, event: PointerEvent<HTMLDivElement>) => void;
   onStartResize: (
@@ -141,6 +143,8 @@ export const ArtboardFrame = memo(function ArtboardFrame({
   highlightedCommentId,
   runtimeError,
   previewHtml,
+  precompiledTailwindCss,
+  onPromoteArtboard,
   registerIframe,
   onStartDrag,
   onStartResize,
@@ -158,6 +162,7 @@ export const ArtboardFrame = memo(function ArtboardFrame({
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(artboard.title);
   const committingTitleRef = useRef(false);
+  const promoteDownRef = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
     if (forceEditingTitle) {
@@ -186,11 +191,13 @@ export const ArtboardFrame = memo(function ArtboardFrame({
       cloudCsp,
       bridgeScript: buildIframeBridgeScript(artboard.id),
       pauseAnimations: true,
+      precompiledTailwindCss,
     });
   }, [
     isVirtualized,
     artboard,
     previewHtml,
+    precompiledTailwindCss,
     boardTokensCss,
     boardFonts,
     vendorBaseUrl,
@@ -445,6 +452,22 @@ export const ArtboardFrame = memo(function ArtboardFrame({
         {isVirtualized ? (
           <div
             data-testid={`artboard-placeholder-${artboard.id}`}
+            onPointerDown={(e) => {
+              if (e.button === 0) {
+                promoteDownRef.current = { x: e.clientX, y: e.clientY };
+              }
+            }}
+            onPointerUp={(e) => {
+              const down = promoteDownRef.current;
+              promoteDownRef.current = null;
+              if (
+                down &&
+                e.button === 0 &&
+                Math.hypot(e.clientX - down.x, e.clientY - down.y) <= 6
+              ) {
+                onPromoteArtboard?.(artboard.id);
+              }
+            }}
             className="rounded-xl flex flex-col items-center justify-center text-xs gap-1"
             style={{
               width: `${artboard.width}px`,
@@ -593,7 +616,24 @@ export const ArtboardFrame = memo(function ArtboardFrame({
         {useShield && !isFlowPickingTarget && (
           <div
             data-testid={`artboard-shield-${artboard.id}`}
-            onPointerDown={(e) => onStartDrag(artboard, e)}
+            onPointerDown={(e) => {
+              if (isVirtualized && e.button === 0) {
+                promoteDownRef.current = { x: e.clientX, y: e.clientY };
+              }
+              onStartDrag(artboard, e);
+            }}
+            onPointerUp={(e) => {
+              const down = promoteDownRef.current;
+              promoteDownRef.current = null;
+              if (
+                isVirtualized &&
+                down &&
+                e.button === 0 &&
+                Math.hypot(e.clientX - down.x, e.clientY - down.y) <= 6
+              ) {
+                onPromoteArtboard?.(artboard.id);
+              }
+            }}
             onDoubleClick={() => onOpenSingleView(artboard)}
             onContextMenu={(e) => onContextMenu(artboard, e)}
             className={`absolute inset-0 rounded-xl ${

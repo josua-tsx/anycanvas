@@ -48,6 +48,8 @@ import {
 } from './hooks/useCanvasDrag.js';
 import { useCanvasShortcuts } from './hooks/useCanvasShortcuts.js';
 import { useCanvasToast } from './hooks/useCanvasToast.js';
+import { useCanvasVirtualization } from './hooks/useCanvasVirtualization.js';
+import { useCompiledArtboardCss } from './hooks/useCompiledArtboardCss.js';
 import { useContextMenus } from './hooks/useContextMenus.js';
 import { useDesignSystemWorkspace } from './hooks/useDesignSystemWorkspace.js';
 import { useFirstVisit } from './hooks/useFirstVisit.js';
@@ -65,6 +67,7 @@ import { useWorkspaceChrome } from './hooks/useWorkspaceChrome.js';
 import { useWorkspaceHome } from './hooks/useWorkspaceHome.js';
 import { useWorkspaceRouting } from './hooks/useWorkspaceRouting.js';
 import { type BoardMeta, loadBoardMeta, saveBoardMeta } from './lib/board-meta.js';
+import { VIRTUALIZATION_OVERSCAN_PX } from './lib/canvas-virtualization.js';
 import {
   type ArtboardSnapshot,
   allocateHistoryEntryId,
@@ -75,9 +78,6 @@ import {
 } from './lib/history.js';
 import type { ResolvedPinPosition, ToolMode } from './lib/iframe-bridge.js';
 import { findSharedSectionForSelection } from './lib/section-geometry.js';
-
-const VIRTUALIZATION_THRESHOLD = 12;
-const VIRTUALIZATION_OVERSCAN_PX = 200;
 
 export function App({
   runtimeConfig = DEFAULT_LOCAL_RUNTIME_CONFIG,
@@ -919,11 +919,45 @@ export function App({
     [setSingleViewArtboardId],
   );
 
-  const shouldVirtualize = displayedArtboards.length > VIRTUALIZATION_THRESHOLD;
   const visibleBounds = useMemo(
     () => computeVisibleBounds(camera, viewportSize, VIRTUALIZATION_OVERSCAN_PX),
     [camera, viewportSize],
   );
+  const viewportCenter = useMemo(
+    () => ({
+      x: (viewportSize.width / 2 - camera.panX) / Math.max(camera.zoom, 0.1),
+      y: (viewportSize.height / 2 - camera.panY) / Math.max(camera.zoom, 0.1),
+    }),
+    [camera, viewportSize],
+  );
+  const editingArtboardIds = useMemo(() => {
+    const ids: string[] = [];
+    if (renamingTarget?.artboardId) ids.push(renamingTarget.artboardId);
+    if (tweakArtboardId && rightDrawer === 'artboard-inspect') ids.push(tweakArtboardId);
+    return ids;
+  }, [renamingTarget?.artboardId, tweakArtboardId, rightDrawer]);
+  const { liveArtboardIds, mountedArtboardIds, promoteArtboard } = useCanvasVirtualization({
+    artboards: displayedArtboards,
+    visibleBounds,
+    viewportCenter,
+    editingIds: editingArtboardIds,
+    agentWorkingIds: liveCursors.activeWorkingArtboardIds,
+    selectedIds: selectedArtboardIds,
+    suspended: workspaceHome.canvasSuspended,
+  });
+  const buildCompiledCssUrl = useCallback(
+    (artboardId: string, versionId: string) =>
+      `/api/artboards/${encodeURIComponent(artboardId)}/compiled-css?v=${encodeURIComponent(versionId)}&cv=1`,
+    [],
+  );
+  const { hydratedArtboardIds, precompiledCssByArtboardId } = useCompiledArtboardCss({
+    artboards: displayedArtboards,
+    liveArtboardIds,
+    mountedArtboardIds,
+    toolMode,
+    previewHtmlByArtboardId,
+    buildUrl: buildCompiledCssUrl,
+  });
 
   const visualHistory = useVisualHistory({
     activeBoardId,
@@ -1034,8 +1068,8 @@ export function App({
         selectedDisplayedArtboards={selectedDisplayedArtboards}
         selectionGroupBox={selectionGroupBox}
         snapGuides={snapGuides}
-        visibleBounds={visibleBounds}
-        shouldVirtualize={shouldVirtualize}
+        hydratedArtboardIds={hydratedArtboardIds}
+        precompiledCssByArtboardId={precompiledCssByArtboardId}
         boardFonts={boardFonts}
         auditByArtboardId={auditByArtboardId}
         vendorBaseUrl={vendorBaseUrl}
@@ -1087,6 +1121,7 @@ export function App({
             prev?.surface === 'canvas' && prev.artboardId === artboardId ? null : prev,
           )
         }
+        onPromoteArtboard={promoteArtboard}
         registerIframe={registerIframe}
         onStartArtboardDrag={handleStartArtboardDrag}
         onStartArtboardResize={handleStartResize}
