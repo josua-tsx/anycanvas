@@ -15,7 +15,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { renderArtboardDocument } from '../../shared/html-runtime.js';
 import type { Artboard, Board, BoardFont, Flow, FlowTransition } from '../../shared/types.js';
 import { resolvePrototypeStartArtboardId } from '../lib/flow-geometry.js';
-import { buildIframeBridgeScript, type IframeBridgeEvent } from '../lib/iframe-bridge.js';
+import {
+  buildIframeBridgeScript,
+  type IframeBridgeEvent,
+  postToIframe,
+} from '../lib/iframe-bridge.js';
 import {
   classifyPrototypeScreens,
   type PrototypeScreenTab,
@@ -33,8 +37,8 @@ export interface PrototypePlayerProps {
   loadedBoardId: string | null;
   boardFonts: BoardFont[];
   vendorBaseUrl: string;
-  assetBaseUrl?: string | null;
-  cloudCsp?: boolean;
+  assetBaseUrl: string | null;
+  cloudCsp: boolean;
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
   onTogglePrototypeStart: (artboardId: string, nextStart: boolean) => void;
@@ -296,13 +300,13 @@ export function PrototypePlayer({
       const wired = outgoingFlows
         .filter((f) => f.triggerSelector !== null)
         .map((f) => ({ id: f.id, triggerSelector: f.triggerSelector }));
-      win.postMessage({ type: 'oc:set-mode', mode: commentMode ? 'comment' : 'prototype' }, '*');
-      win.postMessage({ type: 'oc:set-flows', flows: wired }, '*');
-      win.postMessage(
-        { type: 'oc:set-show-hotspots', show: showHotspots && clickableAreaCount > 0 },
-        '*',
-      );
-      win.postMessage({ type: 'oc:check-flow-selectors', flows: wired }, '*');
+      postToIframe(win, { type: 'oc:set-mode', mode: commentMode ? 'comment' : 'prototype' });
+      postToIframe(win, { type: 'oc:set-flows', flows: wired });
+      postToIframe(win, {
+        type: 'oc:set-show-hotspots',
+        show: showHotspots && clickableAreaCount > 0,
+      });
+      postToIframe(win, { type: 'oc:check-flow-selectors', flows: wired });
     },
     [clickableAreaCount, commentMode, currentArtboard, outgoingFlows, showHotspots],
   );
@@ -334,7 +338,7 @@ export function PrototypePlayer({
       if (msg.type === 'oc:flow-dead-click') {
         setHotspotsPopoverOpen(false);
         if (clickableAreaCount > 0) {
-          expectedWin.postMessage({ type: 'oc:flash-hotspots', durationMs: 600 }, '*');
+          postToIframe(expectedWin, { type: 'oc:flash-hotspots', durationMs: 600 });
         }
         return;
       }

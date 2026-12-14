@@ -46,8 +46,8 @@ export interface WorkspaceBoardsViewProps {
   onDeleteBoard: (boardId: string) => Promise<void>;
   onOpenInviteModal: () => void;
   onOpenInteractiveDemo?: () => void;
-  assetBaseUrl?: string | null;
-  cloudCsp?: boolean;
+  assetBaseUrl: string | null;
+  cloudCsp: boolean;
 }
 
 const SORT_LABELS: Record<GallerySort, string> = {
@@ -79,8 +79,8 @@ export function WorkspaceBoardsView({
   onDeleteBoard,
   onOpenInviteModal,
   onOpenInteractiveDemo,
-  assetBaseUrl = null,
-  cloudCsp = false,
+  assetBaseUrl,
+  cloudCsp,
 }: WorkspaceBoardsViewProps) {
   const [sortMenuOpen, setSortMenuOpen] = useState(false);
   const [openBoardMenuId, setOpenBoardMenuId] = useState<string | null>(null);

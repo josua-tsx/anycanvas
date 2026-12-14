@@ -16,8 +16,8 @@ export interface CompareModalProps {
   boardTokensCss: string;
   boardFonts?: BoardFont[];
   vendorBaseUrl: string;
-  assetBaseUrl?: string | null;
-  cloudCsp?: boolean;
+  assetBaseUrl: string | null;
+  cloudCsp: boolean;
   onToggleDecided: (artboard: Artboard) => Promise<void>;
   onClose: () => void;
 }

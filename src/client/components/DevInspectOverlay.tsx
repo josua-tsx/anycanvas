@@ -6,6 +6,7 @@ import {
   buildIframeBridgeScript,
   type InspectedAssetEntry,
   type InspectedElementPayload,
+  postToIframe,
 } from '../lib/iframe-bridge.js';
 import { CanvasAtmosphere } from './CanvasAtmosphere.js';
 import { HandoffAssetsModal } from './HandoffAssetsModal.js';
@@ -101,7 +102,7 @@ export function DevInspectOverlay({
   const postInspectMode = useCallback((enabled: boolean) => {
     const win = inspectIframeRef.current?.contentWindow;
     if (!win) return;
-    win.postMessage({ type: 'oc:inspect-mode', enabled }, '*');
+    postToIframe(win, { type: 'oc:inspect-mode', enabled });
   }, []);
 
   useEffect(() => {
@@ -194,7 +195,7 @@ export function DevInspectOverlay({
     }
     const requestId = `assets-${Date.now()}`;
     assetRequestIdRef.current = requestId;
-    win.postMessage({ type: 'oc:inspect-collect-assets', requestId }, '*');
+    postToIframe(win, { type: 'oc:inspect-collect-assets', requestId });
     if (assetTimeoutRef.current !== null) {
       window.clearTimeout(assetTimeoutRef.current);
     }

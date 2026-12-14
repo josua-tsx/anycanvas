@@ -1,6 +1,7 @@
 import { MousePointer2, Pause, Play, RotateCcw } from 'lucide-react';
 import { type MutableRefObject, useEffect, useMemo, useRef, useState } from 'react';
 import type { Artboard, Flow } from '../../shared/types.js';
+import { postToIframe } from '../lib/iframe-bridge.js';
 import {
   buildWatchItinerary,
   type WatchItineraryMode,
@@ -117,15 +118,12 @@ export function PrototypeWatchOverlay({
     };
 
     window.addEventListener('message', onMessage);
-    iframeRef.current?.contentWindow?.postMessage(
-      {
-        type: 'oc:flow-measure-trigger',
-        requestId,
-        flowId: currentStep.flowId,
-        triggerSelector: currentStep.triggerSelector,
-      },
-      '*',
-    );
+    postToIframe(iframeRef.current?.contentWindow, {
+      type: 'oc:flow-measure-trigger',
+      requestId,
+      flowId: currentStep.flowId,
+      triggerSelector: currentStep.triggerSelector,
+    });
 
     return () => {
       window.clearTimeout(fallbackTimer);

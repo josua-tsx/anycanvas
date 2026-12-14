@@ -171,6 +171,97 @@ export type IframeBridgeEvent =
       artboardId: string;
     };
 
+export type HostToIframeMessage =
+  | {
+      type: 'oc:set-mode';
+      mode: ToolMode;
+      comments?: Array<{
+        id: string;
+        selector: string | null;
+        xPct: number;
+        yPct: number;
+        wPct?: number | null;
+        hPct?: number | null;
+        index: number;
+      }>;
+      highlightedCommentId?: string | null;
+    }
+  | {
+      type: 'oc:set-animations';
+      playing: boolean;
+    }
+  | {
+      type: 'oc:preview-tokens';
+      layer: 'board' | 'artboard';
+      css: string;
+    }
+  | {
+      type: 'oc:preview-tweaks';
+      layer?: 'board' | 'artboard';
+      css?: string;
+      dataAttrs?: Record<string, string | null>;
+    }
+  | {
+      type: 'oc:resolve-pins';
+      pins: Array<{
+        id: string;
+        selector: string | null;
+        xPct: number;
+        yPct: number;
+        wPct?: number | null;
+        hPct?: number | null;
+      }>;
+    }
+  | {
+      type: 'oc:export-png';
+      requestId: string;
+      width: number;
+      height: number;
+    }
+  | {
+      type: 'oc:inspect-mode';
+      enabled: boolean;
+    }
+  | {
+      type: 'oc:inspect-collect-assets';
+      requestId: string;
+    }
+  | {
+      type: 'oc:set-flows';
+      flows: Array<{
+        id: string;
+        triggerSelector: string | null;
+      }>;
+    }
+  | {
+      type: 'oc:set-show-hotspots';
+      show: boolean;
+    }
+  | {
+      type: 'oc:flash-hotspots';
+      durationMs: number;
+    }
+  | {
+      type: 'oc:check-flow-selectors';
+      flows: Array<{
+        id: string;
+        triggerSelector: string | null;
+      }>;
+    }
+  | {
+      type: 'oc:flow-measure-trigger';
+      requestId: string;
+      flowId: string;
+      triggerSelector: string | null;
+    };
+
+export function postToIframe(
+  target: Window | null | undefined,
+  message: HostToIframeMessage,
+): void {
+  target?.postMessage(message, '*');
+}
+
 export interface BuildIframeBridgeOptions {
   initialMode?: ToolMode;
 }

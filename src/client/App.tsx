@@ -1,5 +1,4 @@
-import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { auditArtboardStatic } from '../shared/artboard-audit.js';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AgentActivitySnapshot,
   Artboard,
@@ -14,22 +13,16 @@ import type {
   Flow,
   PublicRuntimeConfig,
 } from '../shared/types.js';
-import { AgentBuildDraftLayer } from './components/AgentBuildDraftCard.js';
 import { AppOverlays } from './components/AppOverlays.js';
-import { ArtboardFrame } from './components/ArtboardFrame.js';
-import { BoardNotesLayer } from './components/BoardNotesLayer.js';
-import { CanvasAtmosphere } from './components/CanvasAtmosphere.js';
 import { CanvasDock } from './components/CanvasDock.js';
-import { CanvasDragOverlays } from './components/CanvasDragOverlays.js';
 import { CanvasRightDrawers } from './components/CanvasRightDrawers.js';
-import { CanvasSectionsLayer } from './components/CanvasSectionsLayer.js';
+import { CanvasStage } from './components/CanvasStage.js';
 import { CanvasTopBar } from './components/CanvasTopBar.js';
 import { CanvasViewportOverlays } from './components/CanvasViewportOverlays.js';
 import type { LiveCodeDraftSnapshot } from './components/CodeViewerModal.js';
 import type { PendingCommentPick } from './components/CommentsPanel.js';
 import type { ContextMenuEntry } from './components/ContextMenu.js';
 import { FlowArrowPopover } from './components/FlowArrowPopover.js';
-import { FlowArrowsLayer } from './components/FlowArrowsLayer.js';
 import { PrototypePlayer } from './components/PrototypePlayer.js';
 import { Sidebar } from './components/Sidebar.js';
 import {
@@ -85,8 +78,6 @@ import { findSharedSectionForSelection } from './lib/section-geometry.js';
 
 const VIRTUALIZATION_THRESHOLD = 12;
 const VIRTUALIZATION_OVERSCAN_PX = 200;
-const EMPTY_COMMENTS: Comment[] = [];
-const EMPTY_PIN_POSITIONS: ResolvedPinPosition[] = [];
 
 export function App({
   runtimeConfig = DEFAULT_LOCAL_RUNTIME_CONFIG,
@@ -1018,226 +1009,120 @@ export function App({
         }}
       />
       {/* Full-bleed infinite canvas viewport */}
-      <main
-        ref={canvasViewportRef}
-        data-testid="canvas-viewport"
+      <CanvasStage
+        canvasViewportRef={canvasViewportRef}
+        canvasSurfaceRef={canvasSurfaceRef}
+        rubberBandPathRef={rubberBandPathRef}
+        rubberBandEndRef={rubberBandEndRef}
+        activeBoard={activeBoard}
+        firstVisitStage={firstVisit.stage}
+        effectiveDrawerWidth={effectiveDrawerWidth}
+        hasRightDrawer={rightDrawer !== null}
+        dragState={dragState}
+        isSpacePressed={isSpacePressed}
+        toolMode={toolMode}
+        liveCam={liveCam}
+        cameraZoom={camera.zoom}
+        invZoom={invZoom}
+        displayedSections={displayedSections}
+        displayedArtboards={displayedArtboards}
+        artboards={artboards}
+        selectedSectionId={selectedSectionId}
+        editingSectionId={editingSectionId}
+        sectionDraftTitle={sectionDraftTitle}
+        selectedArtboardIds={selectedArtboardIds}
+        selectedDisplayedArtboards={selectedDisplayedArtboards}
+        selectionGroupBox={selectionGroupBox}
+        snapGuides={snapGuides}
+        visibleBounds={visibleBounds}
+        shouldVirtualize={shouldVirtualize}
+        boardFonts={boardFonts}
+        auditByArtboardId={auditByArtboardId}
+        vendorBaseUrl={vendorBaseUrl}
+        assetBaseUrl={runtimeConfig.assetBaseUrl}
+        cloudCsp={runtimeConfig.capabilities.cloudCsp}
+        flowWiringState={flowWiringState}
+        lockedSet={lockedSet}
+        readOnly={auth?.role === 'viewer'}
+        presenceUsers={presenceUsers}
+        presenceSelfId={auth?.user?.id ?? null}
+        compareIds={compareIds}
+        mcpHighlightedArtboardId={mcpHighlightedArtboardId}
+        liveCursors={liveCursors}
+        renamingTarget={renamingTarget}
+        openCommentsByArtboard={openCommentsByArtboard}
+        pinPositionsByArtboard={pinPositionsByArtboard}
+        pendingCommentPick={pendingCommentPick}
+        activePinCommentId={activePinCommentId}
+        highlightedCommentId={highlightedCommentId}
+        runtimeErrors={runtimeErrors}
+        previewHtmlByArtboardId={previewHtmlByArtboardId}
+        notes={notes}
+        selectedNoteId={selectedNoteId}
+        editingNoteId={editingNoteId}
+        resizingNoteId={resizingNoteId}
+        flows={flows}
+        selectedFlowId={selectedFlowId}
+        flowSelectorStatusById={flowSelectorStatusById}
+        showFlowArrows={uiPrefs.showFlowArrows}
         onPointerDown={handleCanvasPointerDown}
         onContextMenu={handleCanvasContextMenu}
-        onDragOver={(e) => {
-          e.preventDefault();
+        onDropImage={(e) => handleCanvasImageDrop(e, cameraRef.current, createScreenshotArtboard)}
+        onSelectSection={(sectionId) => {
+          setSelectedSectionId(sectionId);
+          setSelectedArtboardIds([]);
         }}
-        onDrop={(e) => handleCanvasImageDrop(e, cameraRef.current, createScreenshotArtboard)}
-        className={`absolute inset-0 z-0 overflow-hidden canvas-grid-bg select-none ${
-          dragState?.type === 'pan'
-            ? 'cursor-grabbing'
-            : isSpacePressed || toolMode === 'hand'
-              ? 'cursor-grab'
-              : toolMode === 'artboard' || toolMode === 'section' || toolMode === 'edit'
-                ? 'cursor-crosshair'
-                : ''
-        }`}
-      >
-        <CanvasAtmosphere rightOffset={effectiveDrawerWidth} showMotionToggle={!rightDrawer} />
-
-        {!activeBoard || firstVisit.stage === 'loading' || firstVisit.stage === 'load-error' ? (
-          !activeBoard && firstVisit.stage !== 'loading' && firstVisit.stage !== 'load-error' ? (
-            <div
-              className="h-full w-full flex items-center justify-center text-sm"
-              style={{ color: 'var(--oc-text-muted)' }}
-            >
-              Create or select a board in the top bar to begin.
-            </div>
-          ) : null
-        ) : (
-          <div
-            ref={canvasSurfaceRef}
-            data-testid="canvas-surface"
-            style={
-              {
-                transform: `translate3d(${liveCam.panX}px, ${liveCam.panY}px, 0) scale(${liveCam.zoom})`,
-                transformOrigin: '0 0',
-                '--oc-inv-zoom': String(invZoom),
-              } as CSSProperties
-            }
-            className="oc-canvas-surface absolute top-0 left-0 w-px h-px"
-          >
-            <CanvasSectionsLayer
-              sections={displayedSections}
-              artboards={displayedArtboards}
-              selectedSectionId={selectedSectionId}
-              zoom={liveCam.zoom}
-              invZoom={invZoom}
-              editingSectionId={editingSectionId}
-              sectionDraftTitle={sectionDraftTitle}
-              onSelectSection={(sectionId) => {
-                setSelectedSectionId(sectionId);
-                setSelectedArtboardIds([]);
-              }}
-              onStartDrag={handleStartSectionDrag}
-              onStartResize={handleStartSectionResize}
-              onBeginEdit={(section) => {
-                setSectionDraftTitle(section.title);
-                setEditingSectionId(section.id);
-              }}
-              onChangeDraftTitle={setSectionDraftTitle}
-              onCommitEdit={(section) => handleCommitSectionEdit(section, sectionDraftTitle)}
-              onCancelEdit={() => setEditingSectionId(null)}
-              onDeleteSection={handleDeleteSection}
-            />
-
-            {displayedArtboards.map((artboard) => {
-              const isVisible =
-                artboard.x + artboard.width >= visibleBounds.minX &&
-                artboard.x <= visibleBounds.maxX &&
-                artboard.y + artboard.height >= visibleBounds.minY &&
-                artboard.y <= visibleBounds.maxY;
-
-              return (
-                <ArtboardFrame
-                  key={artboard.id}
-                  artboard={artboard}
-                  boardTokensCss={activeBoard.tokensCss}
-                  boardFonts={boardFonts}
-                  auditReport={
-                    auditByArtboardId[artboard.id] ??
-                    auditArtboardStatic(artboard, activeBoard.tokensCss)
-                  }
-                  vendorBaseUrl={vendorBaseUrl}
-                  assetBaseUrl={runtimeConfig.assetBaseUrl}
-                  cloudCsp={runtimeConfig.capabilities.cloudCsp}
-                  zoom={camera.zoom}
-                  toolMode={toolMode}
-                  flowWiringState={flowWiringState}
-                  isVirtualized={shouldVirtualize && !isVisible}
-                  isInteracting={dragState !== null}
-                  isSelected={selectedArtboardIds.includes(artboard.id)}
-                  isSingleSelected={
-                    selectedArtboardIds.length === 1 && selectedArtboardIds[0] === artboard.id
-                  }
-                  isLocked={lockedSet.has(artboard.id)}
-                  readOnly={auth?.role === 'viewer'}
-                  presenceUsers={presenceUsers}
-                  presenceSelfId={auth?.user?.id ?? null}
-                  isDecided={artboard.status === 'decided'}
-                  isPrototypeStart={activeBoard.prototypeStartArtboardId === artboard.id}
-                  isSelectedForCompare={compareIds.includes(artboard.id)}
-                  isMcpHighlighted={mcpHighlightedArtboardId === artboard.id}
-                  isAgentWorking={liveCursors.activeWorkingArtboardIds.has(artboard.id)}
-                  editCursorTarget={liveCursors.editTargetByArtboardId.get(artboard.id) ?? null}
-                  cursorMotionMode={liveCursors.cursorMotionMode}
-                  forceEditingTitle={
-                    renamingTarget?.surface === 'canvas' &&
-                    renamingTarget.artboardId === artboard.id
-                  }
-                  onEndRenameTitle={() =>
-                    setRenamingTarget((prev) =>
-                      prev?.surface === 'canvas' && prev.artboardId === artboard.id ? null : prev,
-                    )
-                  }
-                  openComments={openCommentsByArtboard[artboard.id] ?? EMPTY_COMMENTS}
-                  pinPositions={pinPositionsByArtboard[artboard.id] ?? EMPTY_PIN_POSITIONS}
-                  pendingCommentPick={pendingCommentPick}
-                  activePinCommentId={activePinCommentId}
-                  highlightedCommentId={highlightedCommentId}
-                  runtimeError={runtimeErrors[artboard.id]}
-                  previewHtml={previewHtmlByArtboardId[artboard.id]}
-                  registerIframe={registerIframe}
-                  onStartDrag={handleStartArtboardDrag}
-                  onStartResize={handleStartResize}
-                  onRenameTitle={handleRenameArtboardTitle}
-                  onContextMenu={openArtboardContextMenu}
-                  onOpenSingleView={handleOpenSingleView}
-                  onOpenAudit={(target) => handleInspectArtboard(target, 'audit')}
-                  onRevertPrevious={handleRevertPrevious}
-                  onDiscardPreview={handleDiscardPreview}
-                  onSelectPin={handleSelectPin}
-                  onFlowHeaderClick={(target) => void handleFlowHeaderClick(target)}
-                  onFlowTargetPick={(toId) => void handleFlowTargetPick(toId)}
-                  onFlowPortPointerDown={handleFlowPortPointerDown}
-                />
-              );
-            })}
-            <AgentBuildDraftLayer
-              drafts={liveCursors.liveCursorTargets.buildDrafts}
-              motionMode={liveCursors.cursorMotionMode}
-            />
-            <BoardNotesLayer
-              notes={notes}
-              selectedNoteId={selectedNoteId}
-              editingNoteId={editingNoteId}
-              resizingNoteId={resizingNoteId}
-              onSelectNote={(noteId) => {
-                setSelectedArtboardIds([]);
-                setSelectedNoteId(noteId);
-              }}
-              onStartEditNote={(noteId) => {
-                setSelectedArtboardIds([]);
-                setSelectedNoteId(noteId);
-                setEditingNoteId(noteId);
-              }}
-              onStopEditNote={() => setEditingNoteId(null)}
-              onCommitPatch={commitNotePatch}
-              onDuplicateNote={duplicateNote}
-              onDeleteNote={deleteNote}
-              onStartMoveNote={(note, e) => {
-                setSelectedArtboardIds([]);
-                startMoveNote(note, e);
-              }}
-              onStartResizeNote={startResizeNote}
-            />
-
-            <CanvasDragOverlays
-              selectedCount={selectedDisplayedArtboards.length}
-              selectionGroupBox={selectionGroupBox}
-              snapGuides={snapGuides}
-              dragState={dragState}
-              artboards={artboards}
-              invZoom={invZoom}
-            />
-
-            <FlowArrowsLayer
-              artboards={displayedArtboards}
-              flows={flows}
-              selectedArtboardIds={selectedArtboardIds}
-              selectedFlowId={selectedFlowId}
-              flowSelectorStatusById={flowSelectorStatusById}
-              toolMode={toolMode}
-              visible={uiPrefs.showFlowArrows}
-              onSelectFlow={(flowId) => {
-                setSelectedFlowId(flowId);
-                setContextMenu(null);
-              }}
-            />
-
-            {(flowWiringState.kind === 'dragging-port' ||
-              flowWiringState.kind === 'picking-target') && (
-              <svg
-                data-testid="flow-rubber-band-layer"
-                className="absolute top-0 left-0 overflow-visible pointer-events-none"
-                style={{ width: 1, height: 1, zIndex: 35 }}
-                aria-hidden="true"
-              >
-                <path
-                  ref={rubberBandPathRef}
-                  data-testid="flow-rubber-band-path"
-                  d=""
-                  fill="none"
-                  stroke="var(--oc-accent)"
-                  strokeWidth={2.5 * invZoom}
-                  strokeDasharray={`${6 * invZoom} ${4 * invZoom}`}
-                />
-                <circle
-                  ref={rubberBandEndRef}
-                  cx={0}
-                  cy={0}
-                  r={5 * invZoom}
-                  fill="var(--oc-accent)"
-                />
-              </svg>
-            )}
-          </div>
-        )}
-      </main>
+        onStartSectionDrag={handleStartSectionDrag}
+        onStartSectionResize={handleStartSectionResize}
+        onBeginSectionEdit={(section) => {
+          setSectionDraftTitle(section.title);
+          setEditingSectionId(section.id);
+        }}
+        onChangeSectionDraftTitle={setSectionDraftTitle}
+        onCommitSectionEdit={(section) => handleCommitSectionEdit(section, sectionDraftTitle)}
+        onCancelSectionEdit={() => setEditingSectionId(null)}
+        onDeleteSection={handleDeleteSection}
+        onEndRenameTitle={(artboardId) =>
+          setRenamingTarget((prev) =>
+            prev?.surface === 'canvas' && prev.artboardId === artboardId ? null : prev,
+          )
+        }
+        registerIframe={registerIframe}
+        onStartArtboardDrag={handleStartArtboardDrag}
+        onStartArtboardResize={handleStartResize}
+        onRenameArtboardTitle={handleRenameArtboardTitle}
+        onOpenArtboardContextMenu={openArtboardContextMenu}
+        onOpenSingleView={handleOpenSingleView}
+        onOpenAudit={(target) => handleInspectArtboard(target, 'audit')}
+        onRevertPrevious={handleRevertPrevious}
+        onDiscardPreview={handleDiscardPreview}
+        onSelectPin={handleSelectPin}
+        onFlowHeaderClick={(target) => void handleFlowHeaderClick(target)}
+        onFlowTargetPick={(toId) => void handleFlowTargetPick(toId)}
+        onFlowPortPointerDown={handleFlowPortPointerDown}
+        onSelectNote={(noteId) => {
+          setSelectedArtboardIds([]);
+          setSelectedNoteId(noteId);
+        }}
+        onStartEditNote={(noteId) => {
+          setSelectedArtboardIds([]);
+          setSelectedNoteId(noteId);
+          setEditingNoteId(noteId);
+        }}
+        onStopEditNote={() => setEditingNoteId(null)}
+        onCommitNotePatch={commitNotePatch}
+        onDuplicateNote={duplicateNote}
+        onDeleteNote={deleteNote}
+        onStartMoveNote={(note, e) => {
+          setSelectedArtboardIds([]);
+          startMoveNote(note, e);
+        }}
+        onStartResizeNote={startResizeNote}
+        onSelectFlow={(flowId) => {
+          setSelectedFlowId(flowId);
+          setContextMenu(null);
+        }}
+      />
 
       {/* Soft edge-fog curtain on bottom edge (pointer-events: none, under chrome) */}
       <div

@@ -9,7 +9,12 @@ import type { Artboard, Comment, Flow } from '../../shared/types.js';
 import type { PendingCommentPick } from '../components/CommentsPanel.js';
 import * as api from '../lib/api.js';
 import type { HistoryCommand } from '../lib/history.js';
-import type { IframeBridgeEvent, ResolvedPinPosition, ToolMode } from '../lib/iframe-bridge.js';
+import {
+  type IframeBridgeEvent,
+  postToIframe,
+  type ResolvedPinPosition,
+  type ToolMode,
+} from '../lib/iframe-bridge.js';
 import type { CameraState } from './useCamera.js';
 
 export interface UseIframeBridgeOptions {
@@ -120,8 +125,8 @@ export function useIframeBridge(options: UseIframeBridgeOptions) {
       if (!win) {
         return;
       }
-      win.postMessage({ type: 'oc:set-mode', mode: toolModeRef.current }, '*');
-      win.postMessage({ type: 'oc:set-animations', playing: isArtboardAnimating(artboardId) }, '*');
+      postToIframe(win, { type: 'oc:set-mode', mode: toolModeRef.current });
+      postToIframe(win, { type: 'oc:set-animations', playing: isArtboardAnimating(artboardId) });
       const pins = commentsRef.current
         .filter((c) => c.artboardId === artboardId && c.status === 'open')
         .map((c) => ({
@@ -132,11 +137,11 @@ export function useIframeBridge(options: UseIframeBridgeOptions) {
           wPct: c.wPct,
           hPct: c.hPct,
         }));
-      win.postMessage({ type: 'oc:resolve-pins', pins }, '*');
+      postToIframe(win, { type: 'oc:resolve-pins', pins });
       const outgoingFlows = flowsRef.current
         .filter((f) => f.fromArtboardId === artboardId && f.triggerSelector !== null)
         .map((f) => ({ id: f.id, triggerSelector: f.triggerSelector }));
-      win.postMessage({ type: 'oc:check-flow-selectors', flows: outgoingFlows }, '*');
+      postToIframe(win, { type: 'oc:check-flow-selectors', flows: outgoingFlows });
     },
     [isArtboardAnimating],
   );

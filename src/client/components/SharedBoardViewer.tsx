@@ -3,7 +3,11 @@ import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState }
 import type { Artboard, Board, Comment, PublicRuntimeConfig } from '../../shared/types.js';
 import { type CameraSafeInsets, useCamera } from '../hooks/useCamera.js';
 import { useSharedBoard } from '../hooks/useSharedBoard.js';
-import type { IframeBridgeEvent, ResolvedPinPosition } from '../lib/iframe-bridge.js';
+import {
+  type IframeBridgeEvent,
+  postToIframe,
+  type ResolvedPinPosition,
+} from '../lib/iframe-bridge.js';
 import { ArtboardFrame } from './ArtboardFrame.js';
 import { CanvasAtmosphere } from './CanvasAtmosphere.js';
 import { CanvasSectionsLayer } from './CanvasSectionsLayer.js';
@@ -96,23 +100,20 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
     const mode = commentMode && allowComments ? 'comment' : 'select';
     for (const [artboardId, iframe] of iframeRefs.current) {
       const openForArtboard = openCommentsByArtboard[artboardId] ?? EMPTY_COMMENTS;
-      iframe.contentWindow?.postMessage(
-        {
-          type: 'oc:set-mode',
-          mode,
-          comments: openForArtboard.map((c, idx) => ({
-            id: c.id,
-            selector: c.selector,
-            xPct: c.xPct,
-            yPct: c.yPct,
-            wPct: c.wPct,
-            hPct: c.hPct,
-            index: idx + 1,
-          })),
-          highlightedCommentId: activeCommentId,
-        },
-        '*',
-      );
+      postToIframe(iframe.contentWindow, {
+        type: 'oc:set-mode',
+        mode,
+        comments: openForArtboard.map((c, idx) => ({
+          id: c.id,
+          selector: c.selector,
+          xPct: c.xPct,
+          yPct: c.yPct,
+          wPct: c.wPct,
+          hPct: c.hPct,
+          index: idx + 1,
+        })),
+        highlightedCommentId: activeCommentId,
+      });
     }
   }, [commentMode, allowComments, openCommentsByArtboard, activeCommentId]);
 

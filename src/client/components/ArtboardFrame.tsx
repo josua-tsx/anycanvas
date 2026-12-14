@@ -54,8 +54,8 @@ export interface ArtboardFrameProps {
   boardFonts?: BoardFont[];
   auditReport?: ArtboardAuditReport;
   vendorBaseUrl: string;
-  assetBaseUrl?: string | null;
-  cloudCsp?: boolean;
+  assetBaseUrl: string | null;
+  cloudCsp: boolean;
   zoom: number;
   toolMode: ToolMode;
   flowWiringState?: FlowWiringState;

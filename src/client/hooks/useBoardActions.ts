@@ -39,6 +39,7 @@ import {
   snapshotArtboard,
   snapshotFlow,
 } from '../lib/history.js';
+import { postToIframe } from '../lib/iframe-bridge.js';
 import { useArtboardHistory } from './useArtboardHistory.js';
 
 function blankArtboardHtml(title: string): string {
@@ -205,15 +206,12 @@ export function useBoardActions(options: UseBoardActionsOptions) {
             window.clearTimeout(timer);
             resolve(res);
           });
-          iframe.contentWindow!.postMessage(
-            {
-              type: 'oc:export-png',
-              requestId,
-              width: artboard.width,
-              height: artboard.height,
-            },
-            '*',
-          );
+          postToIframe(iframe.contentWindow, {
+            type: 'oc:export-png',
+            requestId,
+            width: artboard.width,
+            height: artboard.height,
+          });
         });
 
         if (!result.dataUrl) {
@@ -862,7 +860,7 @@ export function useBoardActions(options: UseBoardActionsOptions) {
       },
     ) => {
       const iframeEl = iframeRefs.current.get(artboardId);
-      iframeEl?.contentWindow?.postMessage({ type: 'oc:preview-tweaks', ...payload }, '*');
+      postToIframe(iframeEl?.contentWindow, { type: 'oc:preview-tweaks', ...payload });
     },
     [],
   );

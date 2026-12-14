@@ -71,14 +71,14 @@ function enqueuePreviewFetch(
 
 export interface BoardPreviewThumbnailProps {
   board: Board;
-  assetBaseUrl?: string | null;
-  cloudCsp?: boolean;
+  assetBaseUrl: string | null;
+  cloudCsp: boolean;
 }
 
 export function BoardPreviewThumbnail({
   board,
-  assetBaseUrl = null,
-  cloudCsp = false,
+  assetBaseUrl,
+  cloudCsp,
 }: BoardPreviewThumbnailProps) {
   const count = board.artboardCount ?? 0;
   const key = cacheKey(board.id, board.updatedAt);

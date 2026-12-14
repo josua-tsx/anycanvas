@@ -26,8 +26,8 @@ export interface SingleViewModalProps {
   boardTokensCss: string;
   boardFonts?: BoardFont[];
   vendorBaseUrl: string;
-  assetBaseUrl?: string | null;
-  cloudCsp?: boolean;
+  assetBaseUrl: string | null;
+  cloudCsp: boolean;
   liveLocalhostSnapshotEnabled?: boolean;
   initialViewMode?: 'single' | 'three-up' | 'live';
   liveCompare?: BoardLiveCompareMeta;

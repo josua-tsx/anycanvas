@@ -29,8 +29,8 @@ export interface CanvasModalsProps {
   artboards: Artboard[];
   boardFonts: BoardFont[];
   vendorBaseUrl: string;
-  assetBaseUrl?: string | null;
-  cloudCsp?: boolean;
+  assetBaseUrl: string | null;
+  cloudCsp: boolean;
   liveLocalhostSnapshotEnabled?: boolean;
   showCompareModal: boolean;
   compareArtboardIds: string[];

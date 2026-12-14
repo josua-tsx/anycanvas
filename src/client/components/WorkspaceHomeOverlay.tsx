@@ -19,8 +19,8 @@ export interface WorkspaceHomeOverlayProps {
   onRenameBoard: (boardId: string, name: string) => Promise<void>;
   onDeleteBoard: (boardId: string) => Promise<void>;
   onOpenInteractiveDemo?: () => void;
-  assetBaseUrl?: string | null;
-  cloudCsp?: boolean;
+  assetBaseUrl: string | null;
+  cloudCsp: boolean;
   membersView?: ReactNode;
 }
 
@@ -35,8 +35,8 @@ export function WorkspaceHomeOverlay({
   onRenameBoard,
   onDeleteBoard,
   onOpenInteractiveDemo,
-  assetBaseUrl = null,
-  cloudCsp = false,
+  assetBaseUrl,
+  cloudCsp,
   membersView,
 }: WorkspaceHomeOverlayProps) {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
