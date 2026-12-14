@@ -24,6 +24,7 @@ import {
   type GallerySort,
   type GalleryViewMode,
 } from '../../lib/workspace-gallery.js';
+import { AnimatedBoardSketch } from '../AnimatedBoardSketch.js';
 import { ConfirmDialog } from '../ConfirmDialog.js';
 import { BoardPreviewThumbnail } from './BoardPreviewThumbnail.js';
 
@@ -582,10 +583,12 @@ export function WorkspaceBoardsView({
               style={{
                 background: 'var(--oc-surface)',
                 borderColor: 'var(--oc-border)',
+                boxShadow: '0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px rgba(15, 23, 42, 0.04)',
               }}
             >
               {boards.length === 0 ? (
                 <>
+                  <AnimatedBoardSketch className="mb-1" />
                   <h2 className="text-[17px] font-semibold">
                     {isTeam ? `Welcome to ${workspaceName}` : 'No boards yet'}
                   </h2>
