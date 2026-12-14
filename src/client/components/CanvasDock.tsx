@@ -22,7 +22,7 @@ import {
   Tablet,
   Undo2,
 } from 'lucide-react';
-import { type RefObject, useRef, useState } from 'react';
+import { type CSSProperties, type RefObject, useRef, useState } from 'react';
 import type { ViewportPreset } from '../../shared/types.js';
 import type { ActiveFloatingMenu } from '../lib/canvas-menus.js';
 import type { ToolMode } from '../lib/iframe-bridge.js';
@@ -125,8 +125,9 @@ export function CanvasDock({
   } | null>(null);
   const dockRef = useRef<HTMLDivElement | null>(null);
 
-  const sidebarOffset = sidebarCollapsed ? 12 : 272;
+  const sidebarOffset = sidebarCollapsed ? 0 : 272;
   const freeBottomWidth = Math.max(280, viewportWidth - sidebarOffset - rightDrawerWidth);
+  const isPhone = viewportWidth < 640;
   const isCompact = freeBottomWidth < 720;
   const centerX = sidebarOffset + freeBottomWidth / 2;
 
@@ -134,7 +135,7 @@ export function CanvasDock({
   const zoomOpen = activeFloatingMenu === 'dock-zoom';
   const helpOpen = activeFloatingMenu === 'utility-help';
 
-  const dockTools = readOnly
+  const baseTools = readOnly
     ? DOCK_TOOL_ITEMS.filter(
         (item) =>
           item.id === 'select' ||
@@ -143,9 +144,11 @@ export function CanvasDock({
           item.id === 'interact',
       )
     : DOCK_TOOL_ITEMS;
+  // On phone (<640px), keep a clean centered 6-tool pill [Select, Hand, Comment, Note, Interact, +] with zero right-edge clipping
+  const dockTools = isPhone ? baseTools.filter((item) => item.id !== 'flow') : baseTools;
   const activeToolIndex = dockTools.findIndex((item) => item.id === toolMode);
-  const btnSizePx = freeBottomWidth < 360 ? 24 : isCompact ? 30 : 37;
-  const btnGapPx = isCompact ? 1 : 2;
+  const btnSizePx = isPhone ? 36 : isCompact ? 30 : 37;
+  const btnGapPx = isPhone ? 4 : isCompact ? 1 : 2;
 
   return (
     <div
@@ -161,8 +164,12 @@ export function CanvasDock({
       }}
     >
       <div
-        className={`oc-dock relative flex items-center max-w-full max-sm:overflow-x-auto ${
-          isCompact ? 'h-10 px-1.5 gap-0.5' : 'h-[49px] px-1.5 gap-0.5'
+        className={`oc-dock relative flex items-center max-w-full ${
+          isPhone
+            ? 'h-12 px-2 gap-1'
+            : isCompact
+              ? 'h-10 px-1.5 gap-0.5'
+              : 'h-[49px] px-1.5 gap-0.5'
         }`}
       >
         {/* Tools Group with Sliding Active Indicator */}
@@ -213,7 +220,7 @@ export function CanvasDock({
                     color: isActive ? '#ffffff' : 'var(--oc-text-muted)',
                   }}
                 >
-                  <Icon className={isCompact ? 'w-3.5 h-3.5' : 'w-4 h-4'} />
+                  <Icon className={isPhone ? 'w-4 h-4' : isCompact ? 'w-3.5 h-3.5' : 'w-4 h-4'} />
                 </button>
                 {hoveredTip?.id === item.id && (
                   <div
@@ -259,7 +266,7 @@ export function CanvasDock({
                   transitionTimingFunction: 'var(--oc-ease-spring)',
                 }}
               >
-                <Plus className={isCompact ? 'w-3.5 h-3.5' : 'w-4 h-4'} />
+                <Plus className={isPhone ? 'w-4 h-4' : isCompact ? 'w-3.5 h-3.5' : 'w-4 h-4'} />
               </button>
 
               {hoveredTip?.id === 'radial-add' && !radialOpen && (
@@ -276,8 +283,10 @@ export function CanvasDock({
                   data-testid="dock-radial-arc"
                   className="absolute left-1/2 top-1/2 pointer-events-none z-50"
                 >
-                  {RADIAL_ADD_ITEMS.map((item) => {
+                  {RADIAL_ADD_ITEMS.map((item, idx) => {
                     const Icon = item.icon;
+                    const ox = isPhone ? Math.round(item.offsetX * 0.72) : item.offsetX;
+                    const oy = isPhone ? item.offsetY - 6 : item.offsetY;
                     return (
                       <button
                         key={item.id}
@@ -292,15 +301,18 @@ export function CanvasDock({
                           }
                           onSetActiveFloatingMenu('none');
                         }}
-                        className="oc-pop-in pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 h-9 px-3 rounded-full border flex items-center gap-1.5 text-[11.5px] font-semibold whitespace-nowrap cursor-pointer hover:scale-105 transition-transform"
-                        style={{
-                          left: `${item.offsetX}px`,
-                          top: `${item.offsetY}px`,
-                          background: 'var(--oc-surface)',
-                          borderColor: 'var(--oc-border-strong)',
-                          boxShadow: 'var(--oc-shadow)',
-                          color: 'var(--oc-text)',
-                        }}
+                        className="oc-radial-chip pointer-events-auto absolute h-9 px-3 rounded-full border flex items-center gap-1.5 text-[11.5px] font-semibold whitespace-nowrap cursor-pointer hover:scale-105 transition-transform"
+                        style={
+                          {
+                            '--i': idx,
+                            left: `${ox}px`,
+                            top: `${oy}px`,
+                            background: 'var(--oc-surface)',
+                            borderColor: 'var(--oc-border-strong)',
+                            boxShadow: 'var(--oc-shadow)',
+                            color: 'var(--oc-text)',
+                          } as CSSProperties
+                        }
                       >
                         <Icon className="w-3.5 h-3.5" style={{ color: 'var(--oc-accent)' }} />
                         <span>{item.label}</span>
@@ -311,253 +323,272 @@ export function CanvasDock({
               )}
             </div>
 
-            <span className="w-px h-4 mx-0.5 shrink-0" style={{ background: 'var(--oc-border)' }} />
+            {!isPhone && (
+              <>
+                <span
+                  className="w-px h-4 mx-0.5 shrink-0"
+                  style={{ background: 'var(--oc-border)' }}
+                />
 
-            {/* Undo / Redo */}
-            <div className="flex items-center" style={{ gap: `${btnGapPx}px` }}>
-              <button
-                type="button"
-                aria-label="Undo"
-                disabled={!hasActiveBoard || !canUndo}
-                onClick={onUndo}
-                onMouseEnter={() => setHoveredTip({ id: 'undo', label: 'Undo', shortcut: '⌘Z' })}
-                onMouseLeave={() => setHoveredTip((prev) => (prev?.id === 'undo' ? null : prev))}
-                className="oc-dock-btn disabled:opacity-30 disabled:cursor-not-allowed"
-                style={{ width: `${btnSizePx}px`, height: `${btnSizePx}px` }}
-              >
-                <Undo2 className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                aria-label="Redo"
-                disabled={!hasActiveBoard || !canRedo}
-                onClick={onRedo}
-                onMouseEnter={() => setHoveredTip({ id: 'redo', label: 'Redo', shortcut: '⇧⌘Z' })}
-                onMouseLeave={() => setHoveredTip((prev) => (prev?.id === 'redo' ? null : prev))}
-                className="oc-dock-btn disabled:opacity-30 disabled:cursor-not-allowed"
-                style={{ width: `${btnSizePx}px`, height: `${btnSizePx}px` }}
-              >
-                <Redo2 className="w-3.5 h-3.5" />
-              </button>
-            </div>
+                {/* Undo / Redo */}
+                <div className="flex items-center" style={{ gap: `${btnGapPx}px` }}>
+                  <button
+                    type="button"
+                    aria-label="Undo"
+                    disabled={!hasActiveBoard || !canUndo}
+                    onClick={onUndo}
+                    onMouseEnter={() =>
+                      setHoveredTip({ id: 'undo', label: 'Undo', shortcut: '⌘Z' })
+                    }
+                    onMouseLeave={() =>
+                      setHoveredTip((prev) => (prev?.id === 'undo' ? null : prev))
+                    }
+                    className="oc-dock-btn disabled:opacity-30 disabled:cursor-not-allowed"
+                    style={{ width: `${btnSizePx}px`, height: `${btnSizePx}px` }}
+                  >
+                    <Undo2 className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Redo"
+                    disabled={!hasActiveBoard || !canRedo}
+                    onClick={onRedo}
+                    onMouseEnter={() =>
+                      setHoveredTip({ id: 'redo', label: 'Redo', shortcut: '⇧⌘Z' })
+                    }
+                    onMouseLeave={() =>
+                      setHoveredTip((prev) => (prev?.id === 'redo' ? null : prev))
+                    }
+                    className="oc-dock-btn disabled:opacity-30 disabled:cursor-not-allowed"
+                    style={{ width: `${btnSizePx}px`, height: `${btnSizePx}px` }}
+                  >
+                    <Redo2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </>
+            )}
           </>
         )}
 
-        <span className="w-px h-4 mx-0.5 shrink-0" style={{ background: 'var(--oc-border)' }} />
+        {!isPhone && (
+          <>
+            <span className="w-px h-4 mx-0.5 shrink-0" style={{ background: 'var(--oc-border)' }} />
 
-        {/* Zoom% Popover Trigger */}
-        <div className="relative" data-floating-menu="dock-zoom">
-          <button
-            type="button"
-            data-testid="dock-zoom-trigger"
-            aria-label="Zoom options"
-            aria-expanded={zoomOpen}
-            disabled={!hasActiveBoard}
-            onClick={() => onSetActiveFloatingMenu(zoomOpen ? 'none' : 'dock-zoom')}
-            className={`h-8 rounded-full oc-font-mono tabular-nums text-[11px] font-medium cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed transition-colors ${
-              isCompact ? 'px-1.5' : 'px-2.5'
-            }`}
-            style={{
-              background: zoomOpen ? 'var(--oc-pill-active)' : 'transparent',
-              color: 'var(--oc-text)',
-            }}
-          >
-            <span ref={zoomPercentRef} data-testid="zoom-percent">
-              {zoomPercent}%
-            </span>
-          </button>
-
-          {zoomOpen && (
-            <div
-              data-testid="dock-zoom-popover"
-              className="oc-glass-panel oc-pop-in absolute bottom-full right-0 mb-2.5 w-48 rounded-2xl p-1.5 z-50 flex flex-col gap-0.5"
-              style={{ color: 'var(--oc-text)' }}
-            >
+            {/* Zoom% Popover Trigger */}
+            <div className="relative" data-floating-menu="dock-zoom">
               <button
                 type="button"
-                aria-label="Zoom out"
-                onClick={() => onZoomOut()}
-                className="h-8 px-2.5 rounded-xl flex items-center justify-between text-[12px] cursor-pointer"
-                style={{ color: 'var(--oc-text)' }}
-              >
-                <span className="flex items-center gap-2">
-                  <Minus className="w-3.5 h-3.5" />
-                  <span>Zoom out</span>
-                </span>
-                <kbd
-                  className="oc-font-mono text-[10px]"
-                  style={{ color: 'var(--oc-text-subtle)' }}
-                >
-                  -
-                </kbd>
-              </button>
-              <button
-                type="button"
-                aria-label="Zoom in"
-                onClick={() => onZoomIn()}
-                className="h-8 px-2.5 rounded-xl flex items-center justify-between text-[12px] cursor-pointer"
-                style={{ color: 'var(--oc-text)' }}
-              >
-                <span className="flex items-center gap-2">
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Zoom in</span>
-                </span>
-                <kbd
-                  className="oc-font-mono text-[10px]"
-                  style={{ color: 'var(--oc-text-subtle)' }}
-                >
-                  +
-                </kbd>
-              </button>
-              <button
-                type="button"
-                aria-label="Fit to screen"
-                disabled={artboardCount === 0}
-                onClick={() => {
-                  onFitArtboards();
-                  onSetActiveFloatingMenu('none');
+                data-testid="dock-zoom-trigger"
+                aria-label="Zoom options"
+                aria-expanded={zoomOpen}
+                disabled={!hasActiveBoard}
+                onClick={() => onSetActiveFloatingMenu(zoomOpen ? 'none' : 'dock-zoom')}
+                className={`h-8 rounded-full oc-font-mono tabular-nums text-[11px] font-medium cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed transition-colors ${
+                  isCompact ? 'px-1.5' : 'px-2.5'
+                }`}
+                style={{
+                  background: zoomOpen ? 'var(--oc-pill-active)' : 'transparent',
+                  color: 'var(--oc-text)',
                 }}
-                className="h-8 px-2.5 rounded-xl flex items-center justify-between text-[12px] cursor-pointer disabled:opacity-40"
-                style={{ color: 'var(--oc-text)' }}
               >
-                <span className="flex items-center gap-2">
-                  <Maximize2 className="w-3.5 h-3.5" />
-                  <span>Fit to screen</span>
+                <span ref={zoomPercentRef} data-testid="zoom-percent">
+                  {zoomPercent}%
                 </span>
-                <kbd
-                  className="oc-font-mono text-[10px]"
-                  style={{ color: 'var(--oc-text-subtle)' }}
-                >
-                  ⇧1
-                </kbd>
-              </button>
-              <button
-                type="button"
-                aria-label="Reset zoom"
-                onClick={() => {
-                  onResetZoom();
-                  onSetActiveFloatingMenu('none');
-                }}
-                className="h-8 px-2.5 rounded-xl flex items-center justify-between text-[12px] cursor-pointer"
-                style={{ color: 'var(--oc-text)' }}
-              >
-                <span>Zoom to 100%</span>
-                <kbd
-                  className="oc-font-mono text-[10px]"
-                  style={{ color: 'var(--oc-text-subtle)' }}
-                >
-                  ⌘0
-                </kbd>
               </button>
 
-              <div
-                className="pt-1 mt-1 flex flex-col gap-0.5"
-                style={{ borderTop: '1px solid var(--oc-border)' }}
-              >
-                <button
-                  type="button"
-                  aria-label={globalPlayAnimations ? 'Pause animations' : 'Play animations'}
-                  onClick={onToggleGlobalAnimations}
-                  className="h-8 px-2.5 rounded-xl flex items-center justify-between text-[12px] cursor-pointer"
+              {zoomOpen && (
+                <div
+                  data-testid="dock-zoom-popover"
+                  className="oc-glass-panel oc-pop-in absolute bottom-full right-0 mb-2.5 w-48 rounded-2xl p-1.5 z-50 flex flex-col gap-0.5"
                   style={{ color: 'var(--oc-text)' }}
                 >
-                  <span className="flex items-center gap-2">
-                    {globalPlayAnimations ? (
-                      <Pause className="w-3.5 h-3.5" />
-                    ) : (
-                      <Play className="w-3.5 h-3.5" />
-                    )}
-                    <span>{globalPlayAnimations ? 'Pause Animations' : 'Play Animations'}</span>
-                  </span>
-                </button>
+                  <button
+                    type="button"
+                    aria-label="Zoom out"
+                    onClick={() => onZoomOut()}
+                    className="h-8 px-2.5 rounded-xl flex items-center justify-between text-[12px] cursor-pointer"
+                    style={{ color: 'var(--oc-text)' }}
+                  >
+                    <span className="flex items-center gap-2">
+                      <Minus className="w-3.5 h-3.5" />
+                      <span>Zoom out</span>
+                    </span>
+                    <kbd
+                      className="oc-font-mono text-[10px]"
+                      style={{ color: 'var(--oc-text-subtle)' }}
+                    >
+                      -
+                    </kbd>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Zoom in"
+                    onClick={() => onZoomIn()}
+                    className="h-8 px-2.5 rounded-xl flex items-center justify-between text-[12px] cursor-pointer"
+                    style={{ color: 'var(--oc-text)' }}
+                  >
+                    <span className="flex items-center gap-2">
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Zoom in</span>
+                    </span>
+                    <kbd
+                      className="oc-font-mono text-[10px]"
+                      style={{ color: 'var(--oc-text-subtle)' }}
+                    >
+                      +
+                    </kbd>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Fit to screen"
+                    disabled={artboardCount === 0}
+                    onClick={() => {
+                      onFitArtboards();
+                      onSetActiveFloatingMenu('none');
+                    }}
+                    className="h-8 px-2.5 rounded-xl flex items-center justify-between text-[12px] cursor-pointer disabled:opacity-40"
+                    style={{ color: 'var(--oc-text)' }}
+                  >
+                    <span className="flex items-center gap-2">
+                      <Maximize2 className="w-3.5 h-3.5" />
+                      <span>Fit to screen</span>
+                    </span>
+                    <kbd
+                      className="oc-font-mono text-[10px]"
+                      style={{ color: 'var(--oc-text-subtle)' }}
+                    >
+                      ⇧1
+                    </kbd>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Reset zoom"
+                    onClick={() => {
+                      onResetZoom();
+                      onSetActiveFloatingMenu('none');
+                    }}
+                    className="h-8 px-2.5 rounded-xl flex items-center justify-between text-[12px] cursor-pointer"
+                    style={{ color: 'var(--oc-text)' }}
+                  >
+                    <span>Zoom to 100%</span>
+                    <kbd
+                      className="oc-font-mono text-[10px]"
+                      style={{ color: 'var(--oc-text-subtle)' }}
+                    >
+                      ⌘0
+                    </kbd>
+                  </button>
 
-                <button
-                  type="button"
-                  data-testid="toggle-flow-arrows-btn"
-                  aria-label={showFlowArrows ? 'Hide flow arrows' : 'Show flow arrows'}
-                  onClick={onToggleFlowArrows}
-                  className="h-8 px-2.5 rounded-xl flex items-center justify-between text-[12px] cursor-pointer"
+                  <div
+                    className="pt-1 mt-1 flex flex-col gap-0.5"
+                    style={{ borderTop: '1px solid var(--oc-border)' }}
+                  >
+                    <button
+                      type="button"
+                      aria-label={globalPlayAnimations ? 'Pause animations' : 'Play animations'}
+                      onClick={onToggleGlobalAnimations}
+                      className="h-8 px-2.5 rounded-xl flex items-center justify-between text-[12px] cursor-pointer"
+                      style={{ color: 'var(--oc-text)' }}
+                    >
+                      <span className="flex items-center gap-2">
+                        {globalPlayAnimations ? (
+                          <Pause className="w-3.5 h-3.5" />
+                        ) : (
+                          <Play className="w-3.5 h-3.5" />
+                        )}
+                        <span>{globalPlayAnimations ? 'Pause Animations' : 'Play Animations'}</span>
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid="toggle-flow-arrows-btn"
+                      aria-label={showFlowArrows ? 'Hide flow arrows' : 'Show flow arrows'}
+                      onClick={onToggleFlowArrows}
+                      className="h-8 px-2.5 rounded-xl flex items-center justify-between text-[12px] cursor-pointer"
+                      style={{ color: 'var(--oc-text)' }}
+                    >
+                      <span className="flex items-center gap-2">
+                        {showFlowArrows ? (
+                          <Eye className="w-3.5 h-3.5" />
+                        ) : (
+                          <EyeOff className="w-3.5 h-3.5" />
+                        )}
+                        <span>{showFlowArrows ? 'Hide Flow Arrows' : 'Show Flow Arrows'}</span>
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* "?" Utility Popover Trigger */}
+            <div className="relative" data-floating-menu="utility-help">
+              <button
+                type="button"
+                data-testid="dock-help-trigger"
+                aria-label="Help and display"
+                aria-expanded={helpOpen}
+                onClick={() => onSetActiveFloatingMenu(helpOpen ? 'none' : 'utility-help')}
+                className="oc-dock-btn"
+                style={{
+                  width: `${btnSizePx}px`,
+                  height: `${btnSizePx}px`,
+                  background: helpOpen ? 'var(--oc-pill-active)' : undefined,
+                  color: helpOpen ? 'var(--oc-text)' : 'var(--oc-text-muted)',
+                }}
+              >
+                <HelpCircle className="w-4 h-4" />
+              </button>
+
+              {helpOpen && (
+                <div
+                  data-testid="dock-help-popover"
+                  className="oc-glass-panel oc-pop-in absolute bottom-full right-0 mb-2.5 w-60 rounded-2xl p-2 z-50 flex flex-col gap-1"
                   style={{ color: 'var(--oc-text)' }}
                 >
-                  <span className="flex items-center gap-2">
-                    {showFlowArrows ? (
-                      <Eye className="w-3.5 h-3.5" />
-                    ) : (
-                      <EyeOff className="w-3.5 h-3.5" />
-                    )}
-                    <span>{showFlowArrows ? 'Hide Flow Arrows' : 'Show Flow Arrows'}</span>
-                  </span>
-                </button>
-              </div>
+                  <button
+                    type="button"
+                    data-testid="help-interactive-demo-btn"
+                    onClick={() => {
+                      onSetActiveFloatingMenu('none');
+                      onOpenQuickTour();
+                    }}
+                    className="h-8 px-2.5 rounded-xl flex items-center justify-between text-[12px] cursor-pointer"
+                    style={{ color: 'var(--oc-text)' }}
+                  >
+                    <span className="flex items-center gap-2">
+                      <Compass className="w-3.5 h-3.5" />
+                      <span>Interactive Demo</span>
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    data-testid="help-shortcuts-btn"
+                    onClick={() => {
+                      onSetActiveFloatingMenu('none');
+                      onOpenShortcuts();
+                    }}
+                    className="h-8 px-2.5 rounded-xl flex items-center justify-between text-[12px] cursor-pointer"
+                    style={{ color: 'var(--oc-text)' }}
+                  >
+                    <span className="flex items-center gap-2">
+                      <Keyboard className="w-3.5 h-3.5" />
+                      <span>Keyboard Shortcuts</span>
+                    </span>
+                    <kbd
+                      className="oc-font-mono text-[10px]"
+                      style={{ color: 'var(--oc-text-subtle)' }}
+                    >
+                      ?
+                    </kbd>
+                  </button>
+                </div>
+              )}
             </div>
-          )}
-        </div>
-
-        {/* "?" Utility Popover Trigger */}
-        <div className="relative" data-floating-menu="utility-help">
-          <button
-            type="button"
-            data-testid="dock-help-trigger"
-            aria-label="Help and display"
-            aria-expanded={helpOpen}
-            onClick={() => onSetActiveFloatingMenu(helpOpen ? 'none' : 'utility-help')}
-            className="oc-dock-btn"
-            style={{
-              width: `${btnSizePx}px`,
-              height: `${btnSizePx}px`,
-              background: helpOpen ? 'var(--oc-pill-active)' : undefined,
-              color: helpOpen ? 'var(--oc-text)' : 'var(--oc-text-muted)',
-            }}
-          >
-            <HelpCircle className="w-4 h-4" />
-          </button>
-
-          {helpOpen && (
-            <div
-              data-testid="dock-help-popover"
-              className="oc-glass-panel oc-pop-in absolute bottom-full right-0 mb-2.5 w-60 rounded-2xl p-2 z-50 flex flex-col gap-1"
-              style={{ color: 'var(--oc-text)' }}
-            >
-              <button
-                type="button"
-                data-testid="help-interactive-demo-btn"
-                onClick={() => {
-                  onSetActiveFloatingMenu('none');
-                  onOpenQuickTour();
-                }}
-                className="h-8 px-2.5 rounded-xl flex items-center justify-between text-[12px] cursor-pointer"
-                style={{ color: 'var(--oc-text)' }}
-              >
-                <span className="flex items-center gap-2">
-                  <Compass className="w-3.5 h-3.5" />
-                  <span>Interactive Demo</span>
-                </span>
-              </button>
-
-              <button
-                type="button"
-                data-testid="help-shortcuts-btn"
-                onClick={() => {
-                  onSetActiveFloatingMenu('none');
-                  onOpenShortcuts();
-                }}
-                className="h-8 px-2.5 rounded-xl flex items-center justify-between text-[12px] cursor-pointer"
-                style={{ color: 'var(--oc-text)' }}
-              >
-                <span className="flex items-center gap-2">
-                  <Keyboard className="w-3.5 h-3.5" />
-                  <span>Keyboard Shortcuts</span>
-                </span>
-                <kbd
-                  className="oc-font-mono text-[10px]"
-                  style={{ color: 'var(--oc-text-subtle)' }}
-                >
-                  ?
-                </kbd>
-              </button>
-            </div>
-          )}
-        </div>
+          </>
+        )}
       </div>
     </div>
   );

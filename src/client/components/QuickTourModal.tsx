@@ -1,5 +1,6 @@
 import { ArrowLeft, ArrowRight, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { useAnimatedPresence } from '../hooks/useAnimatedPresence.js';
 import { CloudEmblem } from './CloudEmblem.js';
 import { TourAgentScene } from './tour/TourAgentScene.js';
 import { TourFlowScene } from './tour/TourFlowScene.js';
@@ -40,6 +41,7 @@ const TOUR_STEPS = [
 
 export function QuickTourModal({ open, onClose }: QuickTourModalProps) {
   const [step, setStep] = useState(0);
+  const presence = useAnimatedPresence(open, 175);
 
   useEffect(() => {
     if (open) {
@@ -64,7 +66,7 @@ export function QuickTourModal({ open, onClose }: QuickTourModalProps) {
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [open, onClose]);
 
-  if (!open) return null;
+  if (!presence.mounted) return null;
 
   const current = TOUR_STEPS[step] ?? TOUR_STEPS[0]!;
   const { Scene } = current;
@@ -74,19 +76,21 @@ export function QuickTourModal({ open, onClose }: QuickTourModalProps) {
   return (
     <div
       data-testid="quick-tour-modal"
+      data-state={presence.state}
       role="dialog"
       aria-modal="true"
       aria-label="Open Canvas Quick Tour"
-      className="fixed inset-0 z-[70] flex items-center justify-center p-4 backdrop-blur-[4px]"
+      className="oc-backdrop fixed inset-0 z-[70] flex items-center justify-center p-4 backdrop-blur-[4px]"
       style={{ background: 'var(--oc-tour-scrim)' }}
       onPointerDown={(e) => {
-        if (e.target === e.currentTarget) {
+        if (e.target === e.currentTarget && presence.state === 'open') {
           onClose();
         }
       }}
     >
       <div
-        className="w-full max-w-[556px] rounded-[28px] border px-7 py-6 flex flex-col gap-[18px] oc-pop-in"
+        data-state={presence.state}
+        className="oc-modal-surface w-full max-w-[556px] rounded-[28px] border px-7 py-6 flex flex-col gap-[18px]"
         style={{
           background: 'var(--oc-surface)',
           borderColor: 'var(--oc-border-glass)',

@@ -1,8 +1,10 @@
 import type { Artboard, PromotedSystemPreview } from '../../shared/types.js';
+import type { PresenceState } from '../hooks/useAnimatedPresence.js';
 
 export interface DecidedPromoteModalProps {
   artboard: Artboard;
   preview: PromotedSystemPreview | null;
+  presenceState?: PresenceState;
   onCancel: () => void;
   onConfirm: (mode: 'decided-only' | 'merge' | 'replace') => void;
 }
@@ -10,17 +12,20 @@ export interface DecidedPromoteModalProps {
 export function DecidedPromoteModal({
   artboard,
   preview,
+  presenceState = 'open',
   onCancel,
   onConfirm,
 }: DecidedPromoteModalProps) {
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+      data-state={presenceState}
+      className="oc-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
       onPointerDown={(e) => e.stopPropagation()}
     >
       <div
         data-testid="decided-promote-preview"
-        className="oc-glass-panel max-w-md w-full rounded-xl p-5 space-y-3 text-xs"
+        data-state={presenceState}
+        className="oc-glass-panel oc-modal-surface max-w-md w-full rounded-2xl p-5 space-y-3 text-xs"
         style={{ color: 'var(--oc-text)' }}
       >
         <h3 className="text-sm font-semibold">Set &ldquo;{artboard.title}&rdquo; as Decided</h3>

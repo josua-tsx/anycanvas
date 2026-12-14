@@ -1,5 +1,6 @@
 import { Search, X } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
+import type { PresenceState } from '../hooks/useAnimatedPresence.js';
 
 export interface CommandPaletteAction {
   id: string;
@@ -13,10 +14,11 @@ export interface CommandPaletteAction {
 
 export interface CommandPaletteProps {
   actions: CommandPaletteAction[];
+  presenceState?: PresenceState;
   onClose: () => void;
 }
 
-export function CommandPalette({ actions, onClose }: CommandPaletteProps) {
+export function CommandPalette({ actions, presenceState = 'open', onClose }: CommandPaletteProps) {
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
 
@@ -39,6 +41,9 @@ export function CommandPalette({ actions, onClose }: CommandPaletteProps) {
   }, [query]);
 
   useEffect(() => {
+    if (presenceState === 'closing') {
+      return;
+    }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -62,23 +67,25 @@ export function CommandPalette({ actions, onClose }: CommandPaletteProps) {
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [activeIndex, filtered, onClose]);
+  }, [activeIndex, filtered, onClose, presenceState]);
 
   return (
     <div
       data-testid="command-palette"
+      data-state={presenceState}
       role="dialog"
       aria-modal="true"
       aria-label="Command Palette"
-      className="fixed inset-0 z-[75] flex items-start justify-center pt-[14vh] bg-black/60 backdrop-blur-xs p-4"
+      className="oc-backdrop fixed inset-0 z-[75] flex items-start justify-center pt-[14vh] bg-black/60 backdrop-blur-xs p-4"
       onPointerDown={(e) => {
-        if (e.target === e.currentTarget) {
+        if (e.target === e.currentTarget && presenceState === 'open') {
           onClose();
         }
       }}
     >
       <div
-        className="w-full max-w-lg rounded-xl shadow-2xl overflow-hidden"
+        data-state={presenceState}
+        className="oc-modal-surface w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden"
         style={{
           background: 'var(--oc-glass-strong)',
           border: '1px solid var(--oc-border-strong)',

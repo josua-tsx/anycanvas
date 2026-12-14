@@ -1,4 +1,5 @@
 import {
+  Box,
   Command,
   LayoutGrid,
   Menu,
@@ -137,12 +138,12 @@ export function CanvasTopBar({
 
   return (
     <>
-      {/* Collapsed Sidebar Top-Left Pill (T01 Tablet / Phone) */}
+      {/* Collapsed Sidebar Top-Left Pill (T01 Tablet / Phone — capped cleanly at 390px) */}
       {sidebarCollapsed && (
         <div
           data-testid="collapsed-sidebar-pill"
           onPointerDown={(e) => e.stopPropagation()}
-          className="oc-glass-pill oc-pop-in absolute top-4 left-4 z-40 h-11 px-2.5 rounded-full flex items-center gap-2 select-none max-w-[min(57vw,320px)]"
+          className="oc-glass-pill oc-pop-in absolute top-4 left-4 z-40 h-11 px-2.5 rounded-full flex items-center gap-2 select-none max-w-[calc(100vw-124px)] sm:max-w-[min(57vw,320px)]"
           style={{ color: 'var(--oc-text)' }}
         >
           <button
@@ -257,18 +258,20 @@ export function CanvasTopBar({
             </button>
 
             {activeBoard && (
-              <HandoffSplitButton
-                board={activeBoard}
-                artboards={artboards}
-                sections={sections}
-                selectedArtboardIds={selectedArtboardIds}
-                canvasSelectedSectionId={selectedSectionId}
-                resolveHandoffData={resolveHandoffData}
-                onOpenDevInspect={onOpenDevInspect}
-                showToast={showToast}
-                activeFloatingMenu={activeFloatingMenu}
-                onSetActiveFloatingMenu={onSetActiveFloatingMenu}
-              />
+              <div className="hidden sm:flex items-center">
+                <HandoffSplitButton
+                  board={activeBoard}
+                  artboards={artboards}
+                  sections={sections}
+                  selectedArtboardIds={selectedArtboardIds}
+                  canvasSelectedSectionId={selectedSectionId}
+                  resolveHandoffData={resolveHandoffData}
+                  onOpenDevInspect={onOpenDevInspect}
+                  showToast={showToast}
+                  activeFloatingMenu={activeFloatingMenu}
+                  onSetActiveFloatingMenu={onSetActiveFloatingMenu}
+                />
+              </div>
             )}
 
             {activeBoard && auth?.required && auth.role !== 'viewer' && (
@@ -312,19 +315,37 @@ export function CanvasTopBar({
               style={{ color: 'var(--oc-text)' }}
             >
               {workspaceMode === 'design' && (
-                <button
-                  type="button"
-                  disabled={artboardCount === 0}
-                  onClick={() => {
-                    setMoreOpen(false);
-                    onChangeWorkspaceMode('prototype');
-                  }}
-                  className="sm:hidden h-8 px-2.5 rounded-xl text-left text-[12.5px] font-medium flex items-center gap-2 cursor-pointer hover:bg-[var(--oc-active)] disabled:opacity-45"
-                  style={{ color: 'var(--oc-text)' }}
-                >
-                  <Play className="w-3.5 h-3.5" />
-                  <span>Prototype</span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    disabled={artboardCount === 0}
+                    onClick={() => {
+                      setMoreOpen(false);
+                      onChangeWorkspaceMode('prototype');
+                    }}
+                    className="sm:hidden h-8 px-2.5 rounded-xl text-left text-[12.5px] font-medium flex items-center gap-2 cursor-pointer hover:bg-[var(--oc-active)] disabled:opacity-45"
+                    style={{ color: 'var(--oc-text)' }}
+                  >
+                    <Play className="w-3.5 h-3.5" />
+                    <span>Prototype</span>
+                  </button>
+                  {activeBoard && (
+                    <button
+                      type="button"
+                      data-testid="topbar-more-handoff-btn"
+                      disabled={artboardCount === 0}
+                      onClick={() => {
+                        setMoreOpen(false);
+                        onOpenDevInspect(selectedArtboardIds[0] ?? artboards[0]?.id ?? null);
+                      }}
+                      className="sm:hidden h-8 px-2.5 rounded-xl text-left text-[12.5px] font-medium flex items-center gap-2 cursor-pointer hover:bg-[var(--oc-active)] disabled:opacity-45"
+                      style={{ color: 'var(--oc-accent)' }}
+                    >
+                      <Box className="w-3.5 h-3.5" />
+                      <span>Handoff &amp; Dev Inspect</span>
+                    </button>
+                  )}
+                </>
               )}
 
               <button
@@ -350,6 +371,30 @@ export function CanvasTopBar({
                 </kbd>
               </button>
 
+              {onToggleTheme && (
+                <button
+                  type="button"
+                  data-testid="topbar-theme-toggle-btn"
+                  aria-label={
+                    resolvedTheme === 'dark' ? 'Switch to Light theme' : 'Switch to Dark theme'
+                  }
+                  onClick={() => {
+                    onToggleTheme();
+                  }}
+                  className="h-8 px-2.5 rounded-xl text-left text-[12.5px] font-medium flex items-center justify-between cursor-pointer hover:bg-[var(--oc-active)]"
+                  style={{ color: 'var(--oc-text)' }}
+                >
+                  <span className="flex items-center gap-2">
+                    {resolvedTheme === 'dark' ? (
+                      <Sun className="w-3.5 h-3.5" />
+                    ) : (
+                      <Moon className="w-3.5 h-3.5" />
+                    )}
+                    <span>{resolvedTheme === 'dark' ? 'Light theme' : 'Dark theme'}</span>
+                  </span>
+                </button>
+              )}
+
               {onOpenPreferences && (
                 <button
                   type="button"
@@ -367,20 +412,6 @@ export function CanvasTopBar({
             </div>
           )}
         </div>
-
-        {onToggleTheme && (
-          <button
-            type="button"
-            data-testid="topbar-theme-toggle-btn"
-            aria-label={resolvedTheme === 'dark' ? 'Switch to Light theme' : 'Switch to Dark theme'}
-            title={resolvedTheme === 'dark' ? 'Switch to Light theme' : 'Switch to Dark theme'}
-            onClick={onToggleTheme}
-            className="w-8 h-8 rounded-full inline-flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--oc-active)]"
-            style={{ color: 'var(--oc-text-muted)' }}
-          >
-            {resolvedTheme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-          </button>
-        )}
 
         {/* Account / Settings Circular Avatar */}
         {auth?.required && auth.user && onOpenAgentTokens ? (

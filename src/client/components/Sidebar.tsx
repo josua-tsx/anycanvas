@@ -271,11 +271,8 @@ export function Sidebar({
           </div>
         ) : (
           <div
-            className="oc-tree-row w-full min-h-[34px] px-2 py-1.5 rounded-[10px] flex items-center justify-between gap-1.5 transition-colors hover:bg-[var(--oc-active)]"
+            className="oc-tree-row w-full min-h-[34px] px-2 py-1.5 rounded-[10px] flex items-center justify-between gap-1.5"
             data-active={isSelected ? 'true' : 'false'}
-            style={{
-              background: isSelected ? 'var(--oc-soft)' : undefined,
-            }}
           >
             <button
               type="button"
@@ -610,31 +607,53 @@ export function Sidebar({
               {displayedGroups.map(({ section, items }) => {
                 const isClosed =
                   !forceExpandSectionIds.has(section.id) && collapsedSections[section.id] === true;
+                const hasActiveChild = items.some((a) => selectedArtboardIds.includes(a.id));
                 return (
-                  <div key={section.id} className="flex flex-col gap-0.5">
-                    <div className="group flex items-center justify-between gap-1 px-1.5 py-0.5">
+                  <div key={section.id} className="flex flex-col gap-1">
+                    <div
+                      className="oc-section-pill group flex items-center justify-between gap-1 px-2 py-1.5 rounded-[10px]"
+                      data-active={hasActiveChild ? 'true' : 'false'}
+                    >
                       <button
                         type="button"
                         onClick={() =>
                           setCollapsedSections((prev) => ({ ...prev, [section.id]: !isClosed }))
                         }
-                        className="flex-1 min-w-0 flex items-center justify-between text-[11.5px] font-semibold cursor-pointer"
-                        style={{ color: 'var(--oc-text-subtle)' }}
+                        className="flex-1 min-w-0 flex items-center justify-between text-[12px] font-semibold cursor-pointer"
+                        style={{ color: hasActiveChild ? 'var(--oc-accent)' : 'var(--oc-text)' }}
                       >
                         <span className="flex items-center gap-1.5 truncate">
                           {isClosed ? (
-                            <ChevronRight className="w-3 h-3 shrink-0" />
+                            <ChevronRight
+                              className="w-3 h-3 shrink-0"
+                              style={{ color: 'var(--oc-accent)' }}
+                            />
                           ) : (
-                            <ChevronDown className="w-3 h-3 shrink-0" />
+                            <ChevronDown
+                              className="w-3 h-3 shrink-0"
+                              style={{ color: 'var(--oc-accent)' }}
+                            />
                           )}
                           {isClosed ? (
-                            <Folder className="w-3.5 h-3.5 shrink-0" />
+                            <Folder
+                              className="w-3.5 h-3.5 shrink-0"
+                              style={{ color: 'var(--oc-accent)' }}
+                            />
                           ) : (
-                            <FolderOpen className="w-3.5 h-3.5 shrink-0" />
+                            <FolderOpen
+                              className="w-3.5 h-3.5 shrink-0"
+                              style={{ color: 'var(--oc-accent)' }}
+                            />
                           )}
                           <span className="truncate">{section.title}</span>
                         </span>
-                        <span className="oc-font-mono tabular-nums shrink-0 text-[10.5px]">
+                        <span
+                          className="oc-font-mono tabular-nums shrink-0 text-[10.5px] px-1.5 py-0.5 rounded-full"
+                          style={{
+                            background: 'color-mix(in srgb, var(--oc-sky-blue) 14%, transparent)',
+                            color: 'var(--oc-accent)',
+                          }}
+                        >
                           {items.length}
                         </span>
                       </button>
@@ -721,10 +740,9 @@ export function Sidebar({
                           type="button"
                           data-testid={`sidebar-note-row-${note.id}`}
                           onClick={() => onFocusNote?.(note)}
-                          className="w-full min-h-[34px] px-2 py-1.5 rounded-[10px] flex items-center gap-2 text-left text-[13px] cursor-pointer hover:bg-[var(--oc-active)] transition-colors"
+                          className="oc-tree-row w-full min-h-[34px] px-2 py-1.5 rounded-[10px] flex items-center gap-2 text-left text-[13px] cursor-pointer"
                           data-active={active ? 'true' : 'false'}
                           style={{
-                            background: active ? 'var(--oc-soft)' : undefined,
                             color: active ? 'var(--oc-accent)' : 'var(--oc-text-muted)',
                             fontWeight: active ? 650 : 500,
                           }}
@@ -752,11 +770,11 @@ export function Sidebar({
                 type="button"
                 data-testid={item.testId}
                 onClick={item.onClick}
-                className="w-full px-[9px] py-[9px] rounded-[10px] flex items-center justify-between gap-2 text-[13px] font-medium cursor-pointer transition-colors hover:bg-[var(--oc-active)]"
+                className="oc-tree-row w-full px-[9px] py-[9px] rounded-[10px] flex items-center justify-between gap-2 text-[13px] font-medium cursor-pointer"
                 data-active={active ? 'true' : 'false'}
                 style={{
-                  background: active ? 'var(--oc-soft)' : undefined,
                   color: active ? 'var(--oc-accent)' : 'var(--oc-text-muted)',
+                  fontWeight: active ? 600 : 500,
                 }}
               >
                 <span className="flex items-center gap-3 min-w-0">

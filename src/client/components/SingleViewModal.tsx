@@ -184,8 +184,8 @@ export function SingleViewModal({
 
   const fitScale = Math.min(
     1,
-    Math.max(0.2, (stageSize.width - 32) / artboard.width),
-    Math.max(0.2, (stageSize.height - 32) / artboard.height),
+    Math.max(0.2, (stageSize.width - 48) / artboard.width),
+    Math.max(0.2, (stageSize.height - 56) / artboard.height),
   );
   const scale = zoomMode === 'fit' ? fitScale : 1;
   const threeUpFitScale = computeThreeUpFitScale({
@@ -198,10 +198,10 @@ export function SingleViewModal({
   return (
     <div
       data-testid="single-view-modal"
-      className="canvas-grid-bg fixed inset-0 z-50 flex flex-col overflow-hidden"
+      className="oc-overlay-surface canvas-grid-bg fixed inset-0 z-50 flex flex-col overflow-hidden"
       style={{ color: 'var(--oc-text)' }}
     >
-      <CanvasAtmosphere />
+      <CanvasAtmosphere fullBleedBottomCloud />
 
       {/* 3 floating glass top pills (SV01-SV04): Back + Title | Single/3-Up/Live | Export menu */}
       <header
@@ -298,7 +298,7 @@ export function SingleViewModal({
             <div
               role="menu"
               data-testid="single-view-export-menu"
-              className="oc-glass-pill absolute right-0 mt-1.5 w-44 rounded-xl p-1.5 shadow-xl flex flex-col gap-0.5 z-30"
+              className="oc-glass-pill oc-pop-in absolute right-0 mt-1.5 w-44 rounded-xl p-1.5 shadow-xl flex flex-col gap-0.5 z-30"
               style={{ background: 'var(--oc-surface)', color: 'var(--oc-text)' }}
             >
               {onExportPng && (
@@ -372,8 +372,9 @@ export function SingleViewModal({
                 height: `${artboard.height}px`,
                 transform: `scale(${scale})`,
                 transformOrigin: 'top left',
+                boxShadow: '0 10px 26px rgba(15, 23, 42, 0.14), 0 0 0 1px var(--oc-border-strong)',
               }}
-              className="block bg-white border-0 rounded-xl shadow-2xl"
+              className="block bg-white border-0 rounded-xl"
             />
           </div>
         ) : (
@@ -420,8 +421,10 @@ export function SingleViewModal({
                         height: `${artboard.height}px`,
                         transform: `scale(${threeUpScale})`,
                         transformOrigin: 'top left',
+                        boxShadow:
+                          '0 10px 26px rgba(15, 23, 42, 0.14), 0 0 0 1px var(--oc-border-strong)',
                       }}
-                      className="block bg-white border-0 rounded-xl shadow-2xl"
+                      className="block bg-white border-0 rounded-xl"
                     />
                   </div>
                 </div>

@@ -5,6 +5,7 @@ import { getMistPaletteForTheme, mountCloudMist } from '../lib/cloud-mist.js';
 export interface CanvasAtmosphereProps {
   rightOffset?: number;
   showMotionToggle?: boolean;
+  fullBleedBottomCloud?: boolean;
   cloudMotion?: boolean;
   reduceMotion?: boolean;
   onToggleCloudMotion?: () => void;
@@ -40,6 +41,7 @@ function readDocumentAtmosphereState() {
 export function CanvasAtmosphere({
   rightOffset = 0,
   showMotionToggle = false,
+  fullBleedBottomCloud = false,
   cloudMotion,
   reduceMotion,
   onToggleCloudMotion,
@@ -126,13 +128,13 @@ export function CanvasAtmosphere({
           style={{ right: `${rightOffset}px` }}
         />
 
-        {/* Bottom-left procedural cloud mist (rotated 180deg) */}
+        {/* Bottom-left procedural cloud mist (rotated 180deg, or full-bleed in Single View) */}
         <canvas
           ref={bottomRef}
           width={800}
           height={172}
           data-testid="canvas-cloud-bottom"
-          className="oc-mist oc-mist-lower"
+          className={`oc-mist oc-mist-lower${fullBleedBottomCloud ? ' oc-mist-fullbleed' : ''}`}
         />
       </div>
 

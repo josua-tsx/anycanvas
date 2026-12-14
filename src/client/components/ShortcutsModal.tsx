@@ -1,7 +1,9 @@
 import { Keyboard, X } from 'lucide-react';
 import { useEffect } from 'react';
+import type { PresenceState } from '../hooks/useAnimatedPresence.js';
 
 export interface ShortcutsModalProps {
+  presenceState?: PresenceState;
   onClose: () => void;
 }
 
@@ -44,8 +46,11 @@ const GROUPS = [
   },
 ] as const;
 
-export function ShortcutsModal({ onClose }: ShortcutsModalProps) {
+export function ShortcutsModal({ presenceState = 'open', onClose }: ShortcutsModalProps) {
   useEffect(() => {
+    if (presenceState === 'closing') {
+      return;
+    }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' || e.key === '?') {
         e.preventDefault();
@@ -54,23 +59,25 @@ export function ShortcutsModal({ onClose }: ShortcutsModalProps) {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+  }, [onClose, presenceState]);
 
   return (
     <div
       data-testid="shortcuts-modal"
+      data-state={presenceState}
       role="dialog"
       aria-modal="true"
       aria-label="Keyboard Shortcuts"
-      className="fixed inset-0 z-[75] flex items-center justify-center bg-black/65 backdrop-blur-xs p-4"
+      className="oc-backdrop fixed inset-0 z-[75] flex items-center justify-center bg-black/65 backdrop-blur-xs p-4"
       onPointerDown={(e) => {
-        if (e.target === e.currentTarget) {
+        if (e.target === e.currentTarget && presenceState === 'open') {
           onClose();
         }
       }}
     >
       <div
-        className="w-full max-w-2xl rounded-xl shadow-2xl overflow-hidden"
+        data-state={presenceState}
+        className="oc-modal-surface w-full max-w-2xl rounded-2xl shadow-2xl overflow-hidden"
         style={{
           background: 'var(--oc-glass-strong)',
           border: '1px solid var(--oc-border-strong)',
