@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import type { WorkspaceInvite, WorkspaceMember } from '../../../shared/types.js';
+import { useAnimatedPresence } from '../../hooks/useAnimatedPresence.js';
 import * as api from '../../lib/api.js';
 import { workspaceInitials } from '../../lib/workspace-gallery.js';
 import { ConfirmDialog } from '../ConfirmDialog.js';
@@ -67,6 +68,7 @@ export function WorkspaceMembersView({
   const [renameValue, setRenameValue] = useState(workspaceName);
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const renamePresence = useAnimatedPresence(renameOpen, 165);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -596,10 +598,11 @@ export function WorkspaceMembersView({
       </div>
 
       {/* Rename Workspace Dialog */}
-      {renameOpen && (
+      {renamePresence.mounted && (
         <div
-          className="fixed inset-0 z-[97] flex items-center justify-center p-4"
-          style={{ background: 'var(--oc-backdrop)' }}
+          data-state={renamePresence.state}
+          className="oc-backdrop fixed inset-0 z-[97] flex items-center justify-center p-4 backdrop-blur-[4px]"
+          style={{ background: 'var(--oc-veil)' }}
           onPointerDown={() => setRenameOpen(false)}
         >
           <form
@@ -607,9 +610,10 @@ export function WorkspaceMembersView({
             aria-modal="true"
             aria-label="Rename workspace"
             data-testid="workspace-rename-dialog"
+            data-state={renamePresence.state}
             onPointerDown={(e) => e.stopPropagation()}
             onSubmit={(e) => void handleRenameSubmit(e)}
-            className="w-full max-w-sm rounded-2xl p-5 space-y-4 border shadow-xl"
+            className="oc-modal-surface w-full max-w-sm rounded-2xl p-5 space-y-4 border shadow-xl"
             style={{
               background: 'var(--oc-surface)',
               borderColor: 'var(--oc-border-strong)',
