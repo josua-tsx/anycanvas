@@ -8,6 +8,7 @@ import {
   useState,
 } from 'react';
 import { LOCAL_WORKSPACE_ID, type WorkspaceSummary } from '../../shared/types.js';
+import { computeCanvasSuspended } from '../lib/canvas-virtualization.js';
 import type { UiPrefs } from '../lib/ui-prefs.js';
 import {
   type GalleryFilter,
@@ -47,6 +48,7 @@ export function useWorkspaceHome({
   const onRouteBackToBoardRef = useRef(onRouteBackToBoard);
   onRouteBackToBoardRef.current = onRouteBackToBoard;
   const [homeOpen, setHomeOpen] = useState(initialOpen);
+  const [openingOut, setOpeningOut] = useState(false);
   const [homeSection, setHomeSection] = useState<WorkspaceHomeSection>('boards');
   const [filter, setFilter] = useState<GalleryFilter>('all');
   const [sort, setSort] = useState<GallerySort>('last-edited');
@@ -126,6 +128,7 @@ export function useWorkspaceHome({
       if (trigger) {
         triggerRef.current = trigger;
       }
+      setOpeningOut(false);
       setHomeSection(section);
       setHomeOpen(true);
       onRouteHomeRef.current?.(section);
@@ -134,6 +137,7 @@ export function useWorkspaceHome({
   );
 
   const closeHome = useCallback(() => {
+    setOpeningOut(false);
     setHomeOpen(false);
     onRouteBackToBoardRef.current?.();
     const trigger = triggerRef.current;
@@ -183,9 +187,14 @@ export function useWorkspaceHome({
     setHomeOpen(true);
   }, []);
 
+  const canvasSuspended = computeCanvasSuspended(homeOpen, openingOut);
+
   return {
     homeOpen,
     setHomeOpen,
+    openingOut,
+    setOpeningOut,
+    canvasSuspended,
     homeSection,
     setHomeSection,
     filter,

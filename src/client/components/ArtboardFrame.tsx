@@ -75,7 +75,7 @@ export interface ArtboardFrameProps {
   editCursorTarget?: LiveEditCursorTarget | null;
   cursorMotionMode?: LiveCursorMotionMode;
   forceEditingTitle?: boolean;
-  onEndRenameTitle?: () => void;
+  onEndRenameTitle?: (artboardId: string) => void;
   openComments: Comment[];
   pinPositions: ResolvedPinPosition[];
   pendingCommentPick?: PendingCommentPick | null;
@@ -83,6 +83,9 @@ export interface ArtboardFrameProps {
   highlightedCommentId?: string | null;
   runtimeError?: string;
   previewHtml?: string;
+  precompiledTailwindCss?: string;
+  isCssPending?: boolean;
+  onPromoteArtboard?: (artboardId: string) => void;
   registerIframe: (artboardId: string, el: HTMLIFrameElement | null) => void;
   onStartDrag: (artboard: Artboard, event: PointerEvent<HTMLDivElement>) => void;
   onStartResize: (
@@ -141,6 +144,9 @@ export const ArtboardFrame = memo(function ArtboardFrame({
   highlightedCommentId,
   runtimeError,
   previewHtml,
+  precompiledTailwindCss,
+  isCssPending = false,
+  onPromoteArtboard,
   registerIframe,
   onStartDrag,
   onStartResize,
@@ -158,6 +164,8 @@ export const ArtboardFrame = memo(function ArtboardFrame({
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(artboard.title);
   const committingTitleRef = useRef(false);
+  const promoteDownRef = useRef<{ x: number; y: number } | null>(null);
+  const lastSrcdocRef = useRef('');
 
   useEffect(() => {
     if (forceEditingTitle) {
@@ -174,10 +182,19 @@ export const ArtboardFrame = memo(function ArtboardFrame({
     )?.name ?? null;
   const srcdoc = useMemo(() => {
     if (isVirtualized) {
+      lastSrcdocRef.current = '';
       return '';
     }
-    return renderArtboardDocument({
-      artboard,
+    if (isCssPending && lastSrcdocRef.current) {
+      return lastSrcdocRef.current;
+    }
+    const next = renderArtboardDocument({
+      artboard: {
+        id: artboard.id,
+        html: artboard.html,
+        tokensCss: artboard.tokensCss,
+        tweakControls: artboard.tweakControls,
+      },
       htmlOverride: previewHtml ?? undefined,
       boardTokensCss,
       boardFonts,
@@ -186,11 +203,19 @@ export const ArtboardFrame = memo(function ArtboardFrame({
       cloudCsp,
       bridgeScript: buildIframeBridgeScript(artboard.id),
       pauseAnimations: true,
+      precompiledTailwindCss,
     });
+    lastSrcdocRef.current = next;
+    return next;
   }, [
     isVirtualized,
-    artboard,
+    isCssPending,
+    artboard.id,
+    artboard.html,
+    artboard.tokensCss,
+    artboard.tweakControls,
     previewHtml,
+    precompiledTailwindCss,
     boardTokensCss,
     boardFonts,
     vendorBaseUrl,
@@ -229,7 +254,7 @@ export const ArtboardFrame = memo(function ArtboardFrame({
     }
     committingTitleRef.current = true;
     setEditingTitle(false);
-    onEndRenameTitle?.();
+    onEndRenameTitle?.(artboard.id);
     const trimmed = titleDraft.trim();
     if (!trimmed || trimmed === artboard.title) {
       setTitleDraft(artboard.title);
@@ -303,7 +328,7 @@ export const ArtboardFrame = memo(function ArtboardFrame({
                   e.stopPropagation();
                   setTitleDraft(artboard.title);
                   setEditingTitle(false);
-                  onEndRenameTitle?.();
+                  onEndRenameTitle?.(artboard.id);
                 }
               }}
               className="border border-[var(--oc-accent)] rounded px-1.5 py-0.5 text-xs outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)] min-w-[120px]"
@@ -445,6 +470,22 @@ export const ArtboardFrame = memo(function ArtboardFrame({
         {isVirtualized ? (
           <div
             data-testid={`artboard-placeholder-${artboard.id}`}
+            onPointerDown={(e) => {
+              if (e.button === 0) {
+                promoteDownRef.current = { x: e.clientX, y: e.clientY };
+              }
+            }}
+            onPointerUp={(e) => {
+              const down = promoteDownRef.current;
+              promoteDownRef.current = null;
+              if (
+                down &&
+                e.button === 0 &&
+                Math.hypot(e.clientX - down.x, e.clientY - down.y) <= 6
+              ) {
+                onPromoteArtboard?.(artboard.id);
+              }
+            }}
             className="rounded-xl flex flex-col items-center justify-center text-xs gap-1"
             style={{
               width: `${artboard.width}px`,
@@ -593,7 +634,24 @@ export const ArtboardFrame = memo(function ArtboardFrame({
         {useShield && !isFlowPickingTarget && (
           <div
             data-testid={`artboard-shield-${artboard.id}`}
-            onPointerDown={(e) => onStartDrag(artboard, e)}
+            onPointerDown={(e) => {
+              if (isVirtualized && e.button === 0) {
+                promoteDownRef.current = { x: e.clientX, y: e.clientY };
+              }
+              onStartDrag(artboard, e);
+            }}
+            onPointerUp={(e) => {
+              const down = promoteDownRef.current;
+              promoteDownRef.current = null;
+              if (
+                isVirtualized &&
+                down &&
+                e.button === 0 &&
+                Math.hypot(e.clientX - down.x, e.clientY - down.y) <= 6
+              ) {
+                onPromoteArtboard?.(artboard.id);
+              }
+            }}
             onDoubleClick={() => onOpenSingleView(artboard)}
             onContextMenu={(e) => onContextMenu(artboard, e)}
             className={`absolute inset-0 rounded-xl ${

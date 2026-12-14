@@ -40,6 +40,7 @@ export interface CanvasStageProps {
   firstVisitStage: string;
   effectiveDrawerWidth: number;
   hasRightDrawer: boolean;
+  canvasPaused?: boolean;
   dragState: DragState | null;
   isSpacePressed: boolean;
   toolMode: ToolMode;
@@ -56,8 +57,9 @@ export interface CanvasStageProps {
   selectedDisplayedArtboards: Artboard[];
   selectionGroupBox: { x: number; y: number; width: number; height: number } | null;
   snapGuides: SnapGuide[];
-  visibleBounds: { minX: number; minY: number; maxX: number; maxY: number };
-  shouldVirtualize: boolean;
+  hydratedArtboardIds: ReadonlySet<string>;
+  pendingCssArtboardIds?: ReadonlySet<string>;
+  precompiledCssByArtboardId: Record<string, string | undefined>;
   boardFonts: BoardFont[];
   auditByArtboardId: Record<string, ArtboardAuditReport>;
   vendorBaseUrl: string;
@@ -103,6 +105,7 @@ export interface CanvasStageProps {
   onCancelSectionEdit: () => void;
   onDeleteSection: (section: CanvasSection) => void;
   onEndRenameTitle: (artboardId: string) => void;
+  onPromoteArtboard: (artboardId: string) => void;
   registerIframe: (artboardId: string, el: HTMLIFrameElement | null) => void;
   onStartArtboardDrag: (artboard: Artboard, e: PointerEvent<HTMLDivElement>) => void;
   onStartArtboardResize: (
@@ -145,6 +148,7 @@ export function CanvasStage({
   firstVisitStage,
   effectiveDrawerWidth,
   hasRightDrawer,
+  canvasPaused = false,
   dragState,
   isSpacePressed,
   toolMode,
@@ -161,8 +165,9 @@ export function CanvasStage({
   selectedDisplayedArtboards,
   selectionGroupBox,
   snapGuides,
-  visibleBounds,
-  shouldVirtualize,
+  hydratedArtboardIds,
+  pendingCssArtboardIds,
+  precompiledCssByArtboardId,
   boardFonts,
   auditByArtboardId,
   vendorBaseUrl,
@@ -204,6 +209,7 @@ export function CanvasStage({
   onCancelSectionEdit,
   onDeleteSection,
   onEndRenameTitle,
+  onPromoteArtboard,
   registerIframe,
   onStartArtboardDrag,
   onStartArtboardResize,
@@ -247,7 +253,11 @@ export function CanvasStage({
               : ''
       }`}
     >
-      <CanvasAtmosphere rightOffset={effectiveDrawerWidth} showMotionToggle={!hasRightDrawer} />
+      <CanvasAtmosphere
+        rightOffset={effectiveDrawerWidth}
+        showMotionToggle={!hasRightDrawer}
+        paused={canvasPaused}
+      />
 
       {!activeBoard || firstVisitStage === 'loading' || firstVisitStage === 'load-error' ? (
         !activeBoard && firstVisitStage !== 'loading' && firstVisitStage !== 'load-error' ? (
@@ -266,7 +276,6 @@ export function CanvasStage({
             {
               transform: `translate3d(${liveCam.panX}px, ${liveCam.panY}px, 0) scale(${liveCam.zoom})`,
               transformOrigin: '0 0',
-              '--oc-inv-zoom': String(invZoom),
             } as CSSProperties
           }
           className="oc-canvas-surface absolute top-0 left-0 w-px h-px"
@@ -290,11 +299,7 @@ export function CanvasStage({
           />
 
           {displayedArtboards.map((artboard) => {
-            const isVisible =
-              artboard.x + artboard.width >= visibleBounds.minX &&
-              artboard.x <= visibleBounds.maxX &&
-              artboard.y + artboard.height >= visibleBounds.minY &&
-              artboard.y <= visibleBounds.maxY;
+            const isVirtualized = !hydratedArtboardIds.has(artboard.id);
 
             return (
               <ArtboardFrame
@@ -312,7 +317,10 @@ export function CanvasStage({
                 zoom={cameraZoom}
                 toolMode={toolMode}
                 flowWiringState={flowWiringState}
-                isVirtualized={shouldVirtualize && !isVisible}
+                isVirtualized={isVirtualized}
+                precompiledTailwindCss={precompiledCssByArtboardId[artboard.id]}
+                isCssPending={pendingCssArtboardIds?.has(artboard.id)}
+                onPromoteArtboard={onPromoteArtboard}
                 isInteracting={dragState !== null}
                 isSelected={selectedArtboardIds.includes(artboard.id)}
                 isSingleSelected={
@@ -332,7 +340,7 @@ export function CanvasStage({
                 forceEditingTitle={
                   renamingTarget?.surface === 'canvas' && renamingTarget.artboardId === artboard.id
                 }
-                onEndRenameTitle={() => onEndRenameTitle(artboard.id)}
+                onEndRenameTitle={onEndRenameTitle}
                 openComments={openCommentsByArtboard[artboard.id] ?? EMPTY_COMMENTS}
                 pinPositions={pinPositionsByArtboard[artboard.id] ?? EMPTY_PIN_POSITIONS}
                 pendingCommentPick={pendingCommentPick}

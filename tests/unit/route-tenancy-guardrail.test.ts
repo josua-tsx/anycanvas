@@ -14,6 +14,7 @@ const PUBLIC_API_ROUTES = new Set([
   '/api/health',
   '/api/design-presets',
   '/api/shares/:token',
+  '/api/shares/:token/artboards/:artboardId/compiled-css',
   '/api/shares/:token/comments',
   '/api/invites/:token',
 ]);

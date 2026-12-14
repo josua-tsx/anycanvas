@@ -6,12 +6,14 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import { auditArtboardStatic } from '../../shared/artboard-audit.js';
 import { extractRootCssVariables } from '../../shared/css-tokens.js';
 import type {
   Artboard,
+  ArtboardAuditReport,
   Board,
   BoardBrief,
   BoardSection,
@@ -19,6 +21,7 @@ import type {
   BriefIntent,
   Comment,
   CommentTag,
+  TweakControl,
   UpdateBoardSectionInput,
 } from '../../shared/types.js';
 import type { ArtboardInspectTab } from '../components/CanvasRightDrawers.js';
@@ -29,6 +32,59 @@ import type { RightDrawerKind } from '../lib/canvas-menus.js';
 import type { HistoryCommand } from '../lib/history.js';
 import type { ResolvedPinPosition } from '../lib/iframe-bridge.js';
 import { type CameraState, clampZoom } from './useCamera.js';
+
+export interface CachedAuditEntry {
+  html: string;
+  tokensCss: string | null;
+  tweakControls: readonly TweakControl[];
+  agent: string | null;
+  boardTokensCss: string;
+  report: ArtboardAuditReport;
+}
+
+export function computeIncrementalAudits(
+  cache: Map<string, CachedAuditEntry>,
+  artboards: readonly Artboard[],
+  boardTokensCss: string,
+): Record<string, ArtboardAuditReport> {
+  const activeIds = new Set<string>();
+  const map: Record<string, ArtboardAuditReport> = {};
+
+  for (const art of artboards) {
+    activeIds.add(art.id);
+    const agent = art.source?.agent ?? null;
+    const prev = cache.get(art.id);
+    if (
+      prev &&
+      prev.html === art.html &&
+      prev.tokensCss === art.tokensCss &&
+      prev.tweakControls === art.tweakControls &&
+      prev.agent === agent &&
+      prev.boardTokensCss === boardTokensCss
+    ) {
+      map[art.id] = prev.report;
+      continue;
+    }
+    const report = auditArtboardStatic(art, boardTokensCss);
+    cache.set(art.id, {
+      html: art.html,
+      tokensCss: art.tokensCss,
+      tweakControls: art.tweakControls,
+      agent,
+      boardTokensCss,
+      report,
+    });
+    map[art.id] = report;
+  }
+
+  for (const cachedId of cache.keys()) {
+    if (!activeIds.has(cachedId)) {
+      cache.delete(cachedId);
+    }
+  }
+
+  return map;
+}
 
 export interface UseBoardWorkflowOptions {
   activeBoard: Board | null;
@@ -283,15 +339,13 @@ export function useBoardWorkflow({
     () => (activeBoard ? extractRootCssVariables(activeBoard.tokensCss, 'board-tokens').length : 0),
     [activeBoard],
   );
+  const auditCacheRef = useRef<Map<string, CachedAuditEntry>>(new Map());
   const auditByArtboardId = useMemo(() => {
     if (!activeBoard) {
+      auditCacheRef.current.clear();
       return {};
     }
-    const map: Record<string, ReturnType<typeof auditArtboardStatic>> = {};
-    for (const art of artboards) {
-      map[art.id] = auditArtboardStatic(art, activeBoard.tokensCss);
-    }
-    return map;
+    return computeIncrementalAudits(auditCacheRef.current, artboards, activeBoard.tokensCss);
   }, [activeBoard, artboards]);
 
   const handleInspectArtboard = useCallback(

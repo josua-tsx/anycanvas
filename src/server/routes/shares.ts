@@ -13,6 +13,7 @@ import {
   rateLimitExceededResponse,
   SlidingWindowRateLimiter,
 } from '../rate-limit.js';
+import { compileArtboardTailwindCss } from '../tailwind-compiler.js';
 import { type ApiRouteDeps, handleError, readJsonBody } from './context.js';
 
 const SHARE_COMMENT_BODY_MAX_BYTES = 16_384;
@@ -154,6 +155,37 @@ export function mountShareRoutes(app: Hono, deps: ApiRouteDeps): void {
         viewerName,
       };
       return c.json(payload);
+    } catch (err) {
+      return handleError(c, err);
+    }
+  });
+
+  app.get('/api/shares/:token/artboards/:artboardId/compiled-css', async (c) => {
+    try {
+      if (runtimeConfig.mode !== 'cloud') {
+        throw new StoreError('NOT_FOUND', 'Share not found');
+      }
+      const token = c.req.param('token');
+      const artboardId = c.req.param('artboardId');
+      const share = await store.getBoardShareByToken(token);
+      if (!share?.enabled) {
+        throw new StoreError('NOT_FOUND', 'Share not found');
+      }
+      const artboard = await store.getArtboard(artboardId);
+      if (!artboard || artboard.boardId !== share.boardId) {
+        throw new StoreError('NOT_FOUND', 'Artboard not found');
+      }
+      const versionParam = c.req.query('v');
+      if (!versionParam || versionParam !== artboard.currentVersionId) {
+        c.header('Cache-Control', 'no-store');
+        return c.json({ eligible: false, reason: 'version_mismatch' });
+      }
+      const result = await compileArtboardTailwindCss(artboard.html);
+      c.header(
+        'Cache-Control',
+        result.eligible ? 'private, max-age=31536000, immutable' : 'no-store',
+      );
+      return c.json(result);
     } catch (err) {
       return handleError(c, err);
     }

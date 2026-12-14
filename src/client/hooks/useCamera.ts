@@ -3,6 +3,7 @@ import type { Artboard } from '../../shared/types.js';
 
 export const MIN_ZOOM = 0.1;
 export const MAX_ZOOM = 4.0;
+export const CAMERA_MOVING_IDLE_MS = 120;
 
 export interface CameraState {
   panX: number;
@@ -60,6 +61,7 @@ export function useCamera(
   const cancelCameraAnimationRef = useRef<(() => void) | null>(null);
   const wheelRafRef = useRef<number | null>(null);
   const wheelCommitTimerRef = useRef<number | null>(null);
+  const cameraMovingTimerRef = useRef<number | null>(null);
   const pendingWheelRef = useRef<{
     panDx: number;
     panDy: number;
@@ -68,28 +70,60 @@ export function useCamera(
     clientY: number;
   } | null>(null);
 
-  const applyCameraToDom = useCallback((next: CameraState) => {
-    cameraRef.current = next;
-    zoomRef.current = next.zoom;
-    if (canvasSurfaceRef.current) {
-      canvasSurfaceRef.current.style.transform = `translate3d(${next.panX}px, ${next.panY}px, 0) scale(${next.zoom})`;
-      canvasSurfaceRef.current.style.setProperty(
-        '--oc-inv-zoom',
-        String(1 / Math.max(next.zoom, 0.1)),
-      );
+  const setCameraMovingAttr = useCallback((moving: boolean) => {
+    if (typeof document === 'undefined') {
+      return;
     }
-    if (zoomPercentRef.current) {
-      zoomPercentRef.current.textContent = `${Math.round(next.zoom * 100)}%`;
+    const root = document.documentElement;
+    if (moving) {
+      if (root.getAttribute('data-camera-moving') !== 'true') {
+        root.setAttribute('data-camera-moving', 'true');
+      }
+    } else if (root.hasAttribute('data-camera-moving')) {
+      root.removeAttribute('data-camera-moving');
     }
   }, []);
+
+  const clearCameraMoving = useCallback(() => {
+    if (cameraMovingTimerRef.current !== null) {
+      window.clearTimeout(cameraMovingTimerRef.current);
+      cameraMovingTimerRef.current = null;
+    }
+    setCameraMovingAttr(false);
+  }, [setCameraMovingAttr]);
+
+  const applyCameraToDom = useCallback(
+    (next: CameraState) => {
+      cameraRef.current = next;
+      zoomRef.current = next.zoom;
+      if (canvasSurfaceRef.current) {
+        canvasSurfaceRef.current.style.transform = `translate3d(${next.panX}px, ${next.panY}px, 0) scale(${next.zoom})`;
+      }
+      if (zoomPercentRef.current) {
+        zoomPercentRef.current.textContent = `${Math.round(next.zoom * 100)}%`;
+      }
+      setCameraMovingAttr(true);
+      if (typeof window !== 'undefined') {
+        if (cameraMovingTimerRef.current !== null) {
+          window.clearTimeout(cameraMovingTimerRef.current);
+        }
+        cameraMovingTimerRef.current = window.setTimeout(() => {
+          cameraMovingTimerRef.current = null;
+          setCameraMovingAttr(false);
+        }, CAMERA_MOVING_IDLE_MS);
+      }
+    },
+    [setCameraMovingAttr],
+  );
 
   const commitCamera = useCallback(
     (next: CameraState) => {
       cancelCameraAnimationRef.current?.();
       applyCameraToDom(next);
+      clearCameraMoving();
       setCamera(next);
     },
-    [applyCameraToDom],
+    [applyCameraToDom, clearCameraMoving],
   );
 
   const animateCameraTo = useCallback(
@@ -125,6 +159,7 @@ export function useCamera(
           rafId = window.requestAnimationFrame(step);
         } else {
           cancelCameraAnimationRef.current = null;
+          clearCameraMoving();
           setCamera(next);
           onDone?.(true);
         }
@@ -133,12 +168,13 @@ export function useCamera(
       cancelCameraAnimationRef.current = () => {
         window.cancelAnimationFrame(rafId);
         cancelCameraAnimationRef.current = null;
+        clearCameraMoving();
         setCamera({ ...cameraRef.current });
         onDone?.(false);
       };
       rafId = window.requestAnimationFrame(step);
     },
-    [applyCameraToDom, commitCamera],
+    [applyCameraToDom, clearCameraMoving, commitCamera],
   );
 
   const focusWorldPoint = useCallback(
@@ -294,11 +330,12 @@ export function useCamera(
         }
         wheelCommitTimerRef.current = window.setTimeout(() => {
           wheelCommitTimerRef.current = null;
+          clearCameraMoving();
           setCamera({ ...cameraRef.current });
         }, 80);
       });
     },
-    [applyCameraToDom, computeZoomCamera],
+    [applyCameraToDom, clearCameraMoving, computeZoomCamera],
   );
 
   useEffect(() => {
@@ -309,9 +346,10 @@ export function useCamera(
       if (wheelCommitTimerRef.current !== null) {
         window.clearTimeout(wheelCommitTimerRef.current);
       }
+      clearCameraMoving();
       cancelCameraAnimationRef.current?.();
     };
-  }, []);
+  }, [clearCameraMoving]);
 
   useEffect(() => {
     void wheelAttachKey; // Re-run attachment when callers conditionally mount the canvas viewport

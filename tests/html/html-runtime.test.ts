@@ -288,6 +288,7 @@ describe(':root CSS token parsing, cascade resolution, and serialization (FR-9)'
       <style>.bg { background-image: url('/oc-assets/111111111111111111111111.png'); }</style>
       <img src="/oc-assets/222222222222222222222222.png" alt="Rel" />
       <img src="https://assets.example.com/oc-assets/333333333333333333333333.png" alt="Abs" />
+      <i data-lucide="sparkles"></i>
     `;
     const srcdoc = buildArtboardSrcdoc({
       artboardId: 'art-cloud-assets',

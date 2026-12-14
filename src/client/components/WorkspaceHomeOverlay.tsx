@@ -45,8 +45,8 @@ export function WorkspaceHomeOverlay({
   membersView,
 }: WorkspaceHomeOverlayProps) {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const [openingOut, setOpeningOut] = useState(false);
   const overlayRef = useRef<HTMLDivElement | null>(null);
+  const { openingOut, setOpeningOut } = workspaceHome;
 
   const isCloudUser =
     Boolean(auth?.required) && Boolean(auth?.user) && auth?.workspace?.kind !== 'guest';
@@ -68,7 +68,7 @@ export function WorkspaceHomeOverlay({
     } else {
       setOpeningOut(false);
     }
-  }, [workspaceHome.homeOpen]);
+  }, [workspaceHome.homeOpen, setOpeningOut]);
 
   useEffect(() => {
     if (!workspaceHome.homeOpen) {

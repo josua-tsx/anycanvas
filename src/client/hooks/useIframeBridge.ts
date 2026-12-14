@@ -4,6 +4,7 @@ import {
   type SetStateAction,
   useCallback,
   useEffect,
+  useRef,
 } from 'react';
 import type { Artboard, Comment, Flow } from '../../shared/types.js';
 import type { PendingCommentPick } from '../components/CommentsPanel.js';
@@ -70,6 +71,59 @@ export interface UseIframeBridgeOptions {
   onCommentEscape?: () => void;
 }
 
+export interface IframeSyncSignature {
+  mode: ToolMode;
+  animating: boolean;
+  pinsKey: string;
+  flowsKey: string;
+}
+
+export interface IframeSyncPayload {
+  mode: ToolMode;
+  animating: boolean;
+  pins: Array<{
+    id: string;
+    selector: string;
+    xPct: number;
+    yPct: number;
+    wPct: number | null;
+    hPct: number | null;
+  }>;
+  flows: Array<{ id: string; triggerSelector: string | null }>;
+}
+
+export function syncIframeStateWithSignature(
+  artboardId: string,
+  win: Window,
+  signatures: Map<string, IframeSyncSignature>,
+  payload: IframeSyncPayload,
+  force = false,
+): void {
+  const pinsKey = JSON.stringify(payload.pins);
+  const flowsKey = JSON.stringify(payload.flows);
+  const prev = force ? undefined : signatures.get(artboardId);
+
+  if (!prev || prev.mode !== payload.mode) {
+    postToIframe(win, { type: 'oc:set-mode', mode: payload.mode });
+  }
+  if (!prev || prev.animating !== payload.animating) {
+    postToIframe(win, { type: 'oc:set-animations', playing: payload.animating });
+  }
+  if (!prev || prev.pinsKey !== pinsKey) {
+    postToIframe(win, { type: 'oc:resolve-pins', pins: payload.pins });
+  }
+  if (!prev || prev.flowsKey !== flowsKey) {
+    postToIframe(win, { type: 'oc:check-flow-selectors', flows: payload.flows });
+  }
+
+  signatures.set(artboardId, {
+    mode: payload.mode,
+    animating: payload.animating,
+    pinsKey,
+    flowsKey,
+  });
+}
+
 export function useIframeBridge(options: UseIframeBridgeOptions) {
   const {
     iframeRefs,
@@ -109,6 +163,8 @@ export function useIframeBridge(options: UseIframeBridgeOptions) {
     onCommentEscape,
   } = options;
 
+  const lastSyncSignatureRef = useRef<Map<string, IframeSyncSignature>>(new Map());
+
   // biome-ignore lint/correctness/useExhaustiveDependencies: refs are stable React RefObjects passed from App
   const isArtboardAnimating = useCallback((artboardId: string): boolean => {
     return (
@@ -120,13 +176,11 @@ export function useIframeBridge(options: UseIframeBridgeOptions) {
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: refs are stable React RefObjects passed from App
   const syncIframeState = useCallback(
-    (artboardId: string, iframeEl: HTMLIFrameElement) => {
+    (artboardId: string, iframeEl: HTMLIFrameElement, force = false) => {
       const win = iframeEl.contentWindow;
       if (!win) {
         return;
       }
-      postToIframe(win, { type: 'oc:set-mode', mode: toolModeRef.current });
-      postToIframe(win, { type: 'oc:set-animations', playing: isArtboardAnimating(artboardId) });
       const pins = commentsRef.current
         .filter((c) => c.artboardId === artboardId && c.status === 'open')
         .map((c) => ({
@@ -137,11 +191,22 @@ export function useIframeBridge(options: UseIframeBridgeOptions) {
           wPct: c.wPct,
           hPct: c.hPct,
         }));
-      postToIframe(win, { type: 'oc:resolve-pins', pins });
       const outgoingFlows = flowsRef.current
         .filter((f) => f.fromArtboardId === artboardId && f.triggerSelector !== null)
         .map((f) => ({ id: f.id, triggerSelector: f.triggerSelector }));
-      postToIframe(win, { type: 'oc:check-flow-selectors', flows: outgoingFlows });
+
+      syncIframeStateWithSignature(
+        artboardId,
+        win,
+        lastSyncSignatureRef.current,
+        {
+          mode: toolModeRef.current,
+          animating: isArtboardAnimating(artboardId),
+          pins,
+          flows: outgoingFlows,
+        },
+        force,
+      );
     },
     [isArtboardAnimating],
   );
@@ -174,7 +239,8 @@ export function useIframeBridge(options: UseIframeBridgeOptions) {
         return;
       }
       if (msg.type === 'oc:ready') {
-        syncIframeState(msg.artboardId, expectedIframe);
+        lastSyncSignatureRef.current.delete(msg.artboardId);
+        syncIframeState(msg.artboardId, expectedIframe, true);
         return;
       }
       if (msg.type === 'oc:space-key' && typeof msg.pressed === 'boolean') {
@@ -417,6 +483,7 @@ export function useIframeBridge(options: UseIframeBridgeOptions) {
       iframeRefs.current.set(artboardId, el);
     } else {
       iframeRefs.current.delete(artboardId);
+      lastSyncSignatureRef.current.delete(artboardId);
     }
   }, []);
 

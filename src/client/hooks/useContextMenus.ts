@@ -4,6 +4,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type SetStateAction,
   useCallback,
+  useRef,
 } from 'react';
 import type { Artboard, ViewportPreset } from '../../shared/types.js';
 import type { ContextMenuEntry } from '../components/ContextMenu.js';
@@ -92,6 +93,11 @@ export function useContextMenus(options: UseContextMenusOptions) {
     setShowShortcutsModal,
   } = options;
 
+  const prototypeStartIdRef = useRef(prototypeStartArtboardId);
+  prototypeStartIdRef.current = prototypeStartArtboardId;
+  const onOpenHistoryDrawerRef = useRef(onOpenHistoryDrawer);
+  onOpenHistoryDrawerRef.current = onOpenHistoryDrawer;
+
   // biome-ignore lint/correctness/useExhaustiveDependencies: refs and React state setters are stable
   const openArtboardContextMenu = useCallback(
     (artboard: Artboard, e: ReactMouseEvent<HTMLDivElement>) => {
@@ -115,7 +121,7 @@ export function useContextMenus(options: UseContextMenusOptions) {
           targetIds,
           allLocked,
           isAnimating: isArtboardAnimating(artboard.id),
-          isPrototypeStart: prototypeStartArtboardId === artboard.id,
+          isPrototypeStart: prototypeStartIdRef.current === artboard.id,
           canPaste: clipboardRef.current.length > 0,
           onOpenSingleView: setSingleViewArtboardId,
           onTogglePrototypeStart,
@@ -153,7 +159,7 @@ export function useContextMenus(options: UseContextMenusOptions) {
           onCopyPng: (targetArtboard) => void exportArtboardPng(targetArtboard, true),
           onCopyAgentPrompt: (ids) => void handleCopyFeedbackPrompt(ids),
           onOpenHistory: (id) => {
-            onOpenHistoryDrawer(id);
+            onOpenHistoryDrawerRef.current(id);
           },
           onDelete: requestDeleteArtboards,
         }),
@@ -166,7 +172,6 @@ export function useContextMenus(options: UseContextMenusOptions) {
       handleCopyFeedbackPrompt,
       isArtboardAnimating,
       loadVersions,
-      onOpenHistoryDrawer,
       requestDeleteArtboards,
       showToast,
       toggleLockArtboards,

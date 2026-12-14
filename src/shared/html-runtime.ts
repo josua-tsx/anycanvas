@@ -26,6 +26,7 @@ export interface BuildArtboardSrcdocOptions {
   cloudCsp?: boolean;
   bridgeScript?: string;
   pauseAnimations?: boolean;
+  precompiledTailwindCss?: string;
 }
 
 export interface RenderArtboardDocumentOptions {
@@ -38,6 +39,7 @@ export interface RenderArtboardDocumentOptions {
   cloudCsp?: boolean;
   bridgeScript?: string;
   pauseAnimations?: boolean;
+  precompiledTailwindCss?: string;
 }
 
 export const ANIMATION_PAUSE_CSS =
@@ -54,7 +56,7 @@ function getAttr(el: Element, name: string): string | undefined {
   return el.attrs.find((a) => a.name.toLowerCase() === lower)?.value;
 }
 
-function isExternalCdnTailwindOrLucideScript(el: Element): boolean {
+export function isExternalCdnTailwindOrLucideScript(el: Element): boolean {
   if (el.tagName.toLowerCase() !== 'script') {
     return false;
   }
@@ -264,6 +266,7 @@ export function renderArtboardDocument(options: RenderArtboardDocumentOptions): 
     cloudCsp,
     bridgeScript,
     pauseAnimations,
+    precompiledTailwindCss,
   } = options;
   return buildArtboardSrcdoc({
     artboardId: artboard.id,
@@ -277,6 +280,7 @@ export function renderArtboardDocument(options: RenderArtboardDocumentOptions): 
     cloudCsp,
     bridgeScript,
     pauseAnimations,
+    precompiledTailwindCss,
   });
 }
 
@@ -366,7 +370,20 @@ export function buildArtboardSrcdoc(options: BuildArtboardSrcdocOptions): string
 
   const htmlAttrs = serializeAttrsList(mergeHtmlDataAttrs(htmlAttrsList, options.tweakControls));
 
+  const needsLucide = /\bdata-lucide\b|\blucide\b/i.test(options.html);
   const lucideInitScript = `(function(){function initIcons(){if(window.lucide&&typeof window.lucide.createIcons==='function'){window.lucide.createIcons();}}if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',initIcons);}else{initIcons();}})();`;
+  const lucideScriptTag = needsLucide
+    ? `\n  <script src="${escapeAttr(baseUrl)}/vendor/lucide.min.js"></script>`
+    : '';
+  const lucideBodyInitTag = needsLucide ? `\n  <script>${lucideInitScript}</script>` : '';
+
+  const hasPrecompiledTailwind = options.precompiledTailwindCss !== undefined;
+  const tailwindTag = hasPrecompiledTailwind
+    ? ''
+    : `\n  <script src="${escapeAttr(baseUrl)}/vendor/tailwindcss-browser.js"></script>`;
+  const compiledTailwindLayer = hasPrecompiledTailwind
+    ? `\n  <style data-open-canvas-layer="tailwind-compiled">\n${escapeCssForStyleTag(rewriteOcAssetUrlsInCss(options.precompiledTailwindCss ?? '', assetBaseUrl))}\n  </style>`
+    : '';
 
   const bridgeTag = options.bridgeScript
     ? `\n  <script data-open-canvas-artboard="${escapeAttr(options.artboardId)}">\n${escapeInlineScript(options.bridgeScript)}\n  </script>`
@@ -377,9 +394,7 @@ export function buildArtboardSrcdoc(options: BuildArtboardSrcdocOptions): string
 <html${htmlAttrs}>
 <head>
   <meta charset="UTF-8" />${cspMetaTag}${bridgeTag}
-  ${headMetaAndLinks.join('\n  ')}
-  <script src="${escapeAttr(baseUrl)}/vendor/tailwindcss-browser.js"></script>
-  <script src="${escapeAttr(baseUrl)}/vendor/lucide.min.js"></script>
+  ${headMetaAndLinks.join('\n  ')}${tailwindTag}${lucideScriptTag}
   <style data-open-canvas-layer="bundled-fonts">
 ${escapeCssForStyleTag(bundledFontsCss)}
   </style>
@@ -387,7 +402,7 @@ ${escapeCssForStyleTag(bundledFontsCss)}
 ${escapeCssForStyleTag(boardFontsCss)}
   </style>
   ${headScripts.join('\n  ')}
-  ${artboardStyles.join('\n  ')}
+  ${artboardStyles.join('\n  ')}${compiledTailwindLayer}
   <style data-open-canvas-layer="artboard-tweak-defaults">
 ${escapeCssForStyleTag(artboardTweakDefaultsCss)}
   </style>
@@ -402,8 +417,7 @@ ${options.pauseAnimations ? ANIMATION_PAUSE_CSS : ''}
   </style>
 </head>
 <body${bodyAttrs}>
-${bodyInnerHtml}
-  <script>${lucideInitScript}</script>
+${bodyInnerHtml}${lucideBodyInitTag}
 </body>
 </html>`;
 }
