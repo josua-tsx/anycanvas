@@ -24,9 +24,9 @@ import {
   type GallerySort,
   type GalleryViewMode,
 } from '../../lib/workspace-gallery.js';
-import { AnimatedBoardSketch } from '../AnimatedBoardSketch.js';
 import { ConfirmDialog } from '../ConfirmDialog.js';
 import { BoardPreviewThumbnail } from './BoardPreviewThumbnail.js';
+import { EmptyWorkspaceGallerySvg } from './EmptyWorkspaceGallerySvg.js';
 
 export interface WorkspaceBoardsViewProps {
   workspaceName: string;
@@ -579,17 +579,24 @@ export function WorkspaceBoardsView({
           {visibleBoards.length === 0 ? (
             <div
               data-testid="gallery-empty-state"
-              className="rounded-2xl border p-8 sm:p-10 text-center max-w-lg mx-auto my-8 space-y-4"
-              style={{
-                background: 'var(--oc-surface)',
-                borderColor: 'var(--oc-border)',
-                boxShadow: '0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px rgba(15, 23, 42, 0.04)',
-              }}
+              className={
+                boards.length === 0
+                  ? 'py-10 sm:py-16 px-4 text-center max-w-lg mx-auto my-6 space-y-5'
+                  : 'rounded-2xl border p-8 sm:p-10 text-center max-w-lg mx-auto my-8 space-y-4'
+              }
+              style={
+                boards.length === 0
+                  ? undefined
+                  : {
+                      background: 'var(--oc-surface)',
+                      borderColor: 'var(--oc-border)',
+                    }
+              }
             >
               {boards.length === 0 ? (
                 <>
-                  <AnimatedBoardSketch className="mb-1" />
-                  <h2 className="text-[17px] font-semibold">
+                  <EmptyWorkspaceGallerySvg className="mb-2" />
+                  <h2 className="text-[19px] font-semibold tracking-[-0.015em]">
                     {isTeam ? `Welcome to ${workspaceName}` : 'No boards yet'}
                   </h2>
                   <p
