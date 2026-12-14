@@ -1,5 +1,4 @@
 import {
-  ArrowLeft,
   Check,
   ChevronDown,
   ChevronRight,
@@ -9,7 +8,6 @@ import {
   GitBranch,
   History,
   Layers,
-  LayoutGrid,
   Loader2,
   Lock,
   MessageSquare,
@@ -419,20 +417,44 @@ export function Sidebar({
           data-testid="sidebar-cloud-crest"
           className="relative z-10 flex items-center justify-between gap-2.5 px-0.5 pr-[3px] shrink-0"
         >
-          <div className="flex items-center gap-2.5 min-w-0">
-            <CloudEmblem variant="tile" size={34} />
-            <div className="min-w-0 flex flex-col">
-              <span className="text-[14px] font-bold leading-tight tracking-[-0.3px] truncate">
-                Open Canvas
-              </span>
-              <span
-                className="text-[11px] font-medium leading-tight mt-[1px] truncate"
-                style={{ color: 'var(--oc-text-muted)' }}
-              >
-                Studio
-              </span>
+          {workspaceHome && auth?.workspace?.kind !== 'guest' ? (
+            <button
+              type="button"
+              data-testid="open-workspace-home-btn"
+              aria-label="All boards"
+              title="Back to workspace boards"
+              onClick={(e) => workspaceHome.openHome('boards', e.currentTarget)}
+              className="flex items-center gap-2.5 min-w-0 text-left rounded-xl px-1 py-0.5 -mx-1 cursor-pointer hover:bg-[var(--oc-active)] transition-colors"
+            >
+              <CloudEmblem variant="tile" size={34} />
+              <div className="min-w-0 flex flex-col">
+                <span className="text-[14px] font-bold leading-tight tracking-[-0.3px] truncate">
+                  Open Canvas
+                </span>
+                <span
+                  className="text-[11px] font-medium leading-tight mt-[1px] truncate"
+                  style={{ color: 'var(--oc-text-muted)' }}
+                >
+                  Studio
+                </span>
+              </div>
+            </button>
+          ) : (
+            <div className="flex items-center gap-2.5 min-w-0">
+              <CloudEmblem variant="tile" size={34} />
+              <div className="min-w-0 flex flex-col">
+                <span className="text-[14px] font-bold leading-tight tracking-[-0.3px] truncate">
+                  Open Canvas
+                </span>
+                <span
+                  className="text-[11px] font-medium leading-tight mt-[1px] truncate"
+                  style={{ color: 'var(--oc-text-muted)' }}
+                >
+                  Studio
+                </span>
+              </div>
             </div>
-          </div>
+          )}
           <button
             type="button"
             aria-label="Collapse sidebar"
@@ -448,49 +470,22 @@ export function Sidebar({
         {/* Row 2: Workspace Back / Switcher Link */}
         <div className="relative z-20 mt-[24px] mb-1.5 px-[7px] flex items-center justify-between gap-1 shrink-0">
           {auth?.workspace?.kind === 'guest' ? null : isCloudWorkspace && auth ? (
-            <>
-              <WorkspaceSwitcher
-                auth={auth}
-                variant="v5-link"
-                maxTeamsPerOwner={maxTeamsPerOwner}
-                onOpenCreateTeam={workspaceHome?.openCreateTeam}
-                onOpenMembers={workspaceHome ? () => workspaceHome.openHome('members') : undefined}
-                open={
-                  onSetActiveFloatingMenu ? activeFloatingMenu === 'sidebar-workspace' : undefined
-                }
-                onOpenChange={
-                  onSetActiveFloatingMenu
-                    ? (open) => onSetActiveFloatingMenu(open ? 'sidebar-workspace' : 'none')
-                    : undefined
-                }
-                floatingMenuId="sidebar-workspace"
-              />
-              {workspaceHome && (
-                <button
-                  type="button"
-                  data-testid="open-workspace-home-btn"
-                  aria-label="All boards"
-                  title="All boards"
-                  onClick={(e) => workspaceHome.openHome('boards', e.currentTarget)}
-                  className="w-6 h-6 rounded-full inline-flex items-center justify-center cursor-pointer hover:bg-[var(--oc-active)] shrink-0"
-                  style={{ color: 'var(--oc-text-muted)' }}
-                >
-                  <LayoutGrid className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </>
-          ) : workspaceHome ? (
-            <button
-              type="button"
-              data-testid="open-workspace-home-btn"
-              aria-label="All boards"
-              onClick={(e) => workspaceHome.openHome('boards', e.currentTarget)}
-              className="inline-flex items-center gap-1.5 text-[12px] font-medium cursor-pointer rounded-lg px-1 py-0.5 hover:bg-[var(--oc-active)] transition-colors truncate"
-              style={{ color: 'var(--oc-text-muted)' }}
-            >
-              <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">Personal</span>
-            </button>
+            <WorkspaceSwitcher
+              auth={auth}
+              variant="v5-link"
+              maxTeamsPerOwner={maxTeamsPerOwner}
+              onOpenCreateTeam={workspaceHome?.openCreateTeam}
+              onOpenMembers={workspaceHome ? () => workspaceHome.openHome('members') : undefined}
+              open={
+                onSetActiveFloatingMenu ? activeFloatingMenu === 'sidebar-workspace' : undefined
+              }
+              onOpenChange={
+                onSetActiveFloatingMenu
+                  ? (open) => onSetActiveFloatingMenu(open ? 'sidebar-workspace' : 'none')
+                  : undefined
+              }
+              floatingMenuId="sidebar-workspace"
+            />
           ) : (
             <span
               className="inline-flex items-center gap-1.5 text-[12px] font-medium px-1"
