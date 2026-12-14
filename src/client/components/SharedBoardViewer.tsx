@@ -1,8 +1,12 @@
 import { MessageSquare, Minus, Plus } from 'lucide-react';
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Artboard, Board, Comment, PublicRuntimeConfig } from '../../shared/types.js';
+import { computeVisibleBounds } from '../hooks/useAppStageHelpers.js';
 import { type CameraSafeInsets, useCamera } from '../hooks/useCamera.js';
+import { useCanvasVirtualization } from '../hooks/useCanvasVirtualization.js';
+import { useCompiledArtboardCss } from '../hooks/useCompiledArtboardCss.js';
 import { useSharedBoard } from '../hooks/useSharedBoard.js';
+import { VIRTUALIZATION_OVERSCAN_PX } from '../lib/canvas-virtualization.js';
 import {
   type IframeBridgeEvent,
   postToIframe,
@@ -21,6 +25,7 @@ import { SharedCommentsDrawer } from './SharedCommentsDrawer.js';
 const EMPTY_COMMENTS: Comment[] = [];
 const EMPTY_PINS: ResolvedPinPosition[] = [];
 const EMPTY_FLOW_STATUS: Record<string, boolean> = {};
+const EMPTY_PREVIEW_HTML: Record<string, string> = {};
 const NOOP = () => {};
 const NOOP_ASYNC = async () => {};
 
@@ -210,6 +215,47 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
     () => (activeCommentId ? (comments.find((c) => c.id === activeCommentId) ?? null) : null),
     [activeCommentId, comments],
   );
+
+  const visibleBounds = useMemo(
+    () => computeVisibleBounds(camera, viewportSize, VIRTUALIZATION_OVERSCAN_PX),
+    [camera, viewportSize],
+  );
+  const viewportCenter = useMemo(
+    () => ({
+      x: (viewportSize.width / 2 - camera.panX) / Math.max(camera.zoom, 0.1),
+      y: (viewportSize.height / 2 - camera.panY) / Math.max(camera.zoom, 0.1),
+    }),
+    [camera, viewportSize],
+  );
+  const sharedPinnedIds = useMemo(() => {
+    const ids: string[] = [];
+    if (pendingPick?.artboardId) ids.push(pendingPick.artboardId);
+    if (activeGuestComment?.artboardId) ids.push(activeGuestComment.artboardId);
+    return ids;
+  }, [pendingPick?.artboardId, activeGuestComment?.artboardId]);
+
+  const { liveArtboardIds, mountedArtboardIds, promoteArtboard } = useCanvasVirtualization({
+    artboards,
+    visibleBounds,
+    viewportCenter,
+    hardPinnedIds: sharedPinnedIds,
+    suspended: viewMode === 'prototype',
+  });
+
+  const buildSharedCompiledCssUrl = useCallback(
+    (artboardId: string, versionId: string) =>
+      `/api/shares/${encodeURIComponent(token)}/artboards/${encodeURIComponent(artboardId)}/compiled-css?v=${encodeURIComponent(versionId)}&cv=1`,
+    [token],
+  );
+
+  const { hydratedArtboardIds, precompiledCssByArtboardId } = useCompiledArtboardCss({
+    artboards,
+    liveArtboardIds,
+    mountedArtboardIds,
+    toolMode: commentMode && allowComments ? 'comment' : 'select',
+    previewHtmlByArtboardId: EMPTY_PREVIEW_HTML,
+    buildUrl: buildSharedCompiledCssUrl,
+  });
 
   const handleSelectPin = useCallback(
     (c: Comment) => {
@@ -532,7 +578,9 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
                 cloudCsp={runtimeConfig.capabilities.cloudCsp}
                 zoom={camera.zoom}
                 toolMode={commentMode && allowComments ? 'comment' : 'select'}
-                isVirtualized={false}
+                isVirtualized={!hydratedArtboardIds.has(artboard.id)}
+                precompiledTailwindCss={precompiledCssByArtboardId[artboard.id]}
+                onPromoteArtboard={promoteArtboard}
                 isInteracting={false}
                 isSelected={false}
                 isSingleSelected={false}

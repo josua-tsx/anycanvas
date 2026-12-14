@@ -373,14 +373,25 @@ test('Virtualizes off-screen iframes when board exceeds 12 artboards (NFR-Perf-V
 
   // Fewer than 15 iframes mounted, and off-screen artboards render lightweight placeholders
   await expect
-    .poll(async () => await page.locator('iframe[data-artboard-id]').count())
-    .toBeGreaterThan(0);
-  const iframeCount = await page.locator('iframe[data-artboard-id]').count();
-  expect(iframeCount).toBeLessThan(15);
+    .poll(async () => {
+      return page.evaluate(() => {
+        const iframeCount = document.querySelectorAll('iframe[data-artboard-id]').length;
+        const placeholderCount = document.querySelectorAll(
+          '[data-testid^="artboard-placeholder-"]',
+        ).length;
+        return iframeCount > 0 && iframeCount + placeholderCount === 15;
+      });
+    })
+    .toBe(true);
 
-  const placeholderCount = await page.locator('[data-testid^="artboard-placeholder-"]').count();
-  expect(placeholderCount).toBeGreaterThan(0);
-  expect(iframeCount + placeholderCount).toBe(15);
+  const counts = await page.evaluate(() => ({
+    iframeCount: document.querySelectorAll('iframe[data-artboard-id]').length,
+    placeholderCount: document.querySelectorAll('[data-testid^="artboard-placeholder-"]').length,
+  }));
+  expect(counts.iframeCount).toBeGreaterThan(0);
+  expect(counts.iframeCount).toBeLessThanOrEqual(12);
+  expect(counts.placeholderCount).toBeGreaterThan(0);
+  expect(counts.iframeCount + counts.placeholderCount).toBe(15);
 });
 
 test('Pro canvas interactions: Undo/Redo move, delete confirmation cancel+confirm, context menus, draw artboard, and keyboard shortcuts', async ({
