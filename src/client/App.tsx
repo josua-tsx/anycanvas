@@ -924,20 +924,24 @@ export function App({
     [setSingleViewArtboardId],
   );
 
-  const { hydratedArtboardIds, precompiledCssByArtboardId, promoteArtboard } =
-    useBoardVirtualizationAndCss({
-      artboards: displayedArtboards,
-      camera,
-      viewportSize,
-      renamingArtboardId: renamingTarget?.artboardId,
-      tweakArtboardId,
-      rightDrawer,
-      agentWorkingIds: liveCursors.activeWorkingArtboardIds,
-      selectedIds: selectedArtboardIds,
-      suspended: workspaceHome.canvasSuspended,
-      toolMode,
-      previewHtmlByArtboardId,
-    });
+  const {
+    hydratedArtboardIds,
+    pendingCssArtboardIds,
+    precompiledCssByArtboardId,
+    promoteArtboard,
+  } = useBoardVirtualizationAndCss({
+    artboards: displayedArtboards,
+    camera,
+    viewportSize,
+    renamingArtboardId: renamingTarget?.artboardId,
+    tweakArtboardId,
+    rightDrawer,
+    agentWorkingIds: liveCursors.activeWorkingArtboardIds,
+    selectedIds: selectedArtboardIds,
+    suspended: workspaceHome.canvasSuspended,
+    toolMode,
+    previewHtmlByArtboardId,
+  });
 
   const visualHistory = useVisualHistory({
     activeBoardId,
@@ -1069,6 +1073,7 @@ export function App({
         selectionGroupBox={selectionGroupBox}
         snapGuides={snapGuides}
         hydratedArtboardIds={hydratedArtboardIds}
+        pendingCssArtboardIds={pendingCssArtboardIds}
         precompiledCssByArtboardId={precompiledCssByArtboardId}
         boardFonts={boardFonts}
         auditByArtboardId={auditByArtboardId}

@@ -146,7 +146,7 @@ describe('useCompiledArtboardCss state machine & fetcher (AC-2, AC-5, AC-6)', ()
       settledByArtboard,
       runtimeLatched,
     });
-    expect(v1Ready).toEqual({ hydrated: true, precompiledCss: '.v1{}' });
+    expect(v1Ready).toEqual({ hydrated: true, pending: false, precompiledCss: '.v1{}' });
 
     // v2 starts pending -> retains v1 settled CSS while v2 compiles
     const v2Pending = resolveArtboardCssState({
@@ -159,7 +159,7 @@ describe('useCompiledArtboardCss state machine & fetcher (AC-2, AC-5, AC-6)', ()
       settledByArtboard,
       runtimeLatched,
     });
-    expect(v2Pending).toEqual({ hydrated: true, precompiledCss: '.v1{}' });
+    expect(v2Pending).toEqual({ hydrated: true, pending: true, precompiledCss: '.v1{}' });
 
     // v2 settles ready -> updates to v2 CSS
     const v2Ready = resolveArtboardCssState({
@@ -172,7 +172,7 @@ describe('useCompiledArtboardCss state machine & fetcher (AC-2, AC-5, AC-6)', ()
       settledByArtboard,
       runtimeLatched,
     });
-    expect(v2Ready).toEqual({ hydrated: true, precompiledCss: '.v2{}' });
+    expect(v2Ready).toEqual({ hydrated: true, pending: false, precompiledCss: '.v2{}' });
 
     // Switching to Interact latches live_runtime_tw (precompiledCss = undefined)
     const interactState = resolveArtboardCssState({
@@ -185,7 +185,7 @@ describe('useCompiledArtboardCss state machine & fetcher (AC-2, AC-5, AC-6)', ()
       settledByArtboard,
       runtimeLatched,
     });
-    expect(interactState).toEqual({ hydrated: true, precompiledCss: undefined });
+    expect(interactState).toEqual({ hydrated: true, pending: false, precompiledCss: undefined });
     expect(runtimeLatched.has('a1:v2')).toBe(true);
 
     // Switching back to Select keeps live_runtime_tw latched until eviction or version change
@@ -199,6 +199,6 @@ describe('useCompiledArtboardCss state machine & fetcher (AC-2, AC-5, AC-6)', ()
       settledByArtboard,
       runtimeLatched,
     });
-    expect(backToSelect).toEqual({ hydrated: true, precompiledCss: undefined });
+    expect(backToSelect).toEqual({ hydrated: true, pending: false, precompiledCss: undefined });
   });
 });

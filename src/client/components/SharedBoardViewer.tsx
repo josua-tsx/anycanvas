@@ -248,14 +248,15 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
     [token],
   );
 
-  const { hydratedArtboardIds, precompiledCssByArtboardId } = useCompiledArtboardCss({
-    artboards,
-    liveArtboardIds,
-    mountedArtboardIds,
-    toolMode: commentMode && allowComments ? 'comment' : 'select',
-    previewHtmlByArtboardId: EMPTY_PREVIEW_HTML,
-    buildUrl: buildSharedCompiledCssUrl,
-  });
+  const { hydratedArtboardIds, pendingCssArtboardIds, precompiledCssByArtboardId } =
+    useCompiledArtboardCss({
+      artboards,
+      liveArtboardIds,
+      mountedArtboardIds,
+      toolMode: commentMode && allowComments ? 'comment' : 'select',
+      previewHtmlByArtboardId: EMPTY_PREVIEW_HTML,
+      buildUrl: buildSharedCompiledCssUrl,
+    });
 
   const handleSelectPin = useCallback(
     (c: Comment) => {
@@ -580,6 +581,7 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
                 toolMode={commentMode && allowComments ? 'comment' : 'select'}
                 isVirtualized={!hydratedArtboardIds.has(artboard.id)}
                 precompiledTailwindCss={precompiledCssByArtboardId[artboard.id]}
+                isCssPending={pendingCssArtboardIds.has(artboard.id)}
                 onPromoteArtboard={promoteArtboard}
                 isInteracting={false}
                 isSelected={false}

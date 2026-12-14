@@ -58,6 +58,7 @@ export interface CanvasStageProps {
   selectionGroupBox: { x: number; y: number; width: number; height: number } | null;
   snapGuides: SnapGuide[];
   hydratedArtboardIds: ReadonlySet<string>;
+  pendingCssArtboardIds?: ReadonlySet<string>;
   precompiledCssByArtboardId: Record<string, string | undefined>;
   boardFonts: BoardFont[];
   auditByArtboardId: Record<string, ArtboardAuditReport>;
@@ -165,6 +166,7 @@ export function CanvasStage({
   selectionGroupBox,
   snapGuides,
   hydratedArtboardIds,
+  pendingCssArtboardIds,
   precompiledCssByArtboardId,
   boardFonts,
   auditByArtboardId,
@@ -317,6 +319,7 @@ export function CanvasStage({
                 flowWiringState={flowWiringState}
                 isVirtualized={isVirtualized}
                 precompiledTailwindCss={precompiledCssByArtboardId[artboard.id]}
+                isCssPending={pendingCssArtboardIds?.has(artboard.id)}
                 onPromoteArtboard={onPromoteArtboard}
                 isInteracting={dragState !== null}
                 isSelected={selectedArtboardIds.includes(artboard.id)}

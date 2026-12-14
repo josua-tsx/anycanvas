@@ -207,14 +207,20 @@ export function useBoardVirtualizationAndCss(options: {
     [],
   );
 
-  const { hydratedArtboardIds, precompiledCssByArtboardId } = useCompiledArtboardCss({
-    artboards,
-    liveArtboardIds,
-    mountedArtboardIds,
-    toolMode,
-    previewHtmlByArtboardId,
-    buildUrl,
-  });
+  const { hydratedArtboardIds, pendingCssArtboardIds, precompiledCssByArtboardId } =
+    useCompiledArtboardCss({
+      artboards,
+      liveArtboardIds,
+      mountedArtboardIds,
+      toolMode,
+      previewHtmlByArtboardId,
+      buildUrl,
+    });
 
-  return { hydratedArtboardIds, precompiledCssByArtboardId, promoteArtboard };
+  return {
+    hydratedArtboardIds,
+    pendingCssArtboardIds,
+    precompiledCssByArtboardId,
+    promoteArtboard,
+  };
 }

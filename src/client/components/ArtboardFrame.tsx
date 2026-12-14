@@ -84,6 +84,7 @@ export interface ArtboardFrameProps {
   runtimeError?: string;
   previewHtml?: string;
   precompiledTailwindCss?: string;
+  isCssPending?: boolean;
   onPromoteArtboard?: (artboardId: string) => void;
   registerIframe: (artboardId: string, el: HTMLIFrameElement | null) => void;
   onStartDrag: (artboard: Artboard, event: PointerEvent<HTMLDivElement>) => void;
@@ -144,6 +145,7 @@ export const ArtboardFrame = memo(function ArtboardFrame({
   runtimeError,
   previewHtml,
   precompiledTailwindCss,
+  isCssPending = false,
   onPromoteArtboard,
   registerIframe,
   onStartDrag,
@@ -163,6 +165,7 @@ export const ArtboardFrame = memo(function ArtboardFrame({
   const [titleDraft, setTitleDraft] = useState(artboard.title);
   const committingTitleRef = useRef(false);
   const promoteDownRef = useRef<{ x: number; y: number } | null>(null);
+  const lastSrcdocRef = useRef('');
 
   useEffect(() => {
     if (forceEditingTitle) {
@@ -179,9 +182,13 @@ export const ArtboardFrame = memo(function ArtboardFrame({
     )?.name ?? null;
   const srcdoc = useMemo(() => {
     if (isVirtualized) {
+      lastSrcdocRef.current = '';
       return '';
     }
-    return renderArtboardDocument({
+    if (isCssPending && lastSrcdocRef.current) {
+      return lastSrcdocRef.current;
+    }
+    const next = renderArtboardDocument({
       artboard: {
         id: artboard.id,
         html: artboard.html,
@@ -198,8 +205,11 @@ export const ArtboardFrame = memo(function ArtboardFrame({
       pauseAnimations: true,
       precompiledTailwindCss,
     });
+    lastSrcdocRef.current = next;
+    return next;
   }, [
     isVirtualized,
+    isCssPending,
     artboard.id,
     artboard.html,
     artboard.tokensCss,

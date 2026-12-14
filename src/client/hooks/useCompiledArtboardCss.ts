@@ -77,6 +77,7 @@ export interface ResolveArtboardCssStateOptions {
 
 export function resolveArtboardCssState(options: ResolveArtboardCssStateOptions): {
   hydrated: boolean;
+  pending: boolean;
   precompiledCss: string | undefined;
 } {
   const {
@@ -91,7 +92,7 @@ export function resolveArtboardCssState(options: ResolveArtboardCssStateOptions)
   } = options;
 
   if (!isMounted) {
-    return { hydrated: false, precompiledCss: undefined };
+    return { hydrated: false, pending: false, precompiledCss: undefined };
   }
 
   const key = `${artboardId}:${versionId}`;
@@ -103,7 +104,7 @@ export function resolveArtboardCssState(options: ResolveArtboardCssStateOptions)
   if (forceFallback) {
     const settled: SettledArtboardCss = { versionId, status: 'fallback', css: undefined };
     settledByArtboard.set(artboardId, settled);
-    return { hydrated: true, precompiledCss: undefined };
+    return { hydrated: true, pending: false, precompiledCss: undefined };
   }
 
   if (fetchedEntry) {
@@ -112,15 +113,15 @@ export function resolveArtboardCssState(options: ResolveArtboardCssStateOptions)
         ? { versionId, status: 'ready', css: fetchedEntry.css }
         : { versionId, status: 'fallback', css: undefined };
     settledByArtboard.set(artboardId, settled);
-    return { hydrated: true, precompiledCss: settled.css };
+    return { hydrated: true, pending: false, precompiledCss: settled.css };
   }
 
   const previous = settledByArtboard.get(artboardId);
   if (previous) {
-    return { hydrated: true, precompiledCss: previous.css };
+    return { hydrated: true, pending: true, precompiledCss: previous.css };
   }
 
-  return { hydrated: false, precompiledCss: undefined };
+  return { hydrated: false, pending: false, precompiledCss: undefined };
 }
 
 export interface UseCompiledArtboardCssOptions {
@@ -219,6 +220,7 @@ export function useCompiledArtboardCss(options: UseCompiledArtboardCssOptions) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: settleTick triggers recomputation when async CSS settles
   return useMemo(() => {
     const hydratedArtboardIds = new Set<string>();
+    const pendingCssArtboardIds = new Set<string>();
     const precompiledCssByArtboardId: Record<string, string | undefined> = {};
 
     for (const art of artboards) {
@@ -250,10 +252,13 @@ export function useCompiledArtboardCss(options: UseCompiledArtboardCssOptions) {
       if (state.hydrated) {
         hydratedArtboardIds.add(art.id);
         precompiledCssByArtboardId[art.id] = state.precompiledCss;
+        if (state.pending) {
+          pendingCssArtboardIds.add(art.id);
+        }
       }
     }
 
-    return { hydratedArtboardIds, precompiledCssByArtboardId };
+    return { hydratedArtboardIds, pendingCssArtboardIds, precompiledCssByArtboardId };
   }, [
     artboards,
     liveArtboardIds,
