@@ -209,6 +209,8 @@ export function useCanvasDrag(options: UseCanvasDragOptions) {
   const [dragState, setDragState] = useState<DragState | null>(null);
   const [snapGuides, setSnapGuides] = useState<SnapGuide[]>([]);
   const dragCleanupRef = useRef<(() => void) | null>(null);
+  const onClearOverlaysRef = useRef(onClearOverlays);
+  onClearOverlaysRef.current = onClearOverlays;
 
   const cancelDrag = useCallback(() => {
     dragCleanupRef.current?.();
@@ -224,274 +226,278 @@ export function useCanvasDrag(options: UseCanvasDragOptions) {
     };
   }, []);
 
-  const beginDrag = (initial: DragState, captureEl?: HTMLElement | null, pointerId?: number) => {
-    dragCleanupRef.current?.();
-    cancelCameraAnimationRef.current?.();
-    let latest = initial;
-    let currentGuides: SnapGuide[] = [];
-    document.body.classList.add('oc-dragging');
-    if (captureEl && pointerId !== undefined) {
-      try {
-        captureEl.setPointerCapture(pointerId);
-      } catch {
-        // Ignore if pointer capture is unavailable for synthetic events.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refs and React setters are stable across renders
+  const beginDrag = useCallback(
+    (initial: DragState, captureEl?: HTMLElement | null, pointerId?: number) => {
+      dragCleanupRef.current?.();
+      cancelCameraAnimationRef.current?.();
+      let latest = initial;
+      let currentGuides: SnapGuide[] = [];
+      document.body.classList.add('oc-dragging');
+      if (captureEl && pointerId !== undefined) {
+        try {
+          captureEl.setPointerCapture(pointerId);
+        } catch {
+          // Ignore if pointer capture is unavailable for synthetic events.
+        }
       }
-    }
-    setDragState(latest);
+      setDragState(latest);
 
-    const onPointerMove = (e: PointerEvent) => {
-      const dx = e.clientX - latest.startClientX;
-      const dy = e.clientY - latest.startClientY;
+      const onPointerMove = (e: PointerEvent) => {
+        const dx = e.clientX - latest.startClientX;
+        const dy = e.clientY - latest.startClientY;
 
-      if (latest.type === 'pan') {
-        const nextPanX = latest.originX + dx;
-        const nextPanY = latest.originY + dy;
-        applyCameraToDom({ ...cameraRef.current, panX: nextPanX, panY: nextPanY });
-      } else if (latest.type === 'artboard') {
-        let worldDx = Math.round(dx / zoomRef.current);
-        let worldDy = Math.round(dy / zoomRef.current);
+        if (latest.type === 'pan') {
+          const nextPanX = latest.originX + dx;
+          const nextPanY = latest.originY + dy;
+          applyCameraToDom({ ...cameraRef.current, panX: nextPanX, panY: nextPanY });
+        } else if (latest.type === 'artboard') {
+          let worldDx = Math.round(dx / zoomRef.current);
+          let worldDy = Math.round(dy / zoomRef.current);
 
-        if (!e.metaKey && !e.ctrlKey) {
-          const movingIds = new Set(Object.keys(latest.initialPositions));
-          const others = artboardsRef.current
-            .filter((a) => !movingIds.has(a.id))
-            .map((a) => ({ id: a.id, x: a.x, y: a.y, width: a.width, height: a.height }));
-          const candidateBox = {
-            x: latest.groupOriginBox.x + worldDx,
-            y: latest.groupOriginBox.y + worldDy,
-            width: latest.groupOriginBox.width,
-            height: latest.groupOriginBox.height,
-          };
-          const snapped = computeSnapPosition(
-            candidateBox,
-            others,
-            8 / Math.max(zoomRef.current, 0.1),
-            AUTO_STAGGER_GAP_PX,
-          );
-          worldDx = Math.round(snapped.x - latest.groupOriginBox.x);
-          worldDy = Math.round(snapped.y - latest.groupOriginBox.y);
-          currentGuides = snapped.guides;
-          setSnapGuides(snapped.guides);
-        } else if (currentGuides.length > 0) {
-          currentGuides = [];
-          setSnapGuides([]);
-        }
-
-        latest = { ...latest, dx: worldDx, dy: worldDy };
-        setDragState(latest);
-      } else if (latest.type === 'resize') {
-        const worldDx = Math.round(dx / zoomRef.current);
-        const worldDy = Math.round(dy / zoomRef.current);
-        const width =
-          latest.edge === 'e' || latest.edge === 'se'
-            ? Math.max(240, Math.round(latest.origWidth + worldDx))
-            : latest.origWidth;
-        const height =
-          latest.edge === 's' || latest.edge === 'se'
-            ? Math.max(200, Math.round(latest.origHeight + worldDy))
-            : latest.origHeight;
-        latest = { ...latest, width, height };
-        setDragState(latest);
-      } else if (
-        latest.type === 'marquee' ||
-        latest.type === 'draw-artboard' ||
-        latest.type === 'draw-section'
-      ) {
-        const viewportRect = canvasViewportRef.current?.getBoundingClientRect();
-        if (!viewportRect) {
-          return;
-        }
-        const cam = cameraRef.current;
-        const currentWorldX = (e.clientX - viewportRect.left - cam.panX) / cam.zoom;
-        const currentWorldY = (e.clientY - viewportRect.top - cam.panY) / cam.zoom;
-
-        if (latest.type === 'marquee') {
-          const moved = latest.moved || Math.hypot(dx, dy) >= 4;
-          latest = { ...latest, currentWorldX, currentWorldY, moved };
-          setDragState(latest);
-          if (moved) {
-            const minX = Math.min(latest.startWorldX, currentWorldX);
-            const minY = Math.min(latest.startWorldY, currentWorldY);
-            const maxX = Math.max(latest.startWorldX, currentWorldX);
-            const maxY = Math.max(latest.startWorldY, currentWorldY);
-            const hitIds = artboardsRef.current
-              .filter(
-                (a) =>
-                  a.x <= maxX && a.x + a.width >= minX && a.y <= maxY && a.y + a.height >= minY,
-              )
-              .map((a) => a.id);
-            if (latest.additive) {
-              const merged = Array.from(new Set([...latest.initialSelected, ...hitIds]));
-              setSelectedArtboardIds(merged);
-            } else {
-              setSelectedArtboardIds(hitIds);
-            }
+          if (!e.metaKey && !e.ctrlKey) {
+            const movingIds = new Set(Object.keys(latest.initialPositions));
+            const others = artboardsRef.current
+              .filter((a) => !movingIds.has(a.id))
+              .map((a) => ({ id: a.id, x: a.x, y: a.y, width: a.width, height: a.height }));
+            const candidateBox = {
+              x: latest.groupOriginBox.x + worldDx,
+              y: latest.groupOriginBox.y + worldDy,
+              width: latest.groupOriginBox.width,
+              height: latest.groupOriginBox.height,
+            };
+            const snapped = computeSnapPosition(
+              candidateBox,
+              others,
+              8 / Math.max(zoomRef.current, 0.1),
+              AUTO_STAGGER_GAP_PX,
+            );
+            worldDx = Math.round(snapped.x - latest.groupOriginBox.x);
+            worldDy = Math.round(snapped.y - latest.groupOriginBox.y);
+            currentGuides = snapped.guides;
+            setSnapGuides(snapped.guides);
+          } else if (currentGuides.length > 0) {
+            currentGuides = [];
+            setSnapGuides([]);
           }
-        } else {
-          latest = { ...latest, currentWorldX, currentWorldY };
+
+          latest = { ...latest, dx: worldDx, dy: worldDy };
+          setDragState(latest);
+        } else if (latest.type === 'resize') {
+          const worldDx = Math.round(dx / zoomRef.current);
+          const worldDy = Math.round(dy / zoomRef.current);
+          const width =
+            latest.edge === 'e' || latest.edge === 'se'
+              ? Math.max(240, Math.round(latest.origWidth + worldDx))
+              : latest.origWidth;
+          const height =
+            latest.edge === 's' || latest.edge === 'se'
+              ? Math.max(200, Math.round(latest.origHeight + worldDy))
+              : latest.origHeight;
+          latest = { ...latest, width, height };
+          setDragState(latest);
+        } else if (
+          latest.type === 'marquee' ||
+          latest.type === 'draw-artboard' ||
+          latest.type === 'draw-section'
+        ) {
+          const viewportRect = canvasViewportRef.current?.getBoundingClientRect();
+          if (!viewportRect) {
+            return;
+          }
+          const cam = cameraRef.current;
+          const currentWorldX = (e.clientX - viewportRect.left - cam.panX) / cam.zoom;
+          const currentWorldY = (e.clientY - viewportRect.top - cam.panY) / cam.zoom;
+
+          if (latest.type === 'marquee') {
+            const moved = latest.moved || Math.hypot(dx, dy) >= 4;
+            latest = { ...latest, currentWorldX, currentWorldY, moved };
+            setDragState(latest);
+            if (moved) {
+              const minX = Math.min(latest.startWorldX, currentWorldX);
+              const minY = Math.min(latest.startWorldY, currentWorldY);
+              const maxX = Math.max(latest.startWorldX, currentWorldX);
+              const maxY = Math.max(latest.startWorldY, currentWorldY);
+              const hitIds = artboardsRef.current
+                .filter(
+                  (a) =>
+                    a.x <= maxX && a.x + a.width >= minX && a.y <= maxY && a.y + a.height >= minY,
+                )
+                .map((a) => a.id);
+              if (latest.additive) {
+                const merged = Array.from(new Set([...latest.initialSelected, ...hitIds]));
+                setSelectedArtboardIds(merged);
+              } else {
+                setSelectedArtboardIds(hitIds);
+              }
+            }
+          } else {
+            latest = { ...latest, currentWorldX, currentWorldY };
+            setDragState(latest);
+          }
+        } else if (latest.type === 'drag-section') {
+          const worldDx = Math.round(dx / zoomRef.current);
+          const worldDy = Math.round(dy / zoomRef.current);
+          latest = { ...latest, dx: worldDx, dy: worldDy };
+          setDragState(latest);
+        } else if (latest.type === 'resize-section') {
+          const worldDx = dx / zoomRef.current;
+          const worldDy = dy / zoomRef.current;
+          const rect = computeResizedSectionRect(latest.origRect, latest.handle, worldDx, worldDy);
+          latest = { ...latest, rect };
+          setDragState(latest);
+        } else if (latest.type === 'drag-text-note') {
+          const worldDx = Math.round(dx / zoomRef.current);
+          const worldDy = Math.round(dy / zoomRef.current);
+          latest = { ...latest, dx: worldDx, dy: worldDy };
           setDragState(latest);
         }
-      } else if (latest.type === 'drag-section') {
-        const worldDx = Math.round(dx / zoomRef.current);
-        const worldDy = Math.round(dy / zoomRef.current);
-        latest = { ...latest, dx: worldDx, dy: worldDy };
-        setDragState(latest);
-      } else if (latest.type === 'resize-section') {
-        const worldDx = dx / zoomRef.current;
-        const worldDy = dy / zoomRef.current;
-        const rect = computeResizedSectionRect(latest.origRect, latest.handle, worldDx, worldDy);
-        latest = { ...latest, rect };
-        setDragState(latest);
-      } else if (latest.type === 'drag-text-note') {
-        const worldDx = Math.round(dx / zoomRef.current);
-        const worldDy = Math.round(dy / zoomRef.current);
-        latest = { ...latest, dx: worldDx, dy: worldDy };
-        setDragState(latest);
-      }
-    };
+      };
 
-    const onPointerUp = () => {
-      cleanup();
-      setDragState(null);
-      setSnapGuides([]);
+      const onPointerUp = () => {
+        cleanup();
+        setDragState(null);
+        setSnapGuides([]);
 
-      if (latest.type === 'pan') {
-        setCamera({ ...cameraRef.current });
-      } else if (latest.type === 'artboard' && (latest.dx !== 0 || latest.dy !== 0)) {
-        const { initialPositions, dx: worldDx, dy: worldDy } = latest;
-        const after: Record<string, { x: number; y: number }> = {};
-        for (const [id, init] of Object.entries(initialPositions)) {
-          after[id] = { x: init.x + worldDx, y: init.y + worldDy };
+        if (latest.type === 'pan') {
+          setCamera({ ...cameraRef.current });
+        } else if (latest.type === 'artboard' && (latest.dx !== 0 || latest.dy !== 0)) {
+          const { initialPositions, dx: worldDx, dy: worldDy } = latest;
+          const after: Record<string, { x: number; y: number }> = {};
+          for (const [id, init] of Object.entries(initialPositions)) {
+            after[id] = { x: init.x + worldDx, y: init.y + worldDy };
+          }
+          recordHistory({
+            type: 'move',
+            label: Object.keys(initialPositions).length === 1 ? 'Move screen' : 'Move screens',
+            before: initialPositions,
+            after,
+          });
+          setArtboards((prev) => prev.map((a) => (after[a.id] ? { ...a, ...after[a.id]! } : a)));
+          void Promise.all(
+            Object.entries(after).map(([id, pos]) => {
+              markLocalMutation(id);
+              return api.updateArtboardLayout(id, { x: pos.x, y: pos.y });
+            }),
+          );
+        } else if (
+          latest.type === 'resize' &&
+          (latest.width !== latest.origWidth || latest.height !== latest.origHeight)
+        ) {
+          const { artboardId, width, height, origWidth, origHeight, origPreset } = latest;
+          recordHistory({
+            type: 'resize',
+            label: 'Resize screen',
+            artboardId,
+            before: { width: origWidth, height: origHeight, viewportPreset: origPreset },
+            after: { width, height, viewportPreset: origPreset },
+          });
+          markLocalMutation(artboardId);
+          setArtboards((prev) =>
+            prev.map((a) => (a.id === artboardId ? { ...a, width, height } : a)),
+          );
+          void api.updateArtboardLayout(artboardId, { width, height });
+        } else if (latest.type === 'marquee' && !latest.moved && !latest.additive) {
+          setSelectedArtboardIds([]);
+        } else if (latest.type === 'draw-artboard') {
+          const x = Math.round(Math.min(latest.startWorldX, latest.currentWorldX));
+          const y = Math.round(Math.min(latest.startWorldY, latest.currentWorldY));
+          const rawW = Math.round(Math.abs(latest.currentWorldX - latest.startWorldX));
+          const rawH = Math.round(Math.abs(latest.currentWorldY - latest.startWorldY));
+          const isClick = rawW < 24 && rawH < 24;
+          const width = isClick ? VIEWPORT_WIDTHS.desktop : Math.max(240, rawW);
+          const height = isClick ? 800 : Math.max(200, rawH);
+          const preset: ViewportPreset =
+            width <= 460 ? 'mobile' : width <= 900 ? 'tablet' : 'desktop';
+          setToolMode('select');
+          void createPresetArtboard(preset, { x, y, width, height });
+        } else if (latest.type === 'draw-section') {
+          const x = Math.round(Math.min(latest.startWorldX, latest.currentWorldX));
+          const y = Math.round(Math.min(latest.startWorldY, latest.currentWorldY));
+          const width = Math.max(
+            240,
+            Math.round(Math.abs(latest.currentWorldX - latest.startWorldX)),
+          );
+          const height = Math.max(
+            200,
+            Math.round(Math.abs(latest.currentWorldY - latest.startWorldY)),
+          );
+          const prevSections = sectionsRef.current;
+          const title = `Section ${prevSections.length + 1}`;
+          const color = SECTION_COLORS[prevSections.length % SECTION_COLORS.length]!;
+          setToolMode('select');
+          void createSection({ title, x, y, width, height, color }, `Create section "${title}"`);
+        } else if (latest.type === 'drag-section' && (latest.dx !== 0 || latest.dy !== 0)) {
+          const {
+            sectionId,
+            origSectionX,
+            origSectionY,
+            childOrigPositions,
+            dx: worldDx,
+            dy: worldDy,
+          } = latest;
+          const afterChildren: Record<string, { x: number; y: number }> = {};
+          for (const [id, init] of Object.entries(childOrigPositions)) {
+            afterChildren[id] = { x: init.x + worldDx, y: init.y + worldDy };
+          }
+          void moveSectionWithChildren(
+            sectionId,
+            { x: origSectionX, y: origSectionY },
+            { x: origSectionX + worldDx, y: origSectionY + worldDy },
+            childOrigPositions,
+            afterChildren,
+          );
+        } else if (
+          latest.type === 'resize-section' &&
+          (latest.rect.x !== latest.origRect.x ||
+            latest.rect.y !== latest.origRect.y ||
+            latest.rect.width !== latest.origRect.width ||
+            latest.rect.height !== latest.origRect.height)
+        ) {
+          const { sectionId, rect } = latest;
+          const existing = sectionsRef.current.find((s) => s.id === sectionId);
+          const beforeSnap: SectionSnapshot | undefined = existing
+            ? snapshotBoardSection(existing)
+            : undefined;
+          void updateSection(sectionId, rect, 'Resize section', beforeSnap);
+        } else if (latest.type === 'drag-text-note' && (latest.dx !== 0 || latest.dy !== 0)) {
+          const prevNotes = boardMetaRef.current.textNotes;
+          const noteId = latest.noteId;
+          const nextX = latest.origX + latest.dx;
+          const nextY = latest.origY + latest.dy;
+          const nextNotes = prevNotes.map((n) =>
+            n.id === noteId ? { ...n, x: nextX, y: nextY } : n,
+          );
+          recordHistory({
+            type: 'text-notes',
+            label: 'Move text note',
+            before: prevNotes,
+            after: nextNotes,
+          });
+          updateBoardMeta((prev) => ({ ...prev, textNotes: nextNotes }));
         }
-        recordHistory({
-          type: 'move',
-          label: Object.keys(initialPositions).length === 1 ? 'Move screen' : 'Move screens',
-          before: initialPositions,
-          after,
-        });
-        setArtboards((prev) => prev.map((a) => (after[a.id] ? { ...a, ...after[a.id]! } : a)));
-        void Promise.all(
-          Object.entries(after).map(([id, pos]) => {
-            markLocalMutation(id);
-            return api.updateArtboardLayout(id, { x: pos.x, y: pos.y });
-          }),
-        );
-      } else if (
-        latest.type === 'resize' &&
-        (latest.width !== latest.origWidth || latest.height !== latest.origHeight)
-      ) {
-        const { artboardId, width, height, origWidth, origHeight, origPreset } = latest;
-        recordHistory({
-          type: 'resize',
-          label: 'Resize screen',
-          artboardId,
-          before: { width: origWidth, height: origHeight, viewportPreset: origPreset },
-          after: { width, height, viewportPreset: origPreset },
-        });
-        markLocalMutation(artboardId);
-        setArtboards((prev) =>
-          prev.map((a) => (a.id === artboardId ? { ...a, width, height } : a)),
-        );
-        void api.updateArtboardLayout(artboardId, { width, height });
-      } else if (latest.type === 'marquee' && !latest.moved && !latest.additive) {
-        setSelectedArtboardIds([]);
-      } else if (latest.type === 'draw-artboard') {
-        const x = Math.round(Math.min(latest.startWorldX, latest.currentWorldX));
-        const y = Math.round(Math.min(latest.startWorldY, latest.currentWorldY));
-        const rawW = Math.round(Math.abs(latest.currentWorldX - latest.startWorldX));
-        const rawH = Math.round(Math.abs(latest.currentWorldY - latest.startWorldY));
-        const isClick = rawW < 24 && rawH < 24;
-        const width = isClick ? VIEWPORT_WIDTHS.desktop : Math.max(240, rawW);
-        const height = isClick ? 800 : Math.max(200, rawH);
-        const preset: ViewportPreset =
-          width <= 460 ? 'mobile' : width <= 900 ? 'tablet' : 'desktop';
-        setToolMode('select');
-        void createPresetArtboard(preset, { x, y, width, height });
-      } else if (latest.type === 'draw-section') {
-        const x = Math.round(Math.min(latest.startWorldX, latest.currentWorldX));
-        const y = Math.round(Math.min(latest.startWorldY, latest.currentWorldY));
-        const width = Math.max(
-          240,
-          Math.round(Math.abs(latest.currentWorldX - latest.startWorldX)),
-        );
-        const height = Math.max(
-          200,
-          Math.round(Math.abs(latest.currentWorldY - latest.startWorldY)),
-        );
-        const prevSections = sectionsRef.current;
-        const title = `Section ${prevSections.length + 1}`;
-        const color = SECTION_COLORS[prevSections.length % SECTION_COLORS.length]!;
-        setToolMode('select');
-        void createSection({ title, x, y, width, height, color }, `Create section "${title}"`);
-      } else if (latest.type === 'drag-section' && (latest.dx !== 0 || latest.dy !== 0)) {
-        const {
-          sectionId,
-          origSectionX,
-          origSectionY,
-          childOrigPositions,
-          dx: worldDx,
-          dy: worldDy,
-        } = latest;
-        const afterChildren: Record<string, { x: number; y: number }> = {};
-        for (const [id, init] of Object.entries(childOrigPositions)) {
-          afterChildren[id] = { x: init.x + worldDx, y: init.y + worldDy };
+      };
+
+      const cleanup = () => {
+        document.body.classList.remove('oc-dragging');
+        window.removeEventListener('pointermove', onPointerMove);
+        window.removeEventListener('pointerup', onPointerUp);
+        window.removeEventListener('pointercancel', onPointerUp);
+        if (dragCleanupRef.current === cleanup) {
+          dragCleanupRef.current = null;
         }
-        void moveSectionWithChildren(
-          sectionId,
-          { x: origSectionX, y: origSectionY },
-          { x: origSectionX + worldDx, y: origSectionY + worldDy },
-          childOrigPositions,
-          afterChildren,
-        );
-      } else if (
-        latest.type === 'resize-section' &&
-        (latest.rect.x !== latest.origRect.x ||
-          latest.rect.y !== latest.origRect.y ||
-          latest.rect.width !== latest.origRect.width ||
-          latest.rect.height !== latest.origRect.height)
-      ) {
-        const { sectionId, rect } = latest;
-        const existing = sectionsRef.current.find((s) => s.id === sectionId);
-        const beforeSnap: SectionSnapshot | undefined = existing
-          ? snapshotBoardSection(existing)
-          : undefined;
-        void updateSection(sectionId, rect, 'Resize section', beforeSnap);
-      } else if (latest.type === 'drag-text-note' && (latest.dx !== 0 || latest.dy !== 0)) {
-        const prevNotes = boardMetaRef.current.textNotes;
-        const noteId = latest.noteId;
-        const nextX = latest.origX + latest.dx;
-        const nextY = latest.origY + latest.dy;
-        const nextNotes = prevNotes.map((n) =>
-          n.id === noteId ? { ...n, x: nextX, y: nextY } : n,
-        );
-        recordHistory({
-          type: 'text-notes',
-          label: 'Move text note',
-          before: prevNotes,
-          after: nextNotes,
-        });
-        updateBoardMeta((prev) => ({ ...prev, textNotes: nextNotes }));
-      }
-    };
+      };
 
-    const cleanup = () => {
-      document.body.classList.remove('oc-dragging');
-      window.removeEventListener('pointermove', onPointerMove);
-      window.removeEventListener('pointerup', onPointerUp);
-      window.removeEventListener('pointercancel', onPointerUp);
-      if (dragCleanupRef.current === cleanup) {
-        dragCleanupRef.current = null;
-      }
-    };
-
-    dragCleanupRef.current = cleanup;
-    window.addEventListener('pointermove', onPointerMove);
-    window.addEventListener('pointerup', onPointerUp);
-    window.addEventListener('pointercancel', onPointerUp);
-  };
+      dragCleanupRef.current = cleanup;
+      window.addEventListener('pointermove', onPointerMove);
+      window.addEventListener('pointerup', onPointerUp);
+      window.addEventListener('pointercancel', onPointerUp);
+    },
+    [],
+  );
 
   const handleCanvasPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    onClearOverlays();
+    onClearOverlaysRef.current();
 
     if (
       e.button === 1 ||
@@ -597,149 +603,153 @@ export function useCanvasDrag(options: UseCanvasDragOptions) {
     );
   };
 
-  const handleStartArtboardDrag = (artboard: Artboard, e: ReactPointerEvent<HTMLDivElement>) => {
-    onClearOverlays();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refs and React setters are stable across renders
+  const handleStartArtboardDrag = useCallback(
+    (artboard: Artboard, e: ReactPointerEvent<HTMLDivElement>) => {
+      onClearOverlaysRef.current();
 
-    if (
-      e.button === 1 ||
-      (e.button === 0 && (isSpacePressedRef.current || toolModeRef.current === 'hand'))
-    ) {
-      e.preventDefault();
+      if (
+        e.button === 1 ||
+        (e.button === 0 && (isSpacePressedRef.current || toolModeRef.current === 'hand'))
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+        beginDrag(
+          {
+            type: 'pan',
+            startClientX: e.clientX,
+            startClientY: e.clientY,
+            originX: cameraRef.current.panX,
+            originY: cameraRef.current.panY,
+            currentX: cameraRef.current.panX,
+            currentY: cameraRef.current.panY,
+          },
+          e.currentTarget,
+          e.pointerId,
+        );
+        return;
+      }
+
+      if (e.button !== 0 || toolModeRef.current === 'flow') {
+        return;
+      }
+
+      if (toolModeRef.current === 'artboard' || toolModeRef.current === 'section') {
+        const viewportRect = canvasViewportRef.current?.getBoundingClientRect();
+        if (!viewportRect) {
+          return;
+        }
+        e.stopPropagation();
+        const startWorldX =
+          (e.clientX - viewportRect.left - cameraRef.current.panX) / cameraRef.current.zoom;
+        const startWorldY =
+          (e.clientY - viewportRect.top - cameraRef.current.panY) / cameraRef.current.zoom;
+        beginDrag(
+          {
+            type: toolModeRef.current === 'artboard' ? 'draw-artboard' : 'draw-section',
+            startClientX: e.clientX,
+            startClientY: e.clientY,
+            startWorldX,
+            startWorldY,
+            currentWorldX: startWorldX,
+            currentWorldY: startWorldY,
+          },
+          e.currentTarget,
+          e.pointerId,
+        );
+        return;
+      }
+
       e.stopPropagation();
+
+      const currentSelected = selectedArtboardIdsRef.current;
+      let nextSelected: string[];
+      if (e.shiftKey) {
+        nextSelected = currentSelected.includes(artboard.id)
+          ? currentSelected.filter((id) => id !== artboard.id)
+          : [...currentSelected, artboard.id];
+      } else if (currentSelected.includes(artboard.id)) {
+        nextSelected = currentSelected;
+      } else {
+        nextSelected = [artboard.id];
+      }
+      setSelectedArtboardIds(nextSelected);
+
+      if (!nextSelected.includes(artboard.id)) {
+        return;
+      }
+
+      const locked = new Set(boardMetaRef.current.lockedIds);
+      if (locked.has(artboard.id)) {
+        return;
+      }
+
+      const initialPositions: Record<string, { x: number; y: number }> = {};
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (const a of artboardsRef.current) {
+        if (nextSelected.includes(a.id) && !locked.has(a.id)) {
+          initialPositions[a.id] = { x: a.x, y: a.y };
+          minX = Math.min(minX, a.x);
+          minY = Math.min(minY, a.y);
+          maxX = Math.max(maxX, a.x + a.width);
+          maxY = Math.max(maxY, a.y + a.height);
+        }
+      }
+      if (Object.keys(initialPositions).length === 0) {
+        return;
+      }
+
       beginDrag(
         {
-          type: 'pan',
+          type: 'artboard',
           startClientX: e.clientX,
           startClientY: e.clientY,
-          originX: cameraRef.current.panX,
-          originY: cameraRef.current.panY,
-          currentX: cameraRef.current.panX,
-          currentY: cameraRef.current.panY,
+          initialPositions,
+          groupOriginBox: {
+            x: minX,
+            y: minY,
+            width: Math.max(1, maxX - minX),
+            height: Math.max(1, maxY - minY),
+          },
+          dx: 0,
+          dy: 0,
         },
         e.currentTarget,
         e.pointerId,
       );
-      return;
-    }
+    },
+    [beginDrag],
+  );
 
-    if (e.button !== 0 || toolModeRef.current === 'flow') {
-      return;
-    }
-
-    if (toolModeRef.current === 'artboard' || toolModeRef.current === 'section') {
-      const viewportRect = canvasViewportRef.current?.getBoundingClientRect();
-      if (!viewportRect) {
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refs are stable across renders
+  const handleStartResize = useCallback(
+    (artboard: Artboard, edge: 'e' | 's' | 'se', e: ReactPointerEvent<HTMLDivElement>) => {
+      if (e.button !== 0 || boardMetaRef.current.lockedIds.includes(artboard.id)) {
         return;
       }
       e.stopPropagation();
-      const startWorldX =
-        (e.clientX - viewportRect.left - cameraRef.current.panX) / cameraRef.current.zoom;
-      const startWorldY =
-        (e.clientY - viewportRect.top - cameraRef.current.panY) / cameraRef.current.zoom;
       beginDrag(
         {
-          type: toolModeRef.current === 'artboard' ? 'draw-artboard' : 'draw-section',
+          type: 'resize',
+          artboardId: artboard.id,
+          edge,
           startClientX: e.clientX,
           startClientY: e.clientY,
-          startWorldX,
-          startWorldY,
-          currentWorldX: startWorldX,
-          currentWorldY: startWorldY,
+          origWidth: artboard.width,
+          origHeight: artboard.height,
+          origPreset: artboard.viewportPreset,
+          width: artboard.width,
+          height: artboard.height,
         },
         e.currentTarget,
         e.pointerId,
       );
-      return;
-    }
-
-    e.stopPropagation();
-
-    const currentSelected = selectedArtboardIdsRef.current;
-    let nextSelected: string[];
-    if (e.shiftKey) {
-      nextSelected = currentSelected.includes(artboard.id)
-        ? currentSelected.filter((id) => id !== artboard.id)
-        : [...currentSelected, artboard.id];
-    } else if (currentSelected.includes(artboard.id)) {
-      nextSelected = currentSelected;
-    } else {
-      nextSelected = [artboard.id];
-    }
-    setSelectedArtboardIds(nextSelected);
-
-    if (!nextSelected.includes(artboard.id)) {
-      return;
-    }
-
-    const locked = new Set(boardMetaRef.current.lockedIds);
-    if (locked.has(artboard.id)) {
-      return;
-    }
-
-    const initialPositions: Record<string, { x: number; y: number }> = {};
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-    for (const a of artboardsRef.current) {
-      if (nextSelected.includes(a.id) && !locked.has(a.id)) {
-        initialPositions[a.id] = { x: a.x, y: a.y };
-        minX = Math.min(minX, a.x);
-        minY = Math.min(minY, a.y);
-        maxX = Math.max(maxX, a.x + a.width);
-        maxY = Math.max(maxY, a.y + a.height);
-      }
-    }
-    if (Object.keys(initialPositions).length === 0) {
-      return;
-    }
-
-    beginDrag(
-      {
-        type: 'artboard',
-        startClientX: e.clientX,
-        startClientY: e.clientY,
-        initialPositions,
-        groupOriginBox: {
-          x: minX,
-          y: minY,
-          width: Math.max(1, maxX - minX),
-          height: Math.max(1, maxY - minY),
-        },
-        dx: 0,
-        dy: 0,
-      },
-      e.currentTarget,
-      e.pointerId,
-    );
-  };
-
-  const handleStartResize = (
-    artboard: Artboard,
-    edge: 'e' | 's' | 'se',
-    e: ReactPointerEvent<HTMLDivElement>,
-  ) => {
-    if (e.button !== 0 || boardMetaRef.current.lockedIds.includes(artboard.id)) {
-      return;
-    }
-    e.stopPropagation();
-    beginDrag(
-      {
-        type: 'resize',
-        artboardId: artboard.id,
-        edge,
-        startClientX: e.clientX,
-        startClientY: e.clientY,
-        origWidth: artboard.width,
-        origHeight: artboard.height,
-        origPreset: artboard.viewportPreset,
-        width: artboard.width,
-        height: artboard.height,
-      },
-      e.currentTarget,
-      e.pointerId,
-    );
-  };
+    },
+    [beginDrag],
+  );
 
   const handleStartSectionDrag = (section: CanvasSection, e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || isSpacePressedRef.current || toolModeRef.current === 'hand') {

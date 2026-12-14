@@ -1,12 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { Artboard } from '../../shared/types.js';
 import {
   MAX_LIVE_IFRAMES,
   MAX_MOUNTS_PER_FRAME,
   selectLiveArtboardIds,
   stepMountQueue,
+  VIRTUALIZATION_OVERSCAN_PX,
   type VirtualizableRect,
   type VisibleBounds,
 } from '../lib/canvas-virtualization.js';
+import type { ToolMode } from '../lib/iframe-bridge.js';
+import { computeVisibleBounds } from './useAppStageHelpers.js';
+import type { CameraState } from './useCamera.js';
+import { useCompiledArtboardCss } from './useCompiledArtboardCss.js';
 
 export interface UseCanvasVirtualizationOptions {
   artboards: readonly VirtualizableRect[];
@@ -138,4 +144,77 @@ export function useCanvasVirtualization(options: UseCanvasVirtualizationOptions)
     mountedArtboardIds,
     promoteArtboard,
   };
+}
+
+export function useBoardVirtualizationAndCss(options: {
+  artboards: readonly Artboard[];
+  camera: CameraState;
+  viewportSize: { width: number; height: number };
+  renamingArtboardId?: string | null;
+  tweakArtboardId?: string | null;
+  rightDrawer?: string | null;
+  agentWorkingIds?: Iterable<string>;
+  selectedIds?: Iterable<string>;
+  suspended: boolean;
+  toolMode: ToolMode;
+  previewHtmlByArtboardId: Record<string, string>;
+}) {
+  const {
+    artboards,
+    camera,
+    viewportSize,
+    renamingArtboardId,
+    tweakArtboardId,
+    rightDrawer,
+    agentWorkingIds,
+    selectedIds,
+    suspended,
+    toolMode,
+    previewHtmlByArtboardId,
+  } = options;
+
+  const visibleBounds = useMemo(
+    () => computeVisibleBounds(camera, viewportSize, VIRTUALIZATION_OVERSCAN_PX),
+    [camera, viewportSize],
+  );
+  const viewportCenter = useMemo(
+    () => ({
+      x: (viewportSize.width / 2 - camera.panX) / Math.max(camera.zoom, 0.1),
+      y: (viewportSize.height / 2 - camera.panY) / Math.max(camera.zoom, 0.1),
+    }),
+    [camera, viewportSize],
+  );
+  const editingIds = useMemo(() => {
+    const ids: string[] = [];
+    if (renamingArtboardId) ids.push(renamingArtboardId);
+    if (tweakArtboardId && rightDrawer === 'artboard-inspect') ids.push(tweakArtboardId);
+    return ids;
+  }, [renamingArtboardId, tweakArtboardId, rightDrawer]);
+
+  const { liveArtboardIds, mountedArtboardIds, promoteArtboard } = useCanvasVirtualization({
+    artboards,
+    visibleBounds,
+    viewportCenter,
+    editingIds,
+    agentWorkingIds,
+    selectedIds,
+    suspended,
+  });
+
+  const buildUrl = useCallback(
+    (artboardId: string, versionId: string) =>
+      `/api/artboards/${encodeURIComponent(artboardId)}/compiled-css?v=${encodeURIComponent(versionId)}&cv=1`,
+    [],
+  );
+
+  const { hydratedArtboardIds, precompiledCssByArtboardId } = useCompiledArtboardCss({
+    artboards,
+    liveArtboardIds,
+    mountedArtboardIds,
+    toolMode,
+    previewHtmlByArtboardId,
+    buildUrl,
+  });
+
+  return { hydratedArtboardIds, precompiledCssByArtboardId, promoteArtboard };
 }

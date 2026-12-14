@@ -211,6 +211,24 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
     [activeCommentId, comments],
   );
 
+  const handleSelectPin = useCallback(
+    (c: Comment) => {
+      setActiveCommentId(c.id);
+      const target = artboards.find((a) => a.id === c.artboardId);
+      if (target) {
+        const resolved = (pinPositionsByArtboard[target.id] ?? EMPTY_PINS).find(
+          (p) => p.id === c.id,
+        );
+        const localX = resolved ? resolved.left : (c.xPct / 100) * target.width;
+        const localY = resolved ? resolved.top : (c.yPct / 100) * target.height;
+        void focusWorldPoint(target.x + localX, target.y + localY, 0.85, {
+          forcePan: true,
+        });
+      }
+    },
+    [artboards, focusWorldPoint, pinPositionsByArtboard],
+  );
+
   const activeGuestPopoverCoords = useMemo(() => {
     if (!activeGuestComment) return null;
     const target = artboards.find((a) => a.id === activeGuestComment.artboardId);
@@ -533,20 +551,7 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
                 onOpenSingleView={NOOP}
                 onOpenAudit={NOOP}
                 onRevertPrevious={NOOP}
-                onSelectPin={(c) => {
-                  setActiveCommentId(c.id);
-                  const target = artboards.find((a) => a.id === c.artboardId);
-                  if (target) {
-                    const resolved = (pinPositionsByArtboard[target.id] ?? EMPTY_PINS).find(
-                      (p) => p.id === c.id,
-                    );
-                    const localX = resolved ? resolved.left : (c.xPct / 100) * target.width;
-                    const localY = resolved ? resolved.top : (c.yPct / 100) * target.height;
-                    void focusWorldPoint(target.x + localX, target.y + localY, 0.85, {
-                      forcePan: true,
-                    });
-                  }
-                }}
+                onSelectPin={handleSelectPin}
               />
             ))}
             <FlowArrowsLayer

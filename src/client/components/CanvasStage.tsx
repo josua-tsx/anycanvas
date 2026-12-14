@@ -40,6 +40,7 @@ export interface CanvasStageProps {
   firstVisitStage: string;
   effectiveDrawerWidth: number;
   hasRightDrawer: boolean;
+  canvasPaused?: boolean;
   dragState: DragState | null;
   isSpacePressed: boolean;
   toolMode: ToolMode;
@@ -146,6 +147,7 @@ export function CanvasStage({
   firstVisitStage,
   effectiveDrawerWidth,
   hasRightDrawer,
+  canvasPaused = false,
   dragState,
   isSpacePressed,
   toolMode,
@@ -249,7 +251,11 @@ export function CanvasStage({
               : ''
       }`}
     >
-      <CanvasAtmosphere rightOffset={effectiveDrawerWidth} showMotionToggle={!hasRightDrawer} />
+      <CanvasAtmosphere
+        rightOffset={effectiveDrawerWidth}
+        showMotionToggle={!hasRightDrawer}
+        paused={canvasPaused}
+      />
 
       {!activeBoard || firstVisitStage === 'loading' || firstVisitStage === 'load-error' ? (
         !activeBoard && firstVisitStage !== 'loading' && firstVisitStage !== 'load-error' ? (
@@ -268,7 +274,6 @@ export function CanvasStage({
             {
               transform: `translate3d(${liveCam.panX}px, ${liveCam.panY}px, 0) scale(${liveCam.zoom})`,
               transformOrigin: '0 0',
-              '--oc-inv-zoom': String(invZoom),
             } as CSSProperties
           }
           className="oc-canvas-surface absolute top-0 left-0 w-px h-px"
@@ -332,7 +337,7 @@ export function CanvasStage({
                 forceEditingTitle={
                   renamingTarget?.surface === 'canvas' && renamingTarget.artboardId === artboard.id
                 }
-                onEndRenameTitle={() => onEndRenameTitle(artboard.id)}
+                onEndRenameTitle={onEndRenameTitle}
                 openComments={openCommentsByArtboard[artboard.id] ?? EMPTY_COMMENTS}
                 pinPositions={pinPositionsByArtboard[artboard.id] ?? EMPTY_PIN_POSITIONS}
                 pendingCommentPick={pendingCommentPick}

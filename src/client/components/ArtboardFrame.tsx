@@ -75,7 +75,7 @@ export interface ArtboardFrameProps {
   editCursorTarget?: LiveEditCursorTarget | null;
   cursorMotionMode?: LiveCursorMotionMode;
   forceEditingTitle?: boolean;
-  onEndRenameTitle?: () => void;
+  onEndRenameTitle?: (artboardId: string) => void;
   openComments: Comment[];
   pinPositions: ResolvedPinPosition[];
   pendingCommentPick?: PendingCommentPick | null;
@@ -182,7 +182,12 @@ export const ArtboardFrame = memo(function ArtboardFrame({
       return '';
     }
     return renderArtboardDocument({
-      artboard,
+      artboard: {
+        id: artboard.id,
+        html: artboard.html,
+        tokensCss: artboard.tokensCss,
+        tweakControls: artboard.tweakControls,
+      },
       htmlOverride: previewHtml ?? undefined,
       boardTokensCss,
       boardFonts,
@@ -195,7 +200,10 @@ export const ArtboardFrame = memo(function ArtboardFrame({
     });
   }, [
     isVirtualized,
-    artboard,
+    artboard.id,
+    artboard.html,
+    artboard.tokensCss,
+    artboard.tweakControls,
     previewHtml,
     precompiledTailwindCss,
     boardTokensCss,
@@ -236,7 +244,7 @@ export const ArtboardFrame = memo(function ArtboardFrame({
     }
     committingTitleRef.current = true;
     setEditingTitle(false);
-    onEndRenameTitle?.();
+    onEndRenameTitle?.(artboard.id);
     const trimmed = titleDraft.trim();
     if (!trimmed || trimmed === artboard.title) {
       setTitleDraft(artboard.title);
@@ -310,7 +318,7 @@ export const ArtboardFrame = memo(function ArtboardFrame({
                   e.stopPropagation();
                   setTitleDraft(artboard.title);
                   setEditingTitle(false);
-                  onEndRenameTitle?.();
+                  onEndRenameTitle?.(artboard.id);
                 }
               }}
               className="border border-[var(--oc-accent)] rounded px-1.5 py-0.5 text-xs outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)] min-w-[120px]"

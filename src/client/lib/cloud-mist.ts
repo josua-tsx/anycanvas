@@ -147,10 +147,10 @@ export function mountCloudMist(
   canvas: HTMLCanvasElement,
   side: 0 | 1,
   options: MountCloudMistOptions,
-): { refresh: () => void; destroy: () => void } {
+): { refresh: () => void; pause: () => void; destroy: () => void } {
   const ctx = canvas.getContext('2d');
   if (!ctx) {
-    return { refresh: () => {}, destroy: () => {} };
+    return { refresh: () => {}, pause: () => {}, destroy: () => {} };
   }
 
   let marks: PartingMark[] = [];
@@ -226,12 +226,16 @@ export function mountCloudMist(
     }
   };
 
-  const refresh = () => {
+  const pause = () => {
     if (frame) {
       window.cancelAnimationFrame(frame);
       frame = 0;
     }
     prev = null;
+  };
+
+  const refresh = () => {
+    pause();
     marks = [];
     last = 0;
     paint(performance.now());
@@ -290,6 +294,7 @@ export function mountCloudMist(
 
   return {
     refresh,
+    pause,
     destroy: () => {
       if (frame) {
         window.cancelAnimationFrame(frame);

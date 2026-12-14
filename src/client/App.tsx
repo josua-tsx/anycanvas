@@ -28,7 +28,6 @@ import { Sidebar } from './components/Sidebar.js';
 import {
   buildCenterSectionRect,
   computeSelectedFlowAnchor,
-  computeVisibleBounds,
   getViewportCenterWorld,
   handleCanvasImageDrop,
   useAppCommandPaletteActions,
@@ -48,8 +47,7 @@ import {
 } from './hooks/useCanvasDrag.js';
 import { useCanvasShortcuts } from './hooks/useCanvasShortcuts.js';
 import { useCanvasToast } from './hooks/useCanvasToast.js';
-import { useCanvasVirtualization } from './hooks/useCanvasVirtualization.js';
-import { useCompiledArtboardCss } from './hooks/useCompiledArtboardCss.js';
+import { useBoardVirtualizationAndCss } from './hooks/useCanvasVirtualization.js';
 import { useContextMenus } from './hooks/useContextMenus.js';
 import { useDesignSystemWorkspace } from './hooks/useDesignSystemWorkspace.js';
 import { useFirstVisit } from './hooks/useFirstVisit.js';
@@ -67,7 +65,6 @@ import { useWorkspaceChrome } from './hooks/useWorkspaceChrome.js';
 import { useWorkspaceHome } from './hooks/useWorkspaceHome.js';
 import { useWorkspaceRouting } from './hooks/useWorkspaceRouting.js';
 import { type BoardMeta, loadBoardMeta, saveBoardMeta } from './lib/board-meta.js';
-import { VIRTUALIZATION_OVERSCAN_PX } from './lib/canvas-virtualization.js';
 import {
   type ArtboardSnapshot,
   allocateHistoryEntryId,
@@ -581,6 +578,22 @@ export function App({
     return () => observer.disconnect();
   }, [activeBoardId]);
 
+  const visualHistoryRef = useRef<{ openHistory: (artId?: string) => void } | null>(null);
+  const handleOpenHistoryDrawer = useCallback(
+    (artId?: string) => visualHistoryRef.current?.openHistory(artId),
+    [],
+  );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refs and React state setters are stable across renders
+  const handleClearOverlays = useCallback(() => {
+    setContextMenu(null);
+    setActivePinCommentId(null);
+    setSelectedFlowId(null);
+    setSelectedSectionId(null);
+    if (flowWiringStateRef.current.kind !== 'idle') {
+      setFlowWiringState({ kind: 'idle' });
+    }
+  }, []);
+
   const {
     exportArtboardPng,
     toggleLockArtboards,
@@ -645,7 +658,7 @@ export function App({
     setCopiedPrompt,
     setCompareIds,
     setHistoryArtboardId,
-    onOpenHistoryDrawer: (artId) => visualHistory.openHistory(artId),
+    onOpenHistoryDrawer: handleOpenHistoryDrawer,
     setRuntimeErrors,
     setConfirmDelete,
   });
@@ -771,15 +784,7 @@ export function App({
     setSelectedTextNoteId,
     setEditingTextNoteId,
     setToolMode,
-    onClearOverlays: () => {
-      setContextMenu(null);
-      setActivePinCommentId(null);
-      setSelectedFlowId(null);
-      setSelectedSectionId(null);
-      if (flowWiringStateRef.current.kind !== 'idle') {
-        setFlowWiringState({ kind: 'idle' });
-      }
-    },
+    onClearOverlays: handleClearOverlays,
   });
   cancelDragRef.current = cancelDrag;
   useReportPresenceEditing(
@@ -823,7 +828,7 @@ export function App({
     setPlayingAnimationIds,
     setClipboardSnapshots,
     setHistoryArtboardId,
-    onOpenHistoryDrawer: (artId) => visualHistory.openHistory(artId),
+    onOpenHistoryDrawer: handleOpenHistoryDrawer,
     setShowShortcutsModal,
   });
 
@@ -919,45 +924,20 @@ export function App({
     [setSingleViewArtboardId],
   );
 
-  const visibleBounds = useMemo(
-    () => computeVisibleBounds(camera, viewportSize, VIRTUALIZATION_OVERSCAN_PX),
-    [camera, viewportSize],
-  );
-  const viewportCenter = useMemo(
-    () => ({
-      x: (viewportSize.width / 2 - camera.panX) / Math.max(camera.zoom, 0.1),
-      y: (viewportSize.height / 2 - camera.panY) / Math.max(camera.zoom, 0.1),
-    }),
-    [camera, viewportSize],
-  );
-  const editingArtboardIds = useMemo(() => {
-    const ids: string[] = [];
-    if (renamingTarget?.artboardId) ids.push(renamingTarget.artboardId);
-    if (tweakArtboardId && rightDrawer === 'artboard-inspect') ids.push(tweakArtboardId);
-    return ids;
-  }, [renamingTarget?.artboardId, tweakArtboardId, rightDrawer]);
-  const { liveArtboardIds, mountedArtboardIds, promoteArtboard } = useCanvasVirtualization({
-    artboards: displayedArtboards,
-    visibleBounds,
-    viewportCenter,
-    editingIds: editingArtboardIds,
-    agentWorkingIds: liveCursors.activeWorkingArtboardIds,
-    selectedIds: selectedArtboardIds,
-    suspended: workspaceHome.canvasSuspended,
-  });
-  const buildCompiledCssUrl = useCallback(
-    (artboardId: string, versionId: string) =>
-      `/api/artboards/${encodeURIComponent(artboardId)}/compiled-css?v=${encodeURIComponent(versionId)}&cv=1`,
-    [],
-  );
-  const { hydratedArtboardIds, precompiledCssByArtboardId } = useCompiledArtboardCss({
-    artboards: displayedArtboards,
-    liveArtboardIds,
-    mountedArtboardIds,
-    toolMode,
-    previewHtmlByArtboardId,
-    buildUrl: buildCompiledCssUrl,
-  });
+  const { hydratedArtboardIds, precompiledCssByArtboardId, promoteArtboard } =
+    useBoardVirtualizationAndCss({
+      artboards: displayedArtboards,
+      camera,
+      viewportSize,
+      renamingArtboardId: renamingTarget?.artboardId,
+      tweakArtboardId,
+      rightDrawer,
+      agentWorkingIds: liveCursors.activeWorkingArtboardIds,
+      selectedIds: selectedArtboardIds,
+      suspended: workspaceHome.canvasSuspended,
+      toolMode,
+      previewHtmlByArtboardId,
+    });
 
   const visualHistory = useVisualHistory({
     activeBoardId,
@@ -965,6 +945,25 @@ export function App({
     selectedArtboardIds,
     onRevertVersion: handleRevertVersion,
   });
+  visualHistoryRef.current = visualHistory;
+
+  const handleEndRenameTitle = useCallback((artboardId: string) => {
+    setRenamingTarget((prev) =>
+      prev?.surface === 'canvas' && prev.artboardId === artboardId ? null : prev,
+    );
+  }, []);
+  const handleOpenAudit = useCallback(
+    (target: Artboard) => handleInspectArtboard(target, 'audit'),
+    [handleInspectArtboard],
+  );
+  const handleFlowHeaderClickCb = useCallback(
+    (target: Artboard) => void handleFlowHeaderClick(target),
+    [handleFlowHeaderClick],
+  );
+  const handleFlowTargetPickCb = useCallback(
+    (toId: string) => void handleFlowTargetPick(toId),
+    [handleFlowTargetPick],
+  );
   const handoffWorkspace = useHandoffWorkspace({
     activeBoard,
     artboards,
@@ -1052,6 +1051,7 @@ export function App({
         firstVisitStage={firstVisit.stage}
         effectiveDrawerWidth={effectiveDrawerWidth}
         hasRightDrawer={rightDrawer !== null}
+        canvasPaused={workspaceHome.homeOpen}
         dragState={dragState}
         isSpacePressed={isSpacePressed}
         toolMode={toolMode}
@@ -1116,11 +1116,7 @@ export function App({
         onCommitSectionEdit={(section) => handleCommitSectionEdit(section, sectionDraftTitle)}
         onCancelSectionEdit={() => setEditingSectionId(null)}
         onDeleteSection={handleDeleteSection}
-        onEndRenameTitle={(artboardId) =>
-          setRenamingTarget((prev) =>
-            prev?.surface === 'canvas' && prev.artboardId === artboardId ? null : prev,
-          )
-        }
+        onEndRenameTitle={handleEndRenameTitle}
         onPromoteArtboard={promoteArtboard}
         registerIframe={registerIframe}
         onStartArtboardDrag={handleStartArtboardDrag}
@@ -1128,12 +1124,12 @@ export function App({
         onRenameArtboardTitle={handleRenameArtboardTitle}
         onOpenArtboardContextMenu={openArtboardContextMenu}
         onOpenSingleView={handleOpenSingleView}
-        onOpenAudit={(target) => handleInspectArtboard(target, 'audit')}
+        onOpenAudit={handleOpenAudit}
         onRevertPrevious={handleRevertPrevious}
         onDiscardPreview={handleDiscardPreview}
         onSelectPin={handleSelectPin}
-        onFlowHeaderClick={(target) => void handleFlowHeaderClick(target)}
-        onFlowTargetPick={(toId) => void handleFlowTargetPick(toId)}
+        onFlowHeaderClick={handleFlowHeaderClickCb}
+        onFlowTargetPick={handleFlowTargetPickCb}
         onFlowPortPointerDown={handleFlowPortPointerDown}
         onSelectNote={(noteId) => {
           setSelectedArtboardIds([]);
