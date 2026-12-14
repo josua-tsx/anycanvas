@@ -382,7 +382,7 @@ export function WorkspaceBoardsView({
             </button>
           )}
 
-          {!isViewer && (
+          {!isViewer && boards.length > 0 && (
             <button
               type="button"
               data-testid="gallery-new-board-btn"
