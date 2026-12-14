@@ -438,13 +438,13 @@ test('AC-7: CodeMirror 6 Code tab live previews, recovers from preview errors vi
   await expect(codePanel.locator('.cm-editor')).toBeVisible();
   await expect(codePanel.locator('.cm-lineNumbers')).toBeVisible();
 
-  // Width toggle 316px <-> 560px
+  // Width toggle 336px <-> 560px
   const inspectAside = page.getByTestId('artboard-inspect-panel');
-  expect((await inspectAside.boundingBox())?.width).toBe(316);
+  expect((await inspectAside.boundingBox())?.width).toBe(336);
   await codePanel.getByTestId('code-expand-toggle').click();
   await expect.poll(async () => (await inspectAside.boundingBox())?.width).toBe(560);
   await codePanel.getByTestId('code-expand-toggle').click();
-  await expect.poll(async () => (await inspectAside.boundingBox())?.width).toBe(316);
+  await expect.poll(async () => (await inspectAside.boundingBox())?.width).toBe(336);
 
   // Typing inside .cm-content does NOT trigger canvas shortcuts ('h' / 'c') and previews live without DB write
   const cmContent = codePanel.locator('.cm-content');

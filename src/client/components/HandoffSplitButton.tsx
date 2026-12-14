@@ -167,13 +167,20 @@ export function HandoffSplitButton({
 
   return (
     <div data-floating-menu="topbar-handoff" className="relative flex items-center">
-      <div className="inline-flex items-center rounded-full overflow-hidden shadow-sm">
+      <div
+        className="inline-flex items-center rounded-full overflow-hidden border transition-colors"
+        style={{
+          background: 'var(--oc-soft)',
+          borderColor: 'color-mix(in srgb, var(--oc-sky-blue) 28%, transparent)',
+        }}
+      >
         <button
           type="button"
           data-testid="handoff-primary-cta"
           disabled={isBoardEmpty}
           onClick={() => void handlePrimaryClick()}
-          className="oc-sky-cta h-8 pl-3 pr-2.5 text-[12.5px] font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+          className="oc-tactile h-8 pl-3 pr-2.5 text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:bg-[color-mix(in_srgb,var(--oc-sky-blue)_14%,transparent)] disabled:opacity-45 disabled:cursor-not-allowed"
+          style={{ color: 'var(--oc-accent)' }}
           title="Copy Implement prompt"
         >
           <Box className="w-3.5 h-3.5 shrink-0" />
@@ -181,8 +188,8 @@ export function HandoffSplitButton({
         </button>
         <span
           aria-hidden="true"
-          className="w-px h-5 self-center"
-          style={{ background: 'rgba(255,255,255,0.22)' }}
+          className="w-px h-4 self-center"
+          style={{ background: 'color-mix(in srgb, var(--oc-sky-blue) 28%, transparent)' }}
         />
         <button
           type="button"
@@ -191,7 +198,8 @@ export function HandoffSplitButton({
           aria-expanded={open}
           aria-haspopup="menu"
           onClick={handleToggleDropdown}
-          className="oc-sky-cta h-8 pl-2 pr-2.5 text-white inline-flex items-center justify-center cursor-pointer"
+          className="oc-tactile h-8 pl-2 pr-2.5 inline-flex items-center justify-center cursor-pointer hover:bg-[color-mix(in_srgb,var(--oc-sky-blue)_14%,transparent)]"
+          style={{ color: 'var(--oc-accent)' }}
         >
           <ChevronDown
             className={`w-3.5 h-3.5 transition-transform duration-150 ${open ? 'rotate-180' : ''}`}

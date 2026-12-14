@@ -1,6 +1,7 @@
 import { Check, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { AgentActivitySnapshot, OAuthProvider, WorkspaceRole } from '../../shared/types.js';
+import { useAnimatedPresence } from '../hooks/useAnimatedPresence.js';
 import type { AuthState } from '../hooks/useAuth.js';
 import type { PreferencesTab } from '../hooks/usePreferences.js';
 import { drawMistPreviewThumbnail } from '../lib/cloud-mist.js';
@@ -102,6 +103,8 @@ export function PreferencesModal({
     }
   }, [open]);
 
+  const presence = useAnimatedPresence(open, 175);
+
   useEffect(() => {
     if (!open) {
       return;
@@ -116,7 +119,7 @@ export function PreferencesModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, onClose]);
 
-  if (!open) {
+  if (!presence.mounted) {
     return null;
   }
 
@@ -155,20 +158,22 @@ export function PreferencesModal({
   return (
     <div
       data-testid="preferences-modal"
+      data-state={presence.state}
       role="dialog"
       aria-modal="true"
       aria-labelledby="preferences-modal-title"
-      className="fixed inset-0 z-[65] flex items-center justify-center backdrop-blur-[5px] p-3.5"
+      className="oc-backdrop fixed inset-0 z-[65] flex items-center justify-center backdrop-blur-[5px] p-3.5"
       style={{ background: 'var(--oc-veil)' }}
       onPointerDown={(e) => {
-        if (e.target === e.currentTarget) {
+        if (e.target === e.currentTarget && presence.state === 'open') {
           onClose();
         }
       }}
     >
       <div
         data-testid={tab === 'tokens' ? 'workspace-access-tokens-modal' : undefined}
-        className="oc-prefs-dialog oc-pop-in flex flex-col overflow-hidden"
+        data-state={presence.state}
+        className="oc-prefs-dialog oc-modal-surface flex flex-col overflow-hidden"
       >
         {/* Header */}
         <div className="flex items-center justify-between gap-3 shrink-0">

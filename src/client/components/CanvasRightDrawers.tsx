@@ -203,7 +203,7 @@ export function CanvasRightDrawers({
   return (
     <div
       ref={rightDrawerWrapperRef}
-      className="absolute top-0 bottom-0 right-0 z-20 flex pointer-events-auto"
+      className="oc-drawer-right absolute top-0 bottom-0 right-0 z-20 flex pointer-events-auto"
       style={{
         background: 'var(--oc-bg)',
         borderLeft: '1px solid var(--oc-border)',
@@ -228,23 +228,24 @@ export function CanvasRightDrawers({
       {rightDrawer === 'artboard-inspect' && activeBoard && inspectedArtboard && (
         <aside
           data-testid="artboard-inspect-panel"
-          className={`${
-            inspectTab === 'code' && codeExpanded ? 'sm:w-[560px]' : 'sm:w-[316px]'
-          } shrink-0 flex flex-col fixed inset-x-0 bottom-0 w-full h-auto max-h-[75dvh] rounded-t-[24px] border-t z-40 shadow-[var(--oc-depth)] sm:relative sm:inset-auto sm:h-full sm:my-0 sm:mr-0 sm:max-h-none sm:rounded-none sm:border-t-0 sm:z-20 sm:shadow-none px-4 pt-3 pb-4 transition-[width] duration-150 overflow-hidden`}
+          className={`oc-mobile-sheet ${
+            inspectTab === 'code' && codeExpanded ? 'sm:w-[560px]' : 'sm:w-[336px]'
+          } shrink-0 flex flex-col fixed inset-x-0 bottom-0 w-full h-auto max-h-[75dvh] rounded-t-[24px] border-t z-40 shadow-[var(--oc-depth)] sm:relative sm:inset-auto sm:h-full sm:my-0 sm:mr-0 sm:max-h-none sm:rounded-none sm:border-t-0 sm:z-20 sm:shadow-none px-4 pt-4 pb-4 transition-[width] duration-200 overflow-hidden`}
           style={{
             color: 'var(--oc-text)',
             background: 'var(--oc-surface)',
             borderColor: 'var(--oc-border)',
           }}
         >
-          <div className="h-9 flex items-center justify-between gap-2 shrink-0">
-            <h2 className="text-[13px] font-semibold truncate">{inspectedArtboard.title}</h2>
+          <div className="h-10 flex items-center justify-between gap-2 shrink-0">
+            <h2 className="text-[13.5px] font-semibold tracking-[-0.01em] truncate">
+              {inspectedArtboard.title}
+            </h2>
             <button
               type="button"
               aria-label="Close Inspector"
               onClick={handleCloseInspectDrawer}
-              className="w-6 h-6 rounded flex items-center justify-center cursor-pointer hover:bg-white/5"
-              style={{ color: 'var(--oc-text-muted)' }}
+              className="oc-icon-orb w-7 h-7"
             >
               <X className="w-3.5 h-3.5" />
             </button>

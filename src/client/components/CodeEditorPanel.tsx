@@ -381,59 +381,62 @@ export function CodeEditorPanel({
 
   return (
     <div data-testid="code-editor-panel" className="flex-1 min-h-0 flex flex-col pt-2.5 gap-2">
-      <div className="flex items-center justify-between gap-1.5 shrink-0">
-        <div className="flex items-center gap-1.5">
-          <div
-            role="group"
-            aria-label="Code view mode"
-            className="inline-flex items-center rounded-md p-0.5 border text-[10.5px] font-medium"
-            style={{ background: 'var(--oc-surface)', borderColor: 'var(--oc-border)' }}
+      {/* Breathable single-row non-wrapping Code toolbar */}
+      <div
+        data-testid="code-toolbar"
+        className="flex flex-nowrap items-center justify-between gap-1.5 shrink-0"
+      >
+        <div
+          role="group"
+          aria-label="Code view mode"
+          className="inline-flex items-center rounded-lg p-0.5 border text-[11px] font-medium shrink-0"
+          style={{ background: 'var(--oc-bg)', borderColor: 'var(--oc-border)' }}
+        >
+          <button
+            type="button"
+            data-testid="code-tab-html"
+            onClick={() => {
+              setCodeMode('html');
+              setCopyFallbackHint(false);
+            }}
+            className="px-2.5 py-1 rounded-md cursor-pointer transition-colors whitespace-nowrap"
+            style={
+              codeMode === 'html'
+                ? {
+                    background: 'var(--oc-surface)',
+                    color: 'var(--oc-text)',
+                    fontWeight: 600,
+                    boxShadow: 'var(--oc-seg-active-shadow)',
+                  }
+                : { color: 'var(--oc-text-muted)' }
+            }
           >
-            <button
-              type="button"
-              data-testid="code-tab-html"
-              onClick={() => {
-                setCodeMode('html');
-                setCopyFallbackHint(false);
-              }}
-              className="px-2 py-0.5 rounded cursor-pointer"
-              style={
-                codeMode === 'html'
-                  ? { background: 'var(--oc-surface-2)', color: 'var(--oc-text)', fontWeight: 600 }
-                  : { color: 'var(--oc-text-muted)' }
-              }
-            >
-              HTML
-            </button>
-            <button
-              type="button"
-              data-testid="code-tab-css"
-              onClick={() => {
-                setCodeMode('css');
-                setCopyFallbackHint(false);
-              }}
-              className="px-2 py-0.5 rounded cursor-pointer"
-              style={
-                codeMode === 'css'
-                  ? { background: 'var(--oc-surface-2)', color: 'var(--oc-text)', fontWeight: 600 }
-                  : { color: 'var(--oc-text-muted)' }
-              }
-            >
-              CSS
-            </button>
-          </div>
-          {codeMode === 'html' && (
-            <span
-              data-testid="code-byte-counter"
-              className="text-[10.5px] font-mono tabular-nums"
-              style={{ color: buffer.oversized ? 'var(--oc-danger)' : 'var(--oc-text-muted)' }}
-            >
-              {kbUsed} / {maxKb} KB
-            </span>
-          )}
+            HTML
+          </button>
+          <button
+            type="button"
+            data-testid="code-tab-css"
+            onClick={() => {
+              setCodeMode('css');
+              setCopyFallbackHint(false);
+            }}
+            className="px-2.5 py-1 rounded-md cursor-pointer transition-colors whitespace-nowrap"
+            style={
+              codeMode === 'css'
+                ? {
+                    background: 'var(--oc-surface)',
+                    color: 'var(--oc-text)',
+                    fontWeight: 600,
+                    boxShadow: 'var(--oc-seg-active-shadow)',
+                  }
+                : { color: 'var(--oc-text-muted)' }
+            }
+          >
+            CSS
+          </button>
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex flex-nowrap items-center gap-1 shrink-0">
           {codeMode === 'html' && (
             <button
               type="button"
@@ -445,44 +448,54 @@ export function CodeEditorPanel({
                   openSearchPanel(viewRef.current);
                 }
               }}
-              className="h-6 px-2 rounded border inline-flex items-center gap-1 text-[11px] cursor-pointer"
+              className="oc-tactile h-7 w-7 rounded-lg border inline-flex items-center justify-center cursor-pointer hover:bg-[var(--oc-active)] shrink-0"
               style={{
                 background: 'var(--oc-surface)',
                 borderColor: 'var(--oc-border)',
                 color: 'var(--oc-text-muted)',
               }}
             >
-              <Search className="w-3 h-3" />
+              <Search className="w-3.5 h-3.5" />
             </button>
           )}
           <button
             type="button"
             data-testid={codeMode === 'css' ? 'code-copy-css-btn' : 'code-copy-html-btn'}
             aria-label={codeMode === 'css' ? 'Copy CSS' : 'Copy HTML'}
+            title={codeMode === 'css' ? 'Copy CSS' : 'Copy HTML'}
             onClick={() => void handleCopy()}
-            className="h-6 px-2 rounded border inline-flex items-center gap-1 text-[11px] cursor-pointer"
+            className={`oc-tactile h-7 rounded-lg border inline-flex items-center justify-center gap-1 text-[11px] font-medium cursor-pointer hover:bg-[var(--oc-active)] whitespace-nowrap shrink-0 ${
+              expanded || codeMode === 'css' ? 'px-2.5' : 'w-7'
+            }`}
             style={{
               background: 'var(--oc-surface)',
               borderColor: 'var(--oc-border)',
-              color: 'var(--oc-text-muted)',
+              color: copied ? 'var(--oc-success)' : 'var(--oc-text-muted)',
             }}
           >
-            {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-            <span>{codeMode === 'css' ? 'Copy CSS' : 'Copy'}</span>
+            {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+            {(expanded || codeMode === 'css') && (
+              <span>{copied ? 'Copied' : codeMode === 'css' ? 'Copy CSS' : 'Copy'}</span>
+            )}
           </button>
           <button
             type="button"
             data-testid="code-expand-toggle"
             aria-label={expanded ? 'Collapse code drawer' : 'Expand code drawer'}
+            title={expanded ? 'Collapse drawer' : 'Expand drawer'}
             onClick={onToggleExpand}
-            className="h-6 px-2 rounded border inline-flex items-center gap-1 text-[11px] cursor-pointer"
+            className="oc-tactile h-7 w-7 rounded-lg border inline-flex items-center justify-center cursor-pointer hover:bg-[var(--oc-active)] shrink-0"
             style={{
               background: 'var(--oc-surface)',
               borderColor: 'var(--oc-border)',
               color: 'var(--oc-text-muted)',
             }}
           >
-            {expanded ? <Minimize2 className="w-3 h-3" /> : <Maximize2 className="w-3 h-3" />}
+            {expanded ? (
+              <Minimize2 className="w-3.5 h-3.5" />
+            ) : (
+              <Maximize2 className="w-3.5 h-3.5" />
+            )}
           </button>
           {onOpenFullViewer && (
             <button
@@ -491,15 +504,17 @@ export function CodeEditorPanel({
               aria-label="Open Full Viewer"
               title="Open Full Viewer (⇧C)"
               onClick={onOpenFullViewer}
-              className="h-6 px-2 rounded border inline-flex items-center gap-1 text-[11px] cursor-pointer"
+              className={`oc-tactile h-7 rounded-lg border inline-flex items-center justify-center gap-1 text-[11px] font-medium cursor-pointer hover:bg-[var(--oc-active)] whitespace-nowrap shrink-0 ${
+                expanded ? 'px-2.5' : 'w-7'
+              }`}
               style={{
                 background: 'var(--oc-surface)',
                 borderColor: 'var(--oc-border)',
                 color: 'var(--oc-text-muted)',
               }}
             >
-              <FileCode2 className="w-3 h-3" />
-              <span>View</span>
+              <FileCode2 className="w-3.5 h-3.5" />
+              {expanded && <span>Full view</span>}
             </button>
           )}
         </div>
@@ -616,42 +631,51 @@ export function CodeEditorPanel({
 
       {codeMode === 'html' && (
         <div
-          className="pt-2.5 flex items-center justify-end gap-2 shrink-0"
+          className="pt-2.5 flex items-center justify-between gap-2 shrink-0"
           style={{ borderTop: '1px solid var(--oc-border)' }}
         >
-          <button
-            type="button"
-            data-testid="code-discard-btn"
-            disabled={!dirty || buffer.saving}
-            onClick={handleDiscard}
-            className="inline-flex items-center gap-1 rounded-md border disabled:opacity-40 px-3 py-1.5 text-xs font-medium cursor-pointer whitespace-nowrap"
-            style={{
-              background: 'var(--oc-surface-2)',
-              borderColor: 'var(--oc-border-strong)',
-              color: 'var(--oc-text)',
-            }}
+          <span
+            data-testid="code-byte-counter"
+            className="text-[11px] oc-font-mono tabular-nums whitespace-nowrap"
+            style={{ color: buffer.oversized ? 'var(--oc-danger)' : 'var(--oc-text-subtle)' }}
           >
-            <RotateCcw className="w-3 h-3" />
-            <span>Discard</span>
-          </button>
-          <button
-            type="button"
-            data-testid="code-save-btn"
-            disabled={!dirty || buffer.oversized || buffer.saving}
-            onClick={() => void handleSave()}
-            className="inline-flex items-center justify-center gap-1.5 rounded-md disabled:opacity-40 px-3 py-1.5 text-xs font-semibold text-white cursor-pointer whitespace-nowrap min-w-[92px]"
-            style={{ background: 'var(--oc-brand)' }}
-          >
-            {savedFlash && (
-              <span
-                data-testid="code-save-medallion"
-                className="w-3.5 h-3.5 rounded-full bg-white/25 inline-flex items-center justify-center"
-              >
-                <Check className="w-2.5 h-2.5" />
-              </span>
-            )}
-            <span>{buffer.saving ? 'Saving…' : 'Save (⌘S)'}</span>
-          </button>
+            {kbUsed} / {maxKb} KB
+          </span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              data-testid="code-discard-btn"
+              disabled={!dirty || buffer.saving}
+              onClick={handleDiscard}
+              className="oc-tactile inline-flex items-center gap-1 rounded-lg border disabled:opacity-40 px-2.5 py-1.5 text-xs font-medium cursor-pointer whitespace-nowrap"
+              style={{
+                background: 'var(--oc-surface-2)',
+                borderColor: 'var(--oc-border-strong)',
+                color: 'var(--oc-text)',
+              }}
+            >
+              <RotateCcw className="w-3 h-3" />
+              <span>Discard</span>
+            </button>
+            <button
+              type="button"
+              data-testid="code-save-btn"
+              disabled={!dirty || buffer.oversized || buffer.saving}
+              onClick={() => void handleSave()}
+              className="oc-tactile inline-flex items-center justify-center gap-1.5 rounded-lg disabled:opacity-40 px-3 py-1.5 text-xs font-semibold text-white cursor-pointer whitespace-nowrap min-w-[88px]"
+              style={{ background: 'var(--oc-brand)' }}
+            >
+              {savedFlash && (
+                <span
+                  data-testid="code-save-medallion"
+                  className="w-3.5 h-3.5 rounded-full bg-white/25 inline-flex items-center justify-center"
+                >
+                  <Check className="w-2.5 h-2.5" />
+                </span>
+              )}
+              <span>{buffer.saving ? 'Saving…' : 'Save (⌘S)'}</span>
+            </button>
+          </div>
         </div>
       )}
     </div>

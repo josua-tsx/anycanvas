@@ -121,13 +121,19 @@
   --oc-demo-olive: #9f9e79;
   --oc-demo-fern: #54735b;
 
-  /* Motion tokens */
+  /* Motion tokens — crisp cubic-bezier fallbacks upgraded to CSS linear() springs below */
   --oc-ease-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
+  --oc-spring-snappy: cubic-bezier(0.22, 1.18, 0.36, 1);
+  --oc-spring-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+  --oc-spring-bouncy: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --oc-ease-exit: cubic-bezier(0.4, 0, 1, 1);
   --oc-ease-out: cubic-bezier(0.2, 0.75, 0.2, 1);
   --oc-ease-v5: cubic-bezier(0.2, 0.75, 0.2, 1);
   --oc-dur-fast: 150ms;
-  --oc-dur-panel: 220ms;
-  --oc-dur-stack: 280ms;
+  --oc-dur-enter: 240ms;
+  --oc-dur-exit: 155ms;
+  --oc-dur-panel: 240ms;
+  --oc-dur-stack: 300ms;
   --oc-dur-mid: 220ms;
 
   /* Note card paper surfaces */
@@ -328,6 +334,30 @@ body,
   mask-image: linear-gradient(to right, black 75%, transparent 99%);
 }
 
+/* Full-bleed bottom cloud for Single View (zero left:90px horizontal seam) */
+.oc-mist-lower.oc-mist-fullbleed {
+  left: 0;
+  width: 100%;
+  max-width: 100%;
+  transform: scaleY(-1);
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0%,
+    rgba(0, 0, 0, 0.72) 14%,
+    black 50%,
+    rgba(0, 0, 0, 0.72) 86%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent 0%,
+    rgba(0, 0, 0, 0.72) 14%,
+    black 50%,
+    rgba(0, 0, 0, 0.72) 86%,
+    transparent 100%
+  );
+}
+
 @media (max-width: 980px) {
   .oc-mist {
     height: auto;
@@ -410,6 +440,95 @@ body,
 
 .oc-sidebar-v5::after {
   background: var(--oc-crest-scrim);
+}
+
+/* Workspace Home C13 Sidebar Bottom Real Sky Clouds (Light & Dark parity with .oc-sidebar-v5) */
+.oc-workspace-rail-clouds {
+  position: absolute;
+  inset: auto 0 0;
+  height: 260px;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 0;
+}
+
+.oc-workspace-rail-clouds::before,
+.oc-workspace-rail-clouds::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.oc-workspace-rail-clouds::before {
+  background-image: var(--oc-sky-clouds);
+  background-position: center bottom;
+  background-size: cover;
+  opacity: 0.72;
+  filter: saturate(0.85) brightness(1.04);
+  -webkit-mask-image: linear-gradient(
+    to top,
+    rgba(0, 0, 0, 0.94) 0%,
+    rgba(0, 0, 0, 0.58) 46%,
+    transparent 94%
+  );
+  mask-image: linear-gradient(
+    to top,
+    rgba(0, 0, 0, 0.94) 0%,
+    rgba(0, 0, 0, 0.58) 46%,
+    transparent 94%
+  );
+}
+
+:root[data-theme="dark"] .oc-workspace-rail-clouds::before {
+  opacity: var(--oc-crest-photo-opacity);
+  filter: var(--oc-crest-photo-filter);
+  -webkit-mask-image: linear-gradient(
+    to top,
+    rgba(0, 0, 0, 0.9) 0%,
+    rgba(0, 0, 0, 0.45) 52%,
+    transparent 95%
+  );
+  mask-image: linear-gradient(
+    to top,
+    rgba(0, 0, 0, 0.9) 0%,
+    rgba(0, 0, 0, 0.45) 52%,
+    transparent 95%
+  );
+}
+
+:root[data-theme="dark"] .oc-workspace-rail-clouds::after {
+  background: linear-gradient(
+    to top,
+    rgba(23, 29, 40, 0.05) 0%,
+    rgba(18, 21, 28, 0.5) 49%,
+    var(--oc-bg) 95%
+  );
+}
+
+/* Subtle bottom-right gallery mist (uncropped scaleY(-1) + feathered left edge) */
+.oc-gallery-mist {
+  pointer-events: none;
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  width: min(760px, 78vw);
+  height: 164px;
+  z-index: 1;
+  opacity: 0.54;
+  transform: scaleY(-1);
+  -webkit-mask-image: linear-gradient(
+    to left,
+    rgba(0, 0, 0, 0.94) 0%,
+    rgba(0, 0, 0, 0.56) 56%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to left,
+    rgba(0, 0, 0, 0.94) 0%,
+    rgba(0, 0, 0, 0.56) 56%,
+    transparent 100%
+  );
 }
 
 /* Open Canvas v5 Top-Right & Bottom Floating Capsules */
@@ -1076,6 +1195,7 @@ body,
   gap: 6px;
   transition:
     background-color var(--oc-dur-fast) var(--oc-ease-out),
+    color var(--oc-dur-fast) var(--oc-ease-out),
     box-shadow var(--oc-dur-fast) var(--oc-ease-out);
 }
 
@@ -1085,7 +1205,33 @@ body,
 
 .oc-tree-row[data-active="true"] {
   background: var(--oc-active-row-bg);
-  box-shadow: var(--oc-active-row-shadow);
+  color: var(--oc-accent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--oc-sky-blue) 28%, transparent);
+}
+
+.oc-tree-row[data-active="true"]:hover {
+  background: color-mix(in srgb, var(--oc-active-row-bg) 88%, var(--oc-sky-blue) 12%);
+}
+
+/* Unified sky-tinted section header pill */
+.oc-section-pill {
+  background: color-mix(in srgb, var(--oc-soft) 68%, transparent);
+  color: var(--oc-text);
+  border: 1px solid color-mix(in srgb, var(--oc-sky-blue) 20%, transparent);
+  transition:
+    background-color var(--oc-dur-fast) var(--oc-ease-out),
+    border-color var(--oc-dur-fast) var(--oc-ease-out);
+}
+
+.oc-section-pill:hover {
+  background: var(--oc-soft);
+  border-color: color-mix(in srgb, var(--oc-sky-blue) 34%, transparent);
+}
+
+.oc-section-pill[data-active="true"] {
+  background: var(--oc-soft);
+  color: var(--oc-accent);
+  border-color: color-mix(in srgb, var(--oc-sky-blue) 42%, transparent);
 }
 
 /* Sunlit Sky Primary CTA */
@@ -1549,19 +1695,250 @@ body.oc-space-pan iframe {
   animation: ocProtoSlideLeftIn 200ms var(--oc-ease-out);
 }
 
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    --oc-spring-snappy: linear(
+      0,
+      0.009,
+      0.035 2.1%,
+      0.141,
+      0.281 6.7%,
+      0.723 12.9%,
+      0.938 16.7%,
+      1.017,
+      1.041 21.8%,
+      1.028 28.4%,
+      1.006 37.8%,
+      0.998 49.4%,
+      1
+    );
+    --oc-spring-smooth: linear(
+      0,
+      0.006,
+      0.025 2.8%,
+      0.101 6.1%,
+      0.539 18.9%,
+      0.721 25.3%,
+      0.849 31.5%,
+      0.937 38.1%,
+      0.988 46.4%,
+      1.005 56.8%,
+      1.002 72.1%,
+      1
+    );
+    --oc-spring-bouncy: linear(
+      0,
+      0.009,
+      0.037 1.7%,
+      0.154 3.6%,
+      0.771 10.6%,
+      1.026 14.3%,
+      1.119 17.5%,
+      1.084 22.8%,
+      0.999 30.8%,
+      0.979 36.8%,
+      1.002 49.4%,
+      1.003 58.6%,
+      1
+    );
+  }
+}
+
 @keyframes ocPopIn {
   from {
     opacity: 0;
-    transform: translateY(4px) scale(0.96);
+    transform: translate3d(0, 5px, 0) scale(0.965);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
 .oc-pop-in {
-  animation: ocPopIn var(--oc-dur-fast) var(--oc-ease-spring);
+  animation: ocPopIn var(--oc-dur-enter) var(--oc-spring-snappy);
+  will-change: transform, opacity;
+}
+
+/* Open Canvas v5.2 Presence Motion Primitives (@starting-style + data-state="open"|"closing") */
+.oc-backdrop {
+  opacity: 1;
+  transition: opacity 200ms var(--oc-ease-out);
+}
+
+@starting-style {
+  .oc-backdrop {
+    opacity: 0;
+  }
+}
+
+.oc-backdrop[data-state="closing"] {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--oc-dur-exit) var(--oc-ease-exit);
+}
+
+.oc-modal-surface {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition:
+    transform 280ms var(--oc-spring-snappy),
+    opacity 190ms var(--oc-ease-out);
+  will-change: transform, opacity;
+}
+
+@starting-style {
+  .oc-modal-surface {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.965);
+  }
+}
+
+.oc-modal-surface[data-state="closing"] {
+  opacity: 0;
+  transform: translate3d(0, 6px, 0) scale(0.975);
+  pointer-events: none;
+  transition:
+    transform var(--oc-dur-exit) var(--oc-ease-exit),
+    opacity var(--oc-dur-exit) var(--oc-ease-exit);
+}
+
+.oc-popover-surface {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition:
+    transform 230ms var(--oc-spring-snappy),
+    opacity 150ms var(--oc-ease-out);
+  will-change: transform, opacity;
+}
+
+@starting-style {
+  .oc-popover-surface {
+    opacity: 0;
+    transform: translate3d(-4px, 4px, 0) scale(0.95);
+  }
+}
+
+.oc-popover-surface[data-state="closing"] {
+  opacity: 0;
+  transform: translate3d(-2px, 3px, 0) scale(0.96);
+  pointer-events: none;
+  transition:
+    transform 130ms var(--oc-ease-exit),
+    opacity 120ms var(--oc-ease-exit);
+}
+
+@media (min-width: 640px) {
+  .oc-drawer-right {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+    transition:
+      transform 280ms var(--oc-spring-smooth),
+      opacity 190ms var(--oc-ease-out);
+    will-change: transform, opacity;
+  }
+
+  @starting-style {
+    .oc-drawer-right {
+      opacity: 0;
+      transform: translate3d(24px, 0, 0);
+    }
+  }
+
+  .oc-drawer-right[data-state="closing"] {
+    opacity: 0;
+    transform: translate3d(18px, 0, 0);
+    pointer-events: none;
+    transition:
+      transform 160ms var(--oc-ease-exit),
+      opacity 140ms var(--oc-ease-exit);
+  }
+}
+
+@media (max-width: 639px) {
+  .oc-mobile-sheet {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+    transition:
+      transform 280ms var(--oc-spring-smooth),
+      opacity 180ms var(--oc-ease-out);
+  }
+
+  @starting-style {
+    .oc-mobile-sheet {
+      opacity: 0;
+      transform: translate3d(0, 28px, 0);
+    }
+  }
+}
+
+.oc-overlay-surface {
+  opacity: 1;
+  transform: scale(1);
+  transition:
+    transform 270ms var(--oc-spring-smooth),
+    opacity 200ms var(--oc-ease-out);
+  will-change: transform, opacity;
+}
+
+@starting-style {
+  .oc-overlay-surface {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+}
+
+.oc-overlay-surface[data-state="closing"] {
+  opacity: 0;
+  transform: scale(0.985);
+  pointer-events: none;
+  transition:
+    transform 165ms var(--oc-ease-exit),
+    opacity 155ms var(--oc-ease-exit);
+}
+
+@keyframes ocRadialChipIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) translate3d(0, 12px, 0) scale(0.76);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.oc-radial-chip {
+  animation: ocRadialChipIn 260ms var(--oc-spring-snappy) both;
+  animation-delay: calc(var(--i, 0) * 26ms);
+}
+
+.oc-tactile {
+  transition:
+    transform var(--oc-dur-fast) var(--oc-spring-snappy),
+    background-color var(--oc-dur-fast) var(--oc-ease-out),
+    border-color var(--oc-dur-fast) var(--oc-ease-out),
+    color var(--oc-dur-fast) var(--oc-ease-out);
+}
+
+.oc-tactile:active:not(:disabled) {
+  transform: scale(0.968);
+}
+
+@keyframes ocStarPop {
+  0% {
+    transform: scale(0.78);
+  }
+  55% {
+    transform: scale(1.22);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.oc-star-pop {
+  animation: ocStarPop 320ms var(--oc-spring-bouncy);
 }
 
 /* ===== MOBBIN-STYLE MOTION QUICK TOUR (SPEC C3) ===== */

@@ -7,6 +7,7 @@ import {
   VIEWPORT_WIDTHS,
   type ViewportPreset,
 } from '../../shared/types.js';
+import type { PresenceState } from '../hooks/useAnimatedPresence.js';
 import { CanvasAtmosphere } from './CanvasAtmosphere.js';
 import { CloudEmblem } from './CloudEmblem.js';
 
@@ -18,6 +19,7 @@ export interface CompareModalProps {
   vendorBaseUrl: string;
   assetBaseUrl: string | null;
   cloudCsp: boolean;
+  presenceState?: PresenceState;
   onToggleDecided: (artboard: Artboard) => Promise<void>;
   onClose: () => void;
 }
@@ -36,6 +38,7 @@ export function CompareModal({
   vendorBaseUrl,
   assetBaseUrl,
   cloudCsp,
+  presenceState = 'open',
   onToggleDecided,
   onClose,
 }: CompareModalProps) {
@@ -123,7 +126,8 @@ export function CompareModal({
   return (
     <div
       data-testid="compare-modal"
-      className="canvas-grid-bg fixed inset-0 z-50 flex flex-col overflow-hidden"
+      data-state={presenceState}
+      className="oc-overlay-surface canvas-grid-bg fixed inset-0 z-50 flex flex-col overflow-hidden"
       style={{ color: 'var(--oc-text)' }}
     >
       {/* First-v4 Canvas Atmosphere */}

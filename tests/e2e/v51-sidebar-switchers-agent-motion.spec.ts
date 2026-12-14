@@ -58,11 +58,13 @@ test('AC-1 & AC-2: sidebar filter at >=8 screens, add menu, top-bar theme toggle
   await expect(page.getByTestId('sidebar-add-menu')).toBeVisible();
   await page.keyboard.press('Escape');
 
-  // Top-bar theme toggle
+  // Top-bar theme toggle (now tucked inside ••• menu to keep desktop top bar calm)
   const beforeTheme = await page.locator('html').getAttribute('data-theme');
+  await page.getByTestId('topbar-more-btn').click();
   await page.getByTestId('topbar-theme-toggle-btn').click();
   const afterTheme = await page.locator('html').getAttribute('data-theme');
   expect(afterTheme).not.toBe(beforeTheme);
+  await page.keyboard.press('Escape');
 
   // SelectionActionBar 4-pill + ••• handoff
   await page.locator('[data-testid^="outline-artboard-"]').first().click();

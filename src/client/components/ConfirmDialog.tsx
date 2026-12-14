@@ -1,5 +1,6 @@
 import { AlertTriangle, X } from 'lucide-react';
 import { useEffect } from 'react';
+import type { PresenceState } from '../hooks/useAnimatedPresence.js';
 
 export interface ConfirmDialogProps {
   title: string;
@@ -7,6 +8,7 @@ export interface ConfirmDialogProps {
   confirmLabel?: string;
   cancelLabel?: string;
   destructive?: boolean;
+  presenceState?: PresenceState;
   onConfirm: () => void | Promise<void>;
   onCancel: () => void;
 }
@@ -17,10 +19,14 @@ export function ConfirmDialog({
   confirmLabel = 'Delete',
   cancelLabel = 'Cancel',
   destructive = true,
+  presenceState = 'open',
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
   useEffect(() => {
+    if (presenceState === 'closing') {
+      return;
+    }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -32,23 +38,25 @@ export function ConfirmDialog({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onCancel, onConfirm]);
+  }, [onCancel, onConfirm, presenceState]);
 
   return (
     <div
       data-testid="confirm-dialog"
+      data-state={presenceState}
       role="dialog"
       aria-modal="true"
       aria-labelledby="confirm-dialog-title"
-      className="fixed inset-0 z-[98] flex items-center justify-center bg-black/65 backdrop-blur-xs p-4"
+      className="oc-backdrop fixed inset-0 z-[98] flex items-center justify-center bg-black/65 backdrop-blur-xs p-4"
       onPointerDown={(e) => {
-        if (e.target === e.currentTarget) {
+        if (e.target === e.currentTarget && presenceState === 'open') {
           onCancel();
         }
       }}
     >
       <div
-        className="w-full max-w-sm rounded-xl p-5 shadow-2xl space-y-4"
+        data-state={presenceState}
+        className="oc-modal-surface w-full max-w-sm rounded-2xl p-5 shadow-2xl space-y-4"
         style={{
           background: 'var(--oc-panel)',
           border: '1px solid var(--oc-dock-line)',

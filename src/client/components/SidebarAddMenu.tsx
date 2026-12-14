@@ -2,6 +2,7 @@ import { FolderPlus, ImagePlus, Monitor, Plus, Smartphone, StickyNote, Tablet } 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { ViewportPreset } from '../../shared/types.js';
+import { useAnimatedPresence } from '../hooks/useAnimatedPresence.js';
 import type { ActiveFloatingMenu } from '../lib/canvas-menus.js';
 
 export interface SidebarAddMenuProps {
@@ -36,6 +37,7 @@ export function SidebarAddMenu({
     }
   };
   const isControlled = controlledOpen !== undefined;
+  const presence = useAnimatedPresence(open, 140);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
@@ -46,9 +48,11 @@ export function SidebarAddMenu({
       return;
     }
     const rect = btn.getBoundingClientRect();
-    const width = 204;
-    const left = Math.min(rect.right + 8, Math.max(12, window.innerWidth - width - 12));
-    const top = Math.min(Math.max(12, rect.top - 4), Math.max(12, window.innerHeight - 280));
+    const sidebarEl = btn.closest('aside');
+    const anchorRight = sidebarEl ? sidebarEl.getBoundingClientRect().right : rect.right;
+    const width = 228;
+    const left = Math.min(anchorRight + 12, Math.max(12, window.innerWidth - width - 12));
+    const top = Math.min(Math.max(12, rect.top - 10), Math.max(12, window.innerHeight - 310));
     setPos({ left: Math.round(left), top: Math.round(top) });
   }, []);
 
@@ -80,23 +84,31 @@ export function SidebarAddMenu({
   }, [open, isControlled, updatePos]);
 
   const portal =
-    open && pos
+    presence.mounted && pos
       ? createPortal(
           <div
             ref={menuRef}
             role="menu"
             data-testid="sidebar-add-menu"
+            data-state={presence.state}
             data-floating-menu={floatingMenuId}
             onPointerDown={(e) => e.stopPropagation()}
-            className="oc-glass-panel oc-pop-in fixed w-[204px] rounded-2xl p-1.5 z-[90] flex flex-col gap-0.5 select-none border"
+            className="oc-glass-panel oc-popover-surface fixed w-[228px] rounded-2xl p-1.5 z-[90] flex flex-col gap-0.5 select-none border"
             style={{
               left: `${pos.left}px`,
               top: `${pos.top}px`,
               background: 'var(--oc-surface)',
               borderColor: 'var(--oc-border-strong)',
               color: 'var(--oc-text)',
+              boxShadow: 'var(--oc-shadow-lg)',
             }}
           >
+            <div
+              className="px-2.5 pt-1 pb-1.5 text-[11px] font-semibold"
+              style={{ color: 'var(--oc-text-subtle)' }}
+            >
+              Add screen
+            </div>
             <button
               type="button"
               role="menuitem"
@@ -105,10 +117,18 @@ export function SidebarAddMenu({
                 setOpen(false);
                 onCreatePresetArtboard('desktop');
               }}
-              className="h-8 px-2.5 rounded-xl text-left text-[12.5px] font-medium flex items-center gap-2 cursor-pointer hover:bg-[var(--oc-active)]"
+              className="oc-tactile h-8 px-2.5 rounded-xl text-left text-[12.5px] font-medium flex items-center justify-between gap-2 cursor-pointer hover:bg-[var(--oc-active)]"
             >
-              <Monitor className="w-3.5 h-3.5" style={{ color: 'var(--oc-accent)' }} />
-              <span>Desktop screen</span>
+              <span className="inline-flex items-center gap-2 min-w-0">
+                <Monitor className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--oc-accent)' }} />
+                <span>Desktop</span>
+              </span>
+              <span
+                className="oc-font-mono text-[10.5px] tabular-nums shrink-0"
+                style={{ color: 'var(--oc-text-subtle)' }}
+              >
+                1280×800
+              </span>
             </button>
             <button
               type="button"
@@ -118,10 +138,18 @@ export function SidebarAddMenu({
                 setOpen(false);
                 onCreatePresetArtboard('tablet');
               }}
-              className="h-8 px-2.5 rounded-xl text-left text-[12.5px] font-medium flex items-center gap-2 cursor-pointer hover:bg-[var(--oc-active)]"
+              className="oc-tactile h-8 px-2.5 rounded-xl text-left text-[12.5px] font-medium flex items-center justify-between gap-2 cursor-pointer hover:bg-[var(--oc-active)]"
             >
-              <Tablet className="w-3.5 h-3.5" style={{ color: 'var(--oc-accent)' }} />
-              <span>Tablet screen</span>
+              <span className="inline-flex items-center gap-2 min-w-0">
+                <Tablet className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--oc-accent)' }} />
+                <span>Tablet</span>
+              </span>
+              <span
+                className="oc-font-mono text-[10.5px] tabular-nums shrink-0"
+                style={{ color: 'var(--oc-text-subtle)' }}
+              >
+                768×1024
+              </span>
             </button>
             <button
               type="button"
@@ -131,10 +159,21 @@ export function SidebarAddMenu({
                 setOpen(false);
                 onCreatePresetArtboard('mobile');
               }}
-              className="h-8 px-2.5 rounded-xl text-left text-[12.5px] font-medium flex items-center gap-2 cursor-pointer hover:bg-[var(--oc-active)]"
+              className="oc-tactile h-8 px-2.5 rounded-xl text-left text-[12.5px] font-medium flex items-center justify-between gap-2 cursor-pointer hover:bg-[var(--oc-active)]"
             >
-              <Smartphone className="w-3.5 h-3.5" style={{ color: 'var(--oc-accent)' }} />
-              <span>Mobile screen</span>
+              <span className="inline-flex items-center gap-2 min-w-0">
+                <Smartphone
+                  className="w-3.5 h-3.5 shrink-0"
+                  style={{ color: 'var(--oc-accent)' }}
+                />
+                <span>Mobile</span>
+              </span>
+              <span
+                className="oc-font-mono text-[10.5px] tabular-nums shrink-0"
+                style={{ color: 'var(--oc-text-subtle)' }}
+              >
+                390×844
+              </span>
             </button>
             <div className="my-1 border-t" style={{ borderColor: 'var(--oc-border)' }} />
             <button
@@ -145,7 +184,7 @@ export function SidebarAddMenu({
                 setOpen(false);
                 onTriggerUploadImage();
               }}
-              className="h-8 px-2.5 rounded-xl text-left text-[12.5px] font-medium flex items-center gap-2 cursor-pointer hover:bg-[var(--oc-active)]"
+              className="oc-tactile h-8 px-2.5 rounded-xl text-left text-[12.5px] font-medium flex items-center gap-2 cursor-pointer hover:bg-[var(--oc-active)]"
             >
               <ImagePlus className="w-3.5 h-3.5" style={{ color: 'var(--oc-text-muted)' }} />
               <span>Upload image</span>
@@ -159,7 +198,7 @@ export function SidebarAddMenu({
                   setOpen(false);
                   onAddNoteAtCenter();
                 }}
-                className="h-8 px-2.5 rounded-xl text-left text-[12.5px] font-medium flex items-center gap-2 cursor-pointer hover:bg-[var(--oc-active)]"
+                className="oc-tactile h-8 px-2.5 rounded-xl text-left text-[12.5px] font-medium flex items-center gap-2 cursor-pointer hover:bg-[var(--oc-active)]"
               >
                 <StickyNote className="w-3.5 h-3.5" style={{ color: 'var(--oc-text-muted)' }} />
                 <span>Add note</span>
@@ -174,7 +213,7 @@ export function SidebarAddMenu({
                   setOpen(false);
                   onAddSectionAtCenter();
                 }}
-                className="h-8 px-2.5 rounded-xl text-left text-[12.5px] font-medium flex items-center gap-2 cursor-pointer hover:bg-[var(--oc-active)]"
+                className="oc-tactile h-8 px-2.5 rounded-xl text-left text-[12.5px] font-medium flex items-center gap-2 cursor-pointer hover:bg-[var(--oc-active)]"
               >
                 <FolderPlus className="w-3.5 h-3.5" style={{ color: 'var(--oc-text-muted)' }} />
                 <span>Add section</span>
@@ -196,10 +235,21 @@ export function SidebarAddMenu({
         title="Add screen"
         disabled={disabled}
         onClick={() => setOpen((prev) => !prev)}
-        className="w-6 h-6 rounded-full inline-flex items-center justify-center cursor-pointer hover:bg-[var(--oc-active)] transition-colors disabled:opacity-35 disabled:cursor-not-allowed"
-        style={{ color: 'var(--oc-text-muted)' }}
+        className="oc-tactile w-6 h-6 rounded-full inline-flex items-center justify-center cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+        style={
+          open
+            ? {
+                background: 'var(--oc-brand)',
+                color: '#ffffff',
+                boxShadow: '0 2px 8px rgba(3, 105, 161, 0.32)',
+              }
+            : { color: 'var(--oc-text-muted)' }
+        }
       >
-        <Plus className="w-3.5 h-3.5" />
+        <Plus
+          className="w-3.5 h-3.5 transition-transform duration-200"
+          style={{ transform: open ? 'rotate(45deg)' : 'rotate(0deg)' }}
+        />
       </button>
       {portal}
     </div>

@@ -5,6 +5,7 @@ import type {
   PromotedSystemPreview,
   ViewportPreset,
 } from '../../shared/types.js';
+import { useAnimatedPresence, useRetainedValue } from '../hooks/useAnimatedPresence.js';
 import type { BoardLiveCompareMeta } from '../lib/board-meta.js';
 import { CommandPalette, type CommandPaletteAction } from './CommandPalette.js';
 import { CompareModal } from './CompareModal.js';
@@ -96,17 +97,31 @@ export function CanvasModals({
   onCancelDecidedPromote,
   onConfirmDecidedPromote,
 }: CanvasModalsProps) {
+  const compareOpen = Boolean(showCompareModal && compareArtboardIds.length >= 2 && activeBoard);
+  const comparePresence = useAnimatedPresence(compareOpen, 170);
+  const retainedCompareIds = useRetainedValue(compareOpen ? compareArtboardIds : null);
+
+  const confirmPresence = useAnimatedPresence(Boolean(confirmDelete), 165);
+  const retainedConfirm = useRetainedValue(confirmDelete);
+
+  const palettePresence = useAnimatedPresence(showCommandPalette, 165);
+  const shortcutsPresence = useAnimatedPresence(showShortcutsModal, 165);
+
+  const promotePresence = useAnimatedPresence(Boolean(decidedPromotePreview), 165);
+  const retainedPromote = useRetainedValue(decidedPromotePreview);
+
   return (
     <>
-      {showCompareModal && compareArtboardIds.length >= 2 && activeBoard && (
+      {comparePresence.mounted && retainedCompareIds && activeBoard && (
         <CompareModal
           artboards={artboards}
-          initialArtboardIds={compareArtboardIds}
+          initialArtboardIds={retainedCompareIds}
           boardTokensCss={activeBoard.tokensCss}
           boardFonts={boardFonts}
           vendorBaseUrl={vendorBaseUrl}
           assetBaseUrl={assetBaseUrl}
           cloudCsp={cloudCsp}
+          presenceState={comparePresence.state}
           onToggleDecided={onToggleCompareDecided}
           onClose={onCloseCompare}
         />
@@ -141,44 +156,52 @@ export function CanvasModals({
         />
       )}
 
-      {confirmDelete && (
+      {confirmPresence.mounted && retainedConfirm && (
         <ConfirmDialog
           title={
-            confirmDelete.type === 'board'
-              ? `Delete board "${confirmDelete.board.name}"?`
-              : confirmDelete.artboards.length === 1
-                ? `Delete "${confirmDelete.artboards[0]!.title}"?`
-                : `Delete ${confirmDelete.artboards.length} screens?`
+            retainedConfirm.type === 'board'
+              ? `Delete board "${retainedConfirm.board.name}"?`
+              : retainedConfirm.artboards.length === 1
+                ? `Delete "${retainedConfirm.artboards[0]!.title}"?`
+                : `Delete ${retainedConfirm.artboards.length} screens?`
           }
           description={
-            confirmDelete.type === 'board'
+            retainedConfirm.type === 'board'
               ? 'This permanently removes the board, its screens, version history, and comments.'
               : 'You can restore deleted screens afterward with Undo (⌘Z).'
           }
           confirmLabel={
-            confirmDelete.type === 'board'
+            retainedConfirm.type === 'board'
               ? 'Delete Board'
-              : confirmDelete.artboards.length === 1
+              : retainedConfirm.artboards.length === 1
                 ? 'Delete Screen'
-                : `Delete ${confirmDelete.artboards.length} Screens`
+                : `Delete ${retainedConfirm.artboards.length} Screens`
           }
+          presenceState={confirmPresence.state}
           onCancel={onCancelDelete}
-          onConfirm={() => onConfirmDelete(confirmDelete)}
+          onConfirm={() => onConfirmDelete(retainedConfirm)}
         />
       )}
 
-      {showCommandPalette && (
-        <CommandPalette actions={commandPaletteActions} onClose={onCloseCommandPalette} />
+      {palettePresence.mounted && (
+        <CommandPalette
+          actions={commandPaletteActions}
+          presenceState={palettePresence.state}
+          onClose={onCloseCommandPalette}
+        />
       )}
 
-      {showShortcutsModal && <ShortcutsModal onClose={onCloseShortcuts} />}
+      {shortcutsPresence.mounted && (
+        <ShortcutsModal presenceState={shortcutsPresence.state} onClose={onCloseShortcuts} />
+      )}
 
-      {decidedPromotePreview && (
+      {promotePresence.mounted && retainedPromote && (
         <DecidedPromoteModal
-          artboard={decidedPromotePreview.artboard}
-          preview={decidedPromotePreview.preview}
+          artboard={retainedPromote.artboard}
+          preview={retainedPromote.preview}
+          presenceState={promotePresence.state}
           onCancel={onCancelDecidedPromote}
-          onConfirm={(mode) => onConfirmDecidedPromote(decidedPromotePreview, mode)}
+          onConfirm={(mode) => onConfirmDecidedPromote(retainedPromote, mode)}
         />
       )}
     </>

@@ -13,6 +13,8 @@ import {
 } from 'lucide-react';
 import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import type { Board } from '../../../shared/types.js';
+import { useAnimatedPresence, useRetainedValue } from '../../hooks/useAnimatedPresence.js';
+import { getMistPaletteForTheme, mountCloudMist } from '../../lib/cloud-mist.js';
 import {
   filterAndSortBoards,
   formatRelativeBoardTime,
@@ -40,7 +42,7 @@ export interface WorkspaceBoardsViewProps {
   onChangeSearchQuery: (query: string) => void;
   starredIds: ReadonlySet<string>;
   onToggleStar: (boardId: string) => void;
-  onOpenBoard: (boardId: string) => void;
+  onOpenBoard: (boardId: string, sourceRect?: DOMRect | null) => void;
   onCreateBoard: (name: string) => Promise<void>;
   onRenameBoard: (boardId: string, name: string) => Promise<void>;
   onDeleteBoard: (boardId: string) => Promise<void>;
@@ -84,6 +86,8 @@ export function WorkspaceBoardsView({
 }: WorkspaceBoardsViewProps) {
   const [sortMenuOpen, setSortMenuOpen] = useState(false);
   const [openBoardMenuId, setOpenBoardMenuId] = useState<string | null>(null);
+  const [hoveredBoardId, setHoveredBoardId] = useState<string | null>(null);
+  const [poppedStarId, setPoppedStarId] = useState<string | null>(null);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [createName, setCreateName] = useState('');
   const [renameTarget, setRenameTarget] = useState<Board | null>(null);
@@ -92,6 +96,57 @@ export function WorkspaceBoardsView({
   const [submitting, setSubmitting] = useState(false);
   const [dialogError, setDialogError] = useState<string | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const galleryMistRef = useRef<HTMLCanvasElement | null>(null);
+
+  const createPresence = useAnimatedPresence(createDialogOpen, 165);
+  const renamePresence = useAnimatedPresence(Boolean(renameTarget), 165);
+  const retainedRename = useRetainedValue(renameTarget);
+  const deletePresence = useAnimatedPresence(Boolean(deleteTarget), 165);
+  const retainedDelete = useRetainedValue(deleteTarget);
+
+  // Subtle uncropped bottom-right procedural FBM cloud mist in gallery backdrop
+  useEffect(() => {
+    const canvas = galleryMistRef.current;
+    if (!canvas) {
+      return;
+    }
+    const readActive = () => {
+      const root = document.documentElement;
+      if (
+        root.getAttribute('data-reduce-motion') === 'true' ||
+        root.getAttribute('data-cloud-motion') === 'false'
+      ) {
+        return false;
+      }
+      return !(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false);
+    };
+    const readPalette = () =>
+      getMistPaletteForTheme(
+        document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark',
+      );
+    const ctrl = mountCloudMist(canvas, 0, {
+      getActive: readActive,
+      getPalette: readPalette,
+      enableCursorParting: false,
+    });
+    const observer = new MutationObserver(() => ctrl.refresh());
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme', 'data-cloud-motion', 'data-reduce-motion'],
+    });
+    return () => {
+      observer.disconnect();
+      ctrl.destroy();
+    };
+  }, []);
+
+  const handleStarClick = (boardId: string) => {
+    setPoppedStarId(boardId);
+    onToggleStar(boardId);
+    window.setTimeout(() => {
+      setPoppedStarId((prev) => (prev === boardId ? null : prev));
+    }, 340);
+  };
 
   const starredCount = useMemo(
     () => boards.filter((board) => starredIds.has(board.id)).length,
@@ -193,12 +248,13 @@ export function WorkspaceBoardsView({
   };
 
   return (
-    <div data-testid="workspace-boards-view" className="flex-1 min-w-0 flex flex-col h-full">
-      {/* Top Bar */}
-      <header
-        className="px-4 sm:px-7 py-3.5 border-b flex flex-wrap items-center justify-between gap-3 shrink-0"
-        style={{ borderColor: 'var(--oc-border)' }}
-      >
+    <div
+      data-testid="workspace-boards-view"
+      className="relative flex-1 min-w-0 flex flex-col h-full"
+      style={{ background: 'var(--oc-surface)' }}
+    >
+      {/* Top Bar — airy & borderless */}
+      <header className="relative z-10 px-5 sm:px-9 pt-4 pb-2 flex flex-wrap items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-2 text-[13px] min-w-0">
           <span className="font-medium truncate" style={{ color: 'var(--oc-text-muted)' }}>
             {workspaceName}
@@ -207,11 +263,11 @@ export function WorkspaceBoardsView({
           <span className="font-semibold">Boards</span>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex items-center gap-2.5 flex-wrap">
           {boards.length > 0 && (
             <div className="relative">
               <Search
-                className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
                 style={{ color: 'var(--oc-text-subtle)' }}
               />
               <input
@@ -222,9 +278,9 @@ export function WorkspaceBoardsView({
                 value={searchQuery}
                 onChange={(e) => onChangeSearchQuery(e.target.value)}
                 placeholder="Search boards… (⌘K)"
-                className="h-8 w-44 sm:w-56 pl-8 pr-3 rounded-xl text-[12.5px] border outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-[var(--oc-brand)]"
+                className="h-9 w-44 sm:w-60 pl-8.5 pr-3 rounded-xl text-[12.5px] border outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-[var(--oc-brand)] transition-colors"
                 style={{
-                  background: 'var(--oc-surface-2)',
+                  background: 'var(--oc-bg)',
                   borderColor: 'var(--oc-border)',
                   color: 'var(--oc-text)',
                 }}
@@ -237,9 +293,9 @@ export function WorkspaceBoardsView({
               type="button"
               data-testid="gallery-invite-btn"
               onClick={onOpenInviteModal}
-              className="h-8 px-3 rounded-xl text-[12.5px] font-medium inline-flex items-center gap-1.5 cursor-pointer border"
+              className="oc-tactile h-9 px-3 rounded-xl text-[12.5px] font-medium inline-flex items-center gap-1.5 cursor-pointer border"
               style={{
-                background: 'var(--oc-surface-2)',
+                background: 'var(--oc-bg)',
                 borderColor: 'var(--oc-border)',
                 color: 'var(--oc-text)',
               }}
@@ -258,7 +314,7 @@ export function WorkspaceBoardsView({
                 setDialogError(null);
                 setCreateDialogOpen(true);
               }}
-              className="oc-sky-cta h-8 px-3.5 rounded-xl text-[12.5px] font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer"
+              className="oc-sky-cta h-9 px-4 rounded-xl text-[12.5px] font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>New board</span>
@@ -267,12 +323,12 @@ export function WorkspaceBoardsView({
         </div>
       </header>
 
-      {/* Main Content */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-7 py-6">
-        <div className="max-w-[1160px] mx-auto w-full space-y-5">
+      {/* Main Content — Full-width airy C13 gallery */}
+      <div className="relative z-10 flex-1 min-h-0 overflow-y-auto oc-thin-scroll px-5 sm:px-9 py-5 pb-16">
+        <div className="max-w-[1440px] mx-auto w-full space-y-5">
           <div className="space-y-1">
-            <h1 className="text-[20px] font-semibold tracking-[-0.02em]">
-              {isTeam ? 'Workspace boards' : 'Boards'}
+            <h1 className="text-[26px] font-bold tracking-[-0.028em] leading-tight">
+              {isTeam ? 'Workspace boards' : 'Workspace boards'}
             </h1>
             {isTeam && (
               <p
@@ -287,14 +343,16 @@ export function WorkspaceBoardsView({
             )}
           </div>
 
-          {/* Filters & View Controls */}
+          {/* Underline Filter Tabs & View Controls */}
           {boards.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-3">
+            <div
+              className="flex flex-wrap items-center justify-between gap-3 border-b"
+              style={{ borderColor: 'var(--oc-border)' }}
+            >
               <div
                 role="tablist"
                 aria-label="Board filter"
-                className="inline-flex items-center gap-1 p-1 rounded-xl"
-                style={{ background: 'var(--oc-surface-2)', border: '1px solid var(--oc-border)' }}
+                className="inline-flex items-center gap-5"
               >
                 <button
                   type="button"
@@ -302,13 +360,20 @@ export function WorkspaceBoardsView({
                   data-testid="gallery-filter-all"
                   aria-selected={filter === 'all'}
                   onClick={() => onChangeFilter('all')}
-                  className="h-7 px-3 rounded-lg text-[12px] font-medium cursor-pointer"
+                  className="relative pb-2.5 text-[13px] cursor-pointer transition-colors"
                   style={{
-                    background: filter === 'all' ? 'var(--oc-surface)' : 'transparent',
                     color: filter === 'all' ? 'var(--oc-text)' : 'var(--oc-text-muted)',
+                    fontWeight: filter === 'all' ? 600 : 500,
                   }}
                 >
                   All boards
+                  {filter === 'all' && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute inset-x-0 -bottom-px h-[2px] rounded-full"
+                      style={{ background: 'var(--oc-accent)' }}
+                    />
+                  )}
                 </button>
                 <button
                   type="button"
@@ -316,43 +381,51 @@ export function WorkspaceBoardsView({
                   data-testid="gallery-filter-starred"
                   aria-selected={filter === 'starred'}
                   onClick={() => onChangeFilter('starred')}
-                  className="h-7 px-3 rounded-lg text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                  className="relative pb-2.5 text-[13px] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                   style={{
-                    background: filter === 'starred' ? 'var(--oc-surface)' : 'transparent',
                     color: filter === 'starred' ? 'var(--oc-text)' : 'var(--oc-text-muted)',
+                    fontWeight: filter === 'starred' ? 600 : 500,
                   }}
                 >
                   <span>Starred</span>
-                  <span className="font-mono text-[11px] tabular-nums opacity-75">
+                  <span
+                    className="px-1.5 py-0.5 rounded-full oc-font-mono text-[11px] tabular-nums"
+                    style={{
+                      background: filter === 'starred' ? 'var(--oc-soft)' : 'var(--oc-surface-2)',
+                      color: filter === 'starred' ? 'var(--oc-accent)' : 'var(--oc-text-muted)',
+                    }}
+                  >
                     {starredCount}
                   </span>
+                  {filter === 'starred' && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute inset-x-0 -bottom-px h-[2px] rounded-full"
+                      style={{ background: 'var(--oc-accent)' }}
+                    />
+                  )}
                 </button>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 pb-2">
                 <div className="relative" onPointerDown={(e) => e.stopPropagation()}>
                   <button
                     type="button"
                     data-testid="gallery-sort-btn"
                     aria-expanded={sortMenuOpen}
                     onClick={() => setSortMenuOpen((v) => !v)}
-                    className="h-8 px-2.5 rounded-xl text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer border"
+                    className="oc-tactile h-8 px-2.5 rounded-xl text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer hover:bg-[var(--oc-orb)]"
                     style={{
-                      background: 'var(--oc-surface-2)',
-                      borderColor: 'var(--oc-border)',
-                      color: 'var(--oc-text)',
+                      color: 'var(--oc-text-muted)',
                     }}
                   >
-                    <ArrowDownUp
-                      className="w-3.5 h-3.5"
-                      style={{ color: 'var(--oc-text-muted)' }}
-                    />
+                    <ArrowDownUp className="w-3.5 h-3.5" />
                     <span>{SORT_LABELS[sort]}</span>
                   </button>
                   {sortMenuOpen && (
                     <div
                       data-testid="gallery-sort-menu"
-                      className="absolute right-0 top-9 w-40 rounded-xl p-1 z-30 shadow-lg border"
+                      className="oc-pop-in absolute right-0 top-9 w-40 rounded-xl p-1 z-30 shadow-lg border"
                       style={{
                         background: 'var(--oc-surface)',
                         borderColor: 'var(--oc-border-strong)',
@@ -369,7 +442,7 @@ export function WorkspaceBoardsView({
                           }}
                           className="w-full h-8 px-2.5 rounded-lg text-left text-[12px] flex items-center justify-between cursor-pointer hover:bg-[var(--oc-active)]"
                           style={{
-                            color: sort === option ? 'var(--oc-text)' : 'var(--oc-text-muted)',
+                            color: sort === option ? 'var(--oc-accent)' : 'var(--oc-text-muted)',
                             fontWeight: sort === option ? 600 : 400,
                           }}
                         >
@@ -386,7 +459,7 @@ export function WorkspaceBoardsView({
                   aria-label="Board layout"
                   className="inline-flex items-center p-0.5 rounded-xl border"
                   style={{
-                    background: 'var(--oc-surface-2)',
+                    background: 'var(--oc-bg)',
                     borderColor: 'var(--oc-border)',
                   }}
                 >
@@ -396,10 +469,11 @@ export function WorkspaceBoardsView({
                     aria-pressed={viewMode === 'grid'}
                     aria-label="Grid view"
                     onClick={() => onChangeViewMode('grid')}
-                    className="w-7 h-7 rounded-lg inline-flex items-center justify-center cursor-pointer"
+                    className="w-7 h-7 rounded-lg inline-flex items-center justify-center cursor-pointer transition-colors"
                     style={{
                       background: viewMode === 'grid' ? 'var(--oc-surface)' : 'transparent',
                       color: viewMode === 'grid' ? 'var(--oc-text)' : 'var(--oc-text-muted)',
+                      boxShadow: viewMode === 'grid' ? 'var(--oc-seg-active-shadow)' : 'none',
                     }}
                   >
                     <LayoutGrid className="w-3.5 h-3.5" />
@@ -410,10 +484,11 @@ export function WorkspaceBoardsView({
                     aria-pressed={viewMode === 'list'}
                     aria-label="List view"
                     onClick={() => onChangeViewMode('list')}
-                    className="w-7 h-7 rounded-lg inline-flex items-center justify-center cursor-pointer"
+                    className="w-7 h-7 rounded-lg inline-flex items-center justify-center cursor-pointer transition-colors"
                     style={{
                       background: viewMode === 'list' ? 'var(--oc-surface)' : 'transparent',
                       color: viewMode === 'list' ? 'var(--oc-text)' : 'var(--oc-text-muted)',
+                      boxShadow: viewMode === 'list' ? 'var(--oc-seg-active-shadow)' : 'none',
                     }}
                   >
                     <List className="w-3.5 h-3.5" />
@@ -517,38 +592,53 @@ export function WorkspaceBoardsView({
           ) : viewMode === 'grid' ? (
             <div
               data-testid="gallery-boards-grid"
-              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"
+              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5"
             >
               {visibleBoards.map((board) => {
                 const count = board.artboardCount ?? 0;
                 const isStarred = starredIds.has(board.id);
                 const isActive = board.id === activeBoardId;
                 const menuOpen = openBoardMenuId === board.id;
+                const isHovered = hoveredBoardId === board.id;
 
                 return (
                   <article
                     key={board.id}
                     data-testid={`gallery-board-card-${board.id}`}
-                    className="group relative rounded-2xl border p-3 flex flex-col gap-3 transition-colors"
+                    onPointerEnter={() => setHoveredBoardId(board.id)}
+                    onPointerLeave={() =>
+                      setHoveredBoardId((prev) => (prev === board.id ? null : prev))
+                    }
+                    className="group relative rounded-2xl border overflow-hidden flex flex-col transition-[transform,box-shadow,border-color] duration-200 hover:-translate-y-0.5"
                     style={{
                       background: 'var(--oc-surface)',
-                      borderColor: isActive ? 'var(--oc-brand)' : 'var(--oc-border)',
+                      borderColor: isActive ? 'var(--oc-sky-blue)' : 'var(--oc-border)',
+                      boxShadow: isActive
+                        ? '0 4px 20px rgba(14, 165, 233, 0.14)'
+                        : '0 1px 2px rgba(15, 23, 42, 0.04), 0 6px 16px rgba(15, 23, 42, 0.04)',
                     }}
                   >
                     <button
                       type="button"
                       data-testid={`gallery-open-board-${board.id}`}
-                      onClick={() => onOpenBoard(board.id)}
-                      className="text-left space-y-3 cursor-pointer"
+                      onClick={(e) => {
+                        const cardEl = e.currentTarget.closest('article');
+                        onOpenBoard(board.id, (cardEl ?? e.currentTarget).getBoundingClientRect());
+                      }}
+                      className="text-left flex flex-col cursor-pointer w-full"
                     >
                       <BoardPreviewThumbnail
                         board={board}
                         assetBaseUrl={assetBaseUrl}
                         cloudCsp={cloudCsp}
+                        hovered={isHovered}
+                        showCloudMist
                       />
 
-                      <div className="pr-14 space-y-0.5">
-                        <div className="text-[14px] font-semibold truncate">{board.name}</div>
+                      <div className="px-3.5 py-3 pr-11 space-y-0.5">
+                        <div className="text-[14px] font-semibold tracking-[-0.01em] truncate">
+                          {board.name}
+                        </div>
                         <div className="text-[12px]" style={{ color: 'var(--oc-text-muted)' }}>
                           {count === 0 ? 'Empty' : `${count} ${count === 1 ? 'screen' : 'screens'}`}{' '}
                           · {formatRelativeBoardTime(board.updatedAt)}
@@ -556,24 +646,150 @@ export function WorkspaceBoardsView({
                       </div>
                     </button>
 
+                    {/* Floating top-right Star orb */}
+                    <button
+                      type="button"
+                      data-testid={`gallery-star-btn-${board.id}`}
+                      aria-label={`Star ${board.name}`}
+                      aria-pressed={isStarred}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={() => handleStarClick(board.id)}
+                      className={`oc-tactile absolute top-2.5 right-2.5 z-10 w-8 h-8 rounded-xl inline-flex items-center justify-center cursor-pointer backdrop-blur-md border transition-opacity ${
+                        isStarred ? 'opacity-100' : 'opacity-85 group-hover:opacity-100'
+                      }`}
+                      style={{
+                        background: 'var(--oc-glass)',
+                        borderColor: 'var(--oc-border)',
+                        color: isStarred ? 'var(--oc-warning)' : 'var(--oc-text-subtle)',
+                      }}
+                    >
+                      <Star
+                        className={`w-3.5 h-3.5 ${poppedStarId === board.id ? 'oc-star-pop' : ''}`}
+                        fill={isStarred ? 'currentColor' : 'none'}
+                      />
+                    </button>
+
+                    {!isViewer && (
+                      <div
+                        className="absolute bottom-2.5 right-2.5 z-10"
+                        onPointerDown={(e) => e.stopPropagation()}
+                      >
+                        <div className="relative">
+                          <button
+                            type="button"
+                            data-testid={`gallery-board-more-${board.id}`}
+                            aria-label={`Options for ${board.name}`}
+                            aria-expanded={menuOpen}
+                            onClick={() => setOpenBoardMenuId(menuOpen ? null : board.id)}
+                            className="w-7 h-7 rounded-lg inline-flex items-center justify-center cursor-pointer hover:bg-[var(--oc-active)]"
+                            style={{ color: 'var(--oc-text-muted)' }}
+                          >
+                            <MoreHorizontal className="w-3.5 h-3.5" />
+                          </button>
+                          {menuOpen && (
+                            <div
+                              data-testid={`gallery-board-menu-${board.id}`}
+                              className="oc-pop-in absolute right-0 bottom-8 w-40 rounded-xl p-1 z-30 shadow-lg border"
+                              style={{
+                                background: 'var(--oc-surface)',
+                                borderColor: 'var(--oc-border-strong)',
+                              }}
+                            >
+                              <button
+                                type="button"
+                                data-testid={`gallery-rename-btn-${board.id}`}
+                                onClick={() => {
+                                  setOpenBoardMenuId(null);
+                                  setRenameTarget(board);
+                                  setRenameValue(board.name);
+                                  setDialogError(null);
+                                }}
+                                className="w-full h-8 px-2.5 rounded-lg text-left text-[12px] flex items-center gap-2 cursor-pointer hover:bg-[var(--oc-active)]"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                                <span>Rename</span>
+                              </button>
+                              <button
+                                type="button"
+                                data-testid={`gallery-delete-btn-${board.id}`}
+                                onClick={() => {
+                                  setOpenBoardMenuId(null);
+                                  setDeleteTarget(board);
+                                  setDialogError(null);
+                                }}
+                                className="w-full h-8 px-2.5 rounded-lg text-left text-[12px] flex items-center gap-2 cursor-pointer hover:bg-[var(--oc-active)]"
+                                style={{ color: 'var(--oc-danger)' }}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>Delete board…</span>
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          ) : (
+            <div data-testid="gallery-boards-list" className="space-y-1">
+              <div
+                className="px-3 pb-2 flex items-center justify-between text-[12px] font-medium"
+                style={{ color: 'var(--oc-text-subtle)' }}
+              >
+                <span>Name</span>
+                <div className="flex items-center gap-6 pr-16">
+                  <span className="w-20 text-right">Screens</span>
+                  <span className="w-24 text-right hidden sm:inline">Last edited</span>
+                </div>
+              </div>
+              {visibleBoards.map((board) => {
+                const count = board.artboardCount ?? 0;
+                const isStarred = starredIds.has(board.id);
+                const menuOpen = openBoardMenuId === board.id;
+
+                return (
+                  <div
+                    key={board.id}
+                    data-testid={`gallery-board-card-${board.id}`}
+                    className="px-3 py-2 rounded-2xl flex items-center justify-between gap-3 transition-colors hover:bg-[var(--oc-orb)]"
+                  >
+                    <button
+                      type="button"
+                      data-testid={`gallery-open-board-${board.id}`}
+                      onClick={(e) =>
+                        onOpenBoard(board.id, e.currentTarget.getBoundingClientRect())
+                      }
+                      className="flex-1 min-w-0 flex items-center justify-between gap-4 text-left cursor-pointer"
+                    >
+                      <span className="flex items-center gap-3.5 min-w-0">
+                        <BoardPreviewThumbnail
+                          board={board}
+                          assetBaseUrl={assetBaseUrl}
+                          cloudCsp={cloudCsp}
+                          size="mini"
+                          showCloudMist={false}
+                        />
+                        <span className="text-[13.5px] font-semibold truncate">{board.name}</span>
+                      </span>
+                      <span
+                        className="flex items-center gap-6 shrink-0 text-[12.5px]"
+                        style={{ color: 'var(--oc-text-muted)' }}
+                      >
+                        <span className="w-20 text-right oc-font-mono tabular-nums">
+                          {count === 0 ? 'Empty' : count}
+                        </span>
+                        <span className="w-24 text-right hidden sm:inline">
+                          {formatRelativeBoardTime(board.updatedAt)}
+                        </span>
+                      </span>
+                    </button>
+
                     <div
-                      className="absolute bottom-3 right-3 flex items-center gap-1"
+                      className="flex items-center gap-1 shrink-0"
                       onPointerDown={(e) => e.stopPropagation()}
                     >
-                      <button
-                        type="button"
-                        data-testid={`gallery-star-btn-${board.id}`}
-                        aria-label={`Star ${board.name}`}
-                        aria-pressed={isStarred}
-                        onClick={() => onToggleStar(board.id)}
-                        className="w-7 h-7 rounded-lg inline-flex items-center justify-center cursor-pointer hover:bg-[var(--oc-active)]"
-                        style={{
-                          color: isStarred ? 'var(--oc-accent)' : 'var(--oc-text-subtle)',
-                        }}
-                      >
-                        <Star className="w-3.5 h-3.5" fill={isStarred ? 'currentColor' : 'none'} />
-                      </button>
-
                       {!isViewer && (
                         <div className="relative">
                           <button
@@ -590,7 +806,7 @@ export function WorkspaceBoardsView({
                           {menuOpen && (
                             <div
                               data-testid={`gallery-board-menu-${board.id}`}
-                              className="absolute right-0 bottom-8 w-40 rounded-xl p-1 z-30 shadow-lg border"
+                              className="oc-pop-in absolute right-0 top-8 w-40 rounded-xl p-1 z-30 shadow-lg border"
                               style={{
                                 background: 'var(--oc-surface)',
                                 borderColor: 'var(--oc-border-strong)',
@@ -628,122 +844,22 @@ export function WorkspaceBoardsView({
                           )}
                         </div>
                       )}
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          ) : (
-            <div
-              data-testid="gallery-boards-list"
-              className="rounded-2xl border divide-y"
-              style={{
-                background: 'var(--oc-surface)',
-                borderColor: 'var(--oc-border)',
-              }}
-            >
-              {visibleBoards.map((board) => {
-                const count = board.artboardCount ?? 0;
-                const isStarred = starredIds.has(board.id);
-                const menuOpen = openBoardMenuId === board.id;
-
-                return (
-                  <div
-                    key={board.id}
-                    data-testid={`gallery-board-card-${board.id}`}
-                    className="px-4 py-2.5 flex items-center justify-between gap-3"
-                  >
-                    <button
-                      type="button"
-                      data-testid={`gallery-open-board-${board.id}`}
-                      onClick={() => onOpenBoard(board.id)}
-                      className="flex-1 min-w-0 flex items-center justify-between gap-4 text-left cursor-pointer"
-                    >
-                      <span className="text-[13.5px] font-semibold truncate">{board.name}</span>
-                      <span
-                        className="flex items-center gap-4 shrink-0 text-[12px]"
-                        style={{ color: 'var(--oc-text-muted)' }}
-                      >
-                        <span className="w-20 text-right">
-                          {count === 0 ? 'Empty' : `${count} ${count === 1 ? 'screen' : 'screens'}`}
-                        </span>
-                        <span className="w-24 text-right hidden sm:inline">
-                          {formatRelativeBoardTime(board.updatedAt)}
-                        </span>
-                      </span>
-                    </button>
-
-                    <div
-                      className="flex items-center gap-1 shrink-0"
-                      onPointerDown={(e) => e.stopPropagation()}
-                    >
                       <button
                         type="button"
                         data-testid={`gallery-star-btn-${board.id}`}
                         aria-label={`Star ${board.name}`}
                         aria-pressed={isStarred}
-                        onClick={() => onToggleStar(board.id)}
-                        className="w-7 h-7 rounded-lg inline-flex items-center justify-center cursor-pointer"
+                        onClick={() => handleStarClick(board.id)}
+                        className="w-7 h-7 rounded-lg inline-flex items-center justify-center cursor-pointer hover:bg-[var(--oc-active)]"
                         style={{
-                          color: isStarred ? 'var(--oc-accent)' : 'var(--oc-text-subtle)',
+                          color: isStarred ? 'var(--oc-warning)' : 'var(--oc-text-subtle)',
                         }}
                       >
-                        <Star className="w-3.5 h-3.5" fill={isStarred ? 'currentColor' : 'none'} />
+                        <Star
+                          className={`w-3.5 h-3.5 ${poppedStarId === board.id ? 'oc-star-pop' : ''}`}
+                          fill={isStarred ? 'currentColor' : 'none'}
+                        />
                       </button>
-                      {!isViewer && (
-                        <div className="relative">
-                          <button
-                            type="button"
-                            data-testid={`gallery-board-more-${board.id}`}
-                            aria-label={`Options for ${board.name}`}
-                            aria-expanded={menuOpen}
-                            onClick={() => setOpenBoardMenuId(menuOpen ? null : board.id)}
-                            className="w-7 h-7 rounded-lg inline-flex items-center justify-center cursor-pointer"
-                            style={{ color: 'var(--oc-text-muted)' }}
-                          >
-                            <MoreHorizontal className="w-3.5 h-3.5" />
-                          </button>
-                          {menuOpen && (
-                            <div
-                              data-testid={`gallery-board-menu-${board.id}`}
-                              className="absolute right-0 top-8 w-40 rounded-xl p-1 z-30 shadow-lg border"
-                              style={{
-                                background: 'var(--oc-surface)',
-                                borderColor: 'var(--oc-border-strong)',
-                              }}
-                            >
-                              <button
-                                type="button"
-                                data-testid={`gallery-rename-btn-${board.id}`}
-                                onClick={() => {
-                                  setOpenBoardMenuId(null);
-                                  setRenameTarget(board);
-                                  setRenameValue(board.name);
-                                  setDialogError(null);
-                                }}
-                                className="w-full h-8 px-2.5 rounded-lg text-left text-[12px] flex items-center gap-2 cursor-pointer"
-                              >
-                                <Pencil className="w-3.5 h-3.5" />
-                                <span>Rename</span>
-                              </button>
-                              <button
-                                type="button"
-                                data-testid={`gallery-delete-btn-${board.id}`}
-                                onClick={() => {
-                                  setOpenBoardMenuId(null);
-                                  setDeleteTarget(board);
-                                  setDialogError(null);
-                                }}
-                                className="w-full h-8 px-2.5 rounded-lg text-left text-[12px] flex items-center gap-2 cursor-pointer"
-                                style={{ color: 'var(--oc-danger)' }}
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                                <span>Delete board…</span>
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      )}
                     </div>
                   </div>
                 );
@@ -753,21 +869,30 @@ export function WorkspaceBoardsView({
         </div>
       </div>
 
+      {/* Subtle bottom-right atmospheric mist (uncropped scaleY(-1)) */}
+      <canvas ref={galleryMistRef} width={800} height={172} className="oc-gallery-mist" />
+
       {/* Create Board Dialog */}
-      {createDialogOpen && (
+      {createPresence.mounted && (
         <div
-          className="fixed inset-0 z-[95] flex items-center justify-center p-4"
-          style={{ background: 'var(--oc-backdrop)' }}
-          onPointerDown={() => setCreateDialogOpen(false)}
+          data-state={createPresence.state}
+          className="oc-backdrop fixed inset-0 z-[95] flex items-center justify-center p-4 backdrop-blur-[4px]"
+          style={{ background: 'var(--oc-veil)' }}
+          onPointerDown={() => {
+            if (createPresence.state === 'open') {
+              setCreateDialogOpen(false);
+            }
+          }}
         >
           <form
             role="dialog"
             aria-modal="true"
             aria-label="New board"
             data-testid="gallery-create-board-dialog"
+            data-state={createPresence.state}
             onPointerDown={(e) => e.stopPropagation()}
             onSubmit={(e) => void handleCreateSubmit(e)}
-            className="w-full max-w-sm rounded-2xl p-5 space-y-4 border shadow-xl"
+            className="oc-modal-surface w-full max-w-sm rounded-2xl p-5 space-y-4 border shadow-xl"
             style={{
               background: 'var(--oc-surface)',
               borderColor: 'var(--oc-border-strong)',
@@ -823,20 +948,26 @@ export function WorkspaceBoardsView({
       )}
 
       {/* Rename Board Dialog */}
-      {renameTarget && (
+      {renamePresence.mounted && retainedRename && (
         <div
-          className="fixed inset-0 z-[95] flex items-center justify-center p-4"
-          style={{ background: 'var(--oc-backdrop)' }}
-          onPointerDown={() => setRenameTarget(null)}
+          data-state={renamePresence.state}
+          className="oc-backdrop fixed inset-0 z-[95] flex items-center justify-center p-4 backdrop-blur-[4px]"
+          style={{ background: 'var(--oc-veil)' }}
+          onPointerDown={() => {
+            if (renamePresence.state === 'open') {
+              setRenameTarget(null);
+            }
+          }}
         >
           <form
             role="dialog"
             aria-modal="true"
             aria-label="Rename board"
             data-testid="gallery-rename-board-dialog"
+            data-state={renamePresence.state}
             onPointerDown={(e) => e.stopPropagation()}
             onSubmit={(e) => void handleRenameSubmit(e)}
-            className="w-full max-w-sm rounded-2xl p-5 space-y-4 border shadow-xl"
+            className="oc-modal-surface w-full max-w-sm rounded-2xl p-5 space-y-4 border shadow-xl"
             style={{
               background: 'var(--oc-surface)',
               borderColor: 'var(--oc-border-strong)',
@@ -892,12 +1023,13 @@ export function WorkspaceBoardsView({
       )}
 
       {/* Delete Board Confirm */}
-      {deleteTarget && (
+      {deletePresence.mounted && retainedDelete && (
         <ConfirmDialog
           title="Delete board?"
-          description={`Remove “${deleteTarget.name}” from ${workspaceName}? This cannot be undone.`}
+          description={`Remove “${retainedDelete.name}” from ${workspaceName}? This cannot be undone.`}
           confirmLabel="Delete"
           destructive
+          presenceState={deletePresence.state}
           onCancel={() => setDeleteTarget(null)}
           onConfirm={() => void handleDeleteConfirm()}
         />

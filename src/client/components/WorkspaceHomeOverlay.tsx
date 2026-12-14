@@ -1,9 +1,14 @@
 import { Menu, X } from 'lucide-react';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Board } from '../../shared/types.js';
 import type { AuthState } from '../hooks/useAuth.js';
 import type { useWorkspaceHome } from '../hooks/useWorkspaceHome.js';
+import {
+  cancelBoardCloudTransition,
+  playBoardCloudTransition,
+  shouldSkipCloudTransition,
+} from '../lib/board-cloud-transition.js';
 import { WorkspaceBoardsView } from './workspace/WorkspaceBoardsView.js';
 import { WorkspaceHomeSidebar } from './workspace/WorkspaceHomeSidebar.js';
 
@@ -40,6 +45,8 @@ export function WorkspaceHomeOverlay({
   membersView,
 }: WorkspaceHomeOverlayProps) {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [openingOut, setOpeningOut] = useState(false);
+  const overlayRef = useRef<HTMLDivElement | null>(null);
 
   const isCloudUser =
     Boolean(auth?.required) && Boolean(auth?.user) && auth?.workspace?.kind !== 'guest';
@@ -52,6 +59,16 @@ export function WorkspaceHomeOverlay({
     : undefined;
 
   const starredBoards = boards.filter((board) => workspaceHome.starredIds.has(board.id));
+
+  // Cancel any lingering open-board cloud smoke when returning to Workspace Home
+  useEffect(() => {
+    if (workspaceHome.homeOpen) {
+      cancelBoardCloudTransition();
+      setOpeningOut(false);
+    } else {
+      setOpeningOut(false);
+    }
+  }, [workspaceHome.homeOpen]);
 
   useEffect(() => {
     if (!workspaceHome.homeOpen) {
@@ -85,13 +102,28 @@ export function WorkspaceHomeOverlay({
     return null;
   }
 
-  const handleOpenBoard = (boardId: string) => {
+  const handleOpenBoard = (boardId: string, sourceRect?: DOMRect | null) => {
     const switched = onSelectBoard(boardId);
-    if (switched === false) {
-      workspaceHome.closeHome();
-    } else {
-      workspaceHome.setHomeOpen(false);
+    const closeGallery = () => {
+      setOpeningOut(false);
+      if (switched === false) {
+        workspaceHome.closeHome();
+      } else {
+        workspaceHome.setHomeOpen(false);
+      }
+    };
+
+    if (shouldSkipCloudTransition() || !overlayRef.current) {
+      closeGallery();
+      return;
     }
+
+    setOpeningOut(true);
+    playBoardCloudTransition({
+      originRect: sourceRect ?? null,
+      overlayEl: overlayRef.current,
+      onUiHandoffDone: closeGallery,
+    });
   };
 
   const handleCreateAndOpen = async (name: string) => {
@@ -108,6 +140,7 @@ export function WorkspaceHomeOverlay({
         setMobileNavOpen(false);
       }}
       starredBoards={starredBoards}
+      boardCount={boards.length}
       activeBoardId={activeBoardId}
       hasActiveBoard={Boolean(activeBoardId)}
       onOpenBoard={handleOpenBoard}
@@ -125,10 +158,13 @@ export function WorkspaceHomeOverlay({
 
   return createPortal(
     <div
+      ref={overlayRef}
       data-testid="workspace-home-overlay"
       role="region"
       aria-label="Workspace home"
-      className="fixed inset-0 z-[72] flex flex-col md:flex-row overflow-hidden"
+      className={`fixed inset-0 z-[72] flex flex-col md:flex-row overflow-hidden ${
+        openingOut ? 'pointer-events-none' : ''
+      }`}
       style={{
         background: 'var(--oc-bg)',
         color: 'var(--oc-text)',

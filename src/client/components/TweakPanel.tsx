@@ -1,4 +1,4 @@
-import { RotateCcw, SlidersHorizontal, X } from 'lucide-react';
+import { RotateCcw, Search, SlidersHorizontal, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { resolveEffectiveTweakValue, upsertRootCssVariables } from '../../shared/css-tokens.js';
 import type { Artboard, Board, CssTokenEntry, TweakControl } from '../../shared/types.js';
@@ -6,6 +6,12 @@ import {
   type UseInspectTweaksDraftResult,
   useInspectTweaksDraft,
 } from '../hooks/useInspectTweaksDraft.js';
+import {
+  COMMON_FONT_PRESETS,
+  extractPrimaryFontName,
+  groupTokensByCategory,
+  humanizeCssToken,
+} from '../lib/tweak-token-labels.js';
 
 export interface TweakPreviewPayload {
   layer?: 'artboard' | 'board';
@@ -151,9 +157,30 @@ export function TweakPanel({
 
   const [saveScope, setSaveScope] = useState<'artboard' | 'board'>('artboard');
   const [reviewingBoardChanges, setReviewingBoardChanges] = useState(false);
+  const [tokenFilter, setTokenFilter] = useState('');
   const [saving, setSaving] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const filteredAutoTokens = useMemo(() => {
+    const q = tokenFilter.trim().toLowerCase();
+    if (!q) {
+      return autoDetectedTokens;
+    }
+    return autoDetectedTokens.filter((token) => {
+      const meta = humanizeCssToken(token);
+      return (
+        token.name.toLowerCase().includes(q) ||
+        meta.title.toLowerCase().includes(q) ||
+        meta.category.toLowerCase().includes(q)
+      );
+    });
+  }, [autoDetectedTokens, tokenFilter]);
+
+  const groupedAutoTokens = useMemo(
+    () => groupTokensByCategory(filteredAutoTokens),
+    [filteredAutoTokens],
+  );
 
   const handleTokenChange = (name: string, nextVal: string) => {
     setStatusMessage(null);
@@ -509,93 +536,205 @@ export function TweakPanel({
             No `:root` CSS variables detected on this board or artboard.
           </p>
         ) : autoDetectedTokens.length > 0 ? (
-          <div data-testid="auto-tokens-section" className="space-y-2.5">
-            {customControls.length > 0 && (
-              <div
-                className="text-[10.5px] font-semibold uppercase tracking-wider pt-1"
-                style={{ color: 'var(--oc-text-muted)' }}
-              >
-                CSS Tokens
+          <div data-testid="auto-tokens-section" className="space-y-3.5">
+            {autoDetectedTokens.length > 8 && (
+              <div className="relative">
+                <Search
+                  className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                  style={{ color: 'var(--oc-text-subtle)' }}
+                />
+                <input
+                  type="search"
+                  data-testid="tweaks-token-filter"
+                  aria-label="Filter design tokens"
+                  value={tokenFilter}
+                  onChange={(e) => setTokenFilter(e.target.value)}
+                  placeholder="Filter tokens (e.g. font, brand, radius)…"
+                  className="w-full h-8 pl-8 pr-2.5 rounded-xl text-[12px] border outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-[var(--oc-brand)]"
+                  style={{
+                    background: 'var(--oc-bg)',
+                    borderColor: 'var(--oc-border)',
+                    color: 'var(--oc-text)',
+                  }}
+                />
               </div>
             )}
-            {autoDetectedTokens.map((token) => {
-              const currentValue = draftValues[token.name] ?? token.value;
-              const slider = getSliderConfig(token, currentValue);
 
-              return (
+            {groupedAutoTokens.length === 0 ? (
+              <p className="text-xs py-4 text-center" style={{ color: 'var(--oc-text-subtle)' }}>
+                No matching tokens for “{tokenFilter}”.
+              </p>
+            ) : (
+              groupedAutoTokens.map(({ category, items }) => (
                 <div
-                  key={token.name}
-                  data-testid={`tweak-token-${token.name}`}
-                  className="rounded-md border p-2.5 space-y-1.5"
-                  style={{
-                    background: 'var(--oc-surface)',
-                    borderColor: 'var(--oc-border)',
-                  }}
+                  key={category}
+                  data-testid={`tweaks-group-${category.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
+                  className="space-y-2"
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-mono font-medium truncate">{token.name}</span>
+                  <div className="flex items-center justify-between px-0.5">
                     <span
-                      className="text-[10px] font-mono"
+                      className="text-[11.5px] font-semibold"
                       style={{ color: 'var(--oc-text-muted)' }}
                     >
-                      {currentValue}
+                      {category}
+                    </span>
+                    <span
+                      className="text-[10.5px] oc-font-mono tabular-nums"
+                      style={{ color: 'var(--oc-text-subtle)' }}
+                    >
+                      {items.length}
                     </span>
                   </div>
 
-                  {token.kind === 'color' ? (
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="color"
-                        aria-label={`Color picker for ${token.name}`}
-                        value={toColorPickerHex(currentValue)}
-                        onChange={(e) => handleTokenChange(token.name, e.target.value)}
-                        className="h-7 w-9 rounded border bg-transparent cursor-pointer"
-                        style={{ borderColor: 'var(--oc-border)' }}
-                      />
-                      <input
-                        type="text"
-                        aria-label={`Value for ${token.name}`}
-                        value={currentValue}
-                        onChange={(e) => handleTokenChange(token.name, e.target.value)}
-                        className="flex-1 min-w-0 rounded border px-2 py-1 text-xs font-mono outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]"
+                  {items.map(({ token, meta }) => {
+                    const currentValue = draftValues[token.name] ?? token.value;
+                    const slider = getSliderConfig(token, currentValue);
+                    const primaryFont = meta.isFont ? extractPrimaryFontName(currentValue) : '';
+                    const matchingPreset = meta.isFont
+                      ? COMMON_FONT_PRESETS.find(
+                          (p) =>
+                            p.value.toLowerCase() === currentValue.trim().toLowerCase() ||
+                            p.label.toLowerCase() === primaryFont.toLowerCase(),
+                        )
+                      : undefined;
+
+                    return (
+                      <div
+                        key={token.name}
+                        data-testid={`tweak-token-${token.name}`}
+                        className="rounded-xl border p-3 space-y-2"
                         style={{
                           background: 'var(--oc-bg)',
                           borderColor: 'var(--oc-border)',
-                          color: 'var(--oc-text)',
                         }}
-                      />
-                    </div>
-                  ) : slider ? (
-                    <input
-                      type="range"
-                      aria-label={`Slider for ${token.name}`}
-                      min={slider.min}
-                      max={slider.max}
-                      step={slider.step}
-                      value={slider.num}
-                      onChange={(e) =>
-                        handleTokenChange(token.name, `${e.target.value}${slider.unit}`)
-                      }
-                      className="w-full cursor-pointer"
-                      style={{ accentColor: 'var(--oc-brand)' }}
-                    />
-                  ) : (
-                    <input
-                      type="text"
-                      aria-label={`Value for ${token.name}`}
-                      value={currentValue}
-                      onChange={(e) => handleTokenChange(token.name, e.target.value)}
-                      className="w-full rounded border px-2 py-1 text-xs font-mono outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]"
-                      style={{
-                        background: 'var(--oc-bg)',
-                        borderColor: 'var(--oc-border)',
-                        color: 'var(--oc-text)',
-                      }}
-                    />
-                  )}
+                      >
+                        <div className="space-y-0.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <span className="text-[12.5px] font-semibold leading-snug">
+                              {meta.title}
+                            </span>
+                            <span
+                              className="text-[10.5px] oc-font-mono tabular-nums shrink-0"
+                              style={{ color: 'var(--oc-text-muted)' }}
+                            >
+                              {meta.isFont ? primaryFont : currentValue}
+                            </span>
+                          </div>
+                          <p
+                            className="text-[11px] leading-snug"
+                            style={{ color: 'var(--oc-text-muted)' }}
+                          >
+                            {meta.description}
+                          </p>
+                          <div className="pt-0.5">
+                            <code
+                              className="inline-block px-1.5 py-0.5 rounded-md text-[10px] oc-font-mono break-all"
+                              style={{
+                                background: 'var(--oc-surface-2)',
+                                color: 'var(--oc-text-subtle)',
+                              }}
+                            >
+                              {token.name}
+                            </code>
+                          </div>
+                        </div>
+
+                        {token.kind === 'color' ? (
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="color"
+                              aria-label={`Color picker for ${token.name}`}
+                              value={toColorPickerHex(currentValue)}
+                              onChange={(e) => handleTokenChange(token.name, e.target.value)}
+                              className="h-8 w-10 rounded-lg border bg-transparent cursor-pointer shrink-0"
+                              style={{ borderColor: 'var(--oc-border)' }}
+                            />
+                            <input
+                              type="text"
+                              aria-label={`Value for ${token.name}`}
+                              value={currentValue}
+                              onChange={(e) => handleTokenChange(token.name, e.target.value)}
+                              className="flex-1 min-w-0 h-8 rounded-lg border px-2.5 text-xs oc-font-mono outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]"
+                              style={{
+                                background: 'var(--oc-surface)',
+                                borderColor: 'var(--oc-border)',
+                                color: 'var(--oc-text)',
+                              }}
+                            />
+                          </div>
+                        ) : meta.isFont ? (
+                          <div className="space-y-1.5">
+                            <select
+                              aria-label={`Font family for ${token.name}`}
+                              value={matchingPreset ? matchingPreset.value : '__custom__'}
+                              onChange={(e) => {
+                                if (e.target.value !== '__custom__') {
+                                  handleTokenChange(token.name, e.target.value);
+                                }
+                              }}
+                              className="w-full h-8 rounded-lg border px-2 text-xs font-medium outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]"
+                              style={{
+                                background: 'var(--oc-surface)',
+                                borderColor: 'var(--oc-border)',
+                                color: 'var(--oc-text)',
+                              }}
+                            >
+                              {!matchingPreset && (
+                                <option value="__custom__">{primaryFont} (current)</option>
+                              )}
+                              {COMMON_FONT_PRESETS.map((preset) => (
+                                <option key={preset.label} value={preset.value}>
+                                  {preset.label}
+                                </option>
+                              ))}
+                            </select>
+                            <input
+                              type="text"
+                              aria-label={`Value for ${token.name}`}
+                              value={currentValue}
+                              onChange={(e) => handleTokenChange(token.name, e.target.value)}
+                              className="w-full h-7 rounded-lg border px-2 text-[11px] oc-font-mono outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]"
+                              style={{
+                                background: 'var(--oc-surface)',
+                                borderColor: 'var(--oc-border)',
+                                color: 'var(--oc-text-muted)',
+                              }}
+                            />
+                          </div>
+                        ) : slider ? (
+                          <input
+                            type="range"
+                            aria-label={`Slider for ${token.name}`}
+                            min={slider.min}
+                            max={slider.max}
+                            step={slider.step}
+                            value={slider.num}
+                            onChange={(e) =>
+                              handleTokenChange(token.name, `${e.target.value}${slider.unit}`)
+                            }
+                            className="w-full cursor-pointer"
+                            style={{ accentColor: 'var(--oc-brand)' }}
+                          />
+                        ) : (
+                          <input
+                            type="text"
+                            aria-label={`Value for ${token.name}`}
+                            value={currentValue}
+                            onChange={(e) => handleTokenChange(token.name, e.target.value)}
+                            className="w-full h-8 rounded-lg border px-2.5 text-xs oc-font-mono outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]"
+                            style={{
+                              background: 'var(--oc-surface)',
+                              borderColor: 'var(--oc-border)',
+                              color: 'var(--oc-text)',
+                            }}
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
-              );
-            })}
+              ))
+            )}
           </div>
         ) : null}
       </div>

@@ -1,8 +1,10 @@
+import { SquareDashed } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { renderArtboardDocument } from '../../../shared/html-runtime.js';
 import type { Board, BoardPreviewPayload } from '../../../shared/types.js';
 import * as api from '../../lib/api.js';
 import { extractBoardPreviewPalette } from '../../lib/board-token-preview.js';
+import { BoardCardCloudCanvas } from './BoardCardCloudCanvas.js';
 
 const MAX_CONCURRENT_PREVIEWS = 6;
 const previewCache = new Map<string, BoardPreviewPayload | null>();
@@ -73,12 +75,18 @@ export interface BoardPreviewThumbnailProps {
   board: Board;
   assetBaseUrl: string | null;
   cloudCsp: boolean;
+  size?: 'card' | 'mini';
+  hovered?: boolean;
+  showCloudMist?: boolean;
 }
 
 export function BoardPreviewThumbnail({
   board,
   assetBaseUrl,
   cloudCsp,
+  size = 'card',
+  hovered = false,
+  showCloudMist = true,
 }: BoardPreviewThumbnailProps) {
   const count = board.artboardCount ?? 0;
   const key = cacheKey(board.id, board.updatedAt);
@@ -152,42 +160,83 @@ export function BoardPreviewThumbnail({
     });
   }, [assetBaseUrl, cloudCsp, preview]);
 
+  const isMini = size === 'mini';
+
   if (count === 0 || !preview) {
+    if (isMini) {
+      return (
+        <div
+          ref={containerRef}
+          data-testid={`board-preview-fallback-${board.id}`}
+          className="w-16 h-11 rounded-lg border shrink-0 overflow-hidden flex items-center justify-center"
+          style={{
+            background: count === 0 ? 'var(--oc-surface-2)' : palette.bg,
+            borderColor: 'var(--oc-border)',
+          }}
+        >
+          {count === 0 ? (
+            <SquareDashed
+              className="w-4 h-4 opacity-50"
+              style={{ color: 'var(--oc-text-subtle)' }}
+            />
+          ) : (
+            <span
+              className="w-9 h-6 rounded-[4px] border"
+              style={{ background: palette.surface, borderColor: palette.border }}
+            />
+          )}
+        </div>
+      );
+    }
+
     return (
       <div
         ref={containerRef}
         data-testid={`board-preview-fallback-${board.id}`}
-        className="w-full aspect-[16/10] rounded-xl border flex flex-col justify-between p-3 overflow-hidden"
+        className="relative w-full aspect-[16/10] overflow-hidden flex items-end justify-center px-3.5 pt-3.5"
         style={{
-          background: palette.bg,
-          borderColor: palette.border,
-          borderStyle: count === 0 ? 'dashed' : 'solid',
+          background:
+            count === 0
+              ? 'var(--oc-surface-2)'
+              : `color-mix(in srgb, ${palette.accent} 14%, var(--oc-surface-2))`,
         }}
       >
-        <div className="flex items-center justify-between gap-2">
-          <span
-            className="h-2 w-16 rounded-full opacity-80"
-            style={{ background: palette.accent }}
-          />
-          <span className="h-2 w-6 rounded-full opacity-40" style={{ background: palette.text }} />
-        </div>
-        <div
-          className="flex-1 my-2 rounded-lg border p-2 flex flex-col justify-center gap-1.5"
-          style={{ background: palette.surface, borderColor: palette.border }}
-        >
-          <span
-            className="h-2 w-3/4 rounded-full opacity-55"
-            style={{ background: palette.text }}
-          />
-          <span
-            className="h-2 w-1/2 rounded-full opacity-30"
-            style={{ background: palette.text }}
-          />
-        </div>
-        {count === 0 && (
-          <span className="text-[11px] font-medium" style={{ color: 'var(--oc-text-subtle)' }}>
-            Empty board
-          </span>
+        {count === 0 ? (
+          <div className="m-auto flex flex-col items-center justify-center gap-1.5 opacity-60">
+            <SquareDashed className="w-6 h-6" style={{ color: 'var(--oc-text-subtle)' }} />
+            <span className="text-[11px] font-medium" style={{ color: 'var(--oc-text-subtle)' }}>
+              Empty board
+            </span>
+          </div>
+        ) : (
+          <div
+            className="w-full h-full rounded-t-[10px] border border-b-0 p-3 flex flex-col justify-between shadow-sm"
+            style={{ background: palette.surface, borderColor: palette.border }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span
+                className="h-2 w-16 rounded-full opacity-80"
+                style={{ background: palette.accent }}
+              />
+              <span
+                className="h-2 w-6 rounded-full opacity-35"
+                style={{ background: palette.text }}
+              />
+            </div>
+            <div className="space-y-1.5 mb-2">
+              <span
+                className="block h-2 w-3/4 rounded-full opacity-50"
+                style={{ background: palette.text }}
+              />
+              <span
+                className="block h-2 w-1/2 rounded-full opacity-25"
+                style={{ background: palette.text }}
+              />
+            </div>
+          </div>
+        )}
+        {showCloudMist && count > 0 && (
+          <BoardCardCloudCanvas boardId={board.id} hovered={hovered} />
         )}
       </div>
     );
@@ -195,17 +244,57 @@ export function BoardPreviewThumbnail({
 
   const artW = Math.max(320, preview.artboard.width);
   const artH = Math.max(200, preview.artboard.height);
-  const previewScale = Math.min(340 / artW, 212 / artH);
+  const targetW = isMini ? 60 : 320;
+  const targetH = isMini ? 40 : 196;
+  const previewScale = Math.min(targetW / artW, targetH / artH);
+
+  if (isMini) {
+    return (
+      <div
+        ref={containerRef}
+        data-testid={`board-preview-live-${board.id}`}
+        className="w-16 h-11 rounded-lg border shrink-0 overflow-hidden relative flex items-center justify-center"
+        style={{
+          background: `color-mix(in srgb, ${palette.accent} 16%, var(--oc-surface-2))`,
+          borderColor: 'var(--oc-border)',
+        }}
+      >
+        <div
+          className="relative overflow-hidden pointer-events-none rounded-[4px] shadow-xs"
+          style={{
+            width: `${Math.round(artW * previewScale)}px`,
+            height: `${Math.round(artH * previewScale)}px`,
+          }}
+        >
+          <iframe
+            title={`Preview ${board.name}`}
+            sandbox="allow-scripts"
+            tabIndex={-1}
+            srcDoc={srcDoc}
+            className="block border-0 bg-white pointer-events-none"
+            style={{
+              width: `${artW}px`,
+              height: `${artH}px`,
+              transform: `scale(${previewScale})`,
+              transformOrigin: 'top left',
+            }}
+          />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div
       ref={containerRef}
       data-testid={`board-preview-live-${board.id}`}
-      className="w-full aspect-[16/10] rounded-xl border overflow-hidden relative flex items-center justify-center"
-      style={{ background: 'var(--oc-surface-2)', borderColor: 'var(--oc-border)' }}
+      className="w-full aspect-[16/10] overflow-hidden relative flex items-end justify-center px-3 pt-3"
+      style={{
+        background: `color-mix(in srgb, ${palette.accent} 16%, var(--oc-surface-2))`,
+      }}
     >
       <div
-        className="relative overflow-hidden pointer-events-none"
+        className="relative overflow-hidden pointer-events-none rounded-t-[10px] shadow-md"
         style={{
           width: `${Math.round(artW * previewScale)}px`,
           height: `${Math.round(artH * previewScale)}px`,
@@ -225,6 +314,7 @@ export function BoardPreviewThumbnail({
           }}
         />
       </div>
+      {showCloudMist && <BoardCardCloudCanvas boardId={board.id} hovered={hovered} />}
     </div>
   );
 }
