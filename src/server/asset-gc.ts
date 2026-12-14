@@ -146,6 +146,53 @@ export function isAssetReferencedInLocalWorkspace(db: DatabaseSyncType, assetKey
   return collectWorkspaceLiveAssetKeys(db, LOCAL_WORKSPACE_ID).has(assetKey);
 }
 
+export function countGlobalThumbnailAssetRefs(db: DatabaseSyncType, assetKey: string): number {
+  const row = db
+    .prepare('SELECT COUNT(*) AS cnt FROM artboard_thumbnails WHERE asset_key = ?')
+    .get(assetKey) as { cnt: number };
+  return Number(row.cnt);
+}
+
+export interface DeleteOrphanThumbnailAssetsOptions {
+  db: DatabaseSyncType;
+  authStore?: SqliteAuthStore;
+  assetStore: AssetStore;
+  assetKeys: ReadonlyArray<string>;
+  onError?: (err: unknown) => void;
+}
+
+/**
+ * Deletes unreferenced thumbnail objects from `assetStore` under `withAssetKeyLock`
+ * only when zero global `artboard_thumbnails`, `workspace_assets`, and local live
+ * asset rows reference that content-addressed `assetKey`.
+ */
+export async function deleteOrphanThumbnailAssets(
+  options: DeleteOrphanThumbnailAssetsOptions,
+): Promise<string[]> {
+  const { db, authStore, assetStore, assetKeys, onError = defaultAssetGcErrorLogger } = options;
+  const uniqueKeys = Array.from(new Set(assetKeys.filter((k) => k.length > 0)));
+  const deletedObjectKeys: string[] = [];
+
+  for (const assetKey of uniqueKeys) {
+    await withAssetKeyLock(assetKey, async () => {
+      if (
+        countGlobalThumbnailAssetRefs(db, assetKey) === 0 &&
+        (authStore ? authStore.countGlobalWorkspaceAssetRefs(assetKey) === 0 : true) &&
+        !isAssetReferencedInLocalWorkspace(db, assetKey)
+      ) {
+        try {
+          await assetStore.delete(assetKey);
+          deletedObjectKeys.push(assetKey);
+        } catch (err) {
+          onError(err);
+        }
+      }
+    });
+  }
+
+  return deletedObjectKeys;
+}
+
 const defaultAssetGcErrorLogger = (err: unknown): void => {
   console.error('[asset-gc]', err);
 };
@@ -208,6 +255,7 @@ export async function reconcileWorkspaceAssets(
 
       if (
         authStore.countGlobalWorkspaceAssetRefs(assetKey) === 0 &&
+        countGlobalThumbnailAssetRefs(db, assetKey) === 0 &&
         !isAssetReferencedInLocalWorkspace(db, assetKey)
       ) {
         try {

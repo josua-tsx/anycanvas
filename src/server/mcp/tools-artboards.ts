@@ -8,8 +8,9 @@ import {
 } from '../../shared/artboard-html-patch.js';
 import { isArtboardInSection } from '../../shared/section-geometry.js';
 import { StoreError, type TweakControl } from '../../shared/types.js';
-import { reconcileWorkspaceAssets } from '../asset-gc.js';
+import { deleteOrphanThumbnailAssets, reconcileWorkspaceAssets } from '../asset-gc.js';
 import { captureArtboardScreenshot } from '../quality-service.js';
+import { SqliteCanvasStore } from '../store/sqlite-canvas-store.js';
 import { validateArtboardStatus } from '../store/store-validators.js';
 import { resolveWorkspaceLimits } from '../workspace-quota.js';
 import {
@@ -366,7 +367,22 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
         const candidateKeys = shouldReconcile
           ? await store.collectArtboardAssetKeys(artboardId)
           : [];
+        const thumbRow =
+          store instanceof SqliteCanvasStore
+            ? (store
+                .getDatabase()
+                .prepare('SELECT asset_key FROM artboard_thumbnails WHERE artboard_id = ?')
+                .get(artboardId) as { asset_key: string } | undefined)
+            : undefined;
         await store.deleteArtboard(artboardId);
+        if (thumbRow?.asset_key && store instanceof SqliteCanvasStore) {
+          await deleteOrphanThumbnailAssets({
+            db: store.getDatabase(),
+            authStore: deps.authStore,
+            assetStore: deps.assetStore,
+            assetKeys: [thumbRow.asset_key],
+          });
+        }
         if (shouldReconcile && deps.authStore && candidateKeys.length > 0) {
           await reconcileWorkspaceAssets(
             {

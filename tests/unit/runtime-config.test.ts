@@ -9,6 +9,7 @@ import {
   DEFAULT_MAX_PATS_PER_USER,
   DEFAULT_RATE_LIMIT_AUTH_PER_MIN,
   DEFAULT_RATE_LIMIT_WRITES_PER_MIN,
+  DEFAULT_THUMBNAIL_RATE_LIMIT_PER_MIN,
   DEFAULT_VISION_RATE_LIMIT_PER_MIN,
   DEFAULT_VISION_TIMEOUT_MS,
   parseRuntimeConfig,
@@ -543,6 +544,7 @@ describe('parseRuntimeConfig', () => {
       url: 'http://open-canvas-vision:4322',
       token: 'vision-secret-token',
       rateLimitPerMin: DEFAULT_VISION_RATE_LIMIT_PER_MIN,
+      thumbnailRateLimitPerMin: DEFAULT_THUMBNAIL_RATE_LIMIT_PER_MIN,
       timeoutMs: DEFAULT_VISION_TIMEOUT_MS,
     });
     expect(cloudValid.capabilities).toEqual({
@@ -575,6 +577,7 @@ describe('parseRuntimeConfig', () => {
       url: 'https://vision.internal:4443',
       token: 'tok',
       rateLimitPerMin: 45,
+      thumbnailRateLimitPerMin: DEFAULT_THUMBNAIL_RATE_LIMIT_PER_MIN,
       timeoutMs: 12_000,
     });
 

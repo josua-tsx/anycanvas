@@ -14,12 +14,13 @@ import {
   SlidingWindowRateLimiter,
 } from '../rate-limit.js';
 import { compileArtboardTailwindCss } from '../tailwind-compiler.js';
+import { enrichArtboardsWithThumbnails } from '../thumbnail-enrichment.js';
 import { type ApiRouteDeps, handleError, readJsonBody } from './context.js';
 
 const SHARE_COMMENT_BODY_MAX_BYTES = 16_384;
 
 export function mountShareRoutes(app: Hono, deps: ApiRouteDeps): void {
-  const { store, runtimeConfig, authStore } = deps;
+  const { store, assetStore, runtimeConfig, authStore } = deps;
   const shareCommentLimiter = new SlidingWindowRateLimiter();
 
   const assertCloudOwner = (workspaceKind: string) => {
@@ -147,7 +148,7 @@ export function mountShareRoutes(app: Hono, deps: ApiRouteDeps): void {
           tokensCss: board.tokensCss,
           prototypeStartArtboardId: board.prototypeStartArtboardId,
         },
-        artboards,
+        artboards: enrichArtboardsWithThumbnails(store, assetStore, board, fonts, artboards),
         flows,
         sections,
         fonts,

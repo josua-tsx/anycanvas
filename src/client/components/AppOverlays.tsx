@@ -8,6 +8,7 @@ import type {
   PublicRuntimeConfig,
   ViewportPreset,
 } from '../../shared/types.js';
+import { isThumbnailWarmingEligible } from '../hooks/useArtboardThumbnails.js';
 import type { AuthState } from '../hooks/useAuth.js';
 import type { useDesignSystemWorkspace } from '../hooks/useDesignSystemWorkspace.js';
 import type { useFirstVisit } from '../hooks/useFirstVisit.js';
@@ -488,6 +489,16 @@ export function AppOverlays({
             onOpenInteractiveDemo={firstVisit.openOnboardingTour}
             assetBaseUrl={assetBaseUrl}
             cloudCsp={cloudCsp}
+            canWarmThumbnails={isThumbnailWarmingEligible(runtimeConfig, auth?.workspace?.plan)}
+            onBoardThumbnailsReady={(readyByBoardId) => {
+              setBoards((prev) =>
+                prev.map((b) =>
+                  readyByBoardId[b.id]
+                    ? { ...b, previewThumbnailUrl: readyByBoardId[b.id], previewStale: false }
+                    : b,
+                ),
+              );
+            }}
             onDeleteBoard={async (boardId) => {
               await api.deleteBoard(boardId);
               await loadBoards(activeBoardId === boardId ? null : activeBoardId);

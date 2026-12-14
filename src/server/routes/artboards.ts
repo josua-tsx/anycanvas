@@ -7,13 +7,19 @@ import {
   type UpdateArtboardInput,
   type UpdateArtboardLayoutInput,
 } from '../../shared/types.js';
-import { reconcileWorkspaceAssets } from '../asset-gc.js';
+import { deleteOrphanThumbnailAssets, reconcileWorkspaceAssets } from '../asset-gc.js';
 import { assertWorkspaceRole, getRequestPrincipal } from '../auth-middleware.js';
 import { slugifyTitle } from '../handoff-zip.js';
 import { applyInlineTextPatch } from '../inline-text-patch.js';
 import { captureArtboardScreenshot } from '../quality-service.js';
 import { rateLimitExceededResponse } from '../rate-limit.js';
+import { SqliteCanvasStore } from '../store/sqlite-canvas-store.js';
 import { compileArtboardTailwindCss } from '../tailwind-compiler.js';
+import {
+  collectArtboardThumbnailAssetKeys,
+  enrichArtboardsWithThumbnails,
+  enrichSingleArtboardWithThumbnail,
+} from '../thumbnail-enrichment.js';
 import { resolveVisionAccess } from '../vision-access.js';
 import { resolveWorkspaceLimits } from '../workspace-quota.js';
 import { type ApiRouteDeps, handleError, readJsonBody } from './context.js';
@@ -27,7 +33,18 @@ export function mountArtboardRoutes(app: Hono, deps: ApiRouteDeps): void {
       const { workspaceId } = getRequestPrincipal(c);
       const boardId = c.req.param('boardId');
       await store.assertEntityInWorkspace('board', boardId, workspaceId);
-      const artboards = await store.listArtboards(boardId);
+      const [board, boardFonts, rawArtboards] = await Promise.all([
+        store.getBoard(boardId),
+        store.listBoardFonts(boardId),
+        store.listArtboards(boardId),
+      ]);
+      const artboards = enrichArtboardsWithThumbnails(
+        store,
+        assetStore,
+        board ?? { tokensCss: '' },
+        boardFonts,
+        rawArtboards,
+      );
       return c.json({ artboards });
     } catch (err) {
       return handleError(c, err);
@@ -69,7 +86,9 @@ export function mountArtboardRoutes(app: Hono, deps: ApiRouteDeps): void {
       if (!artboard) {
         throw new StoreError('NOT_FOUND', `Artboard not found: ${artboardId}`);
       }
-      return c.json({ artboard });
+      return c.json({
+        artboard: await enrichSingleArtboardWithThumbnail(store, assetStore, artboard),
+      });
     } catch (err) {
       return handleError(c, err);
     }
@@ -111,7 +130,9 @@ export function mountArtboardRoutes(app: Hono, deps: ApiRouteDeps): void {
         artboardId,
         body as unknown as UpdateArtboardInput,
       );
-      return c.json({ artboard });
+      return c.json({
+        artboard: await enrichSingleArtboardWithThumbnail(store, assetStore, artboard),
+      });
     } catch (err) {
       return handleError(c, err);
     }
@@ -128,7 +149,9 @@ export function mountArtboardRoutes(app: Hono, deps: ApiRouteDeps): void {
         artboardId,
         body as unknown as UpdateArtboardLayoutInput,
       );
-      return c.json({ artboard });
+      return c.json({
+        artboard: await enrichSingleArtboardWithThumbnail(store, assetStore, artboard),
+      });
     } catch (err) {
       return handleError(c, err);
     }
@@ -143,7 +166,16 @@ export function mountArtboardRoutes(app: Hono, deps: ApiRouteDeps): void {
       const shouldReconcile = runtimeConfig.mode === 'cloud' && authStore !== undefined;
       const cutoffIso = shouldReconcile ? authStore.nowIso() : undefined;
       const candidateKeys = shouldReconcile ? await store.collectArtboardAssetKeys(artboardId) : [];
+      const thumbKeys = collectArtboardThumbnailAssetKeys(store, artboardId);
       await store.deleteArtboard(artboardId);
+      if (thumbKeys.length > 0 && store instanceof SqliteCanvasStore) {
+        await deleteOrphanThumbnailAssets({
+          db: store.getDatabase(),
+          authStore,
+          assetStore,
+          assetKeys: thumbKeys,
+        });
+      }
       if (shouldReconcile && authStore && candidateKeys.length > 0) {
         await reconcileWorkspaceAssets(
           { authStore, assetStore, orphanGraceMs: runtimeConfig.assetGc.orphanGraceMs },
@@ -181,7 +213,9 @@ export function mountArtboardRoutes(app: Hono, deps: ApiRouteDeps): void {
         throw new StoreError('VALIDATION_ERROR', 'versionId must be a non-empty string');
       }
       const artboard = await store.revertArtboardVersion(artboardId, body.versionId);
-      return c.json({ artboard });
+      return c.json({
+        artboard: await enrichSingleArtboardWithThumbnail(store, assetStore, artboard),
+      });
     } catch (err) {
       return handleError(c, err);
     }
@@ -213,7 +247,9 @@ export function mountArtboardRoutes(app: Hono, deps: ApiRouteDeps): void {
         html: patchedHtml,
         note: 'Inline text edit',
       });
-      return c.json({ artboard });
+      return c.json({
+        artboard: await enrichSingleArtboardWithThumbnail(store, assetStore, artboard),
+      });
     } catch (err) {
       return handleError(c, err);
     }

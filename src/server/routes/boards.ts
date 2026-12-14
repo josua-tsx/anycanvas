@@ -6,7 +6,7 @@ import {
   StoreError,
   type UpdateBoardInput,
 } from '../../shared/types.js';
-import { reconcileWorkspaceAssets } from '../asset-gc.js';
+import { deleteOrphanThumbnailAssets, reconcileWorkspaceAssets } from '../asset-gc.js';
 import { assertWorkspaceRole, getRequestPrincipal } from '../auth-middleware.js';
 import { DesignMdFileError, readValidatedDesignMdFile } from '../design-md-file.js';
 import { buildHandoffBundle } from '../handoff.js';
@@ -18,6 +18,11 @@ import {
   setDecidedArtboard,
 } from '../quality-service.js';
 import { assertCapability } from '../runtime-config.js';
+import { SqliteCanvasStore } from '../store/sqlite-canvas-store.js';
+import {
+  collectBoardThumbnailAssetKeys,
+  enrichBoardsWithThumbnails,
+} from '../thumbnail-enrichment.js';
 import { createWorkspaceAssetQuotaContext, resolveWorkspaceLimits } from '../workspace-quota.js';
 import { type ApiRouteDeps, handleError, readJsonBody } from './context.js';
 
@@ -28,7 +33,11 @@ export function mountBoardRoutes(app: Hono, deps: ApiRouteDeps): void {
   app.get('/api/boards', async (c) => {
     try {
       const { workspaceId } = getRequestPrincipal(c);
-      const boards = await store.listBoards(workspaceId);
+      const boards = enrichBoardsWithThumbnails(
+        store,
+        assetStore,
+        await store.listBoards(workspaceId),
+      );
       return c.json({ boards });
     } catch (err) {
       return handleError(c, err);
@@ -150,7 +159,16 @@ export function mountBoardRoutes(app: Hono, deps: ApiRouteDeps): void {
       const shouldReconcile = runtimeConfig.mode === 'cloud' && authStore !== undefined;
       const cutoffIso = shouldReconcile ? authStore.nowIso() : undefined;
       const candidateKeys = shouldReconcile ? await store.collectBoardAssetKeys(boardId) : [];
+      const thumbKeys = collectBoardThumbnailAssetKeys(store, boardId);
       await store.deleteBoard(boardId);
+      if (thumbKeys.length > 0 && store instanceof SqliteCanvasStore) {
+        await deleteOrphanThumbnailAssets({
+          db: store.getDatabase(),
+          authStore,
+          assetStore,
+          assetKeys: thumbKeys,
+        });
+      }
       if (shouldReconcile && authStore && candidateKeys.length > 0) {
         await reconcileWorkspaceAssets(
           { authStore, assetStore, orphanGraceMs: runtimeConfig.assetGc.orphanGraceMs },

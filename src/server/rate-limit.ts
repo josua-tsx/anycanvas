@@ -166,6 +166,8 @@ export function createApiWriteRateLimitMiddleware(
     if (
       path === '/api/auth/logout' ||
       path === '/api/auth/guest' ||
+      path === '/api/boards/thumbnails/ensure' ||
+      path.endsWith('/thumbnails/ensure') ||
       path.startsWith('/api/shares/') ||
       (method === 'DELETE' && path.startsWith('/api/auth/tokens/'))
     ) {

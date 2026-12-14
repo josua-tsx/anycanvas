@@ -96,7 +96,9 @@ export class RemoteVisionRenderer implements ScreenshotRenderer {
       }
 
       const mimeType =
-        payload.mimeType === 'image/png' || payload.mimeType === 'image/jpeg'
+        payload.mimeType === 'image/png' ||
+        payload.mimeType === 'image/jpeg' ||
+        payload.mimeType === 'image/webp'
           ? payload.mimeType
           : undefined;
       const imageBytes =

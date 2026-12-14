@@ -795,7 +795,7 @@ export interface CaptureArtboardOptions {
 export interface CaptureArtboardResult {
   report: ArtboardAuditReport;
   imageBytes?: Uint8Array;
-  mimeType?: 'image/jpeg' | 'image/png';
+  mimeType?: 'image/jpeg' | 'image/png' | 'image/webp';
   pngBytes?: Uint8Array;
 }
 

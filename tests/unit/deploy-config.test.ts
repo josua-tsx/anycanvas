@@ -92,5 +92,6 @@ describe('deploy container and compose configuration (AC-2, AC-4)', () => {
     expect(envExample).toContain('# COMPOSE_PROFILES=vision');
     expect(envExample).toContain('# OPEN_CANVAS_VISION_URL=');
     expect(envExample).toContain('# OPEN_CANVAS_VISION_TOKEN=');
+    expect(envExample).toContain('# OPEN_CANVAS_THUMBNAIL_RATE_LIMIT_PER_MIN=60');
   });
 });

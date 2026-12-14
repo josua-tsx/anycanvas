@@ -1,8 +1,7 @@
-import { ArrowLeft, LayoutGrid, Sparkles, Users } from 'lucide-react';
+import { ArrowLeft, LayoutGrid, Sparkles, Star, Users } from 'lucide-react';
 import type { Board } from '../../../shared/types.js';
 import type { AuthState } from '../../hooks/useAuth.js';
 import type { WorkspaceHomeSection } from '../../hooks/useWorkspaceHome.js';
-import { extractBoardPreviewPalette } from '../../lib/board-token-preview.js';
 import { workspaceInitials } from '../../lib/workspace-gallery.js';
 import { CloudEmblem } from '../CloudEmblem.js';
 import { WorkspaceSwitcher } from '../WorkspaceSwitcher.js';
@@ -197,7 +196,7 @@ export function WorkspaceHomeSidebar({
           </div>
           <div className="space-y-0.5">
             {starredBoards.slice(0, 6).map((board) => {
-              const palette = extractBoardPreviewPalette(board.tokensCss);
+              const isActive = board.id === activeBoardId;
               return (
                 <button
                   key={board.id}
@@ -206,23 +205,16 @@ export function WorkspaceHomeSidebar({
                   onClick={(e) => onOpenBoard(board.id, e.currentTarget.getBoundingClientRect())}
                   className="oc-tactile w-full h-8 px-2.5 rounded-xl flex items-center gap-2.5 text-left text-[12.5px] cursor-pointer hover:bg-[var(--oc-orb)]"
                   style={{
-                    color: board.id === activeBoardId ? 'var(--oc-accent)' : 'var(--oc-text-muted)',
-                    fontWeight: board.id === activeBoardId ? 600 : 500,
+                    color: isActive ? 'var(--oc-accent)' : 'var(--oc-text-muted)',
+                    fontWeight: isActive ? 600 : 500,
                   }}
                 >
-                  <span
+                  <Star
                     aria-hidden="true"
-                    className="w-6 h-4 rounded-[5px] shrink-0 border flex items-center justify-center overflow-hidden"
-                    style={{
-                      background: palette.bg,
-                      borderColor: 'var(--oc-border)',
-                    }}
-                  >
-                    <span
-                      className="w-3 h-1.5 rounded-sm"
-                      style={{ background: palette.accent, opacity: 0.85 }}
-                    />
-                  </span>
+                    className="w-3.5 h-3.5 shrink-0"
+                    fill={isActive ? 'currentColor' : 'none'}
+                    style={{ color: isActive ? 'var(--oc-accent)' : 'var(--oc-text-subtle)' }}
+                  />
                   <span className="truncate">{board.name}</span>
                 </button>
               );

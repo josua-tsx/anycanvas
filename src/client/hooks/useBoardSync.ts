@@ -20,10 +20,10 @@ import type {
   BoardSection,
   Comment,
   Flow,
+  ThumbnailReadyWsMessage,
   WorkspaceKind,
   WorkspaceRole,
 } from '../../shared/types.js';
-import { invalidateBoardPreviewCache } from '../components/workspace/BoardPreviewThumbnail.js';
 import * as api from '../lib/api.js';
 import type { RightDrawerKind } from '../lib/canvas-menus.js';
 import { connectCanvasWs, type WsConnectionStatus } from '../lib/ws.js';
@@ -86,6 +86,7 @@ export interface UseBoardSyncOptions {
     event: import('../../shared/types.js').StoreChangeEvent,
     meta?: { isLocal?: boolean },
   ) => void;
+  onThumbnailReady?: (msg: ThumbnailReadyWsMessage) => void;
   cloudMode?: boolean;
   onUnauthorized?: () => void;
   onWorkspaceChanged?: () => void;
@@ -527,6 +528,38 @@ export function useBoardSync(options: UseBoardSyncOptions) {
           setAgentActivity(message.activity);
           return;
         }
+        if (message.type === 'thumbnail:ready') {
+          if (message.isBoardCover) {
+            setBoards((prev) =>
+              prev.map((b) =>
+                b.id === message.boardId
+                  ? {
+                      ...b,
+                      previewThumbnailUrl: message.thumbnailUrl,
+                      previewArtboardId: message.artboardId,
+                      previewStale: false,
+                    }
+                  : b,
+              ),
+            );
+          }
+          if (message.boardId === activeBoardIdRef.current) {
+            setArtboards((prev) =>
+              prev.map((a) =>
+                a.id === message.artboardId
+                  ? {
+                      ...a,
+                      thumbnailUrl: message.thumbnailUrl,
+                      thumbnailRenderHash: message.renderHash,
+                      thumbnailStale: false,
+                    }
+                  : a,
+              ),
+            );
+          }
+          options.onThumbnailReady?.(message);
+          return;
+        }
         if (message.type !== 'store:event') {
           return;
         }
@@ -556,9 +589,6 @@ export function useBoardSync(options: UseBoardSyncOptions) {
               };
             }),
           );
-        }
-        if (event.type === 'artboard:deleted' || event.type === 'artboard:changed') {
-          invalidateBoardPreviewCache(event.boardId);
         }
         if (event.type === 'artboard:deleted' && event.boardId === activeBoardIdRef.current) {
           bumpArtboardFetchSeq(event.entityId);

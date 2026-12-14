@@ -68,6 +68,16 @@ export interface ArtboardRow {
   updated_at: string;
 }
 
+export interface ArtboardThumbnailRow {
+  artboard_id: string;
+  render_hash: string;
+  asset_key: string;
+  width: number;
+  height: number;
+  bytes: number;
+  updated_at: string;
+}
+
 export interface ArtboardVersionRow {
   id: string;
   artboard_id: string;
@@ -695,6 +705,19 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
     CREATE INDEX IF NOT EXISTS idx_workspace_invites_workspace
       ON workspace_invites(workspace_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_workspace_invites_token ON workspace_invites(token);
+
+    CREATE TABLE IF NOT EXISTS artboard_thumbnails (
+      artboard_id TEXT PRIMARY KEY REFERENCES artboards(id) ON DELETE CASCADE,
+      render_hash TEXT NOT NULL,
+      asset_key TEXT NOT NULL,
+      width INTEGER NOT NULL,
+      height INTEGER NOT NULL,
+      bytes INTEGER NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_artboard_thumbnails_asset_key
+      ON artboard_thumbnails(asset_key);
   `);
 
   const boardCols = db.prepare('PRAGMA table_info(boards)').all() as Array<{ name: string }>;

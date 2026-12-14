@@ -13,6 +13,7 @@ import type { ApiRouteDeps } from './routes/context.js';
 import { mountFeedbackRoutes } from './routes/feedback.js';
 import { mountFlowRoutes } from './routes/flows.js';
 import { mountShareRoutes } from './routes/shares.js';
+import { mountThumbnailRoutes } from './routes/thumbnails.js';
 import { mountWorkspaceMemberRoutes } from './routes/workspace-members.js';
 import { mountWorkspaceRoutes } from './routes/workspaces.js';
 import {
@@ -22,6 +23,7 @@ import {
 } from './runtime-config.js';
 import { createDefaultScreenshotRenderer, type ScreenshotRenderer } from './screenshot-renderer.js';
 import type { CanvasStore } from './store/canvas-store.js';
+import type { ThumbnailService } from './thumbnail-service.js';
 
 /**
  * Mounts REST API routes under `/api/*`.
@@ -39,6 +41,7 @@ export function mountApiRoutes(
   onWorkspaceSessionsChanged?: (sessionIds: readonly string[]) => void,
   rateLimiter?: SlidingWindowRateLimiter,
   onWorkspaceMembersRevoked?: (sessionIds: readonly string[], workspaceName: string) => void,
+  thumbnailService?: ThumbnailService,
 ): void {
   const deps: ApiRouteDeps = {
     store,
@@ -46,6 +49,7 @@ export function mountApiRoutes(
     assetsDir,
     assetStore,
     screenshotRenderer: screenshotRenderer ?? createDefaultScreenshotRenderer(runtimeConfig),
+    thumbnailService,
     agentActivity,
     runtimeConfig,
     authStore,
@@ -101,6 +105,7 @@ export function mountApiRoutes(
   mountFlowRoutes(app, deps);
   mountAssetRoutes(app, deps);
   mountShareRoutes(app, deps);
+  mountThumbnailRoutes(app, deps);
   mountWorkspaceRoutes(app, deps);
   mountWorkspaceMemberRoutes(app, deps);
 }

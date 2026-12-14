@@ -235,3 +235,4 @@ For the concise cross-release overview, see [docs/features.md](features.md).
 - [Open Canvas v5.1 — Track C: Workspace Home Real SPA Routes & Visual Board Gallery](specs/v51-workspace-home-routing-gallery/spec.md) — `status: shipped`
 - [Open Canvas v5.1 — Track D: Dropdown-Only Handoff & O02 Try First Discovery](specs/v51-handoff-dropdown-try-first/spec.md) — `status: shipped`
 - [Canvas Runtime, Memory & Pan/Zoom Smoothness (Spec 1)](specs/canvas-runtime-performance/spec.md) — `status: shipped`
+- [Persistent Thumbnail Cache, Instant `/boards` Cards & Zoom-Out Raster LOD (Spec 2)](specs/canvas-thumbnail-cache-lod/spec.md) — `status: shipped`

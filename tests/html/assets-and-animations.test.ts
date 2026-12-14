@@ -122,6 +122,8 @@ describe('Artboard animation pause runtime control', () => {
       /<style data-open-canvas-layer="animation-control">\s*\*,\s*\*::before,\s*\*::after \{ animation-play-state: paused !important;/,
     );
     expect(pausedHtml).toContain(ANIMATION_PAUSE_CSS);
+    expect(pausedHtml).toContain('data-open-canvas-layer="animation-control-js"');
+    expect(pausedHtml).toContain('__ocSetAnimationsPaused');
 
     const defaultHtml = buildArtboardSrcdoc({
       artboardId: 'art-1',
@@ -130,5 +132,6 @@ describe('Artboard animation pause runtime control', () => {
     });
     expect(defaultHtml).toMatch(/<style data-open-canvas-layer="animation-control">\s*<\/style>/);
     expect(defaultHtml).not.toContain('animation-play-state: paused');
+    expect(defaultHtml).not.toContain('data-open-canvas-layer="animation-control-js"');
   });
 });

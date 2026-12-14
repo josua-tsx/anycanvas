@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Artboard } from '../../shared/types.js';
+import type {
+  Artboard,
+  Board,
+  BoardFont,
+  PublicRuntimeConfig,
+  WorkspacePlan,
+} from '../../shared/types.js';
 import {
   MAX_LIVE_IFRAMES,
   MAX_MOUNTS_PER_FRAME,
+  resolveRasterLodActive,
   selectLiveArtboardIds,
   stepMountQueue,
   VIRTUALIZATION_OVERSCAN_PX,
@@ -11,6 +18,7 @@ import {
 } from '../lib/canvas-virtualization.js';
 import type { ToolMode } from '../lib/iframe-bridge.js';
 import { computeVisibleBounds } from './useAppStageHelpers.js';
+import { useArtboardThumbnails } from './useArtboardThumbnails.js';
 import type { CameraState } from './useCamera.js';
 import { useCompiledArtboardCss } from './useCompiledArtboardCss.js';
 
@@ -24,6 +32,8 @@ export interface UseCanvasVirtualizationOptions {
   hardPinnedIds?: Iterable<string>;
   suspended?: boolean;
   maxLive?: number;
+  zoom?: number;
+  thumbnailAvailableIds?: ReadonlySet<string>;
 }
 
 export function useCanvasVirtualization(options: UseCanvasVirtualizationOptions) {
@@ -37,7 +47,19 @@ export function useCanvasVirtualization(options: UseCanvasVirtualizationOptions)
     hardPinnedIds,
     suspended = false,
     maxLive = MAX_LIVE_IFRAMES,
+    zoom = 1,
+    thumbnailAvailableIds,
   } = options;
+
+  const [rasterLodActive, setRasterLodActive] = useState<boolean>(() =>
+    resolveRasterLodActive(zoom, false),
+  );
+  useEffect(() => {
+    setRasterLodActive((prev) => {
+      const next = resolveRasterLodActive(zoom, prev);
+      return next === prev ? prev : next;
+    });
+  }, [zoom]);
 
   const [promoteVersion, setPromoteVersion] = useState(0);
   const promotedOrderRef = useRef<string[]>([]);
@@ -70,6 +92,8 @@ export function useCanvasVirtualization(options: UseCanvasVirtualizationOptions)
       promotedOrder: promotedOrderRef.current,
       lruTimestamps: lruTimestampsRef.current,
       maxLive,
+      thumbnailAvailableIds,
+      rasterLodActive,
     });
     for (const id of selected) {
       lruCounterRef.current += 1;
@@ -86,6 +110,8 @@ export function useCanvasVirtualization(options: UseCanvasVirtualizationOptions)
     selectedIds,
     hardPinnedIds,
     maxLive,
+    thumbnailAvailableIds,
+    rasterLodActive,
     promoteVersion,
   ]);
 
@@ -143,13 +169,18 @@ export function useCanvasVirtualization(options: UseCanvasVirtualizationOptions)
     liveArtboardIds,
     mountedArtboardIds,
     promoteArtboard,
+    rasterLodActive,
   };
 }
 
 export function useBoardVirtualizationAndCss(options: {
+  activeBoard: Board | null;
   artboards: readonly Artboard[];
+  boardFonts: readonly BoardFont[];
   camera: CameraState;
   viewportSize: { width: number; height: number };
+  runtimeConfig: PublicRuntimeConfig;
+  workspacePlan?: WorkspacePlan | null;
   renamingArtboardId?: string | null;
   tweakArtboardId?: string | null;
   rightDrawer?: string | null;
@@ -160,9 +191,13 @@ export function useBoardVirtualizationAndCss(options: {
   previewHtmlByArtboardId: Record<string, string>;
 }) {
   const {
+    activeBoard,
     artboards,
+    boardFonts,
     camera,
     viewportSize,
+    runtimeConfig,
+    workspacePlan,
     renamingArtboardId,
     tweakArtboardId,
     rightDrawer,
@@ -172,6 +207,29 @@ export function useBoardVirtualizationAndCss(options: {
     toolMode,
     previewHtmlByArtboardId,
   } = options;
+
+  const [boardRasterLodActive, setBoardRasterLodActive] = useState<boolean>(() =>
+    resolveRasterLodActive(camera.zoom, false),
+  );
+  useEffect(() => {
+    setBoardRasterLodActive((prev) => {
+      const next = resolveRasterLodActive(camera.zoom, prev);
+      return next === prev ? prev : next;
+    });
+  }, [camera.zoom]);
+
+  const { thumbnailUrlByArtboardId, thumbnailAvailableIds } = useArtboardThumbnails({
+    boardId: activeBoard?.id ?? null,
+    artboards,
+    boardTokensCss: activeBoard?.tokensCss ?? '',
+    boardFonts,
+    camera,
+    viewportSize,
+    runtimeConfig,
+    workspacePlan,
+    rasterLodActive: boardRasterLodActive,
+    suspended,
+  });
 
   const visibleBounds = useMemo(
     () => computeVisibleBounds(camera, viewportSize, VIRTUALIZATION_OVERSCAN_PX),
@@ -191,15 +249,18 @@ export function useBoardVirtualizationAndCss(options: {
     return ids;
   }, [renamingArtboardId, tweakArtboardId, rightDrawer]);
 
-  const { liveArtboardIds, mountedArtboardIds, promoteArtboard } = useCanvasVirtualization({
-    artboards,
-    visibleBounds,
-    viewportCenter,
-    editingIds,
-    agentWorkingIds,
-    selectedIds,
-    suspended,
-  });
+  const { liveArtboardIds, mountedArtboardIds, promoteArtboard, rasterLodActive } =
+    useCanvasVirtualization({
+      artboards,
+      visibleBounds,
+      viewportCenter,
+      editingIds,
+      agentWorkingIds,
+      selectedIds,
+      suspended,
+      zoom: camera.zoom,
+      thumbnailAvailableIds,
+    });
 
   const buildUrl = useCallback(
     (artboardId: string, versionId: string) =>
@@ -222,5 +283,7 @@ export function useBoardVirtualizationAndCss(options: {
     pendingCssArtboardIds,
     precompiledCssByArtboardId,
     promoteArtboard,
+    rasterLodActive,
+    thumbnailUrlByArtboardId,
   };
 }

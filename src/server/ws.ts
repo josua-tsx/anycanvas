@@ -7,6 +7,7 @@ import {
   LOCAL_WORKSPACE_ID,
   type PresenceStateWsMessage,
   type StoreWsMessage,
+  type ThumbnailReadyWsMessage,
   type WorkspaceRole,
 } from '../shared/types.js';
 import type { AgentActivityTracker } from './agent-activity.js';
@@ -16,6 +17,7 @@ import { SlidingWindowRateLimiter } from './rate-limit.js';
 import { createDefaultLocalRuntimeConfig, type ServerRuntimeConfig } from './runtime-config.js';
 import { validateWsUpgradeRequest } from './security.js';
 import type { CanvasStore } from './store/canvas-store.js';
+import type { ThumbnailService } from './thumbnail-service.js';
 import type { RuntimeWorkspaceKind } from './workspace-quota.js';
 
 const PRESENCE_MAX_BYTES = 1024;
@@ -112,6 +114,7 @@ export function attachWebSocketServer(
   runtimeConfig: ServerRuntimeConfig = createDefaultLocalRuntimeConfig(),
   authStore?: SqliteAuthStore,
   presenceTiming?: PresenceTiming,
+  thumbnailService?: ThumbnailService,
 ): WebSocketServerHandle {
   const wss = new WebSocketServer({ noServer: true });
   const clients = new Map<WebSocket, WsClientMeta>();
@@ -472,6 +475,27 @@ export function attachWebSocketServer(
       })
     : () => {};
 
+  const unsubscribeThumbnails = thumbnailService
+    ? thumbnailService.subscribeReady((msg: ThumbnailReadyWsMessage, workspaceId: string) => {
+        const serialized = JSON.stringify(msg);
+        for (const [ws, meta] of clients) {
+          if (ws.readyState !== WebSocket.OPEN) {
+            continue;
+          }
+          if (meta.workspaceId !== workspaceId) {
+            continue;
+          }
+          if (meta.boardId !== null && meta.boardId !== msg.boardId) {
+            continue;
+          }
+          if (!ensureClientSessionActive(ws, meta)) {
+            continue;
+          }
+          ws.send(serialized);
+        }
+      })
+    : () => {};
+
   return {
     closeSessionSockets: (sessionId: string) => {
       for (const [ws, meta] of clients) {
@@ -507,6 +531,7 @@ export function attachWebSocketServer(
       clearInterval(sweepTimer);
       unsubscribe();
       unsubscribeActivity();
+      unsubscribeThumbnails();
       server.off('upgrade', onUpgrade);
       for (const ws of clients.keys()) {
         ws.terminate();

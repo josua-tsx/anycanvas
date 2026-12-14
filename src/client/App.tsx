@@ -918,9 +918,7 @@ export function App({
   });
 
   const handleOpenSingleView = useCallback(
-    (target: Artboard) => {
-      setSingleViewArtboardId(target.id);
-    },
+    (target: Artboard) => setSingleViewArtboardId(target.id),
     [setSingleViewArtboardId],
   );
 
@@ -929,10 +927,15 @@ export function App({
     pendingCssArtboardIds,
     precompiledCssByArtboardId,
     promoteArtboard,
+    thumbnailUrlByArtboardId,
   } = useBoardVirtualizationAndCss({
+    activeBoard,
     artboards: displayedArtboards,
+    boardFonts,
     camera,
     viewportSize,
+    runtimeConfig,
+    workspacePlan: auth?.workspace?.plan ?? null,
     renamingArtboardId: renamingTarget?.artboardId,
     tweakArtboardId,
     rightDrawer,
@@ -951,22 +954,16 @@ export function App({
   });
   visualHistoryRef.current = visualHistory;
 
-  const handleEndRenameTitle = useCallback((artboardId: string) => {
-    setRenamingTarget((prev) =>
-      prev?.surface === 'canvas' && prev.artboardId === artboardId ? null : prev,
-    );
-  }, []);
+  const handleEndRenameTitle = useCallback(
+    (id: string) =>
+      setRenamingTarget((prev) =>
+        prev?.surface === 'canvas' && prev.artboardId === id ? null : prev,
+      ),
+    [],
+  );
   const handleOpenAudit = useCallback(
     (target: Artboard) => handleInspectArtboard(target, 'audit'),
     [handleInspectArtboard],
-  );
-  const handleFlowHeaderClickCb = useCallback(
-    (target: Artboard) => void handleFlowHeaderClick(target),
-    [handleFlowHeaderClick],
-  );
-  const handleFlowTargetPickCb = useCallback(
-    (toId: string) => void handleFlowTargetPick(toId),
-    [handleFlowTargetPick],
   );
   const handoffWorkspace = useHandoffWorkspace({
     activeBoard,
@@ -1075,6 +1072,7 @@ export function App({
         hydratedArtboardIds={hydratedArtboardIds}
         pendingCssArtboardIds={pendingCssArtboardIds}
         precompiledCssByArtboardId={precompiledCssByArtboardId}
+        thumbnailUrlByArtboardId={thumbnailUrlByArtboardId}
         boardFonts={boardFonts}
         auditByArtboardId={auditByArtboardId}
         vendorBaseUrl={vendorBaseUrl}
@@ -1107,8 +1105,8 @@ export function App({
         onPointerDown={handleCanvasPointerDown}
         onContextMenu={handleCanvasContextMenu}
         onDropImage={(e) => handleCanvasImageDrop(e, cameraRef.current, createScreenshotArtboard)}
-        onSelectSection={(sectionId) => {
-          setSelectedSectionId(sectionId);
+        onSelectSection={(id) => {
+          setSelectedSectionId(id);
           setSelectedArtboardIds([]);
         }}
         onStartSectionDrag={handleStartSectionDrag}
@@ -1133,8 +1131,8 @@ export function App({
         onRevertPrevious={handleRevertPrevious}
         onDiscardPreview={handleDiscardPreview}
         onSelectPin={handleSelectPin}
-        onFlowHeaderClick={handleFlowHeaderClickCb}
-        onFlowTargetPick={handleFlowTargetPickCb}
+        onFlowHeaderClick={(target) => void handleFlowHeaderClick(target)}
+        onFlowTargetPick={(toId) => void handleFlowTargetPick(toId)}
         onFlowPortPointerDown={handleFlowPortPointerDown}
         onSelectNote={(noteId) => {
           setSelectedArtboardIds([]);

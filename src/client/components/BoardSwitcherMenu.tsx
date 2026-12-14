@@ -351,7 +351,7 @@ export function BoardSwitcherMenu({
             : crestMode
               ? 'w-full justify-between px-2.5 py-2 rounded-[12px] text-left'
               : compact
-                ? 'h-7 px-2.5 rounded-full max-w-[176px]'
+                ? 'h-7 px-2.5 rounded-full max-w-full'
                 : 'h-8 px-2.5 rounded-full w-full justify-between'
         }`}
         style={

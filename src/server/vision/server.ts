@@ -190,7 +190,10 @@ export function createVisionApp(options: CreateVisionAppOptions): Hono {
       typeof body.timeoutMs === 'number' && Number.isFinite(body.timeoutMs)
         ? clampFiniteInt(body.timeoutMs, VISION_MIN_TIMEOUT_MS, VISION_MAX_TIMEOUT_MS)
         : undefined;
-    const format = body.format === 'jpeg' || body.format === 'png' ? body.format : undefined;
+    const format =
+      body.format === 'jpeg' || body.format === 'png' || body.format === 'webp'
+        ? body.format
+        : undefined;
     const quality =
       typeof body.quality === 'number' && Number.isFinite(body.quality)
         ? clampFiniteInt(body.quality, 1, 100)

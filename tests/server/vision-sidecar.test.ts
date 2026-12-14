@@ -251,6 +251,7 @@ describe('open-canvas-vision sidecar HTTP contract (AC-2)', () => {
       url: server.url,
       token: 'super-secret-vision-token',
       rateLimitPerMin: 30,
+      thumbnailRateLimitPerMin: 60,
       timeoutMs: 20_000,
     });
     expect(await renderer.isAvailable()).toBe(true);
@@ -297,6 +298,7 @@ describe('open-canvas-vision sidecar HTTP contract (AC-2)', () => {
       url: server.url,
       token: 'wrong-token',
       rateLimitPerMin: 30,
+      thumbnailRateLimitPerMin: 60,
       timeoutMs: 5_000,
     });
     const fallback = await badRenderer.captureHtml({
@@ -346,6 +348,7 @@ describe('open-canvas-vision sidecar HTTP contract (AC-2)', () => {
       url: server.url,
       token: 'real-chromium-token',
       rateLimitPerMin: 30,
+      thumbnailRateLimitPerMin: 60,
       timeoutMs: 20_000,
     });
 
