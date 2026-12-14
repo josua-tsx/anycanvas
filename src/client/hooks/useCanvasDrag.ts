@@ -209,8 +209,28 @@ export function useCanvasDrag(options: UseCanvasDragOptions) {
   const [dragState, setDragState] = useState<DragState | null>(null);
   const [snapGuides, setSnapGuides] = useState<SnapGuide[]>([]);
   const dragCleanupRef = useRef<(() => void) | null>(null);
-  const onClearOverlaysRef = useRef(onClearOverlays);
-  onClearOverlaysRef.current = onClearOverlays;
+  const callbacksRef = useRef({
+    applyCameraToDom,
+    markLocalMutation,
+    recordHistory,
+    updateBoardMeta,
+    createSection,
+    updateSection,
+    moveSectionWithChildren,
+    createPresetArtboard,
+    onClearOverlays,
+  });
+  callbacksRef.current = {
+    applyCameraToDom,
+    markLocalMutation,
+    recordHistory,
+    updateBoardMeta,
+    createSection,
+    updateSection,
+    moveSectionWithChildren,
+    createPresetArtboard,
+    onClearOverlays,
+  };
 
   const cancelDrag = useCallback(() => {
     dragCleanupRef.current?.();
@@ -250,7 +270,11 @@ export function useCanvasDrag(options: UseCanvasDragOptions) {
         if (latest.type === 'pan') {
           const nextPanX = latest.originX + dx;
           const nextPanY = latest.originY + dy;
-          applyCameraToDom({ ...cameraRef.current, panX: nextPanX, panY: nextPanY });
+          callbacksRef.current.applyCameraToDom({
+            ...cameraRef.current,
+            panX: nextPanX,
+            panY: nextPanY,
+          });
         } else if (latest.type === 'artboard') {
           let worldDx = Math.round(dx / zoomRef.current);
           let worldDy = Math.round(dy / zoomRef.current);
@@ -367,7 +391,7 @@ export function useCanvasDrag(options: UseCanvasDragOptions) {
           for (const [id, init] of Object.entries(initialPositions)) {
             after[id] = { x: init.x + worldDx, y: init.y + worldDy };
           }
-          recordHistory({
+          callbacksRef.current.recordHistory({
             type: 'move',
             label: Object.keys(initialPositions).length === 1 ? 'Move screen' : 'Move screens',
             before: initialPositions,
@@ -376,7 +400,7 @@ export function useCanvasDrag(options: UseCanvasDragOptions) {
           setArtboards((prev) => prev.map((a) => (after[a.id] ? { ...a, ...after[a.id]! } : a)));
           void Promise.all(
             Object.entries(after).map(([id, pos]) => {
-              markLocalMutation(id);
+              callbacksRef.current.markLocalMutation(id);
               return api.updateArtboardLayout(id, { x: pos.x, y: pos.y });
             }),
           );
@@ -385,14 +409,14 @@ export function useCanvasDrag(options: UseCanvasDragOptions) {
           (latest.width !== latest.origWidth || latest.height !== latest.origHeight)
         ) {
           const { artboardId, width, height, origWidth, origHeight, origPreset } = latest;
-          recordHistory({
+          callbacksRef.current.recordHistory({
             type: 'resize',
             label: 'Resize screen',
             artboardId,
             before: { width: origWidth, height: origHeight, viewportPreset: origPreset },
             after: { width, height, viewportPreset: origPreset },
           });
-          markLocalMutation(artboardId);
+          callbacksRef.current.markLocalMutation(artboardId);
           setArtboards((prev) =>
             prev.map((a) => (a.id === artboardId ? { ...a, width, height } : a)),
           );
@@ -410,7 +434,7 @@ export function useCanvasDrag(options: UseCanvasDragOptions) {
           const preset: ViewportPreset =
             width <= 460 ? 'mobile' : width <= 900 ? 'tablet' : 'desktop';
           setToolMode('select');
-          void createPresetArtboard(preset, { x, y, width, height });
+          void callbacksRef.current.createPresetArtboard(preset, { x, y, width, height });
         } else if (latest.type === 'draw-section') {
           const x = Math.round(Math.min(latest.startWorldX, latest.currentWorldX));
           const y = Math.round(Math.min(latest.startWorldY, latest.currentWorldY));
@@ -426,7 +450,10 @@ export function useCanvasDrag(options: UseCanvasDragOptions) {
           const title = `Section ${prevSections.length + 1}`;
           const color = SECTION_COLORS[prevSections.length % SECTION_COLORS.length]!;
           setToolMode('select');
-          void createSection({ title, x, y, width, height, color }, `Create section "${title}"`);
+          void callbacksRef.current.createSection(
+            { title, x, y, width, height, color },
+            `Create section "${title}"`,
+          );
         } else if (latest.type === 'drag-section' && (latest.dx !== 0 || latest.dy !== 0)) {
           const {
             sectionId,
@@ -440,7 +467,7 @@ export function useCanvasDrag(options: UseCanvasDragOptions) {
           for (const [id, init] of Object.entries(childOrigPositions)) {
             afterChildren[id] = { x: init.x + worldDx, y: init.y + worldDy };
           }
-          void moveSectionWithChildren(
+          void callbacksRef.current.moveSectionWithChildren(
             sectionId,
             { x: origSectionX, y: origSectionY },
             { x: origSectionX + worldDx, y: origSectionY + worldDy },
@@ -459,7 +486,7 @@ export function useCanvasDrag(options: UseCanvasDragOptions) {
           const beforeSnap: SectionSnapshot | undefined = existing
             ? snapshotBoardSection(existing)
             : undefined;
-          void updateSection(sectionId, rect, 'Resize section', beforeSnap);
+          void callbacksRef.current.updateSection(sectionId, rect, 'Resize section', beforeSnap);
         } else if (latest.type === 'drag-text-note' && (latest.dx !== 0 || latest.dy !== 0)) {
           const prevNotes = boardMetaRef.current.textNotes;
           const noteId = latest.noteId;
@@ -468,13 +495,13 @@ export function useCanvasDrag(options: UseCanvasDragOptions) {
           const nextNotes = prevNotes.map((n) =>
             n.id === noteId ? { ...n, x: nextX, y: nextY } : n,
           );
-          recordHistory({
+          callbacksRef.current.recordHistory({
             type: 'text-notes',
             label: 'Move text note',
             before: prevNotes,
             after: nextNotes,
           });
-          updateBoardMeta((prev) => ({ ...prev, textNotes: nextNotes }));
+          callbacksRef.current.updateBoardMeta((prev) => ({ ...prev, textNotes: nextNotes }));
         }
       };
 
@@ -497,7 +524,7 @@ export function useCanvasDrag(options: UseCanvasDragOptions) {
   );
 
   const handleCanvasPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    onClearOverlaysRef.current();
+    callbacksRef.current.onClearOverlays();
 
     if (
       e.button === 1 ||
@@ -606,7 +633,7 @@ export function useCanvasDrag(options: UseCanvasDragOptions) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: refs and React setters are stable across renders
   const handleStartArtboardDrag = useCallback(
     (artboard: Artboard, e: ReactPointerEvent<HTMLDivElement>) => {
-      onClearOverlaysRef.current();
+      callbacksRef.current.onClearOverlays();
 
       if (
         e.button === 1 ||

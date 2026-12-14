@@ -20,6 +20,39 @@ export interface FetchCompiledCssOptions {
   fetchFn?: typeof fetch;
 }
 
+export interface ShouldFetchCompiledCssOptions {
+  artboardId: string;
+  versionId: string;
+  isLive: boolean;
+  hasPreviewHtml: boolean;
+  toolMode: ToolMode;
+  runtimeLatched: ReadonlySet<string>;
+  cache: ReadonlyMap<string, CompiledCssEntry>;
+  settledByArtboard: ReadonlyMap<string, SettledArtboardCss>;
+}
+
+/** Determine whether a live artboard still needs a compiled-CSS fetch for this version. */
+export function shouldFetchCompiledArtboardCss(options: ShouldFetchCompiledCssOptions): boolean {
+  const {
+    artboardId,
+    versionId,
+    isLive,
+    hasPreviewHtml,
+    toolMode,
+    runtimeLatched,
+    cache,
+    settledByArtboard,
+  } = options;
+  if (!isLive || hasPreviewHtml || toolMode === 'interact') {
+    return false;
+  }
+  const key = `${artboardId}:${versionId}`;
+  if (runtimeLatched.has(key) || cache.has(key)) {
+    return false;
+  }
+  return settledByArtboard.get(artboardId)?.versionId !== versionId;
+}
+
 export async function fetchCompiledArtboardCss(
   options: FetchCompiledCssOptions,
 ): Promise<CompiledCssEntry> {
@@ -175,18 +208,18 @@ export function useCompiledArtboardCss(options: UseCompiledArtboardCssOptions) {
   useEffect(() => {
     let cancelled = false;
     for (const art of artboards) {
-      if (!liveArtboardIds.has(art.id)) {
-        continue;
-      }
-      const key = `${art.id}:${art.currentVersionId}`;
       if (
-        previewHtmlByArtboardId[art.id] !== undefined ||
-        toolMode === 'interact' ||
-        runtimeLatchedRef.current.has(key)
+        !shouldFetchCompiledArtboardCss({
+          artboardId: art.id,
+          versionId: art.currentVersionId,
+          isLive: liveArtboardIds.has(art.id),
+          hasPreviewHtml: previewHtmlByArtboardId[art.id] !== undefined,
+          toolMode,
+          runtimeLatched: runtimeLatchedRef.current,
+          cache: cacheRef.current,
+          settledByArtboard: settledByArtboardRef.current,
+        })
       ) {
-        continue;
-      }
-      if (cacheRef.current.has(key)) {
         continue;
       }
       const url = buildUrl(art.id, art.currentVersionId);

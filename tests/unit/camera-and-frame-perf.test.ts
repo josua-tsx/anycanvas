@@ -45,4 +45,15 @@ describe('camera, atmosphere & ArtboardFrame memo hygiene (AC-7)', () => {
     expect(stageSrc).not.toContain("'--oc-inv-zoom'");
     expect(stageSrc).toContain('onEndRenameTitle={onEndRenameTitle}');
   });
+
+  it('routes useCanvasDrag callbacks through callbacksRef so memoized beginDrag never freezes stale closures', () => {
+    const dragSrc = readFileSync(
+      join(REPO_ROOT, 'src', 'client', 'hooks', 'useCanvasDrag.ts'),
+      'utf8',
+    );
+    expect(dragSrc).toContain('callbacksRef.current.createSection(');
+    expect(dragSrc).toContain('callbacksRef.current.updateSection(');
+    expect(dragSrc).toContain('callbacksRef.current.moveSectionWithChildren(');
+    expect(dragSrc).toContain('callbacksRef.current.createPresetArtboard(');
+  });
 });

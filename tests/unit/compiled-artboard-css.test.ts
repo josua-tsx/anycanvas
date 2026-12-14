@@ -3,6 +3,8 @@ import {
   type CompiledCssEntry,
   fetchCompiledArtboardCss,
   resolveArtboardCssState,
+  type SettledArtboardCss,
+  shouldFetchCompiledArtboardCss,
 } from '../../src/client/hooks/useCompiledArtboardCss.js';
 
 describe('useCompiledArtboardCss state machine & fetcher (AC-2, AC-5, AC-6)', () => {
@@ -200,5 +202,55 @@ describe('useCompiledArtboardCss state machine & fetcher (AC-2, AC-5, AC-6)', ()
       runtimeLatched,
     });
     expect(backToSelect).toEqual({ hydrated: true, pending: false, precompiledCss: undefined });
+  });
+
+  it('skips re-fetching live fallback artboards until versionId advances or the artboard is evicted', () => {
+    const cache = new Map<string, CompiledCssEntry>();
+    const runtimeLatched = new Set<string>();
+    const settledByArtboard = new Map<string, SettledArtboardCss>([
+      ['a1', { versionId: 'v1', status: 'fallback' }],
+    ]);
+
+    expect(
+      shouldFetchCompiledArtboardCss({
+        artboardId: 'a1',
+        versionId: 'v1',
+        isLive: true,
+        hasPreviewHtml: false,
+        toolMode: 'select',
+        runtimeLatched,
+        cache,
+        settledByArtboard,
+      }),
+    ).toBe(false);
+
+    // Version bump triggers a fresh fetch
+    expect(
+      shouldFetchCompiledArtboardCss({
+        artboardId: 'a1',
+        versionId: 'v2',
+        isLive: true,
+        hasPreviewHtml: false,
+        toolMode: 'select',
+        runtimeLatched,
+        cache,
+        settledByArtboard,
+      }),
+    ).toBe(true);
+
+    // Eviction clears settledByArtboard so re-entering retries
+    settledByArtboard.delete('a1');
+    expect(
+      shouldFetchCompiledArtboardCss({
+        artboardId: 'a1',
+        versionId: 'v1',
+        isLive: true,
+        hasPreviewHtml: false,
+        toolMode: 'select',
+        runtimeLatched,
+        cache,
+        settledByArtboard,
+      }),
+    ).toBe(true);
   });
 });

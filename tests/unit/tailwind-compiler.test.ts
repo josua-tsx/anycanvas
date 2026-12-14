@@ -86,6 +86,11 @@ describe('tailwind-compiler (AC-5, AC-6)', () => {
     if (!malformed.eligible) {
       expect(malformed.reason).toBe('compile_error');
     }
+
+    const siblingTraversal = await compileArtboardTailwindCss(
+      '<style type="text/tailwindcss">@import "tailwindcss/../tailwindcss-sibling/file.css";</style><div class="p-4">Hi</div>',
+    );
+    expect(siblingTraversal).toEqual({ eligible: false, reason: 'compile_error' });
   });
 
   it('caches compilations and bounds LRU cache at MAX_CACHE_ENTRIES (256)', async () => {

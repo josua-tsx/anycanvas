@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { dirname, resolve } from 'node:path';
+import { dirname, resolve, sep } from 'node:path';
 import { type DefaultTreeAdapterTypes, defaultTreeAdapter, parse, parseFragment } from 'parse5';
 import { compile } from 'tailwindcss';
 import { isExternalCdnTailwindOrLucideScript } from '../shared/html-runtime.js';
@@ -18,6 +18,7 @@ type ParentNode = DefaultTreeAdapterTypes.ParentNode;
 const require = createRequire(import.meta.url);
 const TAILWIND_INDEX_PATH = require.resolve('tailwindcss/index.css');
 const TAILWIND_DIR = dirname(TAILWIND_INDEX_PATH);
+const TAILWIND_DIR_PREFIX = TAILWIND_DIR.endsWith(sep) ? TAILWIND_DIR : `${TAILWIND_DIR}${sep}`;
 const FULL_DOC_RE = /^\s*(?:<!doctype\b|<html[\s>])/i;
 const EXTERNAL_IMPORT_RE = /@import\s+(?:url\(\s*['"]?([^)'"\s]+)['"]?\s*\)|['"]([^'"]+)['"])/gi;
 
@@ -71,7 +72,7 @@ async function loadTailwindStylesheet(
   if (id.startsWith('tailwindcss/')) {
     const rel = id.slice('tailwindcss/'.length);
     const resolved = resolve(TAILWIND_DIR, rel);
-    if (!resolved.startsWith(TAILWIND_DIR)) {
+    if (!resolved.startsWith(TAILWIND_DIR_PREFIX)) {
       throw new Error(`Disallowed stylesheet path: ${id}`);
     }
     return {
@@ -82,7 +83,7 @@ async function loadTailwindStylesheet(
   }
   if (id.startsWith('./') || id.startsWith('../')) {
     const resolved = resolve(base, id);
-    if (resolved.startsWith(TAILWIND_DIR)) {
+    if (resolved.startsWith(TAILWIND_DIR_PREFIX)) {
       return {
         path: resolved,
         base: dirname(resolved),
