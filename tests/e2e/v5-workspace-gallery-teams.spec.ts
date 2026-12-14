@@ -153,7 +153,8 @@ test('Spec 4 local Workspace Gallery (C13, B01) across Desktop, Tablet, and Phon
     await expect(page.getByTestId('workspace-nav-members')).toHaveCount(0);
 
     // Create two boards via Gallery New board dialog (B01)
-    await page.getByTestId('gallery-new-board-btn').click();
+    await expect(page.getByTestId('gallery-new-board-btn')).toHaveCount(0);
+    await page.getByTestId('gallery-empty-create-btn').click();
     await page.getByTestId('gallery-create-board-input').fill('Fieldnotes');
     await page.getByTestId('gallery-create-board-submit').click();
     await expect(page.getByTestId('workspace-home-overlay')).toHaveCount(0);

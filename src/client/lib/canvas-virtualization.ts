@@ -1,6 +1,18 @@
 export const MAX_LIVE_IFRAMES = 12;
 export const VIRTUALIZATION_OVERSCAN_PX = 200;
 export const MAX_MOUNTS_PER_FRAME = 2;
+export const LOD_ENTER_ZOOM = 0.35;
+export const LOD_EXIT_ZOOM = 0.4;
+
+export function resolveRasterLodActive(zoom: number, prevActive: boolean): boolean {
+  if (zoom < LOD_ENTER_ZOOM) {
+    return true;
+  }
+  if (zoom >= LOD_EXIT_ZOOM) {
+    return false;
+  }
+  return prevActive;
+}
 
 export interface VirtualizableRect {
   id: string;
@@ -28,6 +40,8 @@ export interface SelectLiveArtboardIdsOptions {
   promotedOrder?: readonly string[];
   lruTimestamps?: ReadonlyMap<string, number>;
   maxLive?: number;
+  thumbnailAvailableIds?: ReadonlySet<string>;
+  rasterLodActive?: boolean;
 }
 
 function isRectVisible(rect: VirtualizableRect, bounds: VisibleBounds): boolean {
@@ -66,6 +80,8 @@ export function selectLiveArtboardIds(options: SelectLiveArtboardIdsOptions): Se
     promotedOrder = [],
     lruTimestamps,
     maxLive = MAX_LIVE_IFRAMES,
+    thumbnailAvailableIds,
+    rasterLodActive = false,
   } = options;
 
   const limit = Math.max(0, maxLive);
@@ -153,9 +169,10 @@ export function selectLiveArtboardIds(options: SelectLiveArtboardIdsOptions): Se
     return (lruTimestamps?.get(b.id) ?? 0) - (lruTimestamps?.get(a.id) ?? 0);
   });
 
-  for (const rect of remaining) {
-    if (result.size >= limit) {
-      break;
+  const tier3Window = remaining.slice(0, Math.max(0, limit - result.size));
+  for (const rect of tier3Window) {
+    if (rasterLodActive && thumbnailAvailableIds?.has(rect.id)) {
+      continue;
     }
     result.add(rect.id);
   }

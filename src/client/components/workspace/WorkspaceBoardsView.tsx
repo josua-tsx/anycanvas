@@ -14,6 +14,8 @@ import {
 import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import type { Board } from '../../../shared/types.js';
 import { useAnimatedPresence, useRetainedValue } from '../../hooks/useAnimatedPresence.js';
+import * as api from '../../lib/api.js';
+import { BOARD_CARD_TINT_PALETTE } from '../../lib/board-token-preview.js';
 import { getMistPaletteForTheme, mountCloudMist } from '../../lib/cloud-mist.js';
 import {
   filterAndSortBoards,
@@ -24,6 +26,7 @@ import {
 } from '../../lib/workspace-gallery.js';
 import { ConfirmDialog } from '../ConfirmDialog.js';
 import { BoardPreviewThumbnail } from './BoardPreviewThumbnail.js';
+import { EmptyWorkspaceGallerySvg } from './EmptyWorkspaceGallerySvg.js';
 
 export interface WorkspaceBoardsViewProps {
   workspaceName: string;
@@ -50,6 +53,8 @@ export interface WorkspaceBoardsViewProps {
   onOpenInteractiveDemo?: () => void;
   assetBaseUrl: string | null;
   cloudCsp: boolean;
+  canWarmThumbnails?: boolean;
+  onBoardThumbnailsReady?: (readyByBoardId: Record<string, string>) => void;
 }
 
 const SORT_LABELS: Record<GallerySort, string> = {
@@ -83,6 +88,8 @@ export function WorkspaceBoardsView({
   onOpenInteractiveDemo,
   assetBaseUrl,
   cloudCsp,
+  canWarmThumbnails = false,
+  onBoardThumbnailsReady,
 }: WorkspaceBoardsViewProps) {
   const [sortMenuOpen, setSortMenuOpen] = useState(false);
   const [openBoardMenuId, setOpenBoardMenuId] = useState<string | null>(null);
@@ -97,6 +104,10 @@ export function WorkspaceBoardsView({
   const [dialogError, setDialogError] = useState<string | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const galleryMistRef = useRef<HTMLCanvasElement | null>(null);
+  const [serverThumbUnavailable, setServerThumbUnavailable] = useState(false);
+  const [warmBatchTick, setWarmBatchTick] = useState(0);
+  const inFlightBoardWarmRef = useRef<Set<string>>(new Set());
+  const lastWarmedSigRef = useRef<Map<string, string>>(new Map());
 
   const createPresence = useAnimatedPresence(createDialogOpen, 165);
   const renamePresence = useAnimatedPresence(Boolean(renameTarget), 165);
@@ -163,6 +174,72 @@ export function WorkspaceBoardsView({
       }),
     [boards, filter, searchQuery, sort, starredIds],
   );
+
+  // Batch-warm missing or stale cover thumbnails for visible gallery boards (<= 24 per request)
+  useEffect(() => {
+    if (!canWarmThumbnails || serverThumbUnavailable || visibleBoards.length === 0) {
+      return;
+    }
+    void warmBatchTick;
+    const candidates: Array<{ id: string; sig: string }> = [];
+    let hasMore = false;
+    for (const board of visibleBoards) {
+      const count = board.artboardCount ?? 0;
+      if (count <= 0) continue;
+      if (board.previewThumbnailUrl && board.previewStale !== true) continue;
+      if (inFlightBoardWarmRef.current.has(board.id)) continue;
+      const sig = `${board.updatedAt}:${board.previewThumbnailUrl ?? ''}:${String(board.previewStale)}`;
+      if (lastWarmedSigRef.current.get(board.id) === sig) continue;
+      if (candidates.length >= 24) {
+        hasMore = true;
+        break;
+      }
+      candidates.push({ id: board.id, sig });
+    }
+    if (candidates.length === 0) {
+      return;
+    }
+    const ids = candidates.map((c) => c.id);
+    for (const c of candidates) {
+      inFlightBoardWarmRef.current.add(c.id);
+      lastWarmedSigRef.current.set(c.id, c.sig);
+    }
+    let cancelled = false;
+    void api
+      .ensureBoardCoverThumbnails(ids)
+      .then((res) => {
+        if (cancelled) return;
+        if (!res.available) {
+          setServerThumbUnavailable(true);
+          return;
+        }
+        if (Object.keys(res.ready).length > 0) {
+          onBoardThumbnailsReady?.(res.ready);
+        }
+        if (hasMore) {
+          setWarmBatchTick((prev) => prev + 1);
+        }
+      })
+      .catch(() => {
+        for (const c of candidates) {
+          lastWarmedSigRef.current.delete(c.id);
+        }
+      })
+      .finally(() => {
+        for (const id of ids) {
+          inFlightBoardWarmRef.current.delete(id);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    canWarmThumbnails,
+    serverThumbUnavailable,
+    visibleBoards,
+    onBoardThumbnailsReady,
+    warmBatchTick,
+  ]);
 
   // Cmd/Ctrl+K focuses gallery search while Workspace Home is open.
   useEffect(() => {
@@ -305,7 +382,7 @@ export function WorkspaceBoardsView({
             </button>
           )}
 
-          {!isViewer && (
+          {!isViewer && boards.length > 0 && (
             <button
               type="button"
               data-testid="gallery-new-board-btn"
@@ -502,15 +579,24 @@ export function WorkspaceBoardsView({
           {visibleBoards.length === 0 ? (
             <div
               data-testid="gallery-empty-state"
-              className="rounded-2xl border p-8 sm:p-10 text-center max-w-lg mx-auto my-8 space-y-4"
-              style={{
-                background: 'var(--oc-surface)',
-                borderColor: 'var(--oc-border)',
-              }}
+              className={
+                boards.length === 0
+                  ? 'py-10 sm:py-16 px-4 text-center max-w-lg mx-auto my-6 space-y-5'
+                  : 'rounded-2xl border p-8 sm:p-10 text-center max-w-lg mx-auto my-8 space-y-4'
+              }
+              style={
+                boards.length === 0
+                  ? undefined
+                  : {
+                      background: 'var(--oc-surface)',
+                      borderColor: 'var(--oc-border)',
+                    }
+              }
             >
               {boards.length === 0 ? (
                 <>
-                  <h2 className="text-[17px] font-semibold">
+                  <EmptyWorkspaceGallerySvg className="mb-2" />
+                  <h2 className="text-[19px] font-semibold tracking-[-0.015em]">
                     {isTeam ? `Welcome to ${workspaceName}` : 'No boards yet'}
                   </h2>
                   <p
@@ -582,10 +668,74 @@ export function WorkspaceBoardsView({
                 </>
               ) : (
                 <>
+                  <svg
+                    width="112"
+                    height="78"
+                    viewBox="0 0 112 78"
+                    fill="none"
+                    aria-hidden="true"
+                    className="mx-auto mb-1"
+                  >
+                    <rect
+                      x="14"
+                      y="16"
+                      width="48"
+                      height="36"
+                      rx="7"
+                      fill="var(--oc-surface-2)"
+                      stroke="var(--oc-border)"
+                      strokeWidth="1.5"
+                    />
+                    <rect
+                      x="30"
+                      y="8"
+                      width="52"
+                      height="40"
+                      rx="8"
+                      fill="var(--oc-surface)"
+                      stroke="var(--oc-border-strong)"
+                      strokeWidth="1.5"
+                    />
+                    <path
+                      d="M39 20h20M39 28h14"
+                      stroke="var(--oc-text-subtle)"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      opacity="0.45"
+                    />
+                    <circle
+                      cx="74"
+                      cy="46"
+                      r="14"
+                      fill="var(--oc-surface)"
+                      stroke="var(--oc-accent)"
+                      strokeWidth="2"
+                    />
+                    <path
+                      d="M84.5 56.5 94 66"
+                      stroke="var(--oc-accent)"
+                      strokeWidth="2.5"
+                      strokeLinecap="round"
+                    />
+                  </svg>
                   <h2 className="text-[16px] font-semibold">No matching boards</h2>
                   <p className="text-[13px]" style={{ color: 'var(--oc-text-muted)' }}>
                     Try another board name or clear your search filter.
                   </p>
+                  {searchQuery.trim().length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => onChangeSearchQuery('')}
+                      className="mt-1 h-8 px-3.5 rounded-xl text-[12.5px] font-medium cursor-pointer border"
+                      style={{
+                        background: 'var(--oc-surface-2)',
+                        borderColor: 'var(--oc-border)',
+                        color: 'var(--oc-text)',
+                      }}
+                    >
+                      Clear search
+                    </button>
+                  )}
                 </>
               )}
             </div>
@@ -594,12 +744,13 @@ export function WorkspaceBoardsView({
               data-testid="gallery-boards-grid"
               className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5"
             >
-              {visibleBoards.map((board) => {
+              {visibleBoards.map((board, index) => {
                 const count = board.artboardCount ?? 0;
                 const isStarred = starredIds.has(board.id);
                 const isActive = board.id === activeBoardId;
                 const menuOpen = openBoardMenuId === board.id;
                 const isHovered = hoveredBoardId === board.id;
+                const frameAccent = BOARD_CARD_TINT_PALETTE[index % BOARD_CARD_TINT_PALETTE.length];
 
                 return (
                   <article
@@ -633,6 +784,7 @@ export function WorkspaceBoardsView({
                         cloudCsp={cloudCsp}
                         hovered={isHovered}
                         showCloudMist
+                        frameAccent={frameAccent}
                       />
 
                       <div className="px-3.5 py-3 pr-11 space-y-0.5">
@@ -744,10 +896,11 @@ export function WorkspaceBoardsView({
                   <span className="w-24 text-right hidden sm:inline">Last edited</span>
                 </div>
               </div>
-              {visibleBoards.map((board) => {
+              {visibleBoards.map((board, index) => {
                 const count = board.artboardCount ?? 0;
                 const isStarred = starredIds.has(board.id);
                 const menuOpen = openBoardMenuId === board.id;
+                const frameAccent = BOARD_CARD_TINT_PALETTE[index % BOARD_CARD_TINT_PALETTE.length];
 
                 return (
                   <div
@@ -770,6 +923,7 @@ export function WorkspaceBoardsView({
                           cloudCsp={cloudCsp}
                           size="mini"
                           showCloudMist={false}
+                          frameAccent={frameAccent}
                         />
                         <span className="text-[13.5px] font-semibold truncate">{board.name}</span>
                       </span>

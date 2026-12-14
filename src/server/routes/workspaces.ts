@@ -1,8 +1,9 @@
 import type { Hono } from 'hono';
 import { StoreError } from '../../shared/types.js';
-import { reconcileWorkspaceAssets } from '../asset-gc.js';
+import { deleteOrphanThumbnailAssets, reconcileWorkspaceAssets } from '../asset-gc.js';
 import { getRequestPrincipal } from '../auth-middleware.js';
 import type { SqliteAuthStore } from '../auth-store.js';
+import { SqliteCanvasStore } from '../store/sqlite-canvas-store.js';
 import { type ApiRouteDeps, handleError, readJsonBody } from './context.js';
 
 function requireCloudAuth(deps: ApiRouteDeps): SqliteAuthStore | null {
@@ -121,10 +122,33 @@ export function mountWorkspaceRoutes(app: Hono, deps: ApiRouteDeps): void {
       authStore.assertCanManageTeam(workspaceId, principal.userId);
       const cutoffIso = authStore.nowIso();
       const candidateKeys = authStore.listWorkspaceAssetKeys(workspaceId);
+      const thumbKeys =
+        deps.store instanceof SqliteCanvasStore
+          ? (
+              deps.store
+                .getDatabase()
+                .prepare(
+                  `SELECT at.asset_key
+                   FROM artboard_thumbnails at
+                   INNER JOIN artboards a ON a.id = at.artboard_id
+                   INNER JOIN boards b ON b.id = a.board_id
+                   WHERE b.workspace_id = ?`,
+                )
+                .all(workspaceId) as Array<{ asset_key: string }>
+            ).map((r) => r.asset_key)
+          : [];
       const deleted = authStore.deleteTeamWorkspace({
         workspaceId,
         actorUserId: principal.userId,
       });
+      if (thumbKeys.length > 0 && deps.store instanceof SqliteCanvasStore) {
+        await deleteOrphanThumbnailAssets({
+          db: deps.store.getDatabase(),
+          authStore,
+          assetStore,
+          assetKeys: thumbKeys,
+        });
+      }
       await reconcileWorkspaceAssets(
         { authStore, assetStore, orphanGraceMs: runtimeConfig.assetGc.orphanGraceMs },
         workspaceId,

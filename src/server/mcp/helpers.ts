@@ -34,6 +34,7 @@ import {
   type ScreenshotRenderer,
 } from '../screenshot-renderer.js';
 import type { CanvasStore } from '../store/canvas-store.js';
+import type { ThumbnailService } from '../thumbnail-service.js';
 import type { VisionWorkspaceContext } from '../vision-access.js';
 import type { RuntimeWorkspaceKind } from '../workspace-quota.js';
 
@@ -47,6 +48,7 @@ export interface CanvasMcpDeps {
   workspaceRole?: WorkspaceRole;
   assetStore?: AssetStore;
   screenshotRenderer?: ScreenshotRenderer;
+  thumbnailService?: ThumbnailService;
   getBaseUrl?: () => string;
   agentActivity?: AgentActivityTracker;
   requestSessionId?: string | null;
@@ -245,7 +247,7 @@ export async function buildArtboardWriteResponse(
 
   let audit = auditArtboardStatic(artboard, board?.tokensCss ?? '');
   let imageBytes: Uint8Array | undefined;
-  let mimeType: 'image/jpeg' | 'image/png' | undefined;
+  let mimeType: 'image/jpeg' | 'image/png' | 'image/webp' | undefined;
 
   if (shouldCapture) {
     const captured = await captureArtboardScreenshot(

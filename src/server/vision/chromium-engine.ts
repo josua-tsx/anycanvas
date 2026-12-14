@@ -873,12 +873,14 @@ export class ChromiumEngine {
         }
 
         let imageBytes: Uint8Array | undefined;
-        let mimeType: 'image/jpeg' | 'image/png' | undefined;
+        let mimeType: 'image/jpeg' | 'image/png' | 'image/webp' | undefined;
         if (includeScreenshot) {
           const screenshotOpts =
             format === 'jpeg'
               ? ({ type: 'jpeg', quality: jpegQuality } as const)
-              : ({ type: 'png' } as const);
+              : format === 'webp'
+                ? ({ type: 'webp', quality: jpegQuality } as const)
+                : ({ type: 'png' } as const);
 
           let buf: Buffer;
           if (fullPage) {
@@ -900,7 +902,8 @@ export class ChromiumEngine {
             });
           }
           imageBytes = new Uint8Array(buf);
-          mimeType = format === 'jpeg' ? 'image/jpeg' : 'image/png';
+          mimeType =
+            format === 'jpeg' ? 'image/jpeg' : format === 'webp' ? 'image/webp' : 'image/png';
         }
 
         return {

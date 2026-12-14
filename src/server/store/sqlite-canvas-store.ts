@@ -427,6 +427,10 @@ export class SqliteCanvasStore implements CanvasStore {
     return Array.from(keys);
   }
 
+  getDatabase(): DatabaseSyncType {
+    return this.db;
+  }
+
   async ping(): Promise<void> {
     if (this.closed) {
       throw new Error('Database is closed');

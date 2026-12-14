@@ -58,7 +58,8 @@ export function connectCanvasWs(options: CanvasWsOptions): CanvasWsHandle {
           parsed &&
           (parsed.type === 'store:event' ||
             parsed.type === 'agent:activity' ||
-            parsed.type === 'presence:state')
+            parsed.type === 'presence:state' ||
+            parsed.type === 'thumbnail:ready')
         ) {
           options.onMessage(parsed);
         }

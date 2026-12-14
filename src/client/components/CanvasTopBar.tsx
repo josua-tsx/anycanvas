@@ -143,7 +143,7 @@ export function CanvasTopBar({
         <div
           data-testid="collapsed-sidebar-pill"
           onPointerDown={(e) => e.stopPropagation()}
-          className="oc-glass-pill oc-pop-in absolute top-4 left-4 z-40 h-11 px-2.5 rounded-full flex items-center gap-2 select-none max-w-[calc(100vw-124px)] sm:max-w-[min(57vw,320px)]"
+          className="oc-glass-pill oc-pop-in absolute top-4 left-4 z-40 h-11 px-2.5 rounded-full flex items-center gap-2 select-none max-w-[calc(100vw-124px)] sm:max-w-[min(57vw,320px)] md:max-w-[min(55vw,440px)]"
           style={{ color: 'var(--oc-text)' }}
         >
           <button
@@ -156,7 +156,7 @@ export function CanvasTopBar({
           >
             <Menu className="w-4 h-4" />
           </button>
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 overflow-hidden">
             <BoardSwitcherMenu
               boards={boards}
               activeBoard={activeBoard}
@@ -176,7 +176,7 @@ export function CanvasTopBar({
             />
           </div>
           {auth && (
-            <div className="hidden md:block">
+            <div className="hidden md:block shrink-0">
               <WorkspaceSwitcher
                 auth={auth}
                 variant="pill"

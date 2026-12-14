@@ -35,6 +35,7 @@ import {
 } from './security.js';
 import type { CanvasStore } from './store/canvas-store.js';
 import { SqliteCanvasStore } from './store/sqlite-canvas-store.js';
+import { ThumbnailService } from './thumbnail-service.js';
 import { mountVendorRoutes } from './vendor.js';
 import { attachWebSocketServer, type PresenceTiming } from './ws.js';
 
@@ -94,6 +95,8 @@ export interface CreateCanvasAppOptions {
   assetsDir?: string;
   assetStore?: AssetStore;
   screenshotRenderer?: ScreenshotRenderer;
+  thumbnailService?: ThumbnailService;
+  rateLimiter?: SlidingWindowRateLimiter;
   agentActivity?: AgentActivityTracker;
   getPort?: () => number;
   getBaseUrl?: () => string;
@@ -211,9 +214,23 @@ export function createCanvasApp(options: CreateCanvasAppOptions): Hono {
   const screenshotRenderer =
     options.screenshotRenderer ?? createDefaultScreenshotRenderer(runtimeConfig);
   const agentActivity = options.agentActivity ?? new AgentActivityTracker();
-  const rateLimiter = new SlidingWindowRateLimiter();
+  const rateLimiter = options.rateLimiter ?? new SlidingWindowRateLimiter();
   const guestIpLimiter =
     options.guestIpLimiter ?? new SlidingWindowRateLimiter({ windowMs: 3_600_000 });
+  const getBaseUrl = options.getBaseUrl ?? (() => `http://${DEFAULT_HOST}:${getPort()}`);
+  const thumbnailService =
+    options.thumbnailService ??
+    (options.store instanceof SqliteCanvasStore
+      ? new ThumbnailService({
+          store: options.store,
+          assetStore,
+          screenshotRenderer,
+          runtimeConfig,
+          authStore: options.authStore,
+          rateLimiter,
+          getBaseUrl,
+        })
+      : undefined);
   app.use('*', createSecurityMiddleware(runtimeConfig));
   app.use('*', createCompressionMiddleware());
   app.use('/auth/*', createAuthRateLimitMiddleware(runtimeConfig, rateLimiter));
@@ -243,6 +260,7 @@ export function createCanvasApp(options: CreateCanvasAppOptions): Hono {
     options.onWorkspaceSessionsChanged,
     rateLimiter,
     options.onWorkspaceMembersRevoked,
+    thumbnailService,
   );
   if (options.mountMcp) {
     options.mountMcp(app);
@@ -253,8 +271,9 @@ export function createCanvasApp(options: CreateCanvasAppOptions): Hono {
       rateLimiter,
       assetStore,
       screenshotRenderer,
+      thumbnailService,
       agentActivity,
-      getBaseUrl: options.getBaseUrl ?? (() => `http://${DEFAULT_HOST}:${getPort()}`),
+      getBaseUrl,
       runtimeConfig,
     });
   }
@@ -289,6 +308,7 @@ export interface CanvasServerHandle {
   store: CanvasStore;
   authStore: SqliteAuthStore;
   agentActivity: AgentActivityTracker;
+  thumbnailService: ThumbnailService;
   guestSweeper?: GuestSweeperHandle;
   assetGcSweeper?: AssetGcSweeperHandle;
   close: () => Promise<void>;
@@ -320,8 +340,19 @@ export async function startCanvasServer(
   const screenshotRenderer =
     options.screenshotRenderer ?? createDefaultScreenshotRenderer(runtimeConfig);
   const agentActivity = new AgentActivityTracker();
-
+  const rateLimiter = new SlidingWindowRateLimiter();
   let boundPort = requestedPort;
+  const getBaseUrl = () => runtimeConfig.publicOrigin ?? `http://${host}:${boundPort}`;
+  const thumbnailService = new ThumbnailService({
+    store,
+    assetStore,
+    screenshotRenderer,
+    runtimeConfig,
+    authStore,
+    rateLimiter,
+    getBaseUrl,
+  });
+
   let wsHandle: ReturnType<typeof attachWebSocketServer> | null = null;
   const app = createCanvasApp({
     store,
@@ -337,9 +368,11 @@ export async function startCanvasServer(
     assetsDir,
     assetStore,
     screenshotRenderer,
+    thumbnailService,
+    rateLimiter,
     agentActivity,
     getPort: () => boundPort,
-    getBaseUrl: () => runtimeConfig.publicOrigin ?? `http://${host}:${boundPort}`,
+    getBaseUrl,
     mountMcp: options.mountMcp,
     runtimeConfig,
   });
@@ -366,6 +399,7 @@ export async function startCanvasServer(
     runtimeConfig,
     authStore,
     options.presenceTiming,
+    thumbnailService,
   );
   const guestSweeper =
     runtimeConfig.mode === 'cloud'
@@ -407,6 +441,7 @@ export async function startCanvasServer(
       httpServer.listen(requestedPort, host);
     });
   } catch (err) {
+    thumbnailService.dispose();
     assetGcSweeper?.stop();
     guestSweeper?.stop();
     await wsHandle.close();
@@ -430,6 +465,7 @@ export async function startCanvasServer(
     store,
     authStore,
     agentActivity,
+    thumbnailService,
     guestSweeper,
     assetGcSweeper,
     close: async () => {
@@ -437,6 +473,7 @@ export async function startCanvasServer(
         return;
       }
       closed = true;
+      thumbnailService.dispose();
       assetGcSweeper?.stop();
       guestSweeper?.stop();
       agentActivity.dispose();

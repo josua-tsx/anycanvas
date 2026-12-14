@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useAnimatedPresence } from '../../hooks/useAnimatedPresence.js';
 import * as api from '../../lib/api.js';
 
 export interface CreateTeamModalProps {
@@ -12,6 +13,7 @@ export function CreateTeamModal({ open, onClose, onCreated }: CreateTeamModalPro
   const [name, setName] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const presence = useAnimatedPresence(open, 165);
 
   useEffect(() => {
     if (!open) {
@@ -30,7 +32,7 @@ export function CreateTeamModal({ open, onClose, onCreated }: CreateTeamModalPro
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [open, onClose]);
 
-  if (!open) {
+  if (!presence.mounted) {
     return null;
   }
 
@@ -55,8 +57,9 @@ export function CreateTeamModal({ open, onClose, onCreated }: CreateTeamModalPro
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[96] flex items-center justify-center p-4"
-      style={{ background: 'var(--oc-backdrop)' }}
+      data-state={presence.state}
+      className="oc-backdrop fixed inset-0 z-[96] flex items-center justify-center p-4 backdrop-blur-[4px]"
+      style={{ background: 'var(--oc-veil)' }}
       onPointerDown={onClose}
     >
       <form
@@ -64,9 +67,10 @@ export function CreateTeamModal({ open, onClose, onCreated }: CreateTeamModalPro
         aria-modal="true"
         aria-label="Create team workspace"
         data-testid="create-team-dialog"
+        data-state={presence.state}
         onPointerDown={(e) => e.stopPropagation()}
         onSubmit={(e) => void handleSubmit(e)}
-        className="w-full max-w-sm rounded-2xl p-5 space-y-4 border shadow-xl"
+        className="oc-modal-surface w-full max-w-sm rounded-2xl p-5 space-y-4 border shadow-xl"
         style={{
           background: 'var(--oc-surface)',
           borderColor: 'var(--oc-border-strong)',

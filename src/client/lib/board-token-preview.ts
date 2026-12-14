@@ -1,3 +1,14 @@
+export const BOARD_CARD_TINT_PALETTE = [
+  '#2f6b4f',
+  '#2563eb',
+  '#c2410c',
+  '#4338ca',
+  '#be185d',
+  '#0d9488',
+  '#b45309',
+  '#0284c7',
+] as const;
+
 export interface BoardPreviewPalette {
   bg: string;
   surface: string;

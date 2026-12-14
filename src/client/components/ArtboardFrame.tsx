@@ -85,6 +85,7 @@ export interface ArtboardFrameProps {
   previewHtml?: string;
   precompiledTailwindCss?: string;
   isCssPending?: boolean;
+  thumbnailUrl?: string | null;
   onPromoteArtboard?: (artboardId: string) => void;
   registerIframe: (artboardId: string, el: HTMLIFrameElement | null) => void;
   onStartDrag: (artboard: Artboard, event: PointerEvent<HTMLDivElement>) => void;
@@ -146,6 +147,7 @@ export const ArtboardFrame = memo(function ArtboardFrame({
   previewHtml,
   precompiledTailwindCss,
   isCssPending = false,
+  thumbnailUrl,
   onPromoteArtboard,
   registerIframe,
   onStartDrag,
@@ -163,9 +165,13 @@ export const ArtboardFrame = memo(function ArtboardFrame({
 }: ArtboardFrameProps) {
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(artboard.title);
+  const [failedThumbUrl, setFailedThumbUrl] = useState<string | null>(null);
   const committingTitleRef = useRef(false);
   const promoteDownRef = useRef<{ x: number; y: number } | null>(null);
   const lastSrcdocRef = useRef('');
+  const resolvedThumbUrl =
+    thumbnailUrl !== undefined ? thumbnailUrl : (artboard.thumbnailUrl ?? null);
+  const thumbError = resolvedThumbUrl !== null && failedThumbUrl === resolvedThumbUrl;
 
   useEffect(() => {
     if (forceEditingTitle) {
@@ -486,7 +492,7 @@ export const ArtboardFrame = memo(function ArtboardFrame({
                 onPromoteArtboard?.(artboard.id);
               }
             }}
-            className="rounded-xl flex flex-col items-center justify-center text-xs gap-1"
+            className="rounded-xl overflow-hidden flex flex-col items-center justify-center text-xs gap-1"
             style={{
               width: `${artboard.width}px`,
               height: `${artboard.height}px`,
@@ -494,10 +500,25 @@ export const ArtboardFrame = memo(function ArtboardFrame({
               color: 'var(--oc-text-muted)',
             }}
           >
-            <span className="font-medium" style={{ color: 'var(--oc-text)' }}>
-              {artboard.title}
-            </span>
-            <span>Off-screen artboard (virtualized)</span>
+            {resolvedThumbUrl && !thumbError ? (
+              <img
+                data-testid={`artboard-thumbnail-${artboard.id}`}
+                src={resolvedThumbUrl}
+                alt={artboard.title}
+                loading="lazy"
+                decoding="async"
+                draggable={false}
+                onError={() => setFailedThumbUrl(resolvedThumbUrl)}
+                className="w-full h-full object-cover object-top block bg-white select-none pointer-events-none"
+              />
+            ) : (
+              <>
+                <span className="font-medium" style={{ color: 'var(--oc-text)' }}>
+                  {artboard.title}
+                </span>
+                <span>Off-screen artboard (virtualized)</span>
+              </>
+            )}
           </div>
         ) : (
           <iframe

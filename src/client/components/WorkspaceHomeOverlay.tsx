@@ -26,6 +26,8 @@ export interface WorkspaceHomeOverlayProps {
   onOpenInteractiveDemo?: () => void;
   assetBaseUrl: string | null;
   cloudCsp: boolean;
+  canWarmThumbnails?: boolean;
+  onBoardThumbnailsReady?: (readyByBoardId: Record<string, string>) => void;
   membersView?: ReactNode;
 }
 
@@ -42,6 +44,8 @@ export function WorkspaceHomeOverlay({
   onOpenInteractiveDemo,
   assetBaseUrl,
   cloudCsp,
+  canWarmThumbnails,
+  onBoardThumbnailsReady,
   membersView,
 }: WorkspaceHomeOverlayProps) {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -263,6 +267,8 @@ export function WorkspaceHomeOverlay({
           onOpenInteractiveDemo={onOpenInteractiveDemo}
           assetBaseUrl={assetBaseUrl}
           cloudCsp={cloudCsp}
+          canWarmThumbnails={canWarmThumbnails}
+          onBoardThumbnailsReady={onBoardThumbnailsReady}
         />
       )}
     </div>,

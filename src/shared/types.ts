@@ -206,6 +206,11 @@ export interface Board {
   decidedArtboardId: string | null;
   prototypeStartArtboardId: string | null;
   artboardCount?: number;
+  previewThumbnailUrl?: string | null;
+  previewArtboardId?: string | null;
+  previewWidth?: number | null;
+  previewHeight?: number | null;
+  previewStale?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -268,6 +273,9 @@ export interface Artboard {
   status: ArtboardStatus;
   source: ArtboardSource;
   currentVersionId: string;
+  thumbnailUrl?: string | null;
+  thumbnailRenderHash?: string | null;
+  thumbnailStale?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -418,7 +426,20 @@ export interface PresenceUpdateWsClientMessage {
   editingArtboardId: string | null;
 }
 
-export type WsServerMessage = StoreWsMessage | AgentActivityWsMessage | PresenceStateWsMessage;
+export interface ThumbnailReadyWsMessage {
+  type: 'thumbnail:ready';
+  boardId: string;
+  artboardId: string;
+  thumbnailUrl: string;
+  renderHash: string;
+  isBoardCover: boolean;
+}
+
+export type WsServerMessage =
+  | StoreWsMessage
+  | AgentActivityWsMessage
+  | PresenceStateWsMessage
+  | ThumbnailReadyWsMessage;
 
 export type StoreErrorCode =
   | 'VALIDATION_ERROR'

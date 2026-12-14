@@ -1,6 +1,7 @@
 import { Check, Link2, Mail, X } from 'lucide-react';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useAnimatedPresence } from '../../hooks/useAnimatedPresence.js';
 import * as api from '../../lib/api.js';
 
 export interface InviteTeammatesModalProps {
@@ -30,6 +31,7 @@ export function InviteTeammatesModal({
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const linkInputRef = useRef<HTMLInputElement | null>(null);
+  const presence = useAnimatedPresence(open, 165);
 
   useEffect(() => {
     if (!open) {
@@ -54,7 +56,7 @@ export function InviteTeammatesModal({
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [open, onClose]);
 
-  if (!open) {
+  if (!presence.mounted) {
     return null;
   }
 
@@ -115,8 +117,9 @@ export function InviteTeammatesModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[96] flex items-center justify-center p-4"
-      style={{ background: 'var(--oc-backdrop)' }}
+      data-state={presence.state}
+      className="oc-backdrop fixed inset-0 z-[96] flex items-center justify-center p-4 backdrop-blur-[4px]"
+      style={{ background: 'var(--oc-veil)' }}
       onPointerDown={onClose}
     >
       <form
@@ -124,9 +127,10 @@ export function InviteTeammatesModal({
         aria-modal="true"
         aria-label="Invite teammates"
         data-testid="invite-teammates-modal"
+        data-state={presence.state}
         onPointerDown={(e) => e.stopPropagation()}
         onSubmit={(e) => void handleSubmit(e)}
-        className="w-full max-w-md rounded-2xl p-5 space-y-4 border shadow-xl"
+        className="oc-modal-surface w-full max-w-md rounded-2xl p-5 space-y-4 border shadow-xl"
         style={{
           background: 'var(--oc-surface)',
           borderColor: 'var(--oc-border-strong)',

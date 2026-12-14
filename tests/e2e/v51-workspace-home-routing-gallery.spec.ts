@@ -44,10 +44,11 @@ test('AC-1 & AC-2: /boards/:id routing, /boards gallery, Back/Forward, and live 
   await expect(page.getByTestId('workspace-home-overlay')).toBeVisible();
   expect(new URL(page.url()).pathname).toBe('/boards');
 
-  // Gallery cards render miniature preview iframes
+  // Gallery cards mount 0 iframes and render cached/warmed <img> thumbnails
   const card2 = page.getByTestId(`gallery-board-card-${b2.id}`);
   await expect(card2).toBeVisible();
-  await expect(card2.locator('iframe')).toHaveCount(1);
+  await expect(card2.locator('iframe')).toHaveCount(0);
+  await expect(page.getByTestId(`board-preview-img-${b2.id}`)).toBeVisible();
 
   // Open Beta Studio -> updates URL to /boards/:b2
   await page.getByTestId(`gallery-open-board-${b2.id}`).click();

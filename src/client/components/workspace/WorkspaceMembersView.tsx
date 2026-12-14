@@ -1,6 +1,7 @@
 import {
   Check,
   ChevronDown,
+  Copy,
   Link2,
   Mail,
   MoreHorizontal,
@@ -10,6 +11,7 @@ import {
 } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import type { WorkspaceInvite, WorkspaceMember } from '../../../shared/types.js';
+import { useAnimatedPresence } from '../../hooks/useAnimatedPresence.js';
 import * as api from '../../lib/api.js';
 import { workspaceInitials } from '../../lib/workspace-gallery.js';
 import { ConfirmDialog } from '../ConfirmDialog.js';
@@ -67,6 +69,21 @@ export function WorkspaceMembersView({
   const [renameValue, setRenameValue] = useState(workspaceName);
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [copiedInviteId, setCopiedInviteId] = useState<string | null>(null);
+  const renamePresence = useAnimatedPresence(renameOpen, 165);
+
+  const handleCopyInviteLink = async (invite: WorkspaceInvite) => {
+    const url = `${window.location.origin}/invite/${invite.token}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedInviteId(invite.id);
+      window.setTimeout(() => {
+        setCopiedInviteId((prev) => (prev === invite.id ? null : prev));
+      }, 1800);
+    } catch {
+      // Clipboard unavailable in restricted context
+    }
+  };
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -326,8 +343,8 @@ export function WorkspaceMembersView({
         <div
           role="tablist"
           aria-label="Members sections"
-          className="inline-flex items-center gap-1 p-1 rounded-xl border"
-          style={{ background: 'var(--oc-surface-2)', borderColor: 'var(--oc-border)' }}
+          className="flex items-center gap-6 border-b"
+          style={{ borderColor: 'var(--oc-border)' }}
         >
           <button
             type="button"
@@ -335,14 +352,29 @@ export function WorkspaceMembersView({
             data-testid="members-tab-people"
             aria-selected={tab === 'people'}
             onClick={() => setTab('people')}
-            className="h-7 px-3 rounded-lg text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
+            className="relative pb-2.5 text-[13px] font-medium inline-flex items-center gap-2 cursor-pointer transition-colors"
             style={{
-              background: tab === 'people' ? 'var(--oc-surface)' : 'transparent',
               color: tab === 'people' ? 'var(--oc-text)' : 'var(--oc-text-muted)',
+              fontWeight: tab === 'people' ? 600 : 500,
             }}
           >
             <span>People</span>
-            <span className="font-mono text-[11px] tabular-nums opacity-75">{members.length}</span>
+            <span
+              className="px-1.5 py-0.5 rounded-full text-[11px] font-mono tabular-nums"
+              style={{
+                background: tab === 'people' ? 'var(--oc-soft)' : 'var(--oc-surface-2)',
+                color: tab === 'people' ? 'var(--oc-accent)' : 'var(--oc-text-muted)',
+              }}
+            >
+              {members.length}
+            </span>
+            {tab === 'people' && (
+              <span
+                aria-hidden="true"
+                className="absolute inset-x-0 -bottom-px h-[2px] rounded-full"
+                style={{ background: 'var(--oc-accent)' }}
+              />
+            )}
           </button>
 
           {isOwner && (
@@ -352,16 +384,29 @@ export function WorkspaceMembersView({
               data-testid="members-tab-invites"
               aria-selected={tab === 'invites'}
               onClick={() => setTab('invites')}
-              className="h-7 px-3 rounded-lg text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
+              className="relative pb-2.5 text-[13px] font-medium inline-flex items-center gap-2 cursor-pointer transition-colors"
               style={{
-                background: tab === 'invites' ? 'var(--oc-surface)' : 'transparent',
                 color: tab === 'invites' ? 'var(--oc-text)' : 'var(--oc-text-muted)',
+                fontWeight: tab === 'invites' ? 600 : 500,
               }}
             >
               <span>Invitations</span>
-              <span className="font-mono text-[11px] tabular-nums opacity-75">
+              <span
+                className="px-1.5 py-0.5 rounded-full text-[11px] font-mono tabular-nums"
+                style={{
+                  background: tab === 'invites' ? 'var(--oc-soft)' : 'var(--oc-surface-2)',
+                  color: tab === 'invites' ? 'var(--oc-accent)' : 'var(--oc-text-muted)',
+                }}
+              >
                 {invites.length}
               </span>
+              {tab === 'invites' && (
+                <span
+                  aria-hidden="true"
+                  className="absolute inset-x-0 -bottom-px h-[2px] rounded-full"
+                  style={{ background: 'var(--oc-accent)' }}
+                />
+              )}
             </button>
           )}
         </div>
@@ -379,8 +424,12 @@ export function WorkspaceMembersView({
         ) : tab === 'people' ? (
           <div
             data-testid="members-people-list"
-            className="rounded-2xl border divide-y"
-            style={{ background: 'var(--oc-surface)', borderColor: 'var(--oc-border)' }}
+            className="rounded-2xl border divide-y divide-[var(--oc-border)]"
+            style={{
+              background: 'var(--oc-surface)',
+              borderColor: 'var(--oc-border)',
+              boxShadow: '0 1px 2px rgba(15, 23, 42, 0.04)',
+            }}
           >
             {members.map((member) => {
               const isSelf = member.userId === selfUserId;
@@ -404,9 +453,19 @@ export function WorkspaceMembersView({
                       {workspaceInitials(member.name)}
                     </span>
                     <div className="min-w-0">
-                      <div className="text-[13.5px] font-medium truncate">
-                        {member.name}
-                        {isSelf ? ' (you)' : ''}
+                      <div className="text-[13.5px] font-medium truncate flex items-center gap-1.5">
+                        <span className="truncate">{member.name}</span>
+                        {isSelf && (
+                          <span
+                            className="px-1.5 py-0.5 rounded-md text-[10.5px] font-medium shrink-0"
+                            style={{
+                              background: 'var(--oc-surface-2)',
+                              color: 'var(--oc-text-muted)',
+                            }}
+                          >
+                            you
+                          </span>
+                        )}
                       </div>
                       {member.email && (
                         <div
@@ -503,11 +562,20 @@ export function WorkspaceMembersView({
                     </div>
                   ) : (
                     <span
-                      className="px-2.5 py-1 rounded-lg text-[12px] font-medium capitalize shrink-0"
-                      style={{
-                        background: 'var(--oc-surface-2)',
-                        color: 'var(--oc-text-muted)',
-                      }}
+                      className="px-2.5 py-1 rounded-lg text-[12px] font-medium capitalize shrink-0 border"
+                      style={
+                        member.role === 'owner'
+                          ? {
+                              background: 'var(--oc-soft)',
+                              borderColor: 'color-mix(in srgb, var(--oc-accent) 22%, transparent)',
+                              color: 'var(--oc-accent)',
+                            }
+                          : {
+                              background: 'var(--oc-surface-2)',
+                              borderColor: 'var(--oc-border)',
+                              color: 'var(--oc-text-muted)',
+                            }
+                      }
                     >
                       {member.role}
                     </span>
@@ -519,68 +587,135 @@ export function WorkspaceMembersView({
         ) : invites.length === 0 ? (
           <div
             data-testid="members-invites-empty"
-            className="rounded-2xl border p-8 text-center text-[13px]"
+            className="rounded-2xl border p-8 text-center space-y-3"
             style={{
               background: 'var(--oc-surface)',
               borderColor: 'var(--oc-border)',
-              color: 'var(--oc-text-muted)',
             }}
           >
-            No active invitations.
+            <div
+              className="w-10 h-10 rounded-2xl mx-auto flex items-center justify-center border"
+              style={{
+                background: 'var(--oc-surface-2)',
+                borderColor: 'var(--oc-border)',
+                color: 'var(--oc-text-muted)',
+              }}
+            >
+              <Link2 className="w-4 h-4" />
+            </div>
+            <div className="space-y-1">
+              <div className="text-[14px] font-semibold">No active invitations</div>
+              <p className="text-[12.5px]" style={{ color: 'var(--oc-text-muted)' }}>
+                Create a reusable invite link or send an email invite to add teammates.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenInviteModal}
+              className="oc-sky-cta h-8 px-3.5 rounded-xl text-[12.5px] font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              <span>Invite teammates</span>
+            </button>
           </div>
         ) : (
           <div
             data-testid="members-invites-list"
-            className="rounded-2xl border divide-y"
-            style={{ background: 'var(--oc-surface)', borderColor: 'var(--oc-border)' }}
+            className="rounded-2xl border divide-y divide-[var(--oc-border)]"
+            style={{
+              background: 'var(--oc-surface)',
+              borderColor: 'var(--oc-border)',
+              boxShadow: '0 1px 2px rgba(15, 23, 42, 0.04)',
+            }}
           >
             {invites.map((invite) => {
               const isEmail = Boolean(invite.invitedEmail);
               const label =
                 invite.invitedEmail ?? `${invite.role === 'editor' ? 'Editor' : 'Viewer'} link`;
+              const isCopied = copiedInviteId === invite.id;
+              const expiresLabel = new Date(invite.expiresAt).toLocaleDateString(undefined, {
+                month: 'short',
+                day: 'numeric',
+              });
+              const usesLabel = invite.usesCount === 1 ? '1 joined' : `${invite.usesCount} joined`;
+
               return (
                 <div
                   key={invite.id}
                   data-testid={`invite-row-${invite.id}`}
-                  className="px-4 py-3 flex items-center justify-between gap-3"
+                  className="px-4 py-3.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <span
-                      className="w-8 h-8 rounded-full inline-flex items-center justify-center shrink-0"
-                      style={{
-                        background: 'var(--oc-surface-2)',
-                        color: 'var(--oc-text-muted)',
-                      }}
+                      className="w-9 h-9 rounded-xl border inline-flex items-center justify-center shrink-0"
+                      style={
+                        isEmail
+                          ? {
+                              background: 'var(--oc-surface-2)',
+                              borderColor: 'var(--oc-border)',
+                              color: 'var(--oc-text-muted)',
+                            }
+                          : {
+                              background: 'var(--oc-soft)',
+                              borderColor: 'color-mix(in srgb, var(--oc-accent) 20%, transparent)',
+                              color: 'var(--oc-accent)',
+                            }
+                      }
                     >
                       {isEmail ? <Mail className="w-4 h-4" /> : <Link2 className="w-4 h-4" />}
                     </span>
-                    <div className="min-w-0">
-                      <div className="text-[13.5px] font-medium truncate">{label}</div>
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="text-[13.5px] font-medium truncate">{label}</span>
+                        <span
+                          className="px-2 py-0.5 rounded-md text-[11px] font-medium capitalize border shrink-0"
+                          style={{
+                            background: 'var(--oc-surface-2)',
+                            borderColor: 'var(--oc-border)',
+                            color: 'var(--oc-text-muted)',
+                          }}
+                        >
+                          {invite.role}
+                        </span>
+                      </div>
                       <div className="text-[12px]" style={{ color: 'var(--oc-text-muted)' }}>
-                        {isEmail
-                          ? 'Single use · Awaiting acceptance'
-                          : 'Reusable · Anyone with the link'}
+                        {isEmail ? 'Single-use email invite' : `Reusable link · ${usesLabel}`} ·{' '}
+                        Expires {expiresLabel}
                       </div>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span
-                      className="px-2 py-0.5 rounded-lg text-[11.5px] font-medium capitalize"
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      data-testid={`invite-copy-${invite.id}`}
+                      onClick={() => void handleCopyInviteLink(invite)}
+                      className="h-8 px-2.5 rounded-xl text-[12px] font-medium border inline-flex items-center gap-1.5 cursor-pointer hover:bg-[var(--oc-orb)]"
                       style={{
                         background: 'var(--oc-surface-2)',
-                        color: 'var(--oc-text-muted)',
+                        borderColor: 'var(--oc-border)',
+                        color: isCopied ? 'var(--oc-success)' : 'var(--oc-text)',
                       }}
                     >
-                      {invite.role}
-                    </span>
+                      {isCopied ? (
+                        <>
+                          <Check className="w-3.5 h-3.5" />
+                          <span>Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>Copy link</span>
+                        </>
+                      )}
+                    </button>
                     <button
                       type="button"
                       data-testid={`invite-revoke-${invite.id}`}
                       onClick={() => setPendingAction({ kind: 'revoke', invite })}
-                      className="h-7 px-2.5 rounded-lg text-[12px] font-medium border cursor-pointer"
+                      className="h-8 px-2.5 rounded-xl text-[12px] font-medium border cursor-pointer hover:bg-[var(--oc-orb)]"
                       style={{
-                        background: 'var(--oc-surface-2)',
+                        background: 'var(--oc-surface)',
                         borderColor: 'var(--oc-border)',
                         color: 'var(--oc-danger)',
                       }}
@@ -596,10 +731,11 @@ export function WorkspaceMembersView({
       </div>
 
       {/* Rename Workspace Dialog */}
-      {renameOpen && (
+      {renamePresence.mounted && (
         <div
-          className="fixed inset-0 z-[97] flex items-center justify-center p-4"
-          style={{ background: 'var(--oc-backdrop)' }}
+          data-state={renamePresence.state}
+          className="oc-backdrop fixed inset-0 z-[97] flex items-center justify-center p-4 backdrop-blur-[4px]"
+          style={{ background: 'var(--oc-veil)' }}
           onPointerDown={() => setRenameOpen(false)}
         >
           <form
@@ -607,9 +743,10 @@ export function WorkspaceMembersView({
             aria-modal="true"
             aria-label="Rename workspace"
             data-testid="workspace-rename-dialog"
+            data-state={renamePresence.state}
             onPointerDown={(e) => e.stopPropagation()}
             onSubmit={(e) => void handleRenameSubmit(e)}
-            className="w-full max-w-sm rounded-2xl p-5 space-y-4 border shadow-xl"
+            className="oc-modal-surface w-full max-w-sm rounded-2xl p-5 space-y-4 border shadow-xl"
             style={{
               background: 'var(--oc-surface)',
               borderColor: 'var(--oc-border-strong)',

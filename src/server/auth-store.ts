@@ -1329,6 +1329,27 @@ export class SqliteAuthStore {
     return row.cnt;
   }
 
+  getWorkspaceVisionContext(workspaceId: string): {
+    workspaceId: string;
+    workspaceKind: WorkspaceKind;
+    workspacePlan: WorkspacePlan;
+  } | null {
+    const row = this.db
+      .prepare('SELECT id, kind, plan FROM workspaces WHERE id = ?')
+      .get(workspaceId) as { id: string; kind: string; plan: string } | undefined;
+    if (!row) {
+      return null;
+    }
+    const kind: WorkspaceKind =
+      row.kind === 'team' ? 'team' : row.kind === 'guest' ? 'guest' : 'personal';
+    const plan: WorkspacePlan = row.plan === 'pro' ? 'pro' : 'free';
+    return {
+      workspaceId: row.id,
+      workspaceKind: kind,
+      workspacePlan: plan,
+    };
+  }
+
   getWorkspaceUsage(
     _userId: string,
     workspaceId: string,

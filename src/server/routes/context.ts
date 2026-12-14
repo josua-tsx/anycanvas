@@ -15,6 +15,7 @@ import type { SlidingWindowRateLimiter } from '../rate-limit.js';
 import { CapabilityDisabledError, type ServerRuntimeConfig } from '../runtime-config.js';
 import type { ScreenshotRenderer } from '../screenshot-renderer.js';
 import type { CanvasStore } from '../store/canvas-store.js';
+import type { ThumbnailService } from '../thumbnail-service.js';
 import { formatFreeQuotaUpgradeMessage } from '../workspace-quota.js';
 
 export const MAX_JSON_BODY_BYTES = 1024 * 1024;
@@ -34,6 +35,7 @@ export interface ApiRouteDeps {
   assetsDir: string;
   assetStore: AssetStore;
   screenshotRenderer: ScreenshotRenderer;
+  thumbnailService?: ThumbnailService;
   agentActivity?: AgentActivityTracker;
   runtimeConfig: ServerRuntimeConfig;
   authStore?: SqliteAuthStore;

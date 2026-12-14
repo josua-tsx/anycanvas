@@ -234,12 +234,24 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
     return ids;
   }, [pendingPick?.artboardId, activeGuestComment?.artboardId]);
 
+  const sharedThumbnailAvailableIds = useMemo(() => {
+    const set = new Set<string>();
+    for (const a of artboards) {
+      if (a.thumbnailUrl) {
+        set.add(a.id);
+      }
+    }
+    return set;
+  }, [artboards]);
+
   const { liveArtboardIds, mountedArtboardIds, promoteArtboard } = useCanvasVirtualization({
     artboards,
     visibleBounds,
     viewportCenter,
     hardPinnedIds: sharedPinnedIds,
     suspended: viewMode === 'prototype',
+    zoom: camera.zoom,
+    thumbnailAvailableIds: sharedThumbnailAvailableIds,
   });
 
   const buildSharedCompiledCssUrl = useCallback(

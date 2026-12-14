@@ -60,6 +60,7 @@ export interface CanvasStageProps {
   hydratedArtboardIds: ReadonlySet<string>;
   pendingCssArtboardIds?: ReadonlySet<string>;
   precompiledCssByArtboardId: Record<string, string | undefined>;
+  thumbnailUrlByArtboardId?: Record<string, string>;
   boardFonts: BoardFont[];
   auditByArtboardId: Record<string, ArtboardAuditReport>;
   vendorBaseUrl: string;
@@ -147,7 +148,7 @@ export function CanvasStage({
   activeBoard,
   firstVisitStage,
   effectiveDrawerWidth,
-  hasRightDrawer,
+  hasRightDrawer: _hasRightDrawer,
   canvasPaused = false,
   dragState,
   isSpacePressed,
@@ -168,6 +169,7 @@ export function CanvasStage({
   hydratedArtboardIds,
   pendingCssArtboardIds,
   precompiledCssByArtboardId,
+  thumbnailUrlByArtboardId,
   boardFonts,
   auditByArtboardId,
   vendorBaseUrl,
@@ -253,11 +255,7 @@ export function CanvasStage({
               : ''
       }`}
     >
-      <CanvasAtmosphere
-        rightOffset={effectiveDrawerWidth}
-        showMotionToggle={!hasRightDrawer}
-        paused={canvasPaused}
-      />
+      <CanvasAtmosphere rightOffset={effectiveDrawerWidth} paused={canvasPaused} />
 
       {!activeBoard || firstVisitStage === 'loading' || firstVisitStage === 'load-error' ? (
         !activeBoard && firstVisitStage !== 'loading' && firstVisitStage !== 'load-error' ? (
@@ -348,6 +346,9 @@ export function CanvasStage({
                 highlightedCommentId={highlightedCommentId}
                 runtimeError={runtimeErrors[artboard.id]}
                 previewHtml={previewHtmlByArtboardId[artboard.id]}
+                thumbnailUrl={
+                  thumbnailUrlByArtboardId?.[artboard.id] ?? artboard.thumbnailUrl ?? null
+                }
                 registerIframe={registerIframe}
                 onStartDrag={onStartArtboardDrag}
                 onStartResize={onStartArtboardResize}

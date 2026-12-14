@@ -45,6 +45,111 @@ export interface RenderArtboardDocumentOptions {
 export const ANIMATION_PAUSE_CSS =
   '*, *::before, *::after { animation-play-state: paused !important; animation-delay: -0.0001s !important; transition-duration: 0s !important; }';
 
+export const ANIMATION_PAUSE_SCRIPT = `(function() {
+  if (typeof window === 'undefined' || window.__ocSetAnimationsPaused) return;
+  var nativeRaf = window.requestAnimationFrame ? window.requestAnimationFrame.bind(window) : null;
+  var nativeCancelRaf = window.cancelAnimationFrame ? window.cancelAnimationFrame.bind(window) : null;
+  var nativeSetInterval = window.setInterval ? window.setInterval.bind(window) : null;
+  window.__ocNativeRaf = nativeRaf;
+
+  var paused = true;
+  var startupFramesLeft = 2;
+  var pendingRafs = new Map();
+  var nextRafId = 1;
+
+  function syncDomAnimations(isPaused) {
+    try {
+      if (typeof document.getAnimations === 'function') {
+        var anims = document.getAnimations();
+        for (var i = 0; i < anims.length; i += 1) {
+          try {
+            if (isPaused) anims[i].pause();
+            else anims[i].play();
+          } catch {}
+        }
+      }
+    } catch {}
+    try {
+      var svgs = document.querySelectorAll('svg');
+      for (var j = 0; j < svgs.length; j += 1) {
+        try {
+          if (isPaused && typeof svgs[j].pauseAnimations === 'function') {
+            svgs[j].pauseAnimations();
+          } else if (!isPaused && typeof svgs[j].unpauseAnimations === 'function') {
+            svgs[j].unpauseAnimations();
+          }
+        } catch {}
+      }
+    } catch {}
+  }
+
+  if (nativeRaf) {
+    window.requestAnimationFrame = function(cb) {
+      if (!paused) {
+        return nativeRaf(cb);
+      }
+      if (startupFramesLeft > 0) {
+        var frameIdx = startupFramesLeft;
+        startupFramesLeft -= 1;
+        if (frameIdx === 1) {
+          return nativeRaf(function(ts) {
+            cb(ts + 4500);
+          });
+        }
+        return nativeRaf(cb);
+      }
+      var syntheticId = -(nextRafId++);
+      pendingRafs.set(syntheticId, cb);
+      return syntheticId;
+    };
+    window.cancelAnimationFrame = function(id) {
+      if (pendingRafs.has(id)) {
+        pendingRafs.delete(id);
+        return;
+      }
+      if (nativeCancelRaf) {
+        nativeCancelRaf(id);
+      }
+    };
+  }
+
+  if (nativeSetInterval) {
+    window.setInterval = function(fn, delay) {
+      var extraArgs = Array.prototype.slice.call(arguments, 2);
+      return nativeSetInterval(function() {
+        if (paused) return;
+        if (typeof fn === 'function') {
+          fn.apply(window, extraArgs);
+        } else if (typeof fn === 'string') {
+          // biome-ignore lint/security/noGlobalEval: string-callback compatibility
+          (0, eval)(fn);
+        }
+      }, delay);
+    };
+  }
+
+  window.__ocSetAnimationsPaused = function(nextPaused) {
+    paused = Boolean(nextPaused);
+    syncDomAnimations(paused);
+    if (!paused && nativeRaf && pendingRafs.size > 0) {
+      var queued = Array.from(pendingRafs.values());
+      pendingRafs.clear();
+      for (var k = 0; k < queued.length; k += 1) {
+        nativeRaf(queued[k]);
+      }
+    }
+  };
+
+  if (typeof document !== 'undefined') {
+    document.addEventListener('DOMContentLoaded', function() {
+      if (paused) syncDomAnimations(true);
+    });
+  }
+  window.addEventListener('load', function() {
+    if (paused) syncDomAnimations(true);
+  });
+})();`;
+
 const FULL_DOC_RE = /^\s*(?:<!doctype\b|<html[\s>])/i;
 
 function isElement(node: ChildNode): node is Element {
@@ -414,7 +519,11 @@ ${escapeCssForStyleTag(artboardTokensCss)}
   </style>
   <style data-open-canvas-layer="animation-control">
 ${options.pauseAnimations ? ANIMATION_PAUSE_CSS : ''}
-  </style>
+  </style>${
+    options.pauseAnimations
+      ? `\n  <script data-open-canvas-layer="animation-control-js">\n${ANIMATION_PAUSE_SCRIPT}\n  </script>`
+      : ''
+  }
 </head>
 <body${bodyAttrs}>
 ${bodyInnerHtml}${lucideBodyInitTag}

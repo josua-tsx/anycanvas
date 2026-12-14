@@ -42,6 +42,7 @@ export const DEFAULT_EMAIL_INVITES_PER_HOUR = 10;
 export const DEFAULT_RESEND_API_URL = 'https://api.resend.com/emails';
 export const DEFAULT_RESEND_TIMEOUT_MS = 10_000;
 export const DEFAULT_VISION_RATE_LIMIT_PER_MIN = 30;
+export const DEFAULT_THUMBNAIL_RATE_LIMIT_PER_MIN = 60;
 export const DEFAULT_VISION_TIMEOUT_MS = 20_000;
 
 export interface OAuthProviderCredentials {
@@ -116,6 +117,7 @@ export interface VisionRuntimeConfig {
   readonly url: string;
   readonly token: string;
   readonly rateLimitPerMin: number;
+  readonly thumbnailRateLimitPerMin: number;
   readonly timeoutMs: number;
 }
 
@@ -757,6 +759,11 @@ function parseVisionConfig(env: NodeJS.ProcessEnv, mode: RuntimeMode): VisionRun
     'OPEN_CANVAS_VISION_RATE_LIMIT_PER_MIN',
     DEFAULT_VISION_RATE_LIMIT_PER_MIN,
   );
+  const thumbnailRateLimitPerMin = parsePositiveIntegerEnv(
+    env.OPEN_CANVAS_THUMBNAIL_RATE_LIMIT_PER_MIN,
+    'OPEN_CANVAS_THUMBNAIL_RATE_LIMIT_PER_MIN',
+    DEFAULT_THUMBNAIL_RATE_LIMIT_PER_MIN,
+  );
   const timeoutMs = parsePositiveIntegerEnv(
     env.OPEN_CANVAS_VISION_TIMEOUT_MS,
     'OPEN_CANVAS_VISION_TIMEOUT_MS',
@@ -767,6 +774,7 @@ function parseVisionConfig(env: NodeJS.ProcessEnv, mode: RuntimeMode): VisionRun
     url: normalizedUrl,
     token,
     rateLimitPerMin,
+    thumbnailRateLimitPerMin,
     timeoutMs,
   });
 }

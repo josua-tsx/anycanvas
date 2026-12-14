@@ -1017,6 +1017,9 @@ ${buildInspectBridgeKeydownBranch()}
       if (animStyle) {
         animStyle.textContent = msg.playing ? '' : ANIMATION_PAUSE_CSS;
       }
+      if (typeof window.__ocSetAnimationsPaused === 'function') {
+        window.__ocSetAnimationsPaused(!msg.playing);
+      }
     } else if (msg.type === 'oc:preview-tokens') {
       var layerName = msg.layer === 'artboard' ? 'artboard-tokens' : 'board-tokens';
       var styleEl = document.querySelector('style[data-open-canvas-layer="' + layerName + '"]');

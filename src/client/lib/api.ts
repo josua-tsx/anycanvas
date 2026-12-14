@@ -159,6 +159,42 @@ export async function getBoardPreview(boardId: string): Promise<BoardPreviewPayl
   return data.preview;
 }
 
+export interface EnsureBoardArtboardsResponse {
+  available: boolean;
+  queued: string[];
+  ready: Record<string, string>;
+  reason?: string;
+}
+
+export interface EnsureBoardCoversResponse {
+  available: boolean;
+  queuedBoardIds: string[];
+  ready: Record<string, string>;
+  reason?: string;
+}
+
+export async function ensureBoardThumbnails(
+  boardId: string,
+  options: { artboardIds?: string[]; priority?: 'high' | 'normal' } = {},
+): Promise<EnsureBoardArtboardsResponse> {
+  return requestJson<EnsureBoardArtboardsResponse>(
+    `/api/boards/${encodeURIComponent(boardId)}/thumbnails/ensure`,
+    {
+      method: 'POST',
+      body: JSON.stringify(options),
+    },
+  );
+}
+
+export async function ensureBoardCoverThumbnails(
+  boardIds: string[],
+): Promise<EnsureBoardCoversResponse> {
+  return requestJson<EnsureBoardCoversResponse>('/api/boards/thumbnails/ensure', {
+    method: 'POST',
+    body: JSON.stringify({ boardIds }),
+  });
+}
+
 export async function listBoards(): Promise<Board[]> {
   const data = await requestJson<{ boards: Board[] }>('/api/boards');
   return data.boards;

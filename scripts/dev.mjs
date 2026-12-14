@@ -7,6 +7,13 @@ const scriptDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(scriptDir, '..');
 const logsDir = join(repoRoot, '.logs');
 const logPath = join(logsDir, 'dev-server.log');
+const envPath = join(repoRoot, '.env');
+
+try {
+  process.loadEnvFile?.(envPath);
+} catch {
+  // Optional .env file
+}
 
 mkdirSync(logsDir, { recursive: true });
 const logStream = createWriteStream(logPath, { flags: 'a' });
@@ -36,6 +43,57 @@ const clientProc = spawn(pnpmCmd, ['run', 'dev:client'], {
   stdio: 'inherit',
   detached: !isWindows,
 });
+
+function resolveLocalVisionLoopback() {
+  if (process.env.OPEN_CANVAS_MODE?.trim() !== 'cloud') {
+    return null;
+  }
+  const rawUrl = process.env.OPEN_CANVAS_VISION_URL?.trim();
+  const token = process.env.OPEN_CANVAS_VISION_TOKEN?.trim();
+  if (!rawUrl || !token) {
+    return null;
+  }
+  try {
+    const parsed = new URL(rawUrl);
+    if (
+      parsed.protocol !== 'http:' ||
+      (parsed.hostname !== '127.0.0.1' && parsed.hostname !== 'localhost')
+    ) {
+      return null;
+    }
+    return {
+      host: parsed.hostname,
+      port: parsed.port || '4322',
+    };
+  } catch {
+    return null;
+  }
+}
+
+const localVision = resolveLocalVisionLoopback();
+const visionProc = localVision
+  ? spawn(pnpmCmd, ['exec', 'tsx', 'src/server/vision/index.ts'], {
+      cwd: repoRoot,
+      env: {
+        ...process.env,
+        HOST: localVision.host,
+        PORT: localVision.port,
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+      detached: !isWindows,
+    })
+  : null;
+
+if (visionProc) {
+  visionProc.stdout.on('data', (chunk) => {
+    process.stdout.write(chunk);
+    writeLog(chunk);
+  });
+  visionProc.stderr.on('data', (chunk) => {
+    process.stderr.write(chunk);
+    writeLog(chunk);
+  });
+}
 
 serverProc.stdout.on('data', (chunk) => {
   process.stdout.write(chunk);
@@ -97,10 +155,16 @@ function shutdown(signal, exitCode) {
 
   killChild(serverProc, signal);
   killChild(clientProc, signal);
+  if (visionProc) {
+    killChild(visionProc, signal);
+  }
 
   const forceTimer = setTimeout(() => {
     killChild(serverProc, 'SIGKILL');
     killChild(clientProc, 'SIGKILL');
+    if (visionProc) {
+      killChild(visionProc, 'SIGKILL');
+    }
     finalize(exitCode);
   }, 3000);
   forceTimer.unref();
@@ -121,6 +185,10 @@ function shutdown(signal, exitCode) {
   if (clientProc.exitCode === null && clientProc.signalCode === null) {
     remaining += 1;
     clientProc.once('exit', onDone);
+  }
+  if (visionProc && visionProc.exitCode === null && visionProc.signalCode === null) {
+    remaining += 1;
+    visionProc.once('close', onDone);
   }
   if (remaining === 0) {
     clearTimeout(forceTimer);
@@ -164,3 +232,18 @@ clientProc.on('exit', (code, signal) => {
     shutdown('SIGTERM', status);
   }
 });
+
+if (visionProc) {
+  visionProc.on('error', (err) => {
+    const msg = `[dev] failed to spawn open-canvas-vision: ${err.message}\n`;
+    process.stderr.write(msg);
+    writeLog(msg);
+  });
+  visionProc.on('exit', (code, signal) => {
+    if (!shuttingDown) {
+      const msg = `[dev] open-canvas-vision exited (code=${String(code)}, signal=${String(signal)})\n`;
+      process.stderr.write(msg);
+      writeLog(msg);
+    }
+  });
+}

@@ -25,7 +25,7 @@ export {
   PDF_PREVIEW_MAX_WIDTH,
 };
 
-export type CaptureImageFormat = 'jpeg' | 'png';
+export type CaptureImageFormat = 'jpeg' | 'png' | 'webp';
 
 export interface InlineCaptureAsset {
   mimeType: string;
@@ -51,7 +51,7 @@ export interface RenderCaptureInput {
 export interface RenderCaptureResult {
   mode: 'chromium' | 'static_fallback';
   imageBytes?: Uint8Array;
-  mimeType?: 'image/jpeg' | 'image/png';
+  mimeType?: 'image/jpeg' | 'image/png' | 'image/webp';
   pngBytes?: Uint8Array;
   domMetrics?: DomAuditMetrics;
   fallbackReason?: string;
@@ -78,6 +78,7 @@ export type RenderUrlCaptureResult =
 
 export interface ScreenshotRenderer {
   isAvailable(): Promise<boolean>;
+  checkExecutable?(): Promise<boolean>;
   captureHtml(input: RenderCaptureInput): Promise<RenderCaptureResult>;
   captureUrl?(input: RenderUrlCaptureInput): Promise<RenderUrlCaptureResult>;
   renderPdfPages(pdfBytes: Uint8Array, maxPages?: number): Promise<Uint8Array[]>;
@@ -109,6 +110,10 @@ export class LocalChromiumRenderer implements ScreenshotRenderer {
 
   async isAvailable(): Promise<boolean> {
     return this.engine.isAvailable();
+  }
+
+  async checkExecutable(): Promise<boolean> {
+    return this.engine.checkExecutable();
   }
 
   async captureHtml(input: RenderCaptureInput): Promise<RenderCaptureResult> {

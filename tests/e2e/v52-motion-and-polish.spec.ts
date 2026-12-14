@@ -37,21 +37,23 @@ test('mobile 390px canvas has zero top-bar collision and centered unclipped 6-to
   await expect(topBar).toBeVisible();
   await expect(dock).toBeVisible();
 
-  const leftBox = await leftPill.boundingBox();
-  const rightBox = await topBar.boundingBox();
-  const dockBox = await dock.boundingBox();
+  await expect(async () => {
+    const leftBox = await leftPill.boundingBox();
+    const rightBox = await topBar.boundingBox();
+    const dockBox = await dock.boundingBox();
 
-  expect(leftBox).not.toBeNull();
-  expect(rightBox).not.toBeNull();
-  expect(dockBox).not.toBeNull();
+    expect(leftBox).not.toBeNull();
+    expect(rightBox).not.toBeNull();
+    expect(dockBox).not.toBeNull();
 
-  // Zero collision between top-left pill and top-right capsule
-  expect(leftBox!.x + leftBox!.width).toBeLessThan(rightBox!.x);
-  // Top-right capsule fits cleanly inside 390px viewport
-  expect(rightBox!.x + rightBox!.width).toBeLessThanOrEqual(390);
-  // Bottom dock stays fully inside 390px viewport and centered
-  expect(dockBox!.x).toBeGreaterThanOrEqual(8);
-  expect(dockBox!.x + dockBox!.width).toBeLessThanOrEqual(382);
+    // Zero collision between top-left pill and top-right capsule
+    expect(leftBox!.x + leftBox!.width).toBeLessThan(rightBox!.x);
+    // Top-right capsule fits cleanly inside 390px viewport
+    expect(rightBox!.x + rightBox!.width).toBeLessThanOrEqual(390);
+    // Bottom dock stays fully inside 390px viewport and centered
+    expect(dockBox!.x).toBeGreaterThanOrEqual(8);
+    expect(dockBox!.x + dockBox!.width).toBeLessThanOrEqual(382);
+  }).toPass({ timeout: 5000 });
 });
 
 test('detached Sidebar + menu, non-wrapping Code toolbar, and human-friendly grouped Tweaks', async ({
