@@ -8,8 +8,19 @@ import {
 import type { Artboard } from '../../shared/types.js';
 import type { BoardMeta } from '../lib/board-meta.js';
 import { type ArtboardSnapshot, snapshotArtboard } from '../lib/history.js';
-import type { ToolMode } from '../lib/iframe-bridge.js';
+import { syncCommentToolCursor, type ToolMode } from '../lib/iframe-bridge.js';
 import type { CameraState } from './useCamera.js';
+
+const TOOL_BY_KEY: Record<string, ToolMode> = {
+  v: 'select',
+  h: 'hand',
+  a: 'artboard',
+  c: 'comment',
+  n: 'edit',
+  t: 'edit',
+  i: 'interact',
+  f: 'flow',
+};
 
 export function isEditableKeyboardTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) {
@@ -250,36 +261,12 @@ export function useCanvasShortcuts(options: UseCanvasShortcutsOptions): void {
           return;
         }
         if (!e.shiftKey) {
-          switch (e.key.toLowerCase()) {
-            case 'v':
-              setToolMode('select');
-              setInlineEditWarning(null);
-              return;
-            case 'h':
-              setToolMode('hand');
-              setInlineEditWarning(null);
-              return;
-            case 'a':
-              setToolMode('artboard');
-              setInlineEditWarning(null);
-              return;
-            case 'c':
-              setToolMode('comment');
-              setInlineEditWarning(null);
-              return;
-            case 'n':
-            case 't':
-              setToolMode('edit');
-              setInlineEditWarning(null);
-              return;
-            case 'i':
-              setToolMode('interact');
-              setInlineEditWarning(null);
-              return;
-            case 'f':
-              setToolMode('flow');
-              setInlineEditWarning(null);
-              return;
+          const nextMode = TOOL_BY_KEY[e.key.toLowerCase()];
+          if (nextMode) {
+            syncCommentToolCursor(nextMode === 'comment');
+            setToolMode(nextMode);
+            setInlineEditWarning(null);
+            return;
           }
         }
         if (e.key === 'Backspace' || e.key === 'Delete') {
@@ -310,6 +297,7 @@ export function useCanvasShortcuts(options: UseCanvasShortcutsOptions): void {
             return;
           }
           if (toolModeRef.current !== 'select') {
+            syncCommentToolCursor(false);
             setToolMode('select');
           } else {
             setSelectedArtboardIds([]);

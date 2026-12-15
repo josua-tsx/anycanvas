@@ -251,7 +251,9 @@ export function CanvasStage({
             ? 'cursor-grab'
             : toolMode === 'artboard' || toolMode === 'edit'
               ? 'cursor-crosshair'
-              : ''
+              : toolMode === 'comment'
+                ? 'oc-comment-cursor'
+                : ''
       }`}
     >
       <CanvasAtmosphere rightOffset={effectiveDrawerWidth} paused={canvasPaused} />

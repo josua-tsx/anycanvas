@@ -1,5 +1,13 @@
 import { MessageSquare, Minus, Plus } from 'lucide-react';
-import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type CSSProperties,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type { Artboard, Board, Comment, PublicRuntimeConfig } from '../../shared/types.js';
 import { computeVisibleBounds } from '../hooks/useAppStageHelpers.js';
 import { type CameraSafeInsets, useCamera } from '../hooks/useCamera.js';
@@ -11,6 +19,7 @@ import {
   type IframeBridgeEvent,
   postToIframe,
   type ResolvedPinPosition,
+  syncCommentToolCursor,
 } from '../lib/iframe-bridge.js';
 import { ArtboardFrame } from './ArtboardFrame.js';
 import { CanvasAtmosphere } from './CanvasAtmosphere.js';
@@ -79,6 +88,11 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
   const fonts = payload?.fonts ?? [];
   const allowComments = payload?.share.allowComments === true;
 
+  useLayoutEffect(() => {
+    syncCommentToolCursor(commentMode && allowComments);
+    return () => syncCommentToolCursor(false);
+  }, [commentMode, allowComments]);
+
   const artboardTitles = useMemo(() => {
     const map: Record<string, string> = {};
     for (const a of artboards) {
@@ -130,7 +144,7 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
     }
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     broadcastMode();
   }, [broadcastMode]);
 
@@ -164,19 +178,6 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
         });
         setCommentsOpen(true);
         return;
-      }
-      if (data.type === 'oc:region-picked' && allowComments) {
-        setPendingPick({
-          artboardId: data.artboardId,
-          artboardTitle: artboardTitles[data.artboardId] ?? 'Screen',
-          selector: data.selector,
-          elementSnippet: data.elementSnippet,
-          xPct: data.xPct,
-          yPct: data.yPct,
-          wPct: data.wPct,
-          hPct: data.hPct,
-        });
-        setCommentsOpen(true);
       }
     };
     window.addEventListener('message', onMessage);
@@ -483,7 +484,13 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
                 type="button"
                 data-testid="shared-comment-mode-btn"
                 aria-pressed={commentMode}
-                onClick={() => setCommentMode((prev) => !prev)}
+                onClick={() => {
+                  setCommentMode((prev) => {
+                    const next = !prev;
+                    syncCommentToolCursor(next && allowComments);
+                    return next;
+                  });
+                }}
                 className="h-8 px-3 rounded-full text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
                 style={{
                   background: commentMode ? 'var(--oc-accent)' : 'var(--oc-surface-2)',
@@ -546,7 +553,11 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
               };
             }
           }}
-          className="relative w-full h-full cursor-grab active:cursor-grabbing"
+          className={`relative w-full h-full ${
+            commentMode && allowComments
+              ? 'oc-comment-cursor'
+              : 'cursor-grab active:cursor-grabbing'
+          }`}
           style={
             {
               '--oc-zoom': camera.zoom,

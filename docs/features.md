@@ -48,7 +48,7 @@ One-page living reference of shipped capabilities across releases. For architect
 
 ## Workspace UX/UI & Guided Workflow (`v3.0`)
 
-- **Workspace UX & Guided Workflow Overhaul:** Unified Dark/Light neutral studio shell (`open-canvas:ui-prefs`), collapsible 240px `Screens & Sections` sidebar, 44px top bar with live MCP `AgentActivityTracker` status & per-screen `working` indicator, 5-tool floating dock, 3-step Guided New-Board Wizard, 4-tab Design System inspector, inline click/drag-region tagged comments (`tag`, `wPct`/`hPct`), persisted `board_briefs` queue (`list_board_briefs` / `complete_board_brief`), and floating Single View chrome ([spec](specs/workspace-ux-workflow-overhaul/spec.md)).
+- **Workspace UX & Guided Workflow Overhaul:** Unified Dark/Light neutral studio shell (`open-canvas:ui-prefs`), collapsible 240px `Screens & Sections` sidebar, 44px top bar with live MCP `AgentActivityTracker` status & per-screen `working` indicator, 5-tool floating dock, 3-step Guided New-Board Wizard, 4-tab Design System inspector, inline click-to-pin tagged comments (`tag`; legacy region `wPct`/`hPct` still stored), persisted `board_briefs` queue (`list_board_briefs` / `complete_board_brief`), and floating Single View chrome ([spec](specs/workspace-ux-workflow-overhaul/spec.md)).
 
 ## Agent-Declared Tweaks, Multi-Viewport Compare & Code Peek (`v3.1`)
 

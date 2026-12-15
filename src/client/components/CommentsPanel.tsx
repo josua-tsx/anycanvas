@@ -287,7 +287,7 @@ export function CommentsPanel({
             <p className="text-[11.5px]" style={{ color: 'var(--oc-text-muted)' }}>
               {resolvedComments.length > 0
                 ? 'Resolved comments stay here for reference.'
-                : 'Choose Comment or press C, then click or drag on a screen to leave feedback.'}
+                : 'Choose Comment or press C, then click an element to leave feedback.'}
             </p>
           </div>
         )}

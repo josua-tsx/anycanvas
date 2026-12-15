@@ -4,6 +4,7 @@ import {
   type SetStateAction,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
 } from 'react';
 import type { Artboard, Comment, Flow } from '../../shared/types.js';
@@ -211,6 +212,13 @@ export function useIframeBridge(options: UseIframeBridgeOptions) {
     [isArtboardAnimating],
   );
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: iframeRefs is a stable Map ref from App
+  useLayoutEffect(() => {
+    for (const [artboardId, iframeEl] of iframeRefs.current) {
+      syncIframeState(artboardId, iframeEl);
+    }
+  }, [toolMode, syncIframeState]);
+
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-sync iframes whenever mode, comments, artboards, flows, or animation state changes
   useEffect(() => {
     for (const [artboardId, iframeEl] of iframeRefs.current) {
@@ -311,44 +319,6 @@ export function useIframeBridge(options: UseIframeBridgeOptions) {
         };
         const worldX = art.x + (msg.xPct / 100) * art.width;
         const worldY = art.y + (msg.yPct / 100) * art.height;
-        if (onCommentPickFocus) {
-          void onCommentPickFocus(art, worldX, worldY).then((ok) => {
-            if (ok && artboardsRef.current.some((a) => a.id === art.id)) {
-              setPendingCommentPick(pick);
-            }
-          });
-        } else {
-          setPendingCommentPick(pick);
-        }
-        return;
-      }
-      if (
-        msg.type === 'oc:region-picked' &&
-        toolModeRef.current === 'comment' &&
-        typeof msg.selector === 'string' &&
-        typeof msg.xPct === 'number' &&
-        typeof msg.yPct === 'number' &&
-        typeof msg.wPct === 'number' &&
-        typeof msg.hPct === 'number'
-      ) {
-        const art = artboardsRef.current.find((a) => a.id === msg.artboardId);
-        if (!art) {
-          return;
-        }
-        const pick: PendingCommentPick = {
-          artboardId: msg.artboardId,
-          artboardTitle: art.title,
-          selector: msg.selector,
-          elementSnippet: typeof msg.elementSnippet === 'string' ? msg.elementSnippet : '',
-          xPct: msg.xPct,
-          yPct: msg.yPct,
-          wPct: msg.wPct,
-          hPct: msg.hPct,
-        };
-        const midXPct = msg.xPct + msg.wPct / 2;
-        const midYPct = msg.yPct + msg.hPct / 2;
-        const worldX = art.x + (midXPct / 100) * art.width;
-        const worldY = art.y + (midYPct / 100) * art.height;
         if (onCommentPickFocus) {
           void onCommentPickFocus(art, worldX, worldY).then((ok) => {
             if (ok && artboardsRef.current.some((a) => a.id === art.id)) {

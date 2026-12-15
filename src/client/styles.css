@@ -1429,6 +1429,15 @@ body.oc-space-pan iframe {
   pointer-events: none !important;
 }
 
+.oc-comment-cursor,
+body.oc-comment-tool:not(.oc-space-pan):not(.oc-dragging) [data-testid="canvas-viewport"],
+body.oc-comment-tool:not(.oc-space-pan):not(.oc-dragging) [data-testid="shared-canvas-viewport"] {
+  cursor:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M7 16h9a4 4 0 0 0 .5-7.97A5 5 0 0 0 6.8 6.8 3.5 3.5 0 0 0 7 16Z' fill='%230ea5e9' stroke='%23ffffff' stroke-width='1.5'/%3E%3Ccircle cx='6' cy='19.5' r='1.5' fill='%230ea5e9' stroke='%23ffffff' stroke-width='1'/%3E%3C/svg%3E")
+    6 20,
+    crosshair;
+}
+
 @keyframes oc-pin-pulse {
   0%,
   100% {

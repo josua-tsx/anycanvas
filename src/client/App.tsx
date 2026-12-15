@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type {
   AgentActivitySnapshot,
   Artboard,
@@ -70,7 +70,11 @@ import {
   type HistoryStack,
   pushHistory,
 } from './lib/history.js';
-import type { ResolvedPinPosition, ToolMode } from './lib/iframe-bridge.js';
+import {
+  type ResolvedPinPosition,
+  syncCommentToolCursor,
+  type ToolMode,
+} from './lib/iframe-bridge.js';
 import { findSharedSectionForSelection } from './lib/section-geometry.js';
 
 export function App({
@@ -114,6 +118,10 @@ export function App({
   } = useCamera(viewportSizeRef, safeInsetsRef);
 
   const [toolMode, setToolMode] = useState<ToolMode>('select');
+  useLayoutEffect(() => {
+    syncCommentToolCursor(toolMode === 'comment');
+    return () => syncCommentToolCursor(false);
+  }, [toolMode]);
   const [workspaceMode, setWorkspaceMode] = useState<'design' | 'prototype'>('design');
   const [pendingCommentPick, setPendingCommentPick] = useState<PendingCommentPick | null>(null);
   const [pinPositionsByArtboard, setPinPositionsByArtboard] = useState<
@@ -1251,6 +1259,7 @@ export function App({
           zoomPercent={Math.round(liveCam.zoom * 100)}
           onSetActiveFloatingMenu={setActiveFloatingMenu}
           onSelectToolMode={(mode) => {
+            syncCommentToolCursor(mode === 'comment');
             setToolMode(mode);
             setInlineEditWarning(null);
             setActiveFloatingMenu('none');

@@ -764,7 +764,7 @@ export const ArtboardFrame = memo(function ArtboardFrame({
                       width: `${(pendingCommentPick.wPct / 100) * artboard.width}px`,
                       height: `${(pendingCommentPick.hPct / 100) * artboard.height}px`,
                       border: '1.5px solid var(--oc-accent)',
-                      background: 'var(--oc-accent-soft)',
+                      background: 'transparent',
                     }}
                   />
                 )}
@@ -798,7 +798,7 @@ export const ArtboardFrame = memo(function ArtboardFrame({
                           border: `1.5px solid ${
                             isHighlighted ? 'var(--oc-brand)' : 'var(--oc-accent)'
                           }`,
-                          background: 'var(--oc-accent-soft)',
+                          background: 'transparent',
                         }}
                       />
                     )}
