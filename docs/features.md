@@ -8,7 +8,8 @@ One-page living reference of shipped capabilities across releases. For architect
 
 ## Fast MCP & Curated Design Skills
 
-- **11-tool MCP and Design Skills ([spec](specs/fast-mcp-design-skills/spec.md)):** MCP drops from 15 to 11 tools, and `create_artboards` commits 1–12 screens plus flows, Start, and Decided in one transaction. New boards start in `Neutral (Use My Own Skill)`, and Tab 1 offers 6 curated skills with real tokens and `DESIGN.md` rules. Artboards get 10 offline bundled fonts and validated Google Fonts `css2` hoisting. The static audit adds 4 slop rules, and Neutral mode turns off taste warnings.
+- **11-tool MCP and Design Skills ([spec](specs/fast-mcp-design-skills/spec.md)):** MCP drops from 15 to 11 tools, and `create_artboards` commits 1–12 screens plus flows, Start, and Decided in one transaction. New boards start in `Neutral (Use My Own Skill)`, and Tab 1 offers 6 curated skills with real tokens and `DESIGN.md` rules. Artboards get 11 offline bundled fonts (including the wide display face Unbounded) and validated Google Fonts `css2` hoisting. The static audit adds 4 slop rules, and Neutral mode turns off taste warnings.
+- **Reference fidelity loop:** Agents attach chat images with `board_references` (`add`), and `get` plus `extract_design_system` return a palette sampled from real pixels. `inspect_artboard` with `referenceId` returns one image (reference left, artboard right) and lists `missingReferenceColors`. `upload_asset` with `grid: 2–4` splits a generated sprite sheet into tiles. The DOM audit flags `OCCLUDED_TEXT` (text painted over by an earlier background layer) and ignores clipping inside scroll containers. Board CSS loads in `@layer oc-board`, so artboard styles override board component rules while board `:root` tokens still win.
 
 ## Core Canvas & Rendering (`v1`)
 

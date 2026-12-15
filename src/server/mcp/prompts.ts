@@ -2,6 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { auditArtboardStatic } from '../../shared/artboard-audit.js';
+import { BUNDLED_FONT_FACES } from '../../shared/bundled-fonts.js';
 import { type BoardReference, StoreError } from '../../shared/types.js';
 import { CodebaseScanError, scanCodebaseDesignSystem } from '../codebase-scanner.js';
 import { captureArtboardScreenshot } from '../quality-service.js';
@@ -10,6 +11,7 @@ import type { ScopedEntityKind } from '../store/canvas-store.js';
 import {
   AUTO_SCREENSHOT_TIMEOUT_MS,
   buildMcpVisionContext,
+  loadReferencePalette,
   loadReferenceVisualBinary,
   type ResolvedCanvasMcpDeps,
 } from './helpers.js';
@@ -82,7 +84,7 @@ export function registerMcpPrompts(server: McpServer, deps: ResolvedCanvasMcpDep
       const fontLines =
         fonts.length > 0
           ? fonts.map((f) => `- ${f.family} (${f.weight} ${f.style})`).join('\n')
-          : '- Bundled offline fonts: Plus Jakarta Sans, Instrument Serif, JetBrains Mono';
+          : `- Bundled offline fonts: ${[...new Set(BUNDLED_FONT_FACES.map((f) => f.family))].join(', ')}`;
 
       const promptText = [
         `# Open Canvas Design Brief — ${board.name} (${board.id})`,
@@ -97,9 +99,9 @@ export function registerMcpPrompts(server: McpServer, deps: ResolvedCanvasMcpDep
           : []),
         '',
         '## Workflow Contract',
-        '1. Source-first grounding: scan any target repo via `design_system` (`scan_codebase`), inspect attached references via `board_references` (`list` + `get`, or chat mockups), and synthesize with `extract_design_system` before considering curated Design Skills (`list_skills` + `apply_skill`) or staying `neutral`.',
+        '1. Source-first grounding: scan any target repo via `design_system` (`scan_codebase`), save chat mockups via `board_references` (`add`) and inspect them (`list` + `get`), and synthesize with `extract_design_system` before considering curated Design Skills (`list_skills` + `apply_skill`) or staying `neutral`.',
         '2. Follow the board DESIGN.md and :root CSS tokens below (no hardcoded hex bypassing tokens, no purple gradients, no Inter/Roboto overrides, no lorem ipsum, include alt text).',
-        '3. Push artboards via `create_artboards` (fast static audit), inspect at checkpoints via `inspect_artboard` (or `compare_with_reference` when visual references are attached).',
+        '3. Push artboards via `create_artboards` (fast static audit), inspect at checkpoints via `inspect_artboard` (or `compare_with_reference` when visual references are attached; build and compare one screen before batching the rest).',
         '4. Self-fix every `error` and craft warning via `update_artboard` (`edits` or `html`) before finishing.',
         ...(decidedArtboard
           ? [
@@ -410,6 +412,7 @@ export function registerMcpPrompts(server: McpServer, deps: ResolvedCanvasMcpDep
       const refWarnings: string[] = [];
       const docSummaries: string[] = [];
 
+      const paletteLines: string[] = [];
       for (const ref of refs) {
         if (ref.kind === 'image') {
           const bin = ref.assetKey ? await assetStore.get(ref.assetKey) : null;
@@ -418,6 +421,12 @@ export function registerMcpPrompts(server: McpServer, deps: ResolvedCanvasMcpDep
               `- Image reference ${ref.filename} [id: ${ref.id}] blob is unavailable on disk and was skipped.`,
             );
             continue;
+          }
+          const palette = await loadReferencePalette(assetStore, ref);
+          if (palette) {
+            paletteLines.push(
+              `- ${ref.filename}: ${palette.colors.map((c) => `${c.hex} (${Math.round(c.share * 100)}%)`).join(', ')}${palette.accents.length > 0 ? `; accents ${palette.accents.join(', ')}` : ''}; top ${palette.bands.top}, middle ${palette.bands.middle}, bottom ${palette.bands.bottom}`,
+            );
           }
           messages.push(
             {
@@ -513,10 +522,13 @@ export function registerMcpPrompts(server: McpServer, deps: ResolvedCanvasMcpDep
         ...(docSummaries.length > 0
           ? ['', '## Attached Text & PDF Extracts', ...docSummaries]
           : []),
+        ...(paletteLines.length > 0
+          ? ['', '## Sampled Reference Palettes (measured pixels)', ...paletteLines]
+          : []),
         ...(refWarnings.length > 0 ? ['', '## Reference Warnings', ...refWarnings] : []),
         '',
         '## Synthesis Instructions',
-        '1. Extract exact colors, surface polarity, typography families/scale, spacing rhythm, border radii, and shadow/hairline treatments from the codebase and visual references above.',
+        '1. Start from the sampled palettes (measured, not guessed), then extract exact colors, surface polarity, typography families/scale, spacing rhythm, border radii, and shadow/hairline treatments from the codebase and visual references above.',
         '2. Call `design_system` (`action: "update"`) with a concise, actionable `DESIGN.md` and semantic `:root { ... }` CSS variables before generating artboards.',
         '3. Preserve existing user tokens unless intentionally replacing them.',
       ].join('\n');

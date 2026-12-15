@@ -173,6 +173,25 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
     expect(dsUpdate.updated).toBe(true);
     expect(dsUpdate.designMd).toBeUndefined();
 
+    await client.callTool({
+      name: 'design_system',
+      arguments: {
+        action: 'update',
+        boardId: board.id,
+        mode: 'merge',
+        tokensCss: ':root { --success: #1d7a4f; }',
+      },
+    });
+    const merged = parseToolJson<{ designMd: string; tokensCss: string }>(
+      await client.callTool({
+        name: 'design_system',
+        arguments: { action: 'get', boardId: board.id },
+      }),
+    );
+    expect(merged.tokensCss).toContain('--brand: #0ea5e9');
+    expect(merged.tokensCss).toContain('--success: #1d7a4f');
+    expect(merged.designMd).toBe('# Checkout v2');
+
     const { skills } = parseToolJson<{
       skills: Array<{ id: string; name: string; designMd?: string; tokensCss?: string }>;
     }>(await client.callTool({ name: 'design_system', arguments: { action: 'list_skills' } }));

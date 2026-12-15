@@ -928,12 +928,14 @@ export function assertCapability(
   config: ServerRuntimeConfig,
   capability: RuntimeCapabilityKey,
   operation?: string,
+  alternative?: string,
 ): void {
   if (!config.capabilities[capability]) {
     const label = operation ?? capability;
+    const suffix = alternative ? ` ${alternative}` : '';
     throw new CapabilityDisabledError(
       capability,
-      `${label} is disabled in ${config.mode} mode (${capability} capability is unavailable).`,
+      `${label} is disabled in ${config.mode} mode (${capability} capability is unavailable).${suffix}`,
     );
   }
 }

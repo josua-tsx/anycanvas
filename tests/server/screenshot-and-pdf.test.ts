@@ -378,6 +378,36 @@ describe('Pure-JS PDF extraction & headless Chromium ScreenshotRenderer (AC-4, A
     ).toBe(true);
   }, 30_000);
 
+  it('scores gradient contrast against only the stops behind the text', async () => {
+    const renderer = new LocalChromiumRenderer();
+    renderers.push(renderer);
+
+    const html = `<!DOCTYPE html><html>
+      <body style="margin:0;background:#f6f5fa;">
+        <div style="position:relative;height:390px;background-color:#5f53d6;background-image:radial-gradient(40% 42% at 88% 40%,rgba(255,228,168,.9) 0%,rgba(255,228,168,0) 72%),linear-gradient(180deg,#5a4ed2 0px,#6558da 175px,#8d82e7 235px,#cdc6f4 300px,#f1effa 380px,#f6f5fa 390px);">
+          <h1 id="top-title" style="position:absolute;top:20px;left:24px;margin:0;color:#fff;font-size:28px;">Hey, Lukman</h1>
+          <p id="top-sub" style="position:absolute;top:70px;left:24px;margin:0;color:#fff;font-size:14px;">Ready for a good day?</p>
+          <p id="bottom-bad" style="position:absolute;top:360px;left:24px;margin:0;color:#fff;font-size:14px;">Fades into white</p>
+        </div>
+        <div style="height:200px;background-image:linear-gradient(to right,#111827 0%,#111827 50%,#ffffff 50%,#ffffff 100%);">
+          <p id="left-dark" style="margin:0;width:200px;padding:24px;color:#fff;font-size:14px;">Left half dark</p>
+        </div>
+      </body></html>`;
+
+    const res = await renderer.captureHtml({
+      html,
+      width: 640,
+      height: 600,
+      serverOrigin: 'http://127.0.0.1:1',
+    });
+    expect(res.mode).toBe('chromium');
+    const flagged = res.domMetrics?.lowContrastSelectors.map((item) => item.selector) ?? [];
+    expect(flagged).not.toContain('#top-title');
+    expect(flagged).not.toContain('#top-sub');
+    expect(flagged).not.toContain('#left-dark');
+    expect(flagged).toContain('#bottom-bad');
+  }, 30_000);
+
   it('measures contentFillRatio excluding viewport wrappers and typographyScaleRatio across >= 4 text elements (AC-6)', async () => {
     const renderer = new LocalChromiumRenderer();
     renderers.push(renderer);
@@ -718,6 +748,115 @@ describe('Pure-JS PDF extraction & headless Chromium ScreenshotRenderer (AC-4, A
       store.close();
       rmSync(dir, { recursive: true, force: true });
     }
+  }, 30_000);
+
+  it('flags text cut off by an overflow:hidden ancestor or spilling out of its card', async () => {
+    const renderer = new LocalChromiumRenderer();
+    renderers.push(renderer);
+
+    const html = `<!DOCTYPE html><html><body style="margin:0;background:#000;color:#fff;font-family:sans-serif">
+      <div style="position:relative;width:390px;height:400px;overflow:hidden;background:#000">
+        <div style="display:flex;gap:10px;padding:0 20px">
+          <div style="flex:none;width:150px;height:80px;background:#151517"><p id="fits" style="margin:12px">Steps</p></div>
+          <div style="flex:none;width:150px;height:80px;background:#151517"><p style="margin:12px">Sleep</p></div>
+          <div style="flex:none;width:150px;height:80px;background:#151517"><p id="cut-label" style="margin:12px">Resting HR</p></div>
+        </div>
+        <div style="display:flex;gap:10px;padding:0 20px;overflow-x:auto">
+          <div style="flex:none;width:150px;height:60px;background:#151517"></div>
+          <div style="flex:none;width:150px;height:60px;background:#151517"></div>
+          <div style="flex:none;width:150px;height:60px;background:#151517"><p id="scroll-peek" style="margin:12px">Seoul in spring</p></div>
+        </div>
+        <div style="margin:20px;width:160px;height:60px;background:#151517">
+          <div style="height:56px"></div>
+          <div id="escaped-label" style="font-size:12px">M T W T F S S</div>
+        </div>
+        <div style="position:relative;margin:20px;width:36px;height:36px;border-radius:50%;background:#222">
+          <span id="corner-badge" style="position:absolute;top:-4px;right:-4px;width:16px;height:16px;border-radius:50%;background:#c2410c;font-size:9px;text-align:center">7</span>
+        </div>
+        <div style="position:absolute;left:0;right:0;top:300px;height:100px;overflow-y:auto;background:#111">
+          <div style="height:120px"></div><div id="below-fold-sheet">This week</div>
+        </div>
+        <div style="position:absolute;left:200px;right:0;top:300px;height:100px;overflow-y:auto">
+          <div style="height:140px"></div><h2 id="below-fold-page" style="margin:0">Bedroom</h2>
+        </div>
+      </div>
+    </body></html>`;
+
+    const capture = await renderer.captureHtml({
+      html,
+      width: 390,
+      height: 400,
+      serverOrigin: 'http://127.0.0.1:1',
+      includeScreenshot: false,
+      domAudit: true,
+    });
+
+    expect(capture.mode).toBe('chromium');
+    const clipped = capture.domMetrics?.clippedSelectors ?? [];
+    expect(clipped).toContain('#cut-label');
+    expect(clipped).toContain('#escaped-label');
+    expect(clipped).not.toContain('#fits');
+    expect(clipped).not.toContain('#corner-badge');
+    expect(clipped).not.toContain('#scroll-peek');
+    expect(clipped).not.toContain('#below-fold-sheet');
+    expect(clipped).not.toContain('#below-fold-page');
+  }, 30_000);
+
+  it('flags text painted over by an earlier background layer but not by a later floating bar', async () => {
+    const renderer = new LocalChromiumRenderer();
+    renderers.push(renderer);
+
+    const html = `<!DOCTYPE html><html><body style="margin:0;font-family:sans-serif;color:#0b1220">
+      <div style="position:relative;width:390px;height:400px;overflow:hidden">
+        <div style="position:absolute;left:0;right:0;top:0;height:220px;background:linear-gradient(#bcdcff,#ffffff)"></div>
+        <p id="on-sky" style="position:relative;margin:20px">Morning, Mika</p>
+        <p id="hidden-bio" style="margin:20px">Weekend island hopper. Will plan your itinerary.</p>
+        <p id="under-nav" style="position:absolute;left:20px;top:330px;margin:0">Scrolls under the tab bar</p>
+        <nav style="position:absolute;left:0;right:0;top:320px;height:60px;background:#ffffff"></nav>
+      </div>
+    </body></html>`;
+
+    const capture = await renderer.captureHtml({
+      html,
+      width: 390,
+      height: 400,
+      serverOrigin: 'http://127.0.0.1:1',
+      includeScreenshot: false,
+      domAudit: true,
+    });
+
+    const occluded = capture.domMetrics?.occludedSelectors ?? [];
+    expect(occluded).toContain('#hidden-bio');
+    expect(occluded).not.toContain('#on-sky');
+    expect(occluded).not.toContain('#under-nav');
+  }, 30_000);
+
+  it('lets artboard styles override board component rules while board :root tokens still win', async () => {
+    const renderer = new LocalChromiumRenderer();
+    renderers.push(renderer);
+
+    const html = buildArtboardSrcdoc({
+      artboardId: 'cascade',
+      html: `<style>:root { --surface: #ffffff; } .label { color: #ffffff; }</style>
+        <div style="background:#000;padding:20px"><p id="label" class="label">Override wins</p></div>
+        <div style="background:var(--surface);padding:20px"><p id="on-surface" style="color:#ffffff">Token wins</p></div>`,
+      boardTokensCss: ':root { --surface: #0b1220; }\n.label { color: #333333; }',
+      vendorBaseUrl: 'http://127.0.0.1:1',
+      precompiledTailwindCss: '',
+    });
+
+    const capture = await renderer.captureHtml({
+      html,
+      width: 390,
+      height: 300,
+      serverOrigin: 'http://127.0.0.1:1',
+      includeScreenshot: false,
+      domAudit: true,
+    });
+
+    const flagged = (capture.domMetrics?.lowContrastSelectors ?? []).map((s) => s.selector);
+    expect(flagged).not.toContain('#label');
+    expect(flagged).not.toContain('#on-surface');
   }, 30_000);
 
   it('ignores intentional ellipsis truncation in CLIPPED_TEXT and reports textSnippet on low-contrast elements', async () => {

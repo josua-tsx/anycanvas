@@ -235,6 +235,54 @@ describe('MCP design velocity & quality upgrades', () => {
     }
   });
 
+  it('saves a chat-shared image as a board reference via board_references(add)', async () => {
+    const { client, cleanup } = await setupHarness();
+    try {
+      const { board } = parseJson<{ board: { id: string } }>(
+        await client.callTool({
+          name: 'boards',
+          arguments: { action: 'create', name: 'Reference Board' },
+        }),
+      );
+
+      const addRes = await client.callTool({
+        name: 'board_references',
+        arguments: {
+          action: 'add',
+          boardId: board.id,
+          dataUrl: TINY_PNG_DATA_URL,
+          filename: 'kabi-home.png',
+          role: 'inspiration',
+        },
+      });
+      expect(addRes.isError).toBeUndefined();
+      const { reference } = parseJson<{
+        reference: { id: string; filename: string; role: string; kind: string };
+      }>(addRes);
+      expect(reference).toMatchObject({
+        filename: 'kabi-home.png',
+        role: 'inspiration',
+        kind: 'image',
+      });
+
+      const listRes = await client.callTool({
+        name: 'board_references',
+        arguments: { action: 'list', boardId: board.id },
+      });
+      const { references } = parseJson<{ references: Array<{ id: string }> }>(listRes);
+      expect(references.map((r) => r.id)).toEqual([reference.id]);
+
+      const missingName = await client.callTool({
+        name: 'board_references',
+        arguments: { action: 'add', boardId: board.id, dataUrl: TINY_PNG_DATA_URL },
+      });
+      expect(missingName.isError).toBe(true);
+      expect(parseJson<{ code: string }>(missingName).code).toBe('VALIDATION_ERROR');
+    } finally {
+      await cleanup();
+    }
+  });
+
   it('includes canonical tweakControls shape hints in VALIDATION_ERROR messages', async () => {
     const { client, cleanup } = await setupHarness();
     try {

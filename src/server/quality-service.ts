@@ -40,6 +40,7 @@ import {
 import { AssetError, decodeBase64DataUrl } from './assets.js';
 import { scanCodebaseDesignSystem } from './codebase-scanner.js';
 import { readValidatedUtf8TextFile } from './design-md-file.js';
+import { decodeImage, encodeJpeg, encodePng, splitGrid } from './image-pixels.js';
 import { extractPdfText } from './pdf.js';
 import type { SlidingWindowRateLimiter } from './rate-limit.js';
 import { assertCapability, type ServerRuntimeConfig } from './runtime-config.js';
@@ -145,7 +146,12 @@ export async function uploadBinaryAsset(
   quota?: WorkspaceAssetQuotaContext,
 ): Promise<StoredAsset> {
   if (runtimeConfig && input.localPath !== undefined && input.localPath !== null) {
-    assertCapability(runtimeConfig, 'localFs', 'Uploading binary assets from localPath');
+    assertCapability(
+      runtimeConfig,
+      'localFs',
+      'Uploading binary assets from localPath',
+      'Pass the file as a base64 `dataUrl` instead.',
+    );
   }
   const hasLocalPath = typeof input.localPath === 'string' && input.localPath.trim().length > 0;
   const hasDataUrl = typeof input.dataUrl === 'string' && input.dataUrl.trim().length > 0;
@@ -188,6 +194,37 @@ export async function uploadBinaryAsset(
   }
   validateBinaryMagicBytes(decoded.bytes, info.ext);
   return putWorkspaceAsset(assetStore, decoded.bytes, info.mime, info.ext, quota);
+}
+
+/** Splits an uploaded JPEG/PNG into an n×n grid of tile assets, row by row. */
+export async function splitAssetIntoGrid(
+  assetStore: AssetStore,
+  source: StoredAsset,
+  grid: unknown,
+  quota?: WorkspaceAssetQuotaContext,
+): Promise<StoredAsset[]> {
+  if (typeof grid !== 'number' || !Number.isInteger(grid) || grid < 2 || grid > 4) {
+    throw new StoreError('VALIDATION_ERROR', 'grid must be an integer from 2 to 4');
+  }
+  const binary = await assetStore.get(source.assetKey);
+  const img = binary ? decodeImage(binary.bytes, binary.mimeType) : null;
+  if (!img) {
+    throw new AssetError('INVALID_ASSET', 'grid splitting supports PNG and JPEG images only.');
+  }
+  const isPng = source.mimeType === 'image/png';
+  const tiles: StoredAsset[] = [];
+  for (const tile of splitGrid(img, grid)) {
+    tiles.push(
+      await putWorkspaceAsset(
+        assetStore,
+        isPng ? encodePng(tile) : encodeJpeg(tile, 90),
+        isPng ? 'image/png' : 'image/jpeg',
+        isPng ? 'png' : 'jpg',
+        quota,
+      ),
+    );
+  }
+  return tiles;
 }
 
 const DOC_MIME_MAP: Record<string, string> = {
@@ -318,6 +355,28 @@ function mergeTokensStrings(existingCss: string, incomingCss: string): string {
     updates[entry.name] = entry.value;
   }
   return upsertRootCssVariables(existingCss, updates);
+}
+
+export async function updateBoardDesignSystem(
+  store: CanvasStore,
+  boardId: string,
+  input: { designMd?: string; tokensCss?: string; mode?: DesignSystemApplyMode },
+): Promise<Board> {
+  if (input.mode !== 'merge') {
+    return store.updateBoard(boardId, { designMd: input.designMd, tokensCss: input.tokensCss });
+  }
+  const board = await store.getBoard(boardId);
+  if (!board) {
+    throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
+  }
+  return store.updateBoard(boardId, {
+    designMd:
+      input.designMd === undefined ? undefined : mergeDesignMd(board.designMd, input.designMd),
+    tokensCss:
+      input.tokensCss === undefined
+        ? undefined
+        : mergeTokensStrings(board.tokensCss, input.tokensCss),
+  });
 }
 
 export async function applySkillToBoard(
@@ -510,7 +569,12 @@ export async function importTokensIntoBoard(
   runtimeConfig?: ServerRuntimeConfig,
 ): Promise<{ board: Board; importedCount: number; tokens: Record<string, string> }> {
   if (runtimeConfig && input.localPath !== undefined && input.localPath !== null) {
-    assertCapability(runtimeConfig, 'localFs', 'Importing design tokens from localPath');
+    assertCapability(
+      runtimeConfig,
+      'localFs',
+      'Importing design tokens from localPath',
+      'Pass the file text as `content` instead.',
+    );
   }
   const board = await store.getBoard(boardId);
   if (!board) {

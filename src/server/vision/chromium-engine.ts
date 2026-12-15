@@ -146,6 +146,7 @@ const DOM_AUDIT_SCRIPT = `(() => {
       }
       if (depth !== 0) continue;
       const body = bgImage.slice(start, idx - 1);
+      const repeating = bgImage.slice(Math.max(0, match.index - 10), match.index).toLowerCase() === 'repeating-';
       const stops = [];
       const tokenRe = /rgba?\\([^)]+\\)|#[0-9a-fA-F]{3,8}\\b/gi;
       let tok;
@@ -156,11 +157,151 @@ const DOM_AUDIT_SCRIPT = `(() => {
         }
       }
       if (stops.length > 0) {
-        layers.push(stops);
+        layers.push({ stops, body, repeating });
       }
       re.lastIndex = idx;
     }
     return layers;
+  }
+
+  function splitTopLevel(body) {
+    const parts = [];
+    let depth = 0;
+    let partStart = 0;
+    for (let i = 0; i < body.length; i += 1) {
+      const ch = body[i];
+      if (ch === '(') depth += 1;
+      else if (ch === ')') depth -= 1;
+      else if (ch === ',' && depth === 0) {
+        parts.push(body.slice(partStart, i).trim());
+        partStart = i + 1;
+      }
+    }
+    parts.push(body.slice(partStart).trim());
+    return parts;
+  }
+
+  // CSS angles: 0deg points up, clockwise. Corner keywords depend on the box aspect ratio.
+  function parseGradientAngle(part, width, height) {
+    const unit = /^(-?[\\d.]+)(deg|turn|rad|grad)$/i.exec(part);
+    if (unit) {
+      const v = Number(unit[1]);
+      const u = unit[2].toLowerCase();
+      if (u === 'turn') return v * 360;
+      if (u === 'rad') return (v * 180) / Math.PI;
+      if (u === 'grad') return v * 0.9;
+      return v;
+    }
+    const to = /^to\\s+(.+)$/i.exec(part);
+    if (!to) return null;
+    const sides = to[1].trim().toLowerCase().split(/\\s+/).sort().join(' ');
+    const corner = (Math.atan2(height, width) * 180) / Math.PI;
+    const angles = {
+      top: 0,
+      right: 90,
+      bottom: 180,
+      left: 270,
+      'right top': corner,
+      'bottom right': 180 - corner,
+      'bottom left': 180 + corner,
+      'left top': 360 - corner,
+    };
+    return sides in angles ? angles[sides] : null;
+  }
+
+  function parseLinearGradient(body, width, height) {
+    const parts = splitTopLevel(body);
+    let angle = 180;
+    let first = 0;
+    if (parts.length > 0 && !/^(rgba?\\(|#)/i.test(parts[0])) {
+      const parsedAngle = parseGradientAngle(parts[0], width, height);
+      if (parsedAngle === null) return null;
+      angle = parsedAngle;
+      first = 1;
+    }
+    const rad = (angle * Math.PI) / 180;
+    const length = Math.abs(width * Math.sin(rad)) + Math.abs(height * Math.cos(rad));
+    const stops = [];
+    for (const part of parts.slice(first)) {
+      const colorMatch = /^(rgba?\\([^)]+\\)|#[0-9a-fA-F]{3,8}\\b)\\s*(.*)$/i.exec(part);
+      if (!colorMatch) {
+        if (/^-?[\\d.]+(px|%)$/.test(part)) continue;
+        return null;
+      }
+      const rgba = colorMatch[1][0] === '#' ? parseHexColor(colorMatch[1]) : parseRgba(colorMatch[1]);
+      if (!rgba) return null;
+      const rest = colorMatch[2].trim();
+      const positions = rest ? rest.split(/\\s+/) : [];
+      if (positions.length === 0) stops.push({ rgba, pos: null });
+      for (const p of positions) {
+        const m = /^(-?[\\d.]+)(px|%)$/.exec(p);
+        if (!m) return null;
+        const v = Number(m[1]);
+        stops.push({ rgba, pos: m[2] === '%' ? (v / 100) * length : v });
+      }
+    }
+    if (stops.length === 0) return null;
+    if (stops[0].pos === null) stops[0].pos = 0;
+    if (stops[stops.length - 1].pos === null) stops[stops.length - 1].pos = length;
+    let maxSoFar = -Infinity;
+    for (const stop of stops) {
+      if (stop.pos === null) continue;
+      stop.pos = Math.max(stop.pos, maxSoFar);
+      maxSoFar = stop.pos;
+    }
+    for (let i = 1; i < stops.length; i += 1) {
+      if (stops[i].pos !== null) continue;
+      let j = i;
+      while (stops[j].pos === null) j += 1;
+      const a = stops[i - 1].pos;
+      const b = stops[j].pos;
+      for (let k = i; k < j; k += 1) {
+        stops[k].pos = a + ((b - a) * (k - i + 1)) / (j - i + 1);
+      }
+      i = j;
+    }
+    return { rad, length, stops };
+  }
+
+  function gradientColorAt(stops, t) {
+    if (t <= stops[0].pos) return stops[0].rgba;
+    const last = stops[stops.length - 1];
+    if (t >= last.pos) return last.rgba;
+    for (let i = 0; i < stops.length - 1; i += 1) {
+      const a = stops[i];
+      const b = stops[i + 1];
+      if (t >= a.pos && t <= b.pos) {
+        if (b.pos === a.pos) return b.rgba;
+        const f = (t - a.pos) / (b.pos - a.pos);
+        return a.rgba.map((c, ch) => c + (b.rgba[ch] - c) * f);
+      }
+    }
+    return last.rgba;
+  }
+
+  // Colors of the gradient band that sits behind textRect, projected onto the gradient line.
+  function stopsBehindText(gradient, boxRect, textRect) {
+    const left = Math.max(textRect.left, boxRect.left);
+    const right = Math.min(textRect.right, boxRect.right);
+    const top = Math.max(textRect.top, boxRect.top);
+    const bottom = Math.min(textRect.bottom, boxRect.bottom);
+    if (right < left || bottom < top) return null;
+    const cx = boxRect.left + boxRect.width / 2;
+    const cy = boxRect.top + boxRect.height / 2;
+    const dx = Math.sin(gradient.rad);
+    const dy = -Math.cos(gradient.rad);
+    let tMin = Infinity;
+    let tMax = -Infinity;
+    for (const [x, y] of [[left, top], [right, top], [left, bottom], [right, bottom]]) {
+      const t = (x - cx) * dx + (y - cy) * dy + gradient.length / 2;
+      if (t < tMin) tMin = t;
+      if (t > tMax) tMax = t;
+    }
+    const out = [gradientColorAt(gradient.stops, tMin), gradientColorAt(gradient.stops, tMax)];
+    for (const stop of gradient.stops) {
+      if (stop.pos > tMin && stop.pos < tMax) out.push(stop.rgba);
+    }
+    return out;
   }
 
   function blendOver(fg, bg) {
@@ -186,7 +327,7 @@ const DOM_AUDIT_SCRIPT = `(() => {
     return out;
   }
 
-  function resolveBackgroundCandidates(el) {
+  function resolveBackgroundCandidates(el, textRect) {
     const chain = [];
     let cur = el;
     while (cur) {
@@ -202,10 +343,21 @@ const DOM_AUDIT_SCRIPT = `(() => {
       }
       const layers = extractLinearGradientLayers(cs.backgroundImage);
       if (layers.length > 0) {
+        const positional =
+          textRect &&
+          cs.backgroundAttachment.split(',').every((v) => v.trim() !== 'fixed') &&
+          cs.backgroundSize.split(',').every((v) => /^auto( auto)?$/.test(v.trim()));
+        const boxRect = positional ? node.getBoundingClientRect() : null;
         for (let i = layers.length - 1; i >= 0; i -= 1) {
+          let layerStops = layers[i].stops;
+          if (boxRect && !layers[i].repeating && boxRect.width > 0 && boxRect.height > 0) {
+            const gradient = parseLinearGradient(layers[i].body, boxRect.width, boxRect.height);
+            const behind = gradient ? stopsBehindText(gradient, boxRect, textRect) : null;
+            if (behind) layerStops = behind;
+          }
           const next = [];
           for (const base of candidates) {
-            for (const stop of layers[i]) {
+            for (const stop of layerStops) {
               next.push(blendOver(stop, base));
             }
           }
@@ -232,7 +384,86 @@ const DOM_AUDIT_SCRIPT = `(() => {
     return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
   }
 
+  const CLIP_TOLERANCE_PX = 2;
+
+  function hasPaintedBackground(cs) {
+    const bg = parseRgba(cs.backgroundColor);
+    return Boolean((bg && bg[3] > 0) || (cs.backgroundImage && cs.backgroundImage !== 'none'));
+  }
+
+  function sticksOut(inner, outer, axisX, axisY) {
+    const t = CLIP_TOLERANCE_PX;
+    return (
+      (axisX && (inner.left < outer.left - t || inner.right > outer.right + t)) ||
+      (axisY && (inner.top < outer.top - t || inner.bottom > outer.bottom + t))
+    );
+  }
+
+  function intersects(a, b) {
+    return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+  }
+
+  // Text that spills past its nearest painted surface (card, pill) or is partially cut by an
+  // overflow:hidden/clip ancestor. Fully hidden text is skipped so off-screen carousel slides stay quiet,
+  // and clips outside a scroll container are ignored on that axis because the user can scroll to the text.
+  function isTextCutOrEscaping(el, textRect) {
+    let checkedSurface = false;
+    let scrollsX = false;
+    let scrollsY = false;
+    for (
+      let node = el;
+      node && node !== document.body && node !== document.documentElement;
+      node = node.parentElement
+    ) {
+      const cs = getComputedStyle(node);
+      const rect = node.getBoundingClientRect();
+      if (!checkedSurface && hasPaintedBackground(cs)) {
+        checkedSurface = true;
+        const surfaceScrollsX = scrollsX || (node !== el && (cs.overflowX === 'auto' || cs.overflowX === 'scroll'));
+        const surfaceScrollsY = scrollsY || (node !== el && (cs.overflowY === 'auto' || cs.overflowY === 'scroll'));
+        if (sticksOut(textRect, rect, !surfaceScrollsX, !surfaceScrollsY)) return true;
+      }
+      if (node !== el) {
+        const clipX = !scrollsX && (cs.overflowX === 'hidden' || cs.overflowX === 'clip');
+        const clipY = !scrollsY && (cs.overflowY === 'hidden' || cs.overflowY === 'clip');
+        if ((clipX || clipY) && intersects(textRect, rect) && sticksOut(textRect, rect, clipX, clipY)) {
+          return true;
+        }
+        scrollsX = scrollsX || cs.overflowX === 'auto' || cs.overflowX === 'scroll';
+        scrollsY = scrollsY || cs.overflowY === 'auto' || cs.overflowY === 'scroll';
+      }
+    }
+    return false;
+  }
+
+  function paintsSomething(node) {
+    return (
+      LEAF_MEDIA_TAGS.has(node.tagName) ||
+      hasPaintedBackground(getComputedStyle(node)) ||
+      hasPaintedBackground(getComputedStyle(node, '::before')) ||
+      hasPaintedBackground(getComputedStyle(node, '::after'))
+    );
+  }
+
+  // Text painted over by an element earlier in the document, i.e. a background layer that ended up
+  // on top. Later elements (floating tab bars, modals) are treated as intentional overlays.
+  function isTextOccluded(el, textRect) {
+    const midY = (textRect.top + textRect.bottom) / 2;
+    const w = textRect.right - textRect.left;
+    let covered = 0;
+    for (const x of [textRect.left + w * 0.25, textRect.left + w * 0.5, textRect.left + w * 0.75]) {
+      if (x < 0 || midY < 0 || x >= window.innerWidth || midY >= window.innerHeight) continue;
+      const top = document.elementFromPoint(x, midY);
+      if (!top || top === el || el.contains(top) || top.contains(el)) continue;
+      if ((el.compareDocumentPosition(top) & Node.DOCUMENT_POSITION_PRECEDING) && paintsSomething(top)) {
+        covered += 1;
+      }
+    }
+    return covered >= 2;
+  }
+
   const clippedSelectors = [];
+  const occludedSelectors = [];
   const lowContrastSelectors = [];
   const seenClipped = new Set();
   const seenContrast = new Set();
@@ -267,6 +498,7 @@ const DOM_AUDIT_SCRIPT = `(() => {
       continue;
     }
 
+    let textRect = null;
     if (elRect.width > 0 && elRect.height > 0) {
       let measuredTextBottom = 0;
       for (const textNode of directTextNodes) {
@@ -274,6 +506,16 @@ const DOM_AUDIT_SCRIPT = `(() => {
           const range = document.createRange();
           range.selectNodeContents(textNode);
           const tRect = range.getBoundingClientRect();
+          if (tRect.width > 0 && tRect.height > 0) {
+            textRect = textRect
+              ? {
+                  left: Math.min(textRect.left, tRect.left),
+                  top: Math.min(textRect.top, tRect.top),
+                  right: Math.max(textRect.right, tRect.right),
+                  bottom: Math.max(textRect.bottom, tRect.bottom),
+                }
+              : { left: tRect.left, top: tRect.top, right: tRect.right, bottom: tRect.bottom };
+          }
           if (tRect.width > 0 && tRect.height > 0 && tRect.bottom > measuredTextBottom) {
             measuredTextBottom = tRect.bottom;
           }
@@ -302,6 +544,19 @@ const DOM_AUDIT_SCRIPT = `(() => {
       seenClipped.add(sel);
       clippedSelectors.push(sel);
     }
+    if (textRect && !isIntentionalEllipsis && !seenClipped.has(sel) && isTextCutOrEscaping(el, textRect)) {
+      seenClipped.add(sel);
+      clippedSelectors.push(sel);
+    }
+    if (
+      textRect &&
+      style.pointerEvents !== 'none' &&
+      occludedSelectors.length < 25 &&
+      !occludedSelectors.includes(sel) &&
+      isTextOccluded(el, textRect)
+    ) {
+      occludedSelectors.push(sel);
+    }
 
     const fontSize = parseFloat(style.fontSize) || 16;
     if (elRect.width > 0 && elRect.height > 0 && fontSize > 0) {
@@ -310,7 +565,7 @@ const DOM_AUDIT_SCRIPT = `(() => {
 
     const fgParsed = parseRgba(style.color);
     if (fgParsed && fgParsed[3] > 0.05) {
-      const bgCandidates = resolveBackgroundCandidates(el);
+      const bgCandidates = resolveBackgroundCandidates(el, textRect);
       let minRatio = Infinity;
       for (const bgRgb of bgCandidates) {
         const fgRgb = blendOver(fgParsed, bgRgb);
@@ -367,6 +622,7 @@ const DOM_AUDIT_SCRIPT = `(() => {
   return {
     horizontalOverflowPx,
     clippedSelectors,
+    occludedSelectors,
     lowContrastSelectors,
     brokenImages,
     docHeight,
@@ -915,6 +1171,7 @@ export class ChromiumEngine {
                 domMetrics: {
                   horizontalOverflowPx: evalMetrics.horizontalOverflowPx,
                   clippedSelectors: evalMetrics.clippedSelectors,
+                  occludedSelectors: evalMetrics.occludedSelectors,
                   lowContrastSelectors: evalMetrics.lowContrastSelectors,
                   brokenImages: evalMetrics.brokenImages,
                   runtimeErrors,

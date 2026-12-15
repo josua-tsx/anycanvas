@@ -6,7 +6,7 @@ import {
   applyArtboardHtmlEdits,
   sliceArtboardHtml,
 } from '../../shared/artboard-html-patch.js';
-import { StoreError, type TweakControl } from '../../shared/types.js';
+import { type BoardReference, StoreError, type TweakControl } from '../../shared/types.js';
 import { deleteOrphanThumbnailAssets, reconcileWorkspaceAssets } from '../asset-gc.js';
 import { captureArtboardScreenshot } from '../quality-service.js';
 import { SqliteCanvasStore } from '../store/sqlite-canvas-store.js';
@@ -24,6 +24,7 @@ import {
   sourceSchema,
   viewportPresetSchema,
 } from './helpers.js';
+import { compareWithReference } from './reference-compare.js';
 
 export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcpDeps): void {
   const { store, workspaceId, screenshotRenderer, getBaseUrl } = deps;
@@ -425,19 +426,28 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
   server.registerTool(
     'inspect_artboard',
     {
-      description: 'Audit and/or capture artboard.',
+      description: 'Audit/capture artboard (vs referenceId).',
       inputSchema: {
         artboardId: z.string(),
+        referenceId: z.string().optional(),
         includeScreenshot: z.boolean().optional(),
         domAudit: z.boolean().optional(),
         fullPage: z.boolean().optional(),
         fullRes: z.boolean().optional(),
       },
     },
-    async ({ artboardId, includeScreenshot, domAudit, fullPage, fullRes }) => {
+    async ({ artboardId, referenceId, includeScreenshot, domAudit, fullPage, fullRes }) => {
       try {
         await store.assertEntityInWorkspace('artboard', artboardId, workspaceId);
-        const wantScreenshot = includeScreenshot ?? true;
+        let reference: BoardReference | null = null;
+        if (referenceId !== undefined) {
+          await store.assertEntityInWorkspace('reference', referenceId, workspaceId);
+          reference = await store.getBoardReference(referenceId);
+          if (!reference) {
+            throw new StoreError('NOT_FOUND', `Reference not found: ${referenceId}`);
+          }
+        }
+        const wantScreenshot = reference ? true : (includeScreenshot ?? true);
         const wantDomAudit = domAudit ?? true;
 
         if (!wantScreenshot && !wantDomAudit) {
@@ -470,6 +480,16 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
           undefined,
           deps.runtimeConfig,
         );
+        if (reference && captured.imageBytes && captured.mimeType) {
+          return compareWithReference(
+            deps.assetStore,
+            reference,
+            artboardId,
+            captured.report,
+            captured.imageBytes,
+            captured.mimeType,
+          );
+        }
         const content: Array<
           { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }
         > = [

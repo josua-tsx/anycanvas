@@ -447,6 +447,21 @@ function buildCloudCspMeta(vendorBaseUrl: string, assetBaseUrl: string): string 
   return `\n  <meta http-equiv="Content-Security-Policy" content="${escapeAttr(policy)}" />`;
 }
 
+/** Matches `:root { ... }` and `:root[data-*] { ... }` blocks; shared with the iframe bridge. */
+export const ROOT_VAR_BLOCK_SOURCE = String.raw`:root(?:\[[^\]]*\])*\s*\{[^}]*\}`;
+
+/**
+ * Puts board CSS in the `oc-board` cascade layer so unlayered artboard styles can override shared
+ * component rules, then repeats its `:root` variable blocks unlayered so board tokens still win.
+ */
+export function layerBoardCss(css: string): string {
+  if (css.trim().length === 0) {
+    return css;
+  }
+  const rootBlocks = css.match(new RegExp(ROOT_VAR_BLOCK_SOURCE, 'g')) ?? [];
+  return `@layer oc-board {\n${css}\n}\n${rootBlocks.join('\n')}`;
+}
+
 /**
  * Normalizes a full HTML document or `<body>` fragment into a sandboxed offline-capable
  * runtime srcdoc without mutating stored `Artboard.html` (FR-6, FR-9).
@@ -455,9 +470,11 @@ export function buildArtboardSrcdoc(options: BuildArtboardSrcdocOptions): string
   const baseUrl = options.vendorBaseUrl.replace(/\/+$/, '');
   const assetBaseUrl = (options.assetBaseUrl?.trim() || options.vendorBaseUrl).replace(/\/+$/, '');
   const googleFontUrls: string[] = [];
-  const boardTokensCss = hoistGoogleFontCss(
-    rewriteOcAssetUrlsInCss(options.boardTokensCss ?? '', assetBaseUrl),
-    googleFontUrls,
+  const boardTokensCss = layerBoardCss(
+    hoistGoogleFontCss(
+      rewriteOcAssetUrlsInCss(options.boardTokensCss ?? '', assetBaseUrl),
+      googleFontUrls,
+    ),
   );
   const artboardTweakDefaultsCss = rewriteOcAssetUrlsInCss(
     buildTweakControlCss(options.tweakControls),
@@ -536,6 +553,10 @@ export function buildArtboardSrcdoc(options: BuildArtboardSrcdocOptions): string
 <head>
   <meta charset="UTF-8" />${cspMetaTag}${bridgeTag}
   ${headMetaAndLinks.join('\n  ')}${buildGoogleFontLinkTags(googleFontUrls)}${tailwindTag}${lucideScriptTag}
+  <style data-open-canvas-layer="base">
+@layer oc-board;
+html, body { height: 100%; margin: 0; }
+  </style>
   <style data-open-canvas-layer="bundled-fonts">
 ${escapeCssForStyleTag(bundledFontsCss)}
   </style>

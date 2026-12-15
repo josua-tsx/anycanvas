@@ -222,14 +222,15 @@ describe('Canvas snap guides, scoped prompts, and undo stack helpers', () => {
     expect(skill).toContain('board_references');
     expect(skill).toContain('design_system');
     expect(skill).toContain('inspect_artboard');
-    expect(skill).toContain('compare_with_reference');
+    expect(skill).toContain('referenceId');
     expect(skill).toContain('board_feedback');
     expect(skill).toContain('includeScreenshot');
 
     expect(OPEN_CANVAS_MCP_INSTRUCTIONS.length).toBeGreaterThan(100);
     expect(OPEN_CANVAS_MCP_INSTRUCTIONS).toContain('design_system');
     expect(OPEN_CANVAS_MCP_INSTRUCTIONS).toContain('board_references');
-    expect(OPEN_CANVAS_MCP_INSTRUCTIONS).toContain('compare_with_reference');
+    expect(OPEN_CANVAS_MCP_INSTRUCTIONS).toContain('referenceId');
+    expect(OPEN_CANVAS_MCP_INSTRUCTIONS).toContain('`board_references`(`add`');
     expect(skill).toContain(OPEN_CANVAS_MCP_INSTRUCTIONS.trim().split('\n')[0]!);
 
     // Source-first precedence & removal of legacy 6 aesthetic preset IDs (v2.1b AC-8)

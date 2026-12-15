@@ -6,7 +6,7 @@ import {
   serializeRootTokensCss,
   upsertRootCssVariables,
 } from '../../src/shared/css-tokens.js';
-import { buildArtboardSrcdoc } from '../../src/shared/html-runtime.js';
+import { buildArtboardSrcdoc, layerBoardCss } from '../../src/shared/html-runtime.js';
 import type { TweakControl } from '../../src/shared/types.js';
 
 describe('Sandboxed artboard HTML runtime shell (FR-6, FR-9)', () => {
@@ -74,13 +74,37 @@ describe('Sandboxed artboard HTML runtime shell (FR-6, FR-9)', () => {
     expect(srcdoc).toContain('window.__inlineRan = true;');
     expect(srcdoc).toContain('window.__bridgeLoaded = true;');
 
-    // Deterministic cascade order: artboard <style> -> Board.tokensCss -> Artboard.tokensCss
+    // Deterministic cascade order: base -> artboard <style> -> Board.tokensCss -> Artboard.tokensCss
     const artStyleIdx = srcdoc.indexOf('--brand: #111111');
     const boardLayerIdx = srcdoc.indexOf('data-open-canvas-layer="board-tokens"');
     const artLayerIdx = srcdoc.indexOf('data-open-canvas-layer="artboard-tokens"');
-    expect(artStyleIdx).toBeGreaterThan(-1);
+    const baseLayerIdx = srcdoc.indexOf('data-open-canvas-layer="base"');
+    expect(baseLayerIdx).toBeGreaterThan(-1);
+    expect(artStyleIdx).toBeGreaterThan(baseLayerIdx);
     expect(boardLayerIdx).toBeGreaterThan(artStyleIdx);
     expect(artLayerIdx).toBeGreaterThan(boardLayerIdx);
+  });
+
+  it('layers board component rules under artboard styles but keeps board :root variables winning', () => {
+    const boardCss =
+      ':root { --ink: #111; }\n:root[data-theme="dark"] { --ink: #eee; }\n.card { padding: 4px; }';
+    const layered = layerBoardCss(boardCss);
+    expect(layered).toMatch(/^@layer oc-board \{[\s\S]*\.card \{ padding: 4px; \}[\s\S]*\}/);
+    const unlayeredTail = layered.slice(layered.indexOf('\n}\n') + 3);
+    expect(unlayeredTail).toContain(':root { --ink: #111; }');
+    expect(unlayeredTail).toContain(':root[data-theme="dark"] { --ink: #eee; }');
+    expect(unlayeredTail).not.toContain('.card');
+    expect(layerBoardCss('  ')).toBe('  ');
+
+    const srcdoc = buildArtboardSrcdoc({
+      artboardId: 'layered',
+      html: '<div class="card">x</div>',
+      boardTokensCss: boardCss,
+      vendorBaseUrl: 'http://127.0.0.1:4321',
+    });
+    const declareIdx = srcdoc.indexOf('@layer oc-board;');
+    expect(declareIdx).toBeGreaterThan(-1);
+    expect(declareIdx).toBeLessThan(srcdoc.indexOf('@layer oc-board {'));
   });
 });
 
