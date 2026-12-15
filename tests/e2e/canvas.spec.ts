@@ -76,42 +76,32 @@ test('Board CRUD, DESIGN.md editing, and linked local file refresh with error pr
   await page.getByRole('button', { name: 'Confirm rename board' }).click();
   await expect(page.getByTestId('active-board-title')).toHaveText('Marketing Renamed');
 
-  // Open Design System workspace, edit DESIGN.md + tokensCss, and save
+  // Open Design System panel, edit DESIGN.md + tokensCss, and save
   await page.getByTestId('sidebar-design-system-btn').click();
   const dsPanel = page.getByTestId('design-system-panel');
-  await dsPanel.getByTestId('ds-tab-guidelines').click();
-  await dsPanel.getByTestId('ds-guidelines-textarea').fill('# Marketing Guidelines\nUse indigo.');
-  await dsPanel.getByTestId('ds-save-guidelines-btn').click();
-  await expect(dsPanel.getByTestId('ds-save-guidelines-btn')).toBeDisabled();
-
-  await dsPanel.getByTestId('ds-tab-styles').click();
-  await dsPanel.getByTestId('ds-toggle-raw-css').click();
-  await dsPanel.locator('#board-tokens-css').fill(':root { --brand: #4f46e5; }');
-  await dsPanel.getByTestId('ds-review-btn').click();
-  await dsPanel.getByTestId('ds-review-apply-btn').click();
-  await expect(dsPanel.getByTestId('ds-undo-apply-btn')).toBeVisible();
+  await dsPanel.getByTestId('ds-tab-tokens').click();
+  await dsPanel.getByTestId('ds-design-md-textarea').fill('# Marketing Guidelines\nUse indigo.');
+  await dsPanel.getByTestId('ds-tokens-css-textarea').fill(':root { --brand: #4f46e5; }');
+  await dsPanel.getByTestId('ds-save-btn').click();
+  await expect(dsPanel.getByTestId('ds-save-btn')).toBeDisabled();
 
   // Link a real local DESIGN.md file and refresh from disk
   const designFile = join(tempDir, 'DESIGN.md');
   writeFileSync(designFile, '# Synced From Disk\nPrimary Sky', 'utf8');
-  await dsPanel.getByTestId('ds-tab-sources').click();
-  await dsPanel.locator('#linked-design-md-path').fill(designFile);
-  await dsPanel.getByTestId('ds-refresh-disk-btn').click();
-  await dsPanel.getByTestId('ds-tab-guidelines').click();
-  await expect(dsPanel.getByTestId('ds-guidelines-textarea')).toHaveValue(
+  await dsPanel.getByTestId('ds-linked-design-md-input').fill(designFile);
+  await dsPanel.getByTestId('ds-refresh-linked-btn').click();
+  await expect(dsPanel.getByTestId('ds-design-md-textarea')).toHaveValue(
     '# Synced From Disk\nPrimary Sky',
   );
 
   // Missing path shows error banner and preserves existing content
-  await dsPanel.getByTestId('ds-tab-sources').click();
-  await dsPanel.locator('#linked-design-md-path').fill(join(tempDir, 'missing.md'));
-  await dsPanel.getByTestId('ds-refresh-disk-btn').click();
-  await expect(dsPanel.getByTestId('design-md-error')).toBeVisible();
-  await dsPanel.getByTestId('ds-tab-guidelines').click();
-  await expect(dsPanel.getByTestId('ds-guidelines-textarea')).toHaveValue(
+  await dsPanel.getByTestId('ds-linked-design-md-input').fill(join(tempDir, 'missing.md'));
+  await dsPanel.getByTestId('ds-refresh-linked-btn').click();
+  await expect(dsPanel.getByTestId('ds-panel-error')).toBeVisible();
+  await expect(dsPanel.getByTestId('ds-design-md-textarea')).toHaveValue(
     '# Synced From Disk\nPrimary Sky',
   );
-  await dsPanel.getByTestId('ds-back-btn').click();
+  await dsPanel.getByTestId('ds-panel-close-btn').click();
 
   // Delete Marketing Renamed shows confirmation dialog first, then deletes
   await page.getByTestId('board-switcher-button').click();
@@ -348,12 +338,12 @@ test('Captures runtime JS errors in sandboxed iframe and recovers via 1-click Re
     page.frameLocator(`iframe[data-artboard-id="${art.id}"]`).locator('#status'),
   ).toHaveText('Healthy v1');
 
-  // Open Version History via context menu and confirm v3 revert snapshot was recorded
+  // Open Version History popover via context menu and confirm v3 revert snapshot was recorded
   await page.getByTestId(`artboard-drag-handle-${art.id}`).click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Version History' }).click();
-  const overlay = page.getByTestId('visual-history-overlay');
-  await expect(overlay).toBeVisible();
-  await expect(overlay.getByTestId('visual-history-active-card')).toContainText('Reverted to v1');
+  const popover = page.getByTestId('artboard-version-popover');
+  await expect(popover).toBeVisible();
+  await expect(popover).toContainText('Reverted to v1');
 });
 
 test('Virtualizes off-screen iframes when board exceeds 12 artboards (NFR-Perf-Virt)', async ({
@@ -585,6 +575,41 @@ test('Animations pause by default, Jump toast navigates camera, and board text n
 
   await page.getByTestId('canvas-bottom-dock').getByRole('button', { name: 'Undo' }).click();
   await expect.poll(async () => note.evaluate((el) => el.style.left)).toBe(origLeft);
+
+  // Double-clicking a note enters edit mode and focuses the textarea for immediate typing
+  await note.dblclick();
+  await expect(noteInput).toBeVisible();
+  await page.keyboard.type(' + Double Click');
+  await page.keyboard.press('Escape');
+  await expect(note).toContainText('Hero Flow + Double Click');
+
+  // Pressing Delete while a note is selected deletes the note
+  await note.click();
+  await page.keyboard.press('Delete');
+  await expect(page.locator('[data-testid^="board-note-"]')).toHaveCount(0);
+
+  // Create note -> click outside without typing -> double-click with slight pointer jitter -> type
+  await page.keyboard.press('t');
+  await page.mouse.click(vpBox!.x + 760, vpBox!.y + 200);
+  const emptyNote = page.locator('[data-testid^="board-note-"]').first();
+  await expect(emptyNote.locator('textarea')).toBeVisible();
+  await page.mouse.click(vpBox!.x + 720, vpBox!.y + 160);
+  await expect(emptyNote.locator('textarea')).toHaveCount(0);
+  const emptyBox = await emptyNote.boundingBox();
+  expect(emptyBox).not.toBeNull();
+  await page.mouse.click(emptyBox!.x + emptyBox!.width / 2, emptyBox!.y + emptyBox!.height / 2);
+  await page.mouse.move(
+    emptyBox!.x + emptyBox!.width / 2 + 4,
+    emptyBox!.y + emptyBox!.height / 2 + 4,
+  );
+  await page.mouse.click(
+    emptyBox!.x + emptyBox!.width / 2 + 4,
+    emptyBox!.y + emptyBox!.height / 2 + 4,
+  );
+  await expect(emptyNote.locator('textarea')).toBeVisible();
+  await page.keyboard.type('After blur');
+  await page.keyboard.press('Escape');
+  await expect(emptyNote).toContainText('After blur');
 });
 
 test('Uploaded local screenshot asset renders inside sandboxed artboard iframe', async ({

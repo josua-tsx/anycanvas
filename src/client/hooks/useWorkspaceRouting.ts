@@ -5,7 +5,6 @@ import {
   parseWorkspaceRoute,
   type WorkspaceRoute,
 } from '../lib/workspace-routes.js';
-import type { WorkspaceHomeSection } from './useWorkspaceHome.js';
 
 export interface UseWorkspaceRoutingOptions {
   boards: Board[];
@@ -16,9 +15,8 @@ export interface UseWorkspaceRoutingOptions {
   isGuest: boolean;
   isTeam: boolean;
   homeOpen: boolean;
-  homeSection: WorkspaceHomeSection;
   setHomeOpenState: Dispatch<SetStateAction<boolean>>;
-  setHomeSectionState: Dispatch<SetStateAction<WorkspaceHomeSection>>;
+  setTeamSettingsOpenState: Dispatch<SetStateAction<boolean>>;
   showToast: (text: string) => void;
 }
 
@@ -34,9 +32,8 @@ export function useWorkspaceRouting({
   isGuest,
   isTeam,
   homeOpen,
-  homeSection,
   setHomeOpenState,
-  setHomeSectionState,
+  setTeamSettingsOpenState,
   showToast,
 }: UseWorkspaceRoutingOptions) {
   const prevWorkspaceIdRef = useRef<string | null>(workspaceId);
@@ -63,9 +60,8 @@ export function useWorkspaceRouting({
     if (prev && workspaceId && prev !== workspaceId) {
       setActiveBoardId(null);
       const parsed = parseWorkspaceRoute(window.location);
-      const onGalleryRoute = parsed?.route.kind === 'boards' || parsed?.route.kind === 'members';
+      const onGalleryRoute = parsed?.route.kind === 'boards';
       if (onGalleryRoute || homeOpenRef.current) {
-        setHomeSectionState('boards');
         setHomeOpenState(true);
         navigate({ kind: 'boards' }, true);
       } else {
@@ -73,7 +69,7 @@ export function useWorkspaceRouting({
         navigate({ kind: 'root' }, true);
       }
     }
-  }, [workspaceId, navigate, setActiveBoardId, setHomeOpenState, setHomeSectionState]);
+  }, [workspaceId, navigate, setActiveBoardId, setHomeOpenState]);
 
   const applyRoute = useCallback(
     (source: 'initial' | 'popstate') => {
@@ -110,13 +106,12 @@ export function useWorkspaceRouting({
           return;
         }
         setActiveBoardId(null);
-        setHomeSectionState('boards');
         setHomeOpenState(true);
         navigate({ kind: 'boards' }, true);
         return;
       }
 
-      if (route.kind === 'members') {
+      if (route.kind === 'boards' && route.openTeamSettings) {
         if (isGuest) {
           const first = boards[0];
           setHomeOpenState(false);
@@ -124,16 +119,12 @@ export function useWorkspaceRouting({
           navigate(first ? { kind: 'board', boardId: first.id } : { kind: 'root' }, true);
           return;
         }
-        if (!isTeam) {
-          setActiveBoardId(null);
-          setHomeSectionState('boards');
-          setHomeOpenState(true);
-          navigate({ kind: 'boards' }, true);
-          return;
-        }
         setActiveBoardId(null);
-        setHomeSectionState('members');
         setHomeOpenState(true);
+        if (isTeam) {
+          setTeamSettingsOpenState(true);
+        }
+        navigate({ kind: 'boards' }, true);
         return;
       }
 
@@ -146,7 +137,6 @@ export function useWorkspaceRouting({
           return;
         }
         setActiveBoardId(null);
-        setHomeSectionState('boards');
         setHomeOpenState(true);
         return;
       }
@@ -169,9 +159,8 @@ export function useWorkspaceRouting({
       }
 
       // Non-guest with >= 2 boards on bare '/'
-      if (source === 'initial' || !homeOpen || homeSection !== 'boards') {
+      if (source === 'initial' || !homeOpen) {
         setActiveBoardId(null);
-        setHomeSectionState('boards');
         setHomeOpenState(true);
         navigate({ kind: 'boards' }, true);
       }
@@ -181,13 +170,12 @@ export function useWorkspaceRouting({
       boards,
       boardsLoaded,
       homeOpen,
-      homeSection,
       isGuest,
       isTeam,
       navigate,
       setActiveBoardId,
       setHomeOpenState,
-      setHomeSectionState,
+      setTeamSettingsOpenState,
       showToast,
     ],
   );
@@ -230,15 +218,10 @@ export function useWorkspaceRouting({
     [navigate, setActiveBoardId, setHomeOpenState],
   );
 
-  const navigateToHome = useCallback(
-    (section: WorkspaceHomeSection = 'boards') => {
-      const resolvedSection = section === 'members' && !isTeam ? 'boards' : section;
-      setHomeSectionState(resolvedSection);
-      setHomeOpenState(true);
-      navigate({ kind: resolvedSection }, false);
-    },
-    [isTeam, navigate, setHomeOpenState, setHomeSectionState],
-  );
+  const navigateToHome = useCallback(() => {
+    setHomeOpenState(true);
+    navigate({ kind: 'boards' }, false);
+  }, [navigate, setHomeOpenState]);
 
   return {
     navigateToBoard,

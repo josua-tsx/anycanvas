@@ -401,7 +401,7 @@ describe('Cloud Guest Playground (AC-1, AC-4, AC-5)', () => {
     const starterBoard = boards[0]!;
     expect(starterBoard.designMd.length).toBeGreaterThan(20);
     expect(starterBoard.tokensCss).toContain(':root');
-    expect(starterBoard.prototypeStartArtboardId).toBeTruthy();
+    expect(starterBoard.prototypeStartArtboardId).toBeNull();
 
     const artboardsRes = await rawRequest(cloudHandle.port, {
       method: 'GET',
@@ -409,12 +409,7 @@ describe('Cloud Guest Playground (AC-1, AC-4, AC-5)', () => {
       headers: { Host: 'app.example.com', Cookie: `oc_session=${guestCookie}` },
     });
     const { artboards } = JSON.parse(artboardsRes.body) as { artboards: Artboard[] };
-    expect(artboards).toHaveLength(2);
-    for (const ab of artboards) {
-      expect(ab.viewportPreset).toBe('desktop');
-      expect(ab.html).not.toMatch(/https?:\/\/cdn\./i);
-    }
-    expect(artboards.some((ab) => ab.tweakControls.length > 0)).toBe(true);
+    expect(artboards).toHaveLength(0);
 
     const flowsRes = await rawRequest(cloudHandle.port, {
       method: 'GET',
@@ -422,7 +417,7 @@ describe('Cloud Guest Playground (AC-1, AC-4, AC-5)', () => {
       headers: { Host: 'app.example.com', Cookie: `oc_session=${guestCookie}` },
     });
     const { flows } = JSON.parse(flowsRes.body) as { flows: Flow[] };
-    expect(flows).toHaveLength(1);
+    expect(flows).toHaveLength(0);
 
     const commentsRes = await rawRequest(cloudHandle.port, {
       method: 'GET',
@@ -430,7 +425,7 @@ describe('Cloud Guest Playground (AC-1, AC-4, AC-5)', () => {
       headers: { Host: 'app.example.com', Cookie: `oc_session=${guestCookie}` },
     });
     const { comments } = JSON.parse(commentsRes.body) as { comments: Comment[] };
-    expect(comments).toHaveLength(1);
+    expect(comments).toHaveLength(0);
 
     // Idempotent reuse with existing cookie returns 200 and does NOT consume IP bucket
     for (let i = 0; i < 3; i++) {

@@ -569,8 +569,7 @@ describe('Cloud runtime config, healthcheck, and mode-aware security (AC-1, AC-7
       },
       body: JSON.stringify({ url: 'https://example.com', width: 1280, height: 800 }),
     });
-    expect(liveRes.status).toBe(403);
-    expect(JSON.parse(liveRes.body).code).toBe('CLOUD_CAPABILITY_DISABLED');
+    expect(liveRes.status).toBe(404);
 
     // Local mode ignores malformed/half-configured cloud vision env vars
     const localHandle = await startCanvasServer({

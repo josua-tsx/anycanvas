@@ -1,6 +1,15 @@
 import { isArtboardInSection } from '../../shared/section-geometry.js';
 import type { Artboard } from '../../shared/types.js';
-import type { CanvasSection } from './board-meta.js';
+
+export interface CanvasSection {
+  id: string;
+  title: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  color: string;
+}
 
 export { isArtboardInSection };
 

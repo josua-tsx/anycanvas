@@ -81,58 +81,46 @@ test('supports offline presets, token import, references, bundled & custom fonts
   expect(promptText).toContain('Open audit issues: ');
   expect(promptText).toContain('get_board_feedback');
 
-  // 2. Open Design System workspace -> Sources tab -> apply Output-Type blueprint via Review
+  // 2. Open Design System panel -> Design Skill tab -> stage & save Output-Type blueprint
   await page.getByTestId('sidebar-design-system-btn').click();
   const dsPanel = page.getByTestId('design-system-panel');
   await expect(dsPanel).toBeVisible();
-  await dsPanel.getByTestId('ds-tab-sources').click();
+  await dsPanel.getByTestId('ds-tab-skill').click();
 
-  const blueprintsBox = await dsPanel.getByTestId('output-blueprints-section').boundingBox();
-  const scanBox = await dsPanel.getByTestId('codebase-scan-section').boundingBox();
-  expect(blueprintsBox).toBeTruthy();
-  expect(scanBox).toBeTruthy();
+  await dsPanel.getByTestId('ds-blueprint-web-app').click();
+  await dsPanel.getByTestId('ds-stage-blueprint-btn').click();
+  await dsPanel.getByTestId('ds-save-btn').click();
+  await expect(dsPanel.getByTestId('ds-save-btn')).toBeDisabled();
 
-  await dsPanel.getByTestId('ds-blueprint-card-web-app').click();
-  await page.getByTestId('apply-preset-btn').click();
-  await dsPanel.getByTestId('ds-review-apply-btn').click();
+  await dsPanel.getByTestId('ds-tab-tokens').click();
+  await expect(dsPanel.getByTestId('ds-design-md-textarea')).toHaveValue(
+    /Web App Output-Type Blueprint/,
+  );
 
-  await dsPanel.getByTestId('ds-tab-guidelines').click();
-  await expect(dsPanel.locator('#board-design-md')).toHaveValue(/Web App Output-Type Blueprint/);
-  await dsPanel.getByTestId('ds-tab-styles').click();
-  await dsPanel.getByTestId('ds-toggle-raw-css').click();
-  await expect(dsPanel.locator('#board-tokens-css')).toHaveValue(/--space-unit/);
-
-  // 2b. Scan local codebase on populated board -> Merge in Review keeps existing tokens
-  await dsPanel.getByTestId('ds-tab-sources').click();
+  // 2b. Scan local codebase on populated board -> Merge keeps existing tokens
   const repoDir = join(tempDir, 'sample-codebase');
   mkdirSync(repoDir, { recursive: true });
   writeFileSync(join(repoDir, 'tokens.css'), ':root { --repo-brand: #0ea5e9; }', 'utf8');
-  await dsPanel.getByTestId('codebase-scan-path').fill(repoDir);
-  await dsPanel.getByTestId('scan-codebase-btn').click();
-  await expect(dsPanel.getByTestId('ds-review-view')).toBeVisible();
-  await dsPanel.getByTestId('ds-review-mode-merge').click();
-  await dsPanel.getByTestId('ds-review-apply-btn').click();
-  await dsPanel.getByTestId('ds-tab-styles').click();
-  await expect(dsPanel.locator('#board-tokens-css')).toHaveValue(/--repo-brand: #0ea5e9;/);
-  await expect(dsPanel.locator('#board-tokens-css')).toHaveValue(/--space-unit: 8px;/);
+  await dsPanel.getByTestId('ds-tab-skill').click();
+  await dsPanel.getByTestId('ds-apply-mode-merge').click();
+  await dsPanel.getByTestId('ds-tab-tokens').click();
+  await dsPanel.getByTestId('ds-scan-path-input').fill(repoDir);
+  await dsPanel.getByTestId('ds-scan-codebase-btn').click();
+  await dsPanel.getByTestId('ds-save-btn').click();
+  await expect(dsPanel.getByTestId('ds-tokens-css-textarea')).toHaveValue(/--repo-brand: #0ea5e9;/);
 
-  // 3. Import tokens via file input -> Compare -> Apply
-  await dsPanel.getByTestId('ds-tab-sources').click();
-  await page.getByTestId('import-tokens-file').setInputFiles({
-    name: 'brand-tokens.json',
-    mimeType: 'application/json',
-    buffer: Buffer.from(
-      JSON.stringify({ custom: { highlight: { $value: '#0d9488', $type: 'color' } } }),
-      'utf8',
-    ),
-  });
-  await dsPanel.getByTestId('ds-import-compare-btn').click();
-  await dsPanel.getByTestId('ds-review-apply-btn').click();
-  await dsPanel.getByTestId('ds-tab-styles').click();
-  await expect(dsPanel.locator('#board-tokens-css')).toHaveValue(/--custom-highlight: #0d9488;/);
+  // 3. Import tokens via JSON paste -> Save
+  await dsPanel
+    .getByTestId('ds-import-tokens-textarea')
+    .fill(JSON.stringify({ custom: { highlight: { $value: '#0d9488', $type: 'color' } } }));
+  await dsPanel.getByTestId('ds-import-tokens-btn').click();
+  await dsPanel.getByTestId('ds-save-btn').click();
+  await expect(dsPanel.getByTestId('ds-tokens-css-textarea')).toHaveValue(
+    /--custom-highlight: #0d9488;/,
+  );
 
-  // 4. Upload markdown + PNG references on Assets tab
-  await dsPanel.getByTestId('ds-tab-assets').click();
+  // 4. Upload markdown + PNG references on References & Fonts tab
+  await dsPanel.getByTestId('ds-tab-references').click();
   await expect(dsPanel.getByTestId('board-references-section')).toBeVisible();
   await page.getByTestId('upload-reference-file').setInputFiles({
     name: 'brief.md',
@@ -166,7 +154,7 @@ test('supports offline presets, token import, references, bundled & custom fonts
     buffer: woff2Buf,
   });
   await expect(page.getByTestId('board-fonts-list')).toContainText('Studio Custom Serif');
-  await page.getByTestId('ds-back-btn').click();
+  await dsPanel.getByTestId('ds-panel-close-btn').click();
 
   // Verify both bundled font and uploaded custom font load cleanly offline inside opaque-origin iframe
   const frameLoc = page.frameLocator(`iframe[data-artboard-id="${artboard.id}"]`);
@@ -187,11 +175,11 @@ test('supports offline presets, token import, references, bundled & custom fonts
   // Reload and confirm preset + references + custom font persisted
   await page.reload();
   await page.getByTestId('sidebar-design-system-btn').click();
-  await page.getByTestId('ds-toggle-raw-css').click();
-  await expect(page.getByTestId('design-system-panel').locator('#board-tokens-css')).toHaveValue(
-    /--custom-highlight: #0d9488;/,
-  );
-  await page.getByTestId('ds-tab-assets').click();
+  await page.getByTestId('ds-tab-tokens').click();
+  await expect(
+    page.getByTestId('design-system-panel').getByTestId('ds-tokens-css-textarea'),
+  ).toHaveValue(/--custom-highlight: #0d9488;/);
+  await page.getByTestId('ds-tab-references').click();
   await expect(page.getByTestId('board-references-list')).toContainText('brief.md');
   await page.getByTestId('ds-assets-tab-fonts').click();
   await expect(page.getByTestId('board-fonts-list')).toContainText('Studio Custom Serif');
@@ -200,7 +188,7 @@ test('supports offline presets, token import, references, bundled & custom fonts
   await page.getByRole('button', { name: 'Remove Studio Custom Serif' }).click();
   await page.getByRole('button', { name: 'Confirm remove Studio Custom Serif' }).click();
   await expect(page.getByTestId('board-fonts-list')).toHaveCount(0);
-  await page.getByTestId('ds-back-btn').click();
+  await page.getByTestId('ds-panel-close-btn').click();
 
   // 6. Push clean update via API -> audit badge clears automatically over WebSocket
   const patchRes = await page.request.patch(`${server.url}/api/artboards/${artboard.id}`, {

@@ -1,13 +1,9 @@
 import type { Hono } from 'hono';
-import type { ContentfulStatusCode } from 'hono/utils/http-status';
-import { validateLoopbackUrl } from '../../shared/live-url.js';
-import { MAX_SCREENSHOT_HEIGHT_PX } from '../../shared/types.js';
 import { reconcileWorkspaceAssets } from '../asset-gc.js';
 import { validateBinaryMagicBytes } from '../asset-store.js';
 import { AssetError, decodeBase64DataUrl } from '../assets.js';
 import { assertWorkspaceRole, getRequestPrincipal } from '../auth-middleware.js';
 import { ingestBoardFont, ingestBoardReference } from '../quality-service.js';
-import { assertCapability } from '../runtime-config.js';
 import { createWorkspaceAssetQuotaContext, putWorkspaceAsset } from '../workspace-quota.js';
 import {
   type ApiRouteDeps,
@@ -208,101 +204,6 @@ export function mountAssetRoutes(app: Hono, deps: ApiRouteDeps): void {
         );
       }
       return c.json({ deleted: true });
-    } catch (err) {
-      return handleError(c, err);
-    }
-  });
-
-  app.post('/api/live-snapshot', async (c) => {
-    try {
-      assertCapability(runtimeConfig, 'liveLocalhostSnapshot', 'Live localhost snapshot');
-      getRequestPrincipal(c);
-      assertWorkspaceRole(getRequestPrincipal(c), ['owner', 'editor']);
-      const body = await readJsonBody<{
-        url?: unknown;
-        width?: unknown;
-        height?: unknown;
-      }>(c);
-
-      if (typeof body.url !== 'string') {
-        return c.json({ error: 'url must be a non-empty string.', code: 'VALIDATION_ERROR' }, 400);
-      }
-
-      const urlCheck = validateLoopbackUrl(body.url);
-      if (!urlCheck.ok) {
-        return c.json(
-          {
-            error: urlCheck.message,
-            code: urlCheck.code === 'FORBIDDEN_TARGET' ? 'FORBIDDEN_TARGET' : 'VALIDATION_ERROR',
-          },
-          urlCheck.code === 'FORBIDDEN_TARGET' ? 403 : 400,
-        );
-      }
-
-      if (
-        typeof body.width !== 'number' ||
-        !Number.isFinite(body.width) ||
-        body.width < 240 ||
-        body.width > 2560
-      ) {
-        return c.json(
-          { error: 'width must be a number between 240 and 2560.', code: 'VALIDATION_ERROR' },
-          400,
-        );
-      }
-
-      if (
-        typeof body.height !== 'number' ||
-        !Number.isFinite(body.height) ||
-        body.height < 240 ||
-        body.height > MAX_SCREENSHOT_HEIGHT_PX
-      ) {
-        return c.json(
-          {
-            error: `height must be a number between 240 and ${MAX_SCREENSHOT_HEIGHT_PX}.`,
-            code: 'VALIDATION_ERROR',
-          },
-          400,
-        );
-      }
-
-      if (!screenshotRenderer.captureUrl) {
-        return c.json(
-          {
-            error: 'Headless Chromium live snapshot capture is unavailable.',
-            code: 'CHROMIUM_UNAVAILABLE',
-          },
-          503,
-        );
-      }
-
-      const result = await screenshotRenderer.captureUrl({
-        url: urlCheck.url,
-        width: Math.round(body.width),
-        height: Math.round(body.height),
-        signal: c.req.raw.signal,
-      });
-
-      if (result.ok) {
-        return new Response(new Uint8Array(result.pngBytes), {
-          status: 200,
-          headers: {
-            'Content-Type': 'image/png',
-            'Content-Length': String(result.pngBytes.byteLength),
-            'Cache-Control': 'no-store',
-            'X-Content-Type-Options': 'nosniff',
-          },
-        });
-      }
-
-      const statusMap: Record<typeof result.code, ContentfulStatusCode> = {
-        FORBIDDEN_TARGET: 403,
-        CAPTURE_ABORTED: 408,
-        LIVE_TARGET_UNREACHABLE: 502,
-        CHROMIUM_UNAVAILABLE: 503,
-        CAPTURE_TIMEOUT: 504,
-      };
-      return c.json({ error: result.message, code: result.code }, statusMap[result.code]);
     } catch (err) {
       return handleError(c, err);
     }

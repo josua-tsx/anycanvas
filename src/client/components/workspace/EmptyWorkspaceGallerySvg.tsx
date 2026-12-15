@@ -21,12 +21,12 @@ export function EmptyWorkspaceGallerySvg({ className = '' }: EmptyWorkspaceGalle
     >
       <svg
         key={replayKey}
-        width="256"
-        height="160"
+        width="320"
+        height="200"
         viewBox="0 0 256 160"
         fill="none"
         aria-hidden="true"
-        className="w-[256px] h-[160px] max-sm:w-[216px] max-sm:h-[135px] block mx-auto overflow-visible"
+        className="w-[320px] h-[200px] max-sm:w-[240px] max-sm:h-[150px] block mx-auto overflow-visible"
       >
         {/* Subtle sky aura behind the board stack */}
         <ellipse cx="128" cy="86" rx="102" ry="52" fill="var(--oc-soft)" opacity="0.7" />

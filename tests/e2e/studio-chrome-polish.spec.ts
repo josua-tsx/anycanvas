@@ -48,8 +48,6 @@ test('Spec A AC-2..AC-4: 3-Island 1280x720 non-overlap, !activeBoard dock, toolt
   await expect(dock).toBeVisible();
   await expect(page.getByTestId('dock-radial-add-btn')).toBeDisabled();
   await page.getByTestId('dock-help-trigger').click();
-  await expect(page.getByTestId('dock-help-popover')).toBeVisible();
-  await page.getByTestId('help-shortcuts-btn').click();
   const shortcutsModal = page.getByTestId('shortcuts-modal');
   await expect(shortcutsModal).toBeVisible();
   await expect(shortcutsModal).toContainText('Flow');
@@ -77,12 +75,12 @@ test('Spec A AC-2..AC-4: 3-Island 1280x720 non-overlap, !activeBoard dock, toolt
   await expect(page.getByTestId('radial-add-desktop')).toHaveCount(0);
   await expect.poll(async () => (await server.store.listArtboards(board.id)).length).toBe(2);
 
-  // Open Inspect -> Code and expand to 560px: verify 3 islands never overlap at 1280x720
+  // Open Inspect -> Code: verify 3 islands never overlap at 1280x720
   const artboards = await server.store.listArtboards(board.id);
   await page.getByTestId(`outline-artboard-${artboards[0]!.id}`).click();
   await page.getByTestId('selection-inspect-btn').click();
   await page.getByTestId('inspect-tab-code').click();
-  await page.getByTestId('code-expand-toggle').click();
+  await expect(page.getByTestId('code-viewer-panel')).toBeVisible();
 
   const sidebarBox = await page.getByTestId('boards-sidebar').boundingBox();
   const dockBox = await dock.boundingBox();
@@ -95,7 +93,7 @@ test('Spec A AC-2..AC-4: 3-Island 1280x720 non-overlap, !activeBoard dock, toolt
       const box = await page.getByTestId('canvas-top-bar').boundingBox();
       return box ? box.x + box.width : 9999;
     })
-    .toBeLessThanOrEqual(1280 - 560);
+    .toBeLessThanOrEqual(1280 - 336);
 
   // Collapsed sidebar shows compact top-left fallback pill
   await page.getByRole('button', { name: 'Collapse sidebar' }).click();
@@ -135,17 +133,13 @@ test('Spec A AC-5, AC-7, AC-9: Top-center Radial Toast + Undo, dark CodeViewerMo
   await expect(page.getByTestId(`outline-artboard-${art.id}`)).toContainText('Renamed Hero');
   expect(patchCount).toBe(1);
 
-  // Select screen, then open Code Viewer via ⇧C in Light theme -> always dark (.oc-surface-dark)
+  // Select screen, then open read-only Code tab via ⇧C in Light theme -> Inspect Code tab opens
   await page.getByTestId(`outline-artboard-${art.id}`).click();
   await page.keyboard.press('Shift+C');
-  const codeModal = page.getByTestId('code-viewer-modal');
-  await expect(codeModal).toBeVisible();
-  const modalBg = await codeModal
-    .locator('.oc-surface-dark')
-    .evaluate((el) => getComputedStyle(el).backgroundColor);
-  expect(modalBg).toBe('rgb(15, 16, 20)');
-  await page.keyboard.press('Escape');
-  await expect(codeModal).toHaveCount(0);
+  const codePanel = page.getByTestId('code-viewer-panel');
+  await expect(codePanel).toBeVisible();
+  await page.getByRole('button', { name: 'Close Inspector' }).click();
+  await expect(codePanel).toHaveCount(0);
 });
 
 test('Spec A AC-10: 4-up Mobile Compare renders airy header, bottom dock, single row, and exact card width', async ({
@@ -194,26 +188,17 @@ test('Spec A AC-10: 4-up Mobile Compare renders airy header, bottom dock, single
   }
 });
 
-test('Spec A AC-2/AC-6 & Spec B AC-1/AC-2: reduced-motion, post-persistence medallion stability, section corner resize, and smart Group/Ungroup + toast Undo', async ({
+test('Spec A AC-2/AC-6: reduced-motion and post-persistence medallion stability', async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.setViewportSize({ width: 1280, height: 720 });
-  const board = await server.store.createBoard({ name: 'Sections & Medallion' });
+  const board = await server.store.createBoard({ name: 'Medallion Board' });
   const a1 = await server.store.createArtboard({
     boardId: board.id,
     title: 'Screen Alpha',
     html: '<main><h1>Alpha</h1></main>',
     x: 40,
-    y: 40,
-    width: 280,
-    height: 320,
-  });
-  const a2 = await server.store.createArtboard({
-    boardId: board.id,
-    title: 'Screen Beta',
-    html: '<main><h1>Beta</h1></main>',
-    x: 380,
     y: 40,
     width: 280,
     height: 320,
@@ -249,50 +234,4 @@ test('Spec A AC-2/AC-6 & Spec B AC-1/AC-2: reduced-motion, post-persistence meda
   const promptAfter = await page.getByTestId('selection-view-btn').boundingBox();
   expect(promptAfter).not.toBeNull();
   expect(Math.abs(promptAfter!.y - promptBefore!.y)).toBeLessThanOrEqual(2);
-
-  // Spec B AC-1 & AC-2: Group 2 screens -> select section -> drag SE corner handle -> smart Ungroup + toast Undo
-  await page.getByTestId(`artboard-drag-handle-${a1.id}`).click();
-  await page.getByTestId(`artboard-drag-handle-${a2.id}`).click({ modifiers: ['Shift'] });
-  const groupBtn = page.getByTestId('selection-group-ungroup-btn');
-  await expect(groupBtn).toContainText('Group');
-  await groupBtn.click();
-
-  const sectionFrame = page.locator('[data-testid^="canvas-section-"]').first();
-  await expect(sectionFrame).toBeVisible();
-  const sectionTestId = await sectionFrame.getAttribute('data-testid');
-  const sectionId = sectionTestId!.replace('canvas-section-', '');
-  const beforeRect = await sectionFrame.boundingBox();
-  expect(beforeRect).not.toBeNull();
-
-  // Select section pill to reveal 4 corner resize handles and drag SE handle
-  await page.getByTestId(`section-pill-${sectionId}`).click();
-  const seHandle = page.getByTestId(`section-resize-se-${sectionId}`);
-  await expect(seHandle).toBeVisible();
-  const handleBox = await seHandle.boundingBox();
-  expect(handleBox).not.toBeNull();
-  const hx = handleBox!.x + handleBox!.width / 2;
-  const hy = handleBox!.y + handleBox!.height / 2;
-  // Drag the SE handle inward (up-left) so the pointer stays inside the viewport
-  await page.mouse.move(hx, hy);
-  await page.mouse.down();
-  await page.mouse.move(hx - 80, hy - 60, { steps: 5 });
-  await page.mouse.up();
-  await expect
-    .poll(async () => (await sectionFrame.boundingBox())?.width ?? 0)
-    .toBeLessThan(beforeRect!.width - 20);
-  await expect
-    .poll(async () => (await sectionFrame.boundingBox())?.height ?? 0)
-    .toBeLessThan(beforeRect!.height - 15);
-
-  // Re-select both screens -> SelectionActionBar swaps to "Ungroup", click Ungroup -> toast Undo restores section
-  await page.getByTestId(`artboard-drag-handle-${a1.id}`).click();
-  await page.getByTestId(`artboard-drag-handle-${a2.id}`).click({ modifiers: ['Shift'] });
-  await expect(groupBtn).toContainText('Ungroup');
-  await groupBtn.click();
-  await expect(page.getByTestId(`canvas-section-${sectionId}`)).toHaveCount(0);
-  await expect(page.getByTestId(`artboard-frame-${a1.id}`)).toBeVisible();
-  await expect(page.getByTestId(`artboard-frame-${a2.id}`)).toBeVisible();
-
-  await page.getByTestId('toast-action-btn').click();
-  await expect(page.getByTestId(`canvas-section-${sectionId}`)).toBeVisible();
 });

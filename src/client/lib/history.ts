@@ -233,12 +233,6 @@ export type HistoryCommand = (
       afterTweakControls: TweakControl[];
     }
   | {
-      type: 'sections';
-      label: string;
-      before: CanvasSection[];
-      after: CanvasSection[];
-    }
-  | {
       type: 'text-notes';
       label: string;
       before: CanvasTextNote[];
@@ -414,7 +408,6 @@ export function remapHistoryArtboardId(
             toArtboardId: cmd.after.toArtboardId === oldId ? newId : cmd.after.toArtboardId,
           },
         };
-      case 'sections':
       case 'text-notes':
       case 'note-create':
       case 'note-update':

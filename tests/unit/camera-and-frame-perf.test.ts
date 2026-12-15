@@ -51,9 +51,8 @@ describe('camera, atmosphere & ArtboardFrame memo hygiene (AC-7)', () => {
       join(REPO_ROOT, 'src', 'client', 'hooks', 'useCanvasDrag.ts'),
       'utf8',
     );
-    expect(dragSrc).toContain('callbacksRef.current.createSection(');
-    expect(dragSrc).toContain('callbacksRef.current.updateSection(');
-    expect(dragSrc).toContain('callbacksRef.current.moveSectionWithChildren(');
+    expect(dragSrc).toContain('callbacksRef.current.recordHistory(');
+    expect(dragSrc).toContain('callbacksRef.current.updateBoardMeta(');
     expect(dragSrc).toContain('callbacksRef.current.createPresetArtboard(');
   });
 });

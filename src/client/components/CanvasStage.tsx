@@ -12,6 +12,7 @@ import type {
   UpdateBoardNoteInput,
 } from '../../shared/types.js';
 import type { NoteResizeCorner } from '../hooks/useBoardNotes.js';
+import type { BoardStage } from '../hooks/useBoardStage.js';
 import type { CameraState } from '../hooks/useCamera.js';
 import type { DragState } from '../hooks/useCanvasDrag.js';
 import type { UseLiveAgentCursorsResult } from '../hooks/useLiveAgentCursors.js';
@@ -37,7 +38,7 @@ export interface CanvasStageProps {
   rubberBandPathRef: RefObject<SVGPathElement | null>;
   rubberBandEndRef: RefObject<SVGCircleElement | null>;
   activeBoard: Board | null;
-  firstVisitStage: string;
+  boardStage: BoardStage;
   effectiveDrawerWidth: number;
   hasRightDrawer: boolean;
   canvasPaused?: boolean;
@@ -81,7 +82,6 @@ export interface CanvasStageProps {
   activePinCommentId: string | null;
   highlightedCommentId: string | null;
   runtimeErrors: Record<string, string>;
-  previewHtmlByArtboardId: Record<string, string>;
   notes: BoardNote[];
   selectedNoteId: string | null;
   editingNoteId: string | null;
@@ -118,8 +118,8 @@ export interface CanvasStageProps {
   onOpenArtboardContextMenu: (artboard: Artboard, e: MouseEvent<HTMLDivElement>) => void;
   onOpenSingleView: (artboard: Artboard) => void;
   onOpenAudit: (artboard: Artboard) => void;
+  onOpenHistory?: (artboardId: string) => void;
   onRevertPrevious: (artboard: Artboard) => void;
-  onDiscardPreview: (artboardId: string) => void;
   onSelectPin: (comment: Comment) => void;
   onFlowHeaderClick: (artboard: Artboard) => void;
   onFlowTargetPick: (artboardId: string) => void;
@@ -139,14 +139,14 @@ export interface CanvasStageProps {
   onSelectFlow: (flowId: string) => void;
 }
 
-/** Full-bleed infinite canvas viewport, artboard grid, sections, notes, and flow overlays. */
+/** Full-bleed infinite canvas viewport, artboard grid, notes, and flow overlays. */
 export function CanvasStage({
   canvasViewportRef,
   canvasSurfaceRef,
   rubberBandPathRef,
   rubberBandEndRef,
   activeBoard,
-  firstVisitStage,
+  boardStage,
   effectiveDrawerWidth,
   hasRightDrawer: _hasRightDrawer,
   canvasPaused = false,
@@ -190,7 +190,6 @@ export function CanvasStage({
   activePinCommentId,
   highlightedCommentId,
   runtimeErrors,
-  previewHtmlByArtboardId,
   notes,
   selectedNoteId,
   editingNoteId,
@@ -219,8 +218,8 @@ export function CanvasStage({
   onOpenArtboardContextMenu,
   onOpenSingleView,
   onOpenAudit,
+  onOpenHistory,
   onRevertPrevious,
-  onDiscardPreview,
   onSelectPin,
   onFlowHeaderClick,
   onFlowTargetPick,
@@ -250,15 +249,17 @@ export function CanvasStage({
           ? 'cursor-grabbing'
           : isSpacePressed || toolMode === 'hand'
             ? 'cursor-grab'
-            : toolMode === 'artboard' || toolMode === 'section' || toolMode === 'edit'
+            : toolMode === 'artboard' || toolMode === 'edit'
               ? 'cursor-crosshair'
-              : ''
+              : toolMode === 'comment'
+                ? 'oc-comment-cursor'
+                : ''
       }`}
     >
       <CanvasAtmosphere rightOffset={effectiveDrawerWidth} paused={canvasPaused} />
 
-      {!activeBoard || firstVisitStage === 'loading' || firstVisitStage === 'load-error' ? (
-        !activeBoard && firstVisitStage !== 'loading' && firstVisitStage !== 'load-error' ? (
+      {!activeBoard || boardStage === 'loading' || boardStage === 'load-error' ? (
+        !activeBoard && boardStage !== 'loading' && boardStage !== 'load-error' ? (
           <div
             className="h-full w-full flex items-center justify-center text-sm"
             style={{ color: 'var(--oc-text-muted)' }}
@@ -345,7 +346,6 @@ export function CanvasStage({
                 activePinCommentId={activePinCommentId}
                 highlightedCommentId={highlightedCommentId}
                 runtimeError={runtimeErrors[artboard.id]}
-                previewHtml={previewHtmlByArtboardId[artboard.id]}
                 thumbnailUrl={
                   thumbnailUrlByArtboardId?.[artboard.id] ?? artboard.thumbnailUrl ?? null
                 }
@@ -356,8 +356,8 @@ export function CanvasStage({
                 onContextMenu={onOpenArtboardContextMenu}
                 onOpenSingleView={onOpenSingleView}
                 onOpenAudit={onOpenAudit}
+                onOpenHistory={onOpenHistory}
                 onRevertPrevious={onRevertPrevious}
-                onDiscardPreview={onDiscardPreview}
                 onSelectPin={onSelectPin}
                 onFlowHeaderClick={onFlowHeaderClick}
                 onFlowTargetPick={onFlowTargetPick}

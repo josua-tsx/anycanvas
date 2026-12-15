@@ -145,7 +145,7 @@ async function seedPrototypeBoard() {
   return { board, a1, a2, a3, f12: f12.flow, f23: f23.flow };
 }
 
-test('AC-4: Docked Prototype sub-bar non-overlap, custom Screen picker Escape/dismissal, dirty Code guard & camera preservation', async ({
+test('AC-4: Docked Prototype sub-bar non-overlap, custom Screen picker Escape/dismissal & camera preservation', async ({
   page,
 }) => {
   // Empty board disables Prototype button
@@ -168,21 +168,7 @@ test('AC-4: Docked Prototype sub-bar non-overlap, custom Screen picker Escape/di
     .getByTestId('canvas-surface')
     .evaluate((el) => el.style.transform);
 
-  // Dirty Code-tab inline guard blocks Prototype switch when Keep editing is clicked
-  await page.getByTestId(`artboard-drag-handle-${a1.id}`).click();
-  await page.getByTestId('selection-inspect-btn').click();
-  await page.getByTestId('inspect-tab-code').click();
-  const cm = page.locator('.cm-content');
-  await cm.click();
-  await page.keyboard.type(' ');
-  await page.getByTestId('mode-prototype-btn').click();
-  await expect(page.getByTestId('inspect-discard-guard')).toBeVisible();
-  await page.getByTestId('inspect-discard-keep').click();
-  await expect(page.getByTestId('prototype-player')).toHaveCount(0);
-
-  // Confirm inline discard -> clears dirty Code and allows Prototype Mode
-  await page.getByTestId('mode-prototype-btn').click();
-  await page.getByTestId('inspect-discard-confirm').click();
+  // Switch to Prototype Mode
   await page.getByTestId('mode-prototype-btn').click();
   await expect(page.getByTestId('prototype-player')).toBeVisible();
   await expect(page.getByTestId('prototype-iframe')).toHaveAttribute('data-artboard-id', a1.id);

@@ -29,4 +29,12 @@ describe('iframe-bridge v5 extensions (AC-7, AC-10)', () => {
     expect(script).toContain('backgroundColor');
     expect(script).toContain('svg, img');
   });
+
+  it('pins comments on click without drag-region overlays', () => {
+    const script = buildIframeBridgeScript('art-1');
+    expect(script).toContain('oc:element-picked');
+    expect(script).not.toContain('oc:region-picked');
+    expect(script).toContain("data-open-canvas-overlay', 'selected'");
+    expect(script).toContain('applyModeCursor');
+  });
 });

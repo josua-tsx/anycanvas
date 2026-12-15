@@ -96,15 +96,15 @@ test('Inspect I01-I06: 3 tabs, camera preserved, inline DiscardGuard, board revi
   await panel.getByTestId('tweaks-apply-board-btn').click();
   await expect(panel.getByTestId('tweaks-board-review')).toBeHidden();
 
-  // AC-5: Code tab HTML <-> CSS switch
+  // AC-5: Code tab HTML <-> CSS read-only switch
   await panel.getByTestId('inspect-tab-code').click();
-  await expect(panel.getByTestId('code-editor-host')).toBeVisible();
-  await panel.getByTestId('code-tab-css').click();
-  const cssViewer = panel.getByTestId('code-css-viewer');
+  await expect(panel.getByTestId('code-viewer-panel')).toBeVisible();
+  await panel.getByTestId('code-viewer-tab-css').click();
+  const cssViewer = panel.getByTestId('code-viewer-pre');
   await expect(cssViewer).toBeVisible();
-  await expect(cssViewer).toHaveValue(/--text:/);
-  await expect(cssViewer).toHaveValue(/\.hero/);
-  await panel.getByTestId('code-copy-css-btn').click();
+  await expect(cssViewer).toContainText('--text:');
+  await expect(cssViewer).toContainText('.hero');
+  await panel.getByTestId('code-viewer-copy-btn').click();
 
   // Create a second board without hex color tokens to verify calm no-hex-pair notice
   const noHexBoard = await server.store.createBoard({

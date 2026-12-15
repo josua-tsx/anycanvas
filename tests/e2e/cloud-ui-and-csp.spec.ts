@@ -65,9 +65,7 @@ test.afterEach(async () => {
   rmSync(tempDir, { recursive: true, force: true });
 });
 
-test('adapts DesignSystemSourcesTab and SingleViewLiveCompare for cloud mode (AC-3)', async ({
-  page,
-}) => {
+test('adapts DesignSystemPanel for cloud mode (AC-3)', async ({ page }) => {
   const board = await server.store.createBoard({
     name: 'Cloud UI Board',
     workspaceId: cloudWorkspaceId,
@@ -81,44 +79,17 @@ test('adapts DesignSystemSourcesTab and SingleViewLiveCompare for cloud mode (AC
   await page.goto(`${server.url}/boards/${board.id}`);
   await expect(page.getByTestId(`artboard-frame-${artboard.id}`)).toBeVisible();
 
-  // 1. DesignSystemSourcesTab hides local-disk inputs while keeping Blueprints & Styles tab
+  // DesignSystemPanel hides local-disk inputs while keeping Design Skill & Tokens tabs
   await page.getByTestId('sidebar-design-system-btn').click();
-  await page.getByTestId('ds-tab-sources').click();
-  await expect(page.getByTestId('ds-panel-sources')).toBeVisible();
-  await expect(page.getByTestId('ds-local-project-section')).toHaveCount(0);
-  await expect(page.getByTestId('codebase-scan-section')).toHaveCount(0);
-  await expect(page.locator('#linked-design-md-path')).toHaveCount(0);
-  await expect(page.getByTestId('ds-refresh-disk-btn')).toHaveCount(0);
-  await expect(page.getByTestId('output-blueprints-section')).toBeVisible();
+  await expect(page.getByTestId('design-system-panel')).toBeVisible();
+  await expect(page.getByTestId('ds-blueprint-web-app')).toBeVisible();
 
-  await page.getByTestId('ds-tab-styles').click();
-  await expect(page.getByTestId('ds-panel-styles')).toBeVisible();
-  await page.getByTestId('ds-back-btn').click();
-
-  // 2. SingleViewLiveCompare hides Snapshot switches and enforces public https:// preview URLs
-  await page.getByTestId(`artboard-frame-${artboard.id}`).dblclick();
-  await page.getByTestId('single-view-mode-live').click();
-
-  await expect(page.getByTestId('live-source-iframe')).toBeVisible();
-  await expect(page.getByTestId('live-source-snapshot')).toHaveCount(0);
-  await expect(page.getByTestId('live-iframe-snapshot-hint')).toHaveCount(0);
-
-  const baseUrlInput = page.getByTestId('live-compare-base-url');
-  await expect(baseUrlInput).toHaveAttribute('placeholder', 'https://staging.example.com');
-
-  await baseUrlInput.fill('http://localhost:3000');
-  await page.getByTestId('live-compare-apply').click();
-  await expect(page.getByTestId('live-compare-url-error')).toContainText('https://');
-
-  await baseUrlInput.fill('https://192.168.1.10');
-  await page.getByTestId('live-compare-apply').click();
-  await expect(page.getByTestId('live-compare-url-error')).toBeVisible();
-
-  await baseUrlInput.fill('https://example.com');
-  await page.getByTestId('live-compare-apply').click();
-  await expect(page.getByTestId('live-compare-url-error')).toHaveCount(0);
-  await expect(page.getByTestId('live-app-iframe')).toHaveAttribute('src', 'https://example.com/');
-  await expect(page.getByTestId('live-iframe-snapshot-hint')).toHaveCount(0);
+  await page.getByTestId('ds-tab-tokens').click();
+  await expect(page.getByTestId('ds-tokens-tab')).toBeVisible();
+  await expect(page.getByTestId('ds-scan-codebase-btn')).toHaveCount(0);
+  await expect(page.getByTestId('ds-linked-design-md-input')).toHaveCount(0);
+  await expect(page.getByTestId('ds-refresh-linked-btn')).toHaveCount(0);
+  await page.getByTestId('ds-panel-close-btn').click();
 });
 
 test('enforces strict cloud CSP on artboard iframes while allowing Tailwind and Lucide (AC-6)', async ({

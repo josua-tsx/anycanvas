@@ -15,10 +15,7 @@ import type {
   Artboard,
   ArtboardAuditReport,
   Board,
-  BoardBrief,
   BoardSection,
-  BriefFidelity,
-  BriefIntent,
   Comment,
   CommentTag,
   TweakControl,
@@ -93,7 +90,6 @@ export interface UseBoardWorkflowOptions {
   displayedArtboards: Artboard[];
   artboardsRef: MutableRefObject<Artboard[]>;
   comments: Comment[];
-  briefs: BoardBrief[];
   camera: CameraState;
   cameraRef: MutableRefObject<CameraState>;
   canvasViewportRef: RefObject<HTMLElement | null>;
@@ -114,7 +110,6 @@ export interface UseBoardWorkflowOptions {
   deleteSection: (section: BoardSection) => Promise<void>;
   setBoards: Dispatch<SetStateAction<Board[]>>;
   setComments: Dispatch<SetStateAction<Comment[]>>;
-  setBriefs: Dispatch<SetStateAction<BoardBrief[]>>;
   setPendingCommentPick: Dispatch<SetStateAction<PendingCommentPick | null>>;
   setActivePinCommentId: Dispatch<SetStateAction<string | null>>;
   setHighlightedCommentId: Dispatch<SetStateAction<string | null>>;
@@ -128,12 +123,11 @@ export interface UseBoardWorkflowOptions {
 
 export function useBoardWorkflow({
   activeBoard,
-  activeBoardIdRef,
+  activeBoardIdRef: _activeBoardIdRef,
   artboards,
   displayedArtboards,
   artboardsRef,
   comments,
-  briefs,
   camera,
   cameraRef,
   canvasViewportRef,
@@ -148,7 +142,6 @@ export function useBoardWorkflow({
   deleteSection,
   setBoards,
   setComments,
-  setBriefs,
   setPendingCommentPick,
   setActivePinCommentId,
   setHighlightedCommentId,
@@ -331,10 +324,6 @@ export function useBoardWorkflow({
     () => comments.filter((c) => c.status === 'open').length,
     [comments],
   );
-  const pendingBriefCount = useMemo(
-    () => briefs.filter((b) => b.status === 'pending').length,
-    [briefs],
-  );
   const designTokenCount = useMemo(
     () => (activeBoard ? extractRootCssVariables(activeBoard.tokensCss, 'board-tokens').length : 0),
     [activeBoard],
@@ -365,39 +354,6 @@ export function useBoardWorkflow({
       setSelectedArtboardIds,
       setTweakArtboardId,
     ],
-  );
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: activeBoardIdRef is a stable React ref
-  const handleCreateBrief = useCallback(
-    async (input: {
-      intent: BriefIntent;
-      fidelity: BriefFidelity;
-      prompt: string;
-      targetArtboardIds: string[];
-    }) => {
-      if (!activeBoardIdRef.current) {
-        return;
-      }
-      const created = await api.createBoardBrief(activeBoardIdRef.current, input);
-      setBriefs((prev) => [created, ...prev.filter((b) => b.id !== created.id)]);
-    },
-    [setBriefs],
-  );
-
-  const handleUpdateBriefStatus = useCallback(
-    async (briefId: string, status: 'pending' | 'done') => {
-      const updated = await api.updateBoardBrief(briefId, { status });
-      setBriefs((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
-    },
-    [setBriefs],
-  );
-
-  const handleDeleteBrief = useCallback(
-    async (briefId: string) => {
-      await api.deleteBoardBrief(briefId);
-      setBriefs((prev) => prev.filter((b) => b.id !== briefId));
-    },
-    [setBriefs],
   );
 
   const handleSubmitInlineComment = useCallback(
@@ -442,9 +398,7 @@ export function useBoardWorkflow({
 
   const handleDeleteSection = useCallback(
     (section: CanvasSection) => {
-      if ('boardId' in section) {
-        void deleteSection(section as BoardSection);
-      }
+      void deleteSection(section as BoardSection);
     },
     [deleteSection],
   );
@@ -460,13 +414,9 @@ export function useBoardWorkflow({
     openCommentsByArtboard,
     artboardTitles,
     openCommentCount,
-    pendingBriefCount,
     designTokenCount,
     auditByArtboardId,
     handleInspectArtboard,
-    handleCreateBrief,
-    handleUpdateBriefStatus,
-    handleDeleteBrief,
     handleSubmitInlineComment,
     handleCommitSectionEdit,
     handleDeleteSection,

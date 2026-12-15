@@ -21,12 +21,18 @@ export type ToolMode =
   | 'select'
   | 'hand'
   | 'artboard'
-  | 'section'
   | 'comment'
   | 'edit'
   | 'interact'
   | 'flow'
   | 'prototype';
+
+export const COMMENT_CURSOR =
+  "url('data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2224%22 height=%2224%22 viewBox=%220 0 24 24%22%3E%3Cpath d=%22M7 16h9a4 4 0 0 0 .5-7.97A5 5 0 0 0 6.8 6.8 3.5 3.5 0 0 0 7 16Z%22 fill=%22%230ea5e9%22 stroke=%22%23ffffff%22 stroke-width=%221.5%22/%3E%3Ccircle cx=%226%22 cy=%2219.5%22 r=%221.5%22 fill=%22%230ea5e9%22 stroke=%22%23ffffff%22 stroke-width=%221%22/%3E%3C/svg%3E') 6 20, crosshair";
+
+export function syncCommentToolCursor(active: boolean): void {
+  document.body.classList.toggle('oc-comment-tool', active);
+}
 
 export type PrototypeShortcut = 'escape' | 'back' | 'restart' | 'hotspots';
 
@@ -60,16 +66,6 @@ export type IframeBridgeEvent =
       elementSnippet: string;
       xPct: number;
       yPct: number;
-    }
-  | {
-      type: 'oc:region-picked';
-      artboardId: string;
-      selector: string;
-      elementSnippet: string;
-      xPct: number;
-      yPct: number;
-      wPct: number;
-      hPct: number;
     }
   | {
       type: 'oc:inline-text-commit';
@@ -291,6 +287,15 @@ export function buildIframeBridgeScript(
   var inspectMode = false;
   var inspectSelectedEl = null;
   var ANIMATION_PAUSE_CSS = '*, *::before, *::after { animation-play-state: paused !important; animation-delay: -0.0001s !important; transition-duration: 0s !important; }';
+  var COMMENT_CURSOR = ${JSON.stringify(COMMENT_CURSOR)};
+
+  function applyModeCursor() {
+    if (!document.documentElement) {
+      return;
+    }
+    document.documentElement.style.cursor = mode === 'comment' ? COMMENT_CURSOR : '';
+  }
+  applyModeCursor();
 
   function post(payload) {
     try {
@@ -328,7 +333,7 @@ export function buildIframeBridgeScript(
     }
     hoverEl = document.createElement('div');
     hoverEl.setAttribute('data-open-canvas-overlay', 'hover');
-    hoverEl.style.cssText = 'position:fixed;pointer-events:none;border:2px solid #6366f1;background:rgba(99,102,241,0.1);border-radius:4px;z-index:2147483647;display:none;';
+    hoverEl.style.cssText = 'position:fixed;pointer-events:none;border:2px solid #0ea5e9;background:transparent;border-radius:4px;z-index:2147483647;display:none;';
     document.body.appendChild(hoverEl);
     return hoverEl;
   }
@@ -696,121 +701,46 @@ ${buildInspectBridgeMousemoveBranch()}
 
   document.addEventListener('mouseleave', hideHover, true);
 
-  var regionDrag = null;
-  var regionBoxEl = null;
-  var suppressNextCommentClick = false;
+  var selectedTarget = null;
+  var selectedBoxEl = null;
 
-  function ensureRegionBox() {
-    if (regionBoxEl && regionBoxEl.isConnected) {
-      return regionBoxEl;
+  function ensureSelectedBox() {
+    if (selectedBoxEl && selectedBoxEl.isConnected) {
+      return selectedBoxEl;
     }
     if (!document.body) {
       return null;
     }
-    regionBoxEl = document.createElement('div');
-    regionBoxEl.setAttribute('data-open-canvas-overlay', 'region');
-    regionBoxEl.style.cssText = 'position:fixed;pointer-events:none;border:1.5px solid #6ea8ff;background:rgba(110,168,255,0.12);border-radius:4px;z-index:2147483647;display:none;';
-    document.body.appendChild(regionBoxEl);
-    return regionBoxEl;
+    selectedBoxEl = document.createElement('div');
+    selectedBoxEl.setAttribute('data-open-canvas-overlay', 'selected');
+    selectedBoxEl.style.cssText = 'position:fixed;pointer-events:none;border:2px solid #0369a1;background:transparent;border-radius:4px;z-index:2147483647;display:none;';
+    document.body.appendChild(selectedBoxEl);
+    return selectedBoxEl;
   }
 
-  document.addEventListener('pointerdown', function (e) {
-    if (mode !== 'comment' || e.button !== 0) {
+  function positionOverlayOn(el, overlay) {
+    if (!el || !overlay) {
       return;
     }
-    var target = e.target;
-    if (!(target instanceof Element) || target.hasAttribute('data-open-canvas-overlay')) {
-      return;
-    }
-    e.preventDefault();
-    regionDrag = {
-      startX: e.clientX,
-      startY: e.clientY,
-      curX: e.clientX,
-      curY: e.clientY,
-      target: target,
-      dragging: false
-    };
-  }, true);
+    var rect = el.getBoundingClientRect();
+    overlay.style.left = rect.left + 'px';
+    overlay.style.top = rect.top + 'px';
+    overlay.style.width = rect.width + 'px';
+    overlay.style.height = rect.height + 'px';
+    overlay.style.display = 'block';
+  }
 
-  document.addEventListener('pointermove', function (e) {
-    if (!regionDrag) {
-      return;
-    }
-    regionDrag.curX = e.clientX;
-    regionDrag.curY = e.clientY;
-    var dx = Math.abs(regionDrag.curX - regionDrag.startX);
-    var dy = Math.abs(regionDrag.curY - regionDrag.startY);
-    if (dx >= 8 && dy >= 8) {
-      regionDrag.dragging = true;
-      hideHover();
-      var box = ensureRegionBox();
-      if (box) {
-        box.style.left = Math.min(regionDrag.startX, regionDrag.curX) + 'px';
-        box.style.top = Math.min(regionDrag.startY, regionDrag.curY) + 'px';
-        box.style.width = dx + 'px';
-        box.style.height = dy + 'px';
-        box.style.display = 'block';
-      }
-    } else if (regionBoxEl) {
-      regionBoxEl.style.display = 'none';
-    }
-  }, true);
+  function showSelectedOn(el) {
+    selectedTarget = el;
+    positionOverlayOn(el, ensureSelectedBox());
+  }
 
-  document.addEventListener('pointerup', function (e) {
-    if (!regionDrag) {
-      return;
-    }
-    var drag = regionDrag;
-    regionDrag = null;
-    if (regionBoxEl) {
-      regionBoxEl.style.display = 'none';
-    }
-    if (mode !== 'comment') {
-      return;
-    }
-    var dx = Math.abs(e.clientX - drag.startX);
-    var dy = Math.abs(e.clientY - drag.startY);
-    if (dx < 8 || dy < 8) {
-      return;
-    }
-    suppressNextCommentClick = true;
-    setTimeout(function () { suppressNextCommentClick = false; }, 120);
-    e.preventDefault();
-    e.stopPropagation();
-
-    var docBox = getDocBox();
-    var leftPx = Math.max(0, Math.min(drag.startX, e.clientX) + window.scrollX);
-    var topPx = Math.max(0, Math.min(drag.startY, e.clientY) + window.scrollY);
-    var rightPx = Math.min(docBox.width, Math.max(drag.startX, e.clientX) + window.scrollX);
-    var bottomPx = Math.min(docBox.height, Math.max(drag.startY, e.clientY) + window.scrollY);
-    var xPct = Math.max(0, Math.min(99.9, (leftPx / docBox.width) * 100));
-    var yPct = Math.max(0, Math.min(99.9, (topPx / docBox.height) * 100));
-    var wPct = Math.max(0.1, Math.min(100 - xPct, ((rightPx - leftPx) / docBox.width) * 100));
-    var hPct = Math.max(0.1, Math.min(100 - yPct, ((bottomPx - topPx) / docBox.height) * 100));
-    var target = drag.target;
-    var snippet = (target.textContent || target.tagName || '').replace(/\\s+/g, ' ').trim().slice(0, 80);
-
-    post({
-      type: 'oc:region-picked',
-      artboardId: artboardId,
-      selector: computeSelector(target),
-      elementSnippet: snippet,
-      xPct: xPct,
-      yPct: yPct,
-      wPct: wPct,
-      hPct: hPct
-    });
-  }, true);
-
-  function cancelRegionDrag() {
-    regionDrag = null;
-    if (regionBoxEl) {
-      regionBoxEl.style.display = 'none';
+  function hideSelected() {
+    selectedTarget = null;
+    if (selectedBoxEl) {
+      selectedBoxEl.style.display = 'none';
     }
   }
-  document.addEventListener('pointercancel', cancelRegionDrag, true);
-  window.addEventListener('blur', cancelRegionDrag);
 
   document.addEventListener('click', function (e) {
 ${buildInspectBridgeClickBranch()}
@@ -834,18 +764,13 @@ ${buildFlowBridgeClickBranch()}
     if (mode !== 'comment') {
       return;
     }
-    if (suppressNextCommentClick) {
-      suppressNextCommentClick = false;
-      e.preventDefault();
-      e.stopPropagation();
-      return;
-    }
     var target = e.target;
     if (!(target instanceof Element) || target === document.body || target === document.documentElement || target.hasAttribute('data-open-canvas-overlay')) {
       return;
     }
     e.preventDefault();
     e.stopPropagation();
+    showSelectedOn(target);
 
     var rect = target.getBoundingClientRect();
     var docBox = getDocBox();
@@ -911,6 +836,7 @@ ${buildFlowBridgeClickBranch()}
     if (mode === 'comment' && e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
+      hideSelected();
       post({ type: 'oc:comment-escape', artboardId: artboardId });
       return;
     }
@@ -997,17 +923,15 @@ ${buildInspectBridgeKeydownBranch()}
     }
     if (msg.type === 'oc:set-mode' && typeof msg.mode === 'string') {
       mode = msg.mode;
-      if (document.documentElement) {
-        document.documentElement.style.cursor =
-          mode === 'comment'
-            ? "url('data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2224%22 height=%2224%22 viewBox=%220 0 24 24%22%3E%3Cpath d=%22M7 16h9a4 4 0 0 0 .5-7.97A5 5 0 0 0 6.8 6.8 3.5 3.5 0 0 0 7 16Z%22 fill=%22%230ea5e9%22 stroke=%22%23ffffff%22 stroke-width=%221.5%22/%3E%3Ccircle cx=%226%22 cy=%2219.5%22 r=%221.5%22 fill=%22%230ea5e9%22 stroke=%22%23ffffff%22 stroke-width=%221%22/%3E%3C/svg%3E') 6 20, crosshair"
-            : '';
-      }
+      applyModeCursor();
       if (mode !== 'edit' && activeEditCleanup) {
         activeEditCleanup(true);
       }
       if (mode !== 'comment' && mode !== 'edit' && mode !== 'flow') {
         hideHover();
+      }
+      if (mode !== 'comment') {
+        hideSelected();
       }
       if (mode !== 'prototype') {
         clearHotspots();
@@ -1059,6 +983,11 @@ ${buildInspectBridgeKeydownBranch()}
 
   function handleViewportChange() {
     resolvePins();
+    if (selectedTarget && selectedTarget.isConnected) {
+      positionOverlayOn(selectedTarget, ensureSelectedBox());
+    } else {
+      hideSelected();
+    }
     if (mode === 'prototype' && showHotspots) {
       renderHotspots(true);
     }

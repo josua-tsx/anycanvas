@@ -18,8 +18,6 @@ import {
   toggleStarredBoard,
 } from '../lib/workspace-gallery.js';
 
-export type WorkspaceHomeSection = 'boards' | 'members';
-
 export interface UseWorkspaceHomeInput {
   workspaceId: string | null | undefined;
   workspaceName?: string | null;
@@ -28,7 +26,7 @@ export interface UseWorkspaceHomeInput {
   uiPrefs: UiPrefs;
   setUiPrefs: Dispatch<SetStateAction<UiPrefs>>;
   initialOpen?: boolean;
-  onRouteHome?: (section: WorkspaceHomeSection) => void;
+  onRouteHome?: () => void;
   onRouteBackToBoard?: () => void;
 }
 
@@ -49,14 +47,12 @@ export function useWorkspaceHome({
   onRouteBackToBoardRef.current = onRouteBackToBoard;
   const [homeOpen, setHomeOpen] = useState(initialOpen);
   const [openingOut, setOpeningOut] = useState(false);
-  const [homeSection, setHomeSection] = useState<WorkspaceHomeSection>('boards');
   const [filter, setFilter] = useState<GalleryFilter>('all');
   const [sort, setSort] = useState<GallerySort>('last-edited');
   const [viewMode, setViewMode] = useState<GalleryViewMode>('grid');
   const [searchQuery, setSearchQuery] = useState('');
   const [createTeamOpen, setCreateTeamOpen] = useState(false);
-  const [inviteModalOpen, setInviteModalOpen] = useState(false);
-  const [invitesNonce, setInvitesNonce] = useState(0);
+  const [teamSettingsOpen, setTeamSettingsOpen] = useState(false);
   const [revokedWorkspaceName, setRevokedWorkspaceName] = useState<string | null>(null);
   const triggerRef = useRef<HTMLElement | null>(null);
   const prevTeamRef = useRef<{ id: string; name: string } | null>(null);
@@ -66,7 +62,6 @@ export function useWorkspaceHome({
 
   useEffect(() => {
     if (initialOpen) {
-      setHomeSection('boards');
       setHomeOpen(true);
     }
   }, [initialOpen]);
@@ -87,18 +82,17 @@ export function useWorkspaceHome({
       if (!stillMember && !wasSelfInitiated) {
         setHomeOpen(false);
         setCreateTeamOpen(false);
-        setInviteModalOpen(false);
+        setTeamSettingsOpen(false);
         setRevokedWorkspaceName(prevTeam.name);
       }
     }
   }, [workspaceId, workspaceKind, workspaceName, workspaces]);
 
-  // Reset to Boards section when leaving a team workspace.
   useEffect(() => {
-    if (workspaceKind !== 'team' && homeSection === 'members') {
-      setHomeSection('boards');
+    if (workspaceKind !== 'team' && teamSettingsOpen) {
+      setTeamSettingsOpen(false);
     }
-  }, [workspaceKind, homeSection]);
+  }, [workspaceKind, teamSettingsOpen]);
 
   const markSelfLeftWorkspace = useCallback(() => {
     selfLeftRef.current = true;
@@ -123,18 +117,14 @@ export function useWorkspaceHome({
     [setUiPrefs, workspaceKey],
   );
 
-  const openHome = useCallback(
-    (section: WorkspaceHomeSection = 'boards', trigger?: HTMLElement | null) => {
-      if (trigger) {
-        triggerRef.current = trigger;
-      }
-      setOpeningOut(false);
-      setHomeSection(section);
-      setHomeOpen(true);
-      onRouteHomeRef.current?.(section);
-    },
-    [],
-  );
+  const openHome = useCallback((trigger?: HTMLElement | null) => {
+    if (trigger) {
+      triggerRef.current = trigger;
+    }
+    setOpeningOut(false);
+    setHomeOpen(true);
+    onRouteHomeRef.current?.();
+  }, []);
 
   const closeHome = useCallback(() => {
     setOpeningOut(false);
@@ -162,28 +152,23 @@ export function useWorkspaceHome({
     setCreateTeamOpen(false);
   }, []);
 
-  const openInviteModal = useCallback(() => {
-    setInviteModalOpen(true);
+  const openTeamSettings = useCallback(() => {
+    setTeamSettingsOpen(true);
   }, []);
 
-  const closeInviteModal = useCallback(() => {
-    setInviteModalOpen(false);
-  }, []);
-
-  const bumpInvitesNonce = useCallback(() => {
-    setInvitesNonce((n) => n + 1);
+  const closeTeamSettings = useCallback(() => {
+    setTeamSettingsOpen(false);
   }, []);
 
   const triggerRevoked = useCallback((workspaceName: string) => {
     setHomeOpen(false);
     setCreateTeamOpen(false);
-    setInviteModalOpen(false);
+    setTeamSettingsOpen(false);
     setRevokedWorkspaceName(workspaceName || 'this team workspace');
   }, []);
 
   const dismissRevokedToPersonal = useCallback(() => {
     setRevokedWorkspaceName(null);
-    setHomeSection('boards');
     setHomeOpen(true);
   }, []);
 
@@ -195,8 +180,6 @@ export function useWorkspaceHome({
     openingOut,
     setOpeningOut,
     canvasSuspended,
-    homeSection,
-    setHomeSection,
     filter,
     setFilter,
     sort,
@@ -210,11 +193,10 @@ export function useWorkspaceHome({
     createTeamOpen,
     openCreateTeam,
     closeCreateTeam,
-    inviteModalOpen,
-    invitesNonce,
-    bumpInvitesNonce,
-    openInviteModal,
-    closeInviteModal,
+    teamSettingsOpen,
+    setTeamSettingsOpen,
+    openTeamSettings,
+    closeTeamSettings,
     revokedWorkspaceName,
     triggerRevoked,
     dismissRevokedToPersonal,

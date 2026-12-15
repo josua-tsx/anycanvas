@@ -17,23 +17,15 @@ export interface CanvasTextNote {
   color: string;
 }
 
-export interface BoardLiveCompareMeta {
-  baseUrl: string;
-  routesByArtboardId: Record<string, string>;
-}
-
 export interface BoardMeta {
   lockedIds: string[];
-  sections: CanvasSection[];
   textNotes: CanvasTextNote[];
-  liveCompare?: BoardLiveCompareMeta;
 }
 
 const STORAGE_PREFIX = 'open-canvas:board-meta:';
 
 const DEFAULT_META: BoardMeta = {
   lockedIds: [],
-  sections: [],
   textNotes: [],
 };
 
@@ -49,33 +41,19 @@ export const TEXT_NOTE_COLORS = [
 
 export function loadBoardMeta(boardId: string): BoardMeta {
   if (!boardId || typeof window === 'undefined' || !window.localStorage) {
-    return { lockedIds: [], sections: [], textNotes: [] };
+    return { lockedIds: [], textNotes: [] };
   }
   try {
     const raw = window.localStorage.getItem(`${STORAGE_PREFIX}${boardId}`);
     if (!raw) {
-      return { lockedIds: [], sections: [], textNotes: [] };
+      return { lockedIds: [], textNotes: [] };
     }
     const parsed = JSON.parse(raw) as Partial<BoardMeta> | null;
     if (!parsed || typeof parsed !== 'object') {
-      return { lockedIds: [], sections: [], textNotes: [] };
+      return { lockedIds: [], textNotes: [] };
     }
     const lockedIds = Array.isArray(parsed.lockedIds)
       ? parsed.lockedIds.filter((id): id is string => typeof id === 'string')
-      : [];
-    const sections = Array.isArray(parsed.sections)
-      ? parsed.sections.filter(
-          (s): s is CanvasSection =>
-            Boolean(s) &&
-            typeof s === 'object' &&
-            typeof s.id === 'string' &&
-            typeof s.title === 'string' &&
-            typeof s.x === 'number' &&
-            typeof s.y === 'number' &&
-            typeof s.width === 'number' &&
-            typeof s.height === 'number' &&
-            typeof s.color === 'string',
-        )
       : [];
     const textNotes = Array.isArray(parsed.textNotes)
       ? parsed.textNotes.filter(
@@ -90,36 +68,9 @@ export function loadBoardMeta(boardId: string): BoardMeta {
             typeof t.color === 'string',
         )
       : [];
-    const rawLive = parsed.liveCompare;
-    let liveCompare: BoardLiveCompareMeta | undefined;
-    if (
-      rawLive &&
-      typeof rawLive === 'object' &&
-      !Array.isArray(rawLive) &&
-      typeof rawLive.baseUrl === 'string'
-    ) {
-      const routesByArtboardId: Record<string, string> = {};
-      if (
-        rawLive.routesByArtboardId &&
-        typeof rawLive.routesByArtboardId === 'object' &&
-        !Array.isArray(rawLive.routesByArtboardId)
-      ) {
-        for (const [key, value] of Object.entries(rawLive.routesByArtboardId)) {
-          if (typeof value === 'string') {
-            routesByArtboardId[key] = value;
-          }
-        }
-      }
-      liveCompare = {
-        baseUrl: rawLive.baseUrl,
-        routesByArtboardId,
-      };
-    }
-    return liveCompare
-      ? { lockedIds, sections, textNotes, liveCompare }
-      : { lockedIds, sections, textNotes };
+    return { lockedIds, textNotes };
   } catch {
-    return { ...DEFAULT_META, lockedIds: [], sections: [], textNotes: [] };
+    return { ...DEFAULT_META, lockedIds: [], textNotes: [] };
   }
 }
 

@@ -43,10 +43,11 @@ test('AC-7 & AC-12: Desktop D01, Tablet T01 overlay drawer (button/backdrop/Esca
   await expect(page.getByTestId('canvas-bottom-dock')).toHaveCount(1);
   await expect(page.getByTestId('sidebar-briefs-btn')).toHaveCount(0);
 
-  // Help (?) menu guardrail: no theme picker, keeps Quick Tour & Shortcuts
+  // Help (?) opens Shortcuts modal directly (no popover, no Quick Tour, no theme picker)
   await page.getByTestId('dock-help-trigger').click();
-  await expect(page.getByTestId('help-interactive-demo-btn')).toHaveCount(1);
-  await expect(page.getByTestId('help-shortcuts-btn')).toHaveCount(1);
+  await expect(page.getByTestId('shortcuts-modal')).toBeVisible();
+  await expect(page.getByTestId('dock-help-popover')).toHaveCount(0);
+  await expect(page.getByTestId('help-interactive-demo-btn')).toHaveCount(0);
   await expect(page.getByTestId('help-theme-dark-btn')).toHaveCount(0);
   await expect(page.getByTestId('help-theme-light-btn')).toHaveCount(0);
   await expect(page.getByTestId('help-theme-system-btn')).toHaveCount(0);
@@ -102,33 +103,23 @@ test('AC-7 & AC-12: Desktop D01, Tablet T01 overlay drawer (button/backdrop/Esca
   await expect(expandBtn).toBeFocused();
 });
 
-test('AC-7: Phone (390x844 and 320x640) renders with zero horizontal overflow and zero clipped controls across shell, Preferences, and O02/E01', async ({
+test('AC-7: Phone (390x844 and 320x640) renders with zero horizontal overflow and zero clipped controls across shell, Preferences, and empty launchpad', async ({
   page,
 }) => {
-  // Test O02 & E01 on 390x844
+  // Test Empty Board Connect Agent launchpad on 390x844
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(server.url);
 
-  const onboarding = page.getByTestId('try-first-onboarding');
-  await expect(onboarding).toBeVisible();
-  const o02Overflow = await page.evaluate(
-    () => document.documentElement.scrollWidth > window.innerWidth,
-  );
-  expect(o02Overflow).toBe(false);
-  const demoBtnBox = await onboarding.getByTestId('try-first-demo-btn').boundingBox();
-  expect(demoBtnBox).not.toBeNull();
-  expect(demoBtnBox!.x + demoBtnBox!.width).toBeLessThanOrEqual(390);
-
-  await onboarding.getByTestId('try-first-skip-btn').click();
+  await expect(page.getByTestId('try-first-onboarding')).toHaveCount(0);
   const stage = page.getByTestId('empty-board-prompt-stage');
   await expect(stage).toBeVisible();
   const e01Overflow = await page.evaluate(
     () => document.documentElement.scrollWidth > window.innerWidth,
   );
   expect(e01Overflow).toBe(false);
-  const saveBtnBox = await stage.getByTestId('empty-stage-save-btn').boundingBox();
-  expect(saveBtnBox).not.toBeNull();
-  expect(saveBtnBox!.x + saveBtnBox!.width).toBeLessThanOrEqual(390);
+  const addScreenBtnBox = await stage.getByTestId('empty-stage-add-blank-btn').boundingBox();
+  expect(addScreenBtnBox).not.toBeNull();
+  expect(addScreenBtnBox!.x + addScreenBtnBox!.width).toBeLessThanOrEqual(390);
 
   // Check shell + Preferences at 390x844 and 320x640
   for (const vp of [

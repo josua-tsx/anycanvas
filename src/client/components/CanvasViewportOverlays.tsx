@@ -3,13 +3,12 @@ import type { Dispatch, SetStateAction } from 'react';
 import type {
   Artboard,
   Board,
-  BoardBrief,
   Comment,
   CommentTag,
   PromotedSystemPreview,
   WorkspaceRole,
 } from '../../shared/types.js';
-import type { useFirstVisit } from '../hooks/useFirstVisit.js';
+import type { BoardStage } from '../hooks/useBoardStage.js';
 import * as api from '../lib/api.js';
 import type { CanvasSection } from '../lib/board-meta.js';
 import { type ArtboardSnapshot, snapshotArtboard } from '../lib/history.js';
@@ -37,8 +36,10 @@ export interface PendingPinPopoverData {
 export interface CanvasViewportOverlaysProps {
   activeBoard: Board | null;
   readOnly?: boolean;
-  firstVisit: ReturnType<typeof useFirstVisit>;
-  briefs: BoardBrief[];
+  boardStage: BoardStage;
+  cloudAuthEnabled?: boolean;
+  onTokenCreated?: (plaintextToken: string) => void;
+  onAddScreenManually: () => Promise<void>;
   wsStatus: WsConnectionStatus;
   onReconnectWs: () => void;
   boardLoadError?: string | null;
@@ -76,7 +77,6 @@ export interface CanvasViewportOverlaysProps {
   onToggleLock: (ids: string[]) => void;
   onExportPng: (artboard: Artboard) => void;
   onOpenHandoff: (artboards: Artboard[]) => void;
-  onOpenLiveCompare?: (artboards: Artboard[]) => void;
   onCompare: (artboardIds: string[]) => void;
   onTidyRow: (items: Artboard[]) => void;
   onGroupSection: (items: Artboard[]) => void;
@@ -96,8 +96,10 @@ export interface CanvasViewportOverlaysProps {
 export function CanvasViewportOverlays({
   activeBoard,
   readOnly = false,
-  firstVisit,
-  briefs,
+  boardStage,
+  cloudAuthEnabled = false,
+  onTokenCreated,
+  onAddScreenManually,
   wsStatus,
   onReconnectWs,
   boardLoadError = null,
@@ -129,7 +131,6 @@ export function CanvasViewportOverlays({
   onToggleLock,
   onExportPng,
   onOpenHandoff,
-  onOpenLiveCompare,
   onCompare,
   onTidyRow,
   onGroupSection,
@@ -226,7 +227,6 @@ export function CanvasViewportOverlays({
           onToggleLock={onToggleLock}
           onDownloadPng={onExportPng}
           onOpenHandoff={onOpenHandoff}
-          onOpenLiveCompare={onOpenLiveCompare}
           onCompare={onCompare}
           onTidyRow={onTidyRow}
           onGroupSection={onGroupSection}
@@ -313,28 +313,21 @@ export function CanvasViewportOverlays({
         </div>
       )}
 
-      {(firstVisit.stage === 'loading' ||
-        firstVisit.stage === 'load-error' ||
-        (firstVisit.stage === 'empty-prompt' && !rightDrawer)) && (
+      {(boardStage === 'loading' ||
+        boardStage === 'load-error' ||
+        (boardStage === 'empty' && !rightDrawer)) && (
         <EmptyBoardPromptStage
           key={activeBoard?.id ?? 'no-board'}
-          mode={
-            firstVisit.stage === 'loading'
-              ? 'loading'
-              : firstVisit.stage === 'load-error'
-                ? 'load-error'
-                : 'empty-prompt'
-          }
+          mode={boardStage}
           activeBoard={activeBoard}
-          briefs={briefs}
           wsStatus={wsStatus}
           boardLoadError={boardLoadError}
           onRetryBoardLoad={onRetryBoardLoad}
           actorRole={actorRole}
+          cloudAuthEnabled={cloudAuthEnabled}
+          onTokenCreated={onTokenCreated}
           onReconnectWs={onReconnectWs}
-          onSaveNewPrompt={firstVisit.saveNewPrompt}
-          onUpdatePrompt={firstVisit.updatePrompt}
-          onAddScreenManually={firstVisit.addScreenManually}
+          onAddScreenManually={onAddScreenManually}
           onOpenConnectAgent={onOpenConnectAgent}
         />
       )}

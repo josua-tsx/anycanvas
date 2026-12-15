@@ -20,7 +20,6 @@ export interface UseInspectDrawerStateOptions {
 export function useInspectDrawerState({
   activeBoardIdRef,
   setActiveBoardId,
-  setRuntimeErrors,
   onBoardSwitched,
 }: UseInspectDrawerStateOptions) {
   const onBoardSwitchedRef = useRef(onBoardSwitched);
@@ -28,19 +27,12 @@ export function useInspectDrawerState({
   const [rightDrawer, setRightDrawer] = useState<RightDrawerKind>(null);
   const [inspectTab, setInspectTab] = useState<ArtboardInspectTab>('tweaks');
   const [tweakArtboardId, setTweakArtboardId] = useState<string | null>(null);
-  const [codeDirty, setCodeDirty] = useState(false);
   const [tweaksDirty, setTweaksDirty] = useState(false);
-  const [previewHtmlByArtboardId, setPreviewHtmlByArtboardId] = useState<Record<string, string>>(
-    {},
-  );
-  const [codeDiscardNonce, setCodeDiscardNonce] = useState(0);
   const [tweakDiscardNonce, setTweakDiscardNonce] = useState(0);
   const [pendingDiscardIntent, setPendingDiscardIntent] = useState<InspectDiscardIntent | null>(
     null,
   );
 
-  const codeDirtyRef = useRef(codeDirty);
-  codeDirtyRef.current = codeDirty;
   const tweaksDirtyRef = useRef(tweaksDirty);
   tweaksDirtyRef.current = tweaksDirty;
   const rightDrawerRef = useRef(rightDrawer);
@@ -74,7 +66,6 @@ export function useInspectDrawerState({
         rightDrawer: rightDrawerRef.current,
         currentTab: inspectTabRef.current,
         tweaksDirty: tweaksDirtyRef.current,
-        codeDirty: codeDirtyRef.current,
         intent,
       });
       if (needsGuard) {
@@ -93,12 +84,8 @@ export function useInspectDrawerState({
 
   const confirmDiscard = useCallback(() => {
     const intent = pendingDiscardIntent;
-    codeDirtyRef.current = false;
     tweaksDirtyRef.current = false;
-    setCodeDirty(false);
     setTweaksDirty(false);
-    setPreviewHtmlByArtboardId({});
-    setCodeDiscardNonce((prev) => prev + 1);
     setTweakDiscardNonce((prev) => prev + 1);
     setPendingDiscardIntent(null);
     if (intent) {
@@ -154,65 +141,11 @@ export function useInspectDrawerState({
     return tryTransition({ kind: 'close' });
   }, [tryTransition]);
 
-  const handlePreviewHtmlChange = useCallback(
-    (artboardId: string, html: string | null) => {
-      setPreviewHtmlByArtboardId((prev) => {
-        if (html === null) {
-          if (!(artboardId in prev)) {
-            return prev;
-          }
-          const next = { ...prev };
-          delete next[artboardId];
-          return next;
-        }
-        if (prev[artboardId] === html) {
-          return prev;
-        }
-        return { ...prev, [artboardId]: html };
-      });
-      setRuntimeErrors((prev) => {
-        if (!(artboardId in prev)) {
-          return prev;
-        }
-        const next = { ...prev };
-        delete next[artboardId];
-        return next;
-      });
-    },
-    [setRuntimeErrors],
-  );
-
-  const handleDiscardPreview = useCallback(
-    (artboardId: string) => {
-      setPreviewHtmlByArtboardId((prev) => {
-        if (!(artboardId in prev)) {
-          return prev;
-        }
-        const next = { ...prev };
-        delete next[artboardId];
-        return next;
-      });
-      setRuntimeErrors((prev) => {
-        if (!(artboardId in prev)) {
-          return prev;
-        }
-        const next = { ...prev };
-        delete next[artboardId];
-        return next;
-      });
-      setCodeDiscardNonce((prev) => prev + 1);
-    },
-    [setRuntimeErrors],
-  );
-
   const resetInspectDrawerOnBoardChange = useCallback(() => {
-    codeDirtyRef.current = false;
     tweaksDirtyRef.current = false;
-    setCodeDirty(false);
     setTweaksDirty(false);
     setPendingDiscardIntent(null);
     setRightDrawer(null);
-    setPreviewHtmlByArtboardId({});
   }, []);
 
   return {
@@ -222,9 +155,6 @@ export function useInspectDrawerState({
     setInspectTab: guardedSetInspectTab,
     tweakArtboardId,
     setTweakArtboardId: guardedSetTweakArtboardId,
-    setCodeDirty,
-    previewHtmlByArtboardId,
-    codeDiscardNonce,
     inspectGuardProps: {
       tweakDiscardNonce,
       onTweaksDirtyChange: setTweaksDirty,
@@ -234,8 +164,6 @@ export function useInspectDrawerState({
     },
     guardedSelectBoard,
     guardInspectBeforeModeChange,
-    handlePreviewHtmlChange,
-    handleDiscardPreview,
     resetInspectDrawerOnBoardChange,
   };
 }

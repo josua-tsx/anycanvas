@@ -79,7 +79,10 @@ export interface SidebarProps {
   onToggleConnectAgent: () => void;
   onDeleteSection?: (section: CanvasSection) => void;
   onOpenSectionHandoff?: (section: CanvasSection) => void;
-  workspaceHome?: Pick<ReturnType<typeof useWorkspaceHome>, 'openHome' | 'openCreateTeam'>;
+  workspaceHome?: Pick<
+    ReturnType<typeof useWorkspaceHome>,
+    'openHome' | 'openCreateTeam' | 'openTeamSettings'
+  >;
   maxTeamsPerOwner?: number;
   auth?: AuthState;
   activeFloatingMenu?: ActiveFloatingMenu;
@@ -423,7 +426,7 @@ export function Sidebar({
               data-testid="open-workspace-home-btn"
               aria-label="All boards"
               title="Back to workspace boards"
-              onClick={(e) => workspaceHome.openHome('boards', e.currentTarget)}
+              onClick={(e) => workspaceHome.openHome(e.currentTarget)}
               className="flex items-center gap-2.5 min-w-0 text-left rounded-xl px-1 py-0.5 -mx-1 cursor-pointer hover:bg-[var(--oc-active)] transition-colors"
             >
               <CloudEmblem variant="tile" size={34} />
@@ -475,7 +478,7 @@ export function Sidebar({
               variant="v5-link"
               maxTeamsPerOwner={maxTeamsPerOwner}
               onOpenCreateTeam={workspaceHome?.openCreateTeam}
-              onOpenMembers={workspaceHome ? () => workspaceHome.openHome('members') : undefined}
+              onOpenMembers={workspaceHome?.openTeamSettings}
               open={
                 onSetActiveFloatingMenu ? activeFloatingMenu === 'sidebar-workspace' : undefined
               }

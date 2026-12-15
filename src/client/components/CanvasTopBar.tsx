@@ -1,6 +1,7 @@
 import {
   Box,
   Command,
+  Download,
   LayoutGrid,
   Menu,
   Moon,
@@ -48,13 +49,15 @@ export interface CanvasTopBarProps {
   selectedArtboardIds: readonly string[];
   selectedSectionId: string | null;
   resolveHandoffData: (override?: HandoffScopeOverride) => ResolvedHandoffData | null;
-  onOpenDevInspect: (artboardId?: string | null) => void;
   showToast: (text: string) => void;
   auth?: AuthState;
   runtimeConfig?: PublicRuntimeConfig;
   onOpenPreferences?: (tab?: 'appearance' | 'account', trigger?: HTMLElement | null) => void;
   onOpenAgentTokens?: (trigger?: HTMLElement | null) => void;
-  workspaceHome?: Pick<ReturnType<typeof useWorkspaceHome>, 'openHome' | 'openCreateTeam'>;
+  workspaceHome?: Pick<
+    ReturnType<typeof useWorkspaceHome>,
+    'openHome' | 'openCreateTeam' | 'openTeamSettings'
+  >;
   presenceUsers?: BoardPresenceUser[];
   localDisplayName?: string;
   activeFloatingMenu?: ActiveFloatingMenu;
@@ -81,7 +84,6 @@ export function CanvasTopBar({
   selectedArtboardIds,
   selectedSectionId,
   resolveHandoffData,
-  onOpenDevInspect,
   showToast,
   auth,
   runtimeConfig,
@@ -182,7 +184,7 @@ export function CanvasTopBar({
                 variant="pill"
                 maxTeamsPerOwner={maxTeamsPerOwner}
                 onOpenCreateTeam={workspaceHome?.openCreateTeam}
-                onOpenMembers={workspaceHome ? () => workspaceHome.openHome('members') : undefined}
+                onOpenMembers={workspaceHome?.openTeamSettings}
                 open={isControlled ? activeFloatingMenu === 'sidebar-workspace' : undefined}
                 onOpenChange={
                   onSetActiveFloatingMenu
@@ -199,7 +201,7 @@ export function CanvasTopBar({
               data-testid="open-workspace-home-btn"
               aria-label="All boards"
               title="All boards"
-              onClick={(e) => workspaceHome.openHome('boards', e.currentTarget)}
+              onClick={(e) => workspaceHome.openHome(e.currentTarget)}
               className="hidden sm:inline-flex w-7 h-7 rounded-full items-center justify-center cursor-pointer hover:bg-[var(--oc-active)] shrink-0"
               style={{ color: 'var(--oc-text-muted)' }}
             >
@@ -266,7 +268,6 @@ export function CanvasTopBar({
                   selectedArtboardIds={selectedArtboardIds}
                   canvasSelectedSectionId={selectedSectionId}
                   resolveHandoffData={resolveHandoffData}
-                  onOpenDevInspect={onOpenDevInspect}
                   showToast={showToast}
                   activeFloatingMenu={activeFloatingMenu}
                   onSetActiveFloatingMenu={onSetActiveFloatingMenu}
@@ -330,20 +331,44 @@ export function CanvasTopBar({
                     <span>Prototype</span>
                   </button>
                   {activeBoard && (
-                    <button
-                      type="button"
-                      data-testid="topbar-more-handoff-btn"
-                      disabled={artboardCount === 0}
-                      onClick={() => {
-                        setMoreOpen(false);
-                        onOpenDevInspect(selectedArtboardIds[0] ?? artboards[0]?.id ?? null);
-                      }}
-                      className="sm:hidden h-8 px-2.5 rounded-xl text-left text-[12.5px] font-medium flex items-center gap-2 cursor-pointer hover:bg-[var(--oc-active)] disabled:opacity-45"
-                      style={{ color: 'var(--oc-accent)' }}
-                    >
-                      <Box className="w-3.5 h-3.5" />
-                      <span>Handoff &amp; Dev Inspect</span>
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        data-testid="topbar-more-copy-handoff-btn"
+                        disabled={artboardCount === 0}
+                        onClick={() => {
+                          setMoreOpen(false);
+                          const data = resolveHandoffData({ scope: 'board' });
+                          const text = data?.scoped.prompt;
+                          if (!text) return;
+                          void navigator.clipboard.writeText(text).then(
+                            () => showToast(data.scoped.toastText || 'Copied Implement prompt'),
+                            () => showToast('Copy failed — use desktop Handoff menu'),
+                          );
+                        }}
+                        className="sm:hidden h-8 px-2.5 rounded-xl text-left text-[12.5px] font-medium flex items-center gap-2 cursor-pointer hover:bg-[var(--oc-active)] disabled:opacity-45"
+                        style={{ color: 'var(--oc-accent)' }}
+                      >
+                        <Box className="w-3.5 h-3.5" />
+                        <span>Copy Implement Prompt</span>
+                      </button>
+                      {(() => {
+                        const zipHref = resolveHandoffData({ scope: 'board' })?.zipHref;
+                        return zipHref && artboardCount > 0 ? (
+                          <a
+                            href={zipHref}
+                            download
+                            data-testid="topbar-more-download-zip-btn"
+                            onClick={() => setMoreOpen(false)}
+                            className="sm:hidden h-8 px-2.5 rounded-xl text-left text-[12.5px] font-medium flex items-center gap-2 cursor-pointer hover:bg-[var(--oc-active)]"
+                            style={{ color: 'var(--oc-text)' }}
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>Download .zip</span>
+                          </a>
+                        ) : null;
+                      })()}
+                    </>
                   )}
                 </>
               )}
@@ -439,6 +464,7 @@ export function CanvasTopBar({
               chromiumVisionEnabled={chromiumVisionEnabled}
               onOpenPreferences={onOpenPreferences}
               onOpenAgentTokens={() => onOpenAgentTokens()}
+              onOpenCreateTeam={workspaceHome ? () => workspaceHome.openCreateTeam() : undefined}
               canManageTokens={auth.role !== 'viewer'}
               onLogout={auth.logout}
               open={isControlled ? activeFloatingMenu === 'topbar-account' : undefined}

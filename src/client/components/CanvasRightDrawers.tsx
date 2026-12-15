@@ -23,8 +23,7 @@ import * as api from '../lib/api.js';
 import type { RightDrawerKind } from '../lib/canvas-menus.js';
 import type { HistoryCommand } from '../lib/history.js';
 import type { InspectDiscardIntent } from '../lib/inspect-guard.js';
-import { CodeEditorPanel } from './CodeEditorPanel.js';
-import type { LiveCodeDraftSnapshot } from './CodeViewerModal.js';
+import { CodeViewerPanel } from './CodeViewerPanel.js';
 import { CommentsPanel, type PendingCommentPick } from './CommentsPanel.js';
 import { ConnectAgentDrawer } from './ConnectAgentDrawer.js';
 import { FlowsPanel } from './FlowsPanel.js';
@@ -72,8 +71,6 @@ export interface CanvasRightDrawersProps {
       dataAttrs?: Record<string, string | null>;
     },
   ) => void;
-  codeDiscardNonce: number;
-  onCodeDirtyChange: (dirty: boolean) => void;
   inspectGuardProps?: {
     tweakDiscardNonce: number;
     onTweaksDirtyChange: (dirty: boolean) => void;
@@ -81,9 +78,7 @@ export interface CanvasRightDrawersProps {
     onKeepEditing: () => void;
     onConfirmDiscard: () => void;
   };
-  onCodeDraftSnapshotChange?: (snapshot: LiveCodeDraftSnapshot | null) => void;
-  onOpenCodeViewerModal?: (artboardId: string) => void;
-  onPreviewHtmlChange: (artboardId: string, html: string | null) => void;
+  onShowToast?: (message: string) => void;
   onSelectComment: (comment: Comment) => void;
   onCopyCommentPrompt: (comment: Comment) => Promise<void>;
   onTogglePrototypeStart: (artboardId: string, nextStart: boolean) => Promise<void>;
@@ -138,12 +133,8 @@ export function CanvasRightDrawers({
   loadComments,
   onSelectTweakArtboard,
   onPreviewTweaks,
-  codeDiscardNonce,
-  onCodeDirtyChange,
   inspectGuardProps,
-  onCodeDraftSnapshotChange,
-  onOpenCodeViewerModal,
-  onPreviewHtmlChange,
+  onShowToast,
   onSelectComment,
   onCopyCommentPrompt,
   onTogglePrototypeStart,
@@ -160,7 +151,7 @@ export function CanvasRightDrawers({
   setPendingCommentPick,
   setRightDrawer,
 }: CanvasRightDrawersProps) {
-  const [codeExpanded, setCodeExpanded] = useState(false);
+  const [codeExpanded, _setCodeExpanded] = useState(false);
 
   const inspectedArtboard =
     artboards.find((a) => a.id === (tweakArtboardId ?? selectedArtboardIds[0])) ??
@@ -254,26 +245,33 @@ export function CanvasRightDrawers({
           {pendingDiscardIntent && (
             <div
               data-testid="inspect-discard-guard"
-              className="my-2 rounded-lg border p-2.5 space-y-2 text-[11.5px] shrink-0"
+              className="my-2 rounded-xl border p-3 space-y-2.5 text-[12px] shrink-0"
               style={{
-                background: 'var(--oc-surface)',
-                borderColor: 'var(--oc-warning)',
+                background: 'var(--oc-surface-2)',
+                borderColor: 'var(--oc-border-strong)',
+                boxShadow: 'var(--oc-shadow-soft)',
               }}
             >
-              <div className="font-semibold">Discard unsaved changes?</div>
-              <p className="text-[11px]" style={{ color: 'var(--oc-text-muted)' }}>
-                You have unsaved edits in Inspect. Keep editing or discard them to continue.
-              </p>
+              <div className="space-y-0.5">
+                <div className="font-semibold text-[12.5px]" style={{ color: 'var(--oc-text)' }}>
+                  Discard unsaved changes?
+                </div>
+                <p
+                  className="text-[11.5px] leading-relaxed"
+                  style={{ color: 'var(--oc-text-muted)' }}
+                >
+                  You have unsaved edits in Inspect. Keep editing or discard them to continue.
+                </p>
+              </div>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   data-testid="inspect-discard-keep"
                   onClick={() => onKeepEditing?.()}
-                  className="flex-1 rounded-md border py-1.5 text-[11.5px] font-medium cursor-pointer"
+                  className="flex-1 h-8 rounded-lg text-[11.5px] font-semibold cursor-pointer transition-opacity hover:opacity-90"
                   style={{
-                    background: 'var(--oc-surface-2)',
-                    borderColor: 'var(--oc-border)',
-                    color: 'var(--oc-text)',
+                    background: 'var(--oc-brand)',
+                    color: '#ffffff',
                   }}
                 >
                   Keep editing
@@ -282,10 +280,14 @@ export function CanvasRightDrawers({
                   type="button"
                   data-testid="inspect-discard-confirm"
                   onClick={() => onConfirmDiscard?.()}
-                  className="flex-1 rounded-md py-1.5 text-[11.5px] font-semibold text-white cursor-pointer"
-                  style={{ background: 'var(--oc-danger)' }}
+                  className="flex-1 h-8 rounded-lg border text-[11.5px] font-medium cursor-pointer transition-colors hover:bg-[var(--oc-active)]"
+                  style={{
+                    background: 'var(--oc-surface)',
+                    borderColor: 'var(--oc-border)',
+                    color: 'var(--oc-danger)',
+                  }}
                 >
-                  Discard changes
+                  Discard
                 </button>
               </div>
             </div>
@@ -374,39 +376,10 @@ export function CanvasRightDrawers({
             )}
 
             {inspectTab === 'code' && (
-              <CodeEditorPanel
+              <CodeViewerPanel
                 artboard={inspectedArtboard}
                 boardTokensCss={activeBoard.tokensCss}
-                expanded={codeExpanded}
-                discardSignal={codeDiscardNonce}
-                onToggleExpand={() => setCodeExpanded((prev) => !prev)}
-                onDirtyChange={onCodeDirtyChange}
-                onDraftSnapshotChange={onCodeDraftSnapshotChange}
-                onOpenFullViewer={
-                  onOpenCodeViewerModal
-                    ? () => onOpenCodeViewerModal(inspectedArtboard.id)
-                    : undefined
-                }
-                onPreviewHtmlChange={onPreviewHtmlChange}
-                onSaveHtml={async (artboardId, html) => {
-                  const existing = artboardsRef.current.find((a) => a.id === artboardId);
-                  markLocalMutation(artboardId);
-                  const updated = await api.updateArtboard(artboardId, {
-                    html,
-                    note: 'Code Peek edit',
-                  });
-                  setArtboards((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
-                  if (existing && existing.currentVersionId !== updated.currentVersionId) {
-                    recordHistory({
-                      type: 'version',
-                      label: `Edit HTML on ${updated.title}`,
-                      artboardId,
-                      beforeVersionId: existing.currentVersionId,
-                      afterVersionId: updated.currentVersionId,
-                    });
-                  }
-                  return updated;
-                }}
+                onShowToast={onShowToast}
               />
             )}
 

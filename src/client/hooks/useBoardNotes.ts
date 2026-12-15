@@ -278,7 +278,7 @@ export function useBoardNotes({
       const onMove = (ev: PointerEvent) => {
         const dx = (ev.clientX - startClientX) / zoomRef.current;
         const dy = (ev.clientY - startClientY) / zoomRef.current;
-        if (!moved && Math.hypot(ev.clientX - startClientX, ev.clientY - startClientY) < 3) {
+        if (!moved && Math.hypot(ev.clientX - startClientX, ev.clientY - startClientY) < 6) {
           return;
         }
         moved = true;

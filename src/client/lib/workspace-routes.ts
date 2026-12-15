@@ -8,8 +8,7 @@ function safeDecodeURIComponent(raw: string): string {
 
 export type WorkspaceRoute =
   | { kind: 'root' }
-  | { kind: 'boards' }
-  | { kind: 'members' }
+  | { kind: 'boards'; openTeamSettings?: boolean }
   | { kind: 'board'; boardId: string };
 
 const SHARE_PATH_RE = /^\/s\/[^/]+\/?$/;
@@ -51,7 +50,7 @@ export function parseWorkspaceRoute(location: {
     return { route: { kind: 'boards' }, isLegacyParam: false };
   }
   if (normalized === '/members') {
-    return { route: { kind: 'members' }, isLegacyParam: false };
+    return { route: { kind: 'boards', openTeamSettings: true }, isLegacyParam: true };
   }
   if (normalized.startsWith('/boards/')) {
     const rawId = normalized.slice('/boards/'.length);
@@ -72,8 +71,6 @@ export function formatWorkspacePath(route: WorkspaceRoute): string {
   switch (route.kind) {
     case 'boards':
       return '/boards';
-    case 'members':
-      return '/members';
     case 'board':
       return `/boards/${encodeURIComponent(route.boardId)}`;
     default:

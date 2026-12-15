@@ -164,6 +164,8 @@ test('Guest Share CTA, Owner AccountMenu Free badge + SharePopover, unauthentica
   // Sign in via GitHub OAuth (upgrades guest workspace with starter board)
   await ownerPage.getByTestId('share-guest-prompt').locator('a[href="/auth/github"]').click();
   await expect(ownerPage.getByTestId('account-menu-btn')).toBeVisible();
+  await ownerPage.getByTestId('empty-stage-add-blank-btn').click();
+  await expect(ownerPage.locator('iframe[data-artboard-id]')).toHaveCount(1);
 
   // Verify Free plan badge & upgrade CTA in AccountMenu
   await ownerPage.getByTestId('account-menu-btn').click();

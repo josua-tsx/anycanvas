@@ -49,14 +49,14 @@ test('AC-2 & AC-3: Preferences centralizes Appearance/Motion/Account, persists a
 
   await page.goto(server.url);
 
-  // Help (?) keeps only Quick Tour and Keyboard Shortcuts; legacy theme picker is absent
+  // Help (?) opens Shortcuts modal directly (no Quick Tour or legacy theme picker)
   await page.getByTestId('dock-help-trigger').click();
-  const helpPopover = page.getByTestId('dock-help-popover');
-  await expect(helpPopover).toBeVisible();
-  await expect(helpPopover.getByTestId('help-interactive-demo-btn')).toBeVisible();
-  await expect(helpPopover.getByTestId('help-shortcuts-btn')).toBeVisible();
-  await expect(helpPopover.locator('[data-testid^="theme-option-"]')).toHaveCount(0);
+  const shortcutsModal = page.getByTestId('shortcuts-modal');
+  await expect(shortcutsModal).toBeVisible();
+  await expect(page.getByTestId('dock-help-popover')).toHaveCount(0);
+  await expect(shortcutsModal.locator('[data-testid^="theme-option-"]')).toHaveCount(0);
   await page.keyboard.press('Escape');
+  await expect(shortcutsModal).toHaveCount(0);
 
   // Zoom popover owns Play/Pause Animations and Show/Hide Flow Arrows
   await page.getByTestId('dock-zoom-trigger').click();

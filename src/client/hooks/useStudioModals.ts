@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Artboard } from '../../shared/types.js';
 import type { DecidedPromotePreviewState } from '../components/CanvasModals.js';
 
-export type SingleViewMode = 'single' | 'three-up' | 'live';
+export type SingleViewMode = 'single' | 'three-up';
 
 export function useStudioModals(artboards: Artboard[]) {
   const [compareIds, setCompareIds] = useState<string[]>([]);
@@ -11,6 +11,7 @@ export function useStudioModals(artboards: Artboard[]) {
   const [showCompareModal, setShowCompareModal] = useState(false);
   const [showCommandPalette, setShowCommandPalette] = useState(false);
   const [showShortcutsModal, setShowShortcutsModal] = useState(false);
+  const [versionPopoverArtboardId, setVersionPopoverArtboardId] = useState<string | null>(null);
   const [decidedPromotePreview, setDecidedPromotePreview] =
     useState<DecidedPromotePreviewState | null>(null);
 
@@ -30,31 +31,17 @@ export function useStudioModals(artboards: Artboard[]) {
     setShowCompareModal(true);
   }, []);
 
-  const openLiveCompare = useCallback(
-    (selectedArtboardIds: string[]) => {
-      const selectedId = selectedArtboardIds[0];
-      const target =
-        (selectedId ? artboards.find((a) => a.id === selectedId) : undefined) ??
-        artboards.find((a) => a.status === 'decided') ??
-        artboards[0];
-      if (!target) {
-        return;
-      }
-      setSingleViewInitialMode('live');
-      setSingleViewArtboardId(target.id);
-    },
-    [artboards],
-  );
-
   const resetBoardModals = useCallback(() => {
     setShowCompareModal(false);
     setCompareIds([]);
     setSingleViewArtboardId(null);
+    setVersionPopoverArtboardId(null);
   }, []);
 
   const closeOverlayModals = useCallback(() => {
     setSingleViewArtboardId(null);
     setShowCompareModal(false);
+    setVersionPopoverArtboardId(null);
   }, []);
 
   const hasModalOpen =
@@ -62,6 +49,7 @@ export function useStudioModals(artboards: Artboard[]) {
     showShortcutsModal ||
     showCompareModal ||
     Boolean(singleViewArtboardId) ||
+    Boolean(versionPopoverArtboardId) ||
     Boolean(decidedPromotePreview);
 
   return {
@@ -74,11 +62,12 @@ export function useStudioModals(artboards: Artboard[]) {
     singleViewArtboardId,
     setSingleViewArtboardId,
     singleViewInitialMode,
-    openLiveCompare,
     showCommandPalette,
     setShowCommandPalette,
     showShortcutsModal,
     setShowShortcutsModal,
+    versionPopoverArtboardId,
+    setVersionPopoverArtboardId,
     decidedPromotePreview,
     setDecidedPromotePreview,
     resetBoardModals,

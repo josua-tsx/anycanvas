@@ -8,8 +8,19 @@ import {
 import type { Artboard } from '../../shared/types.js';
 import type { BoardMeta } from '../lib/board-meta.js';
 import { type ArtboardSnapshot, snapshotArtboard } from '../lib/history.js';
-import type { ToolMode } from '../lib/iframe-bridge.js';
+import { syncCommentToolCursor, type ToolMode } from '../lib/iframe-bridge.js';
 import type { CameraState } from './useCamera.js';
+
+const TOOL_BY_KEY: Record<string, ToolMode> = {
+  v: 'select',
+  h: 'hand',
+  a: 'artboard',
+  c: 'comment',
+  n: 'edit',
+  t: 'edit',
+  i: 'interact',
+  f: 'flow',
+};
 
 export function isEditableKeyboardTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) {
@@ -33,7 +44,7 @@ export interface UseCanvasShortcutsOptions {
   workspaceMode?: 'design' | 'prototype';
   hasActiveFloatingMenu?: () => boolean;
   onCloseActiveFloatingMenu?: () => void;
-  onOpenCodeViewerModal?: () => void;
+  onOpenCodeTab?: (artboardId: string) => void;
   hasActiveFlowDraft?: () => boolean;
   cancelFlowDraft?: () => void;
   animateCameraTo: (target: CameraState, durationMs?: number) => void;
@@ -58,6 +69,8 @@ export interface UseCanvasShortcutsOptions {
   setActivePinCommentId: Dispatch<SetStateAction<string | null>>;
   setHighlightedCommentId: Dispatch<SetStateAction<string | null>>;
   setSelectedArtboardIds: Dispatch<SetStateAction<string[]>>;
+  onDeleteSelectedNote?: () => boolean;
+  onClearNoteSelection?: () => void;
 }
 
 export function useCanvasShortcuts(options: UseCanvasShortcutsOptions): void {
@@ -72,7 +85,7 @@ export function useCanvasShortcuts(options: UseCanvasShortcutsOptions): void {
     workspaceMode = 'design',
     hasActiveFloatingMenu,
     onCloseActiveFloatingMenu,
-    onOpenCodeViewerModal,
+    onOpenCodeTab,
     hasActiveFlowDraft,
     cancelFlowDraft,
     animateCameraTo,
@@ -97,10 +110,16 @@ export function useCanvasShortcuts(options: UseCanvasShortcutsOptions): void {
     setActivePinCommentId,
     setHighlightedCommentId,
     setSelectedArtboardIds,
+    onDeleteSelectedNote,
+    onClearNoteSelection,
   } = options;
 
   const onClearContextMenuRef = useRef(onClearContextMenu);
   onClearContextMenuRef.current = onClearContextMenu;
+  const onDeleteSelectedNoteRef = useRef(onDeleteSelectedNote);
+  onDeleteSelectedNoteRef.current = onDeleteSelectedNote;
+  const onClearNoteSelectionRef = useRef(onClearNoteSelection);
+  onClearNoteSelectionRef.current = onClearNoteSelection;
 
   // Global keyboard shortcuts (tools, zoom, undo/redo, clipboard, command palette, help).
   // biome-ignore lint/correctness/useExhaustiveDependencies: refs and React state setters are stable across renders
@@ -232,7 +251,7 @@ export function useCanvasShortcuts(options: UseCanvasShortcutsOptions): void {
         if (e.shiftKey && e.key.toLowerCase() === 'c' && !e.metaKey && !e.ctrlKey) {
           if (selectedArtboardIdsRef.current.length === 1) {
             e.preventDefault();
-            onOpenCodeViewerModal?.();
+            onOpenCodeTab?.(selectedArtboardIdsRef.current[0]!);
           }
           return;
         }
@@ -242,40 +261,12 @@ export function useCanvasShortcuts(options: UseCanvasShortcutsOptions): void {
           return;
         }
         if (!e.shiftKey) {
-          switch (e.key.toLowerCase()) {
-            case 'v':
-              setToolMode('select');
-              setInlineEditWarning(null);
-              return;
-            case 'h':
-              setToolMode('hand');
-              setInlineEditWarning(null);
-              return;
-            case 'a':
-              setToolMode('artboard');
-              setInlineEditWarning(null);
-              return;
-            case 's':
-              setToolMode('section');
-              setInlineEditWarning(null);
-              return;
-            case 'c':
-              setToolMode('comment');
-              setInlineEditWarning(null);
-              return;
-            case 'n':
-            case 't':
-              setToolMode('edit');
-              setInlineEditWarning(null);
-              return;
-            case 'i':
-              setToolMode('interact');
-              setInlineEditWarning(null);
-              return;
-            case 'f':
-              setToolMode('flow');
-              setInlineEditWarning(null);
-              return;
+          const nextMode = TOOL_BY_KEY[e.key.toLowerCase()];
+          if (nextMode) {
+            syncCommentToolCursor(nextMode === 'comment');
+            setToolMode(nextMode);
+            setInlineEditWarning(null);
+            return;
           }
         }
         if (e.key === 'Backspace' || e.key === 'Delete') {
@@ -285,6 +276,10 @@ export function useCanvasShortcuts(options: UseCanvasShortcutsOptions): void {
           if (selected.length > 0) {
             e.preventDefault();
             requestDeleteArtboards(selected);
+            return;
+          }
+          if (onDeleteSelectedNoteRef.current?.()) {
+            e.preventDefault();
           }
           return;
         }
@@ -302,9 +297,11 @@ export function useCanvasShortcuts(options: UseCanvasShortcutsOptions): void {
             return;
           }
           if (toolModeRef.current !== 'select') {
+            syncCommentToolCursor(false);
             setToolMode('select');
           } else {
             setSelectedArtboardIds([]);
+            onClearNoteSelectionRef.current?.();
           }
         }
       }

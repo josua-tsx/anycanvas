@@ -221,8 +221,8 @@ describe('Guest MCP & Quotas (AC-2, AC-3, AC-5)', () => {
         .text,
     ).toContain('QUOTA_EXCEEDED');
 
-    // 5. Artboard quota (maxArtboards=8; 2 seeded + 6 created = 8, 9th fails)
-    for (let i = 3; i <= 8; i++) {
+    // 5. Artboard quota (maxArtboards=8; 0 seeded + 8 created = 8, 9th fails)
+    for (let i = 1; i <= 8; i++) {
       const abRes = await rawRequest(handle.port, {
         method: 'POST',
         path: `/api/boards/${starterBoard.id}/artboards`,

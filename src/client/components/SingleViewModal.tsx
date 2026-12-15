@@ -15,10 +15,8 @@ import {
   type ViewportPreset,
 } from '../../shared/types.js';
 import { isEditableKeyboardTarget } from '../hooks/useCanvasShortcuts.js';
-import type { BoardLiveCompareMeta } from '../lib/board-meta.js';
 import { computeThreeUpFitScale, computeThreeUpPaneWidth } from '../lib/single-view-layout.js';
 import { CanvasAtmosphere } from './CanvasAtmosphere.js';
-import { SingleViewLiveCompare } from './SingleViewLiveCompare.js';
 
 export interface SingleViewModalProps {
   artboards: Artboard[];
@@ -28,10 +26,7 @@ export interface SingleViewModalProps {
   vendorBaseUrl: string;
   assetBaseUrl: string | null;
   cloudCsp: boolean;
-  liveLocalhostSnapshotEnabled?: boolean;
-  initialViewMode?: 'single' | 'three-up' | 'live';
-  liveCompare?: BoardLiveCompareMeta;
-  onChangeLiveCompare?: (next: BoardLiveCompareMeta) => void;
+  initialViewMode?: 'single' | 'three-up';
   onSelectArtboard: (id: string) => void;
   onChangeViewport: (artboardId: string, preset: ViewportPreset) => void;
   onExportPng?: (artboard: Artboard) => void;
@@ -52,16 +47,13 @@ export function SingleViewModal({
   vendorBaseUrl,
   assetBaseUrl,
   cloudCsp,
-  liveLocalhostSnapshotEnabled = true,
   initialViewMode = 'single',
-  liveCompare,
-  onChangeLiveCompare,
   onSelectArtboard,
   onChangeViewport,
   onExportPng,
   onClose,
 }: SingleViewModalProps) {
-  const [viewMode, setViewMode] = useState<'single' | 'three-up' | 'live'>(initialViewMode);
+  const [viewMode, setViewMode] = useState<'single' | 'three-up'>(initialViewMode);
   const [zoomMode, setZoomMode] = useState<'fit' | '100'>('fit');
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [stageSize, setStageSize] = useState({ width: 1200, height: 800 });
@@ -72,11 +64,6 @@ export function SingleViewModal({
   const rawIndex = artboards.findIndex((a) => a.id === activeArtboardId);
   const currentIndex = Math.max(rawIndex, 0);
   const artboard = artboards[currentIndex];
-  const artboardId = artboard?.id;
-  const artboardPreset = artboard?.viewportPreset;
-  const [liveViewportPreset, setLiveViewportPreset] = useState<ViewportPreset>(
-    artboardPreset ?? 'desktop',
-  );
 
   // Capture and restore focus to trigger element when closing Single View
   useEffect(() => {
@@ -97,13 +84,6 @@ export function SingleViewModal({
   useEffect(() => {
     setViewMode(initialViewMode);
   }, [initialViewMode]);
-
-  useEffect(() => {
-    void artboardId;
-    if (artboardPreset) {
-      setLiveViewportPreset(artboardPreset);
-    }
-  }, [artboardId, artboardPreset]);
 
   useEffect(() => {
     if (!exportMenuOpen) {
@@ -263,19 +243,6 @@ export function SingleViewModal({
           >
             3-Up
           </button>
-          <button
-            type="button"
-            data-testid="single-view-mode-live"
-            onClick={() => setViewMode('live')}
-            className="h-8 px-2.5 sm:px-3 text-[12px] font-medium rounded-full cursor-pointer whitespace-nowrap transition-all"
-            style={
-              viewMode === 'live'
-                ? { background: 'var(--oc-brand)', color: '#ffffff', fontWeight: 600 }
-                : { color: 'var(--oc-text-muted)' }
-            }
-          >
-            Live
-          </button>
         </div>
 
         {/* Pill 3: Single Export menu */}
@@ -334,26 +301,8 @@ export function SingleViewModal({
       </header>
 
       {/* Overflow-safe stage */}
-      <div
-        ref={stageRef}
-        className={
-          viewMode === 'live'
-            ? 'relative z-10 flex-1 overflow-hidden flex flex-col min-h-0'
-            : 'relative z-10 flex-1 overflow-auto flex p-4 sm:p-6'
-        }
-      >
-        {viewMode === 'live' ? (
-          <SingleViewLiveCompare
-            artboard={artboard}
-            srcdoc={srcdoc}
-            liveViewportPreset={liveViewportPreset}
-            zoomMode={zoomMode}
-            stageSize={stageSize}
-            liveLocalhostSnapshotEnabled={liveLocalhostSnapshotEnabled}
-            liveCompare={liveCompare}
-            onChangeLiveCompare={onChangeLiveCompare}
-          />
-        ) : viewMode === 'single' ? (
+      <div ref={stageRef} className="relative z-10 flex-1 overflow-auto flex p-4 sm:p-6">
+        {viewMode === 'single' ? (
           <div
             className="m-auto shrink-0"
             style={{
@@ -472,25 +421,18 @@ export function SingleViewModal({
             </button>
           </div>
 
-          {(viewMode === 'single' || viewMode === 'live') && (
+          {viewMode === 'single' && (
             <>
               <span className="w-px h-4 shrink-0" style={{ background: 'var(--oc-border)' }} />
               <div className="flex items-center gap-0.5 shrink-0">
                 {PRESETS.map((preset) => {
-                  const activePreset =
-                    viewMode === 'live' ? liveViewportPreset : artboard.viewportPreset;
+                  const activePreset = artboard.viewportPreset;
                   return (
                     <button
                       key={preset.id}
                       type="button"
                       aria-label={`${preset.label} viewport for ${artboard.title}`}
-                      onClick={() => {
-                        if (viewMode === 'live') {
-                          setLiveViewportPreset(preset.id);
-                        } else {
-                          onChangeViewport(artboard.id, preset.id);
-                        }
-                      }}
+                      onClick={() => onChangeViewport(artboard.id, preset.id)}
                       className="h-7 px-2 sm:px-2.5 text-[11.5px] font-medium rounded-full cursor-pointer whitespace-nowrap transition-all"
                       style={
                         activePreset === preset.id

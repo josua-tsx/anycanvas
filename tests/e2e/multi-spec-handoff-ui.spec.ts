@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { CanvasServerHandle } from '../../src/server/server.js';
-import type { Artboard, Board, BoardSection } from '../../src/shared/types.js';
+import type { Artboard, Board } from '../../src/shared/types.js';
 import { blockExternalNetwork, startTestCanvasServer, suppressQuickTour } from './helpers.js';
 
 let server: CanvasServerHandle;
@@ -19,7 +19,7 @@ test.afterEach(async () => {
   await cleanupServer();
 });
 
-test('AC-7: Handoff split button copies Implement Prompt by scope precedence, Section header/sidebar trigger section handoff, Handoff ▾ keeps Feedback & .zip, and SelectionActionBar Prompt stays feedback', async ({
+test('AC-7: Handoff split button copies Board/Selection Implement Prompt, Feedback & .zip, and SelectionActionBar Handoff copies Selection scope', async ({
   page,
 }) => {
   const bRes = await page.request.post(`${server.url}/api/boards`, {
@@ -27,18 +27,6 @@ test('AC-7: Handoff split button copies Implement Prompt by scope precedence, Se
     data: { name: 'Multi Spec Studio' },
   });
   const { board } = (await bRes.json()) as { board: Board };
-
-  const secARes = await page.request.post(`${server.url}/api/boards/${board.id}/sections`, {
-    headers: { Origin: server.url },
-    data: { title: 'Spec A', x: 0, y: 0, width: 900, height: 900 },
-  });
-  const { section: secA } = (await secARes.json()) as { section: BoardSection };
-
-  const secBRes = await page.request.post(`${server.url}/api/boards/${board.id}/sections`, {
-    headers: { Origin: server.url },
-    data: { title: 'Spec B', x: 1200, y: 0, width: 1200, height: 900 },
-  });
-  const { section: secB } = (await secBRes.json()) as { section: BoardSection };
 
   const createArtboard = async (payload: {
     title: string;
@@ -63,14 +51,13 @@ test('AC-7: Handoff split button copies Implement Prompt by scope precedence, Se
   };
 
   const a1 = await createArtboard({ title: 'Login', x: 60, y: 60, status: 'decided' });
-  await createArtboard({ title: 'Feed', x: 1260, y: 60, status: 'decided' });
-  await createArtboard({ title: 'Settings', x: 1700, y: 60, status: 'decided' });
-  await createArtboard({ title: 'Feed Alt', x: 2050, y: 60, status: 'draft' });
+  await createArtboard({ title: 'Feed', x: 520, y: 60, status: 'decided' });
+  await createArtboard({ title: 'Settings', x: 980, y: 60, status: 'decided' });
+  await createArtboard({ title: 'Feed Alt', x: 1440, y: 60, status: 'draft' });
 
   await suppressQuickTour(page);
   await page.goto(`${server.url}/boards/${board.id}`);
   await expect(page.getByTestId('active-board-title')).toHaveText('Multi Spec Studio');
-  await expect(page.getByTestId(`canvas-section-${secB.id}`)).toBeVisible();
 
   // 1. Primary Handoff click copies Board scope (3 Decided) directly without opening a modal
   await page.getByTestId('handoff-primary-cta').click();
@@ -82,24 +69,7 @@ test('AC-7: Handoff split button copies Implement Prompt by scope precedence, Se
   expect(clipboardText).toContain('3 Decided');
   expect(clipboardText).not.toContain('Feed Alt');
 
-  // 2. Duplicate section handoff trigger on canvas is removed; Sidebar section handoff copies Section scope directly
-  await expect(page.getByTestId(`section-handoff-btn-${secB.id}`)).toHaveCount(0);
-  await page.getByTestId(`sidebar-handoff-section-${secA.id}`).click({ force: true });
-  await expect(page.getByTestId('canvas-toast')).toContainText('Copied Implement Prompt');
-  clipboardText = await page.evaluate(() => navigator.clipboard.readText());
-  expect(clipboardText).toContain(`sectionId: "${secA.id}"`);
-  expect(clipboardText).toContain('Section "Spec A" (1 Decided)');
-
-  await page.getByTestId('handoff-dropdown-trigger').click();
-  const menu = page.getByTestId('handoff-dropdown-menu');
-  await menu.getByTestId('handoff-scope-section-btn').click();
-  await menu.getByTestId('handoff-section-select').selectOption(secB.id);
-  await menu.getByTestId('handoff-copy-implement-btn').click();
-  clipboardText = await page.evaluate(() => navigator.clipboard.readText());
-  expect(clipboardText).toContain(`sectionId: "${secB.id}"`);
-  expect(clipboardText).toContain('Section "Spec B" (2 Decided)');
-
-  // 3. Selecting an artboard: SelectionActionBar Handoff copies Selection scope, dropdown supports Feedback & .zip
+  // 2. Selecting an artboard: SelectionActionBar Handoff copies Selection scope, dropdown supports Feedback & .zip
   await page.getByTestId(`outline-artboard-${a1.id}`).click();
   await expect(page.getByTestId('selection-action-bar')).toBeVisible();
   await expect(page.getByTestId('selection-prompt-btn')).toHaveCount(0);
@@ -109,6 +79,8 @@ test('AC-7: Handoff split button copies Implement Prompt by scope precedence, Se
   expect(clipboardText).toContain(`artboardIds: ["${a1.id}"]`);
 
   await page.getByTestId('handoff-dropdown-trigger').click();
+  const menu = page.getByTestId('handoff-dropdown-menu');
+  await expect(menu.getByTestId('handoff-scope-section-btn')).toHaveCount(0);
   await menu.getByTestId('handoff-copy-feedback-btn').click();
   clipboardText = await page.evaluate(() => navigator.clipboard.readText());
   expect(clipboardText).toContain('get_board_feedback');

@@ -1,12 +1,10 @@
 import {
-  Compass,
   Eye,
   EyeOff,
   GitBranch,
   Hand,
   HelpCircle,
   ImagePlus,
-  Keyboard,
   Maximize2,
   MessageSquare,
   Minus,
@@ -82,7 +80,6 @@ export interface CanvasDockProps {
   onFitArtboards: () => void;
   onResetZoom: () => void;
   onOpenShortcuts: () => void;
-  onOpenQuickTour: () => void;
   onToggleGlobalAnimations: () => void;
   onToggleFlowArrows: () => void;
   readOnly?: boolean;
@@ -113,7 +110,6 @@ export function CanvasDock({
   onFitArtboards,
   onResetZoom,
   onOpenShortcuts,
-  onOpenQuickTour,
   onToggleGlobalAnimations,
   onToggleFlowArrows,
   readOnly = false,
@@ -133,7 +129,6 @@ export function CanvasDock({
 
   const radialOpen = activeFloatingMenu === 'radial-add' && hasActiveBoard;
   const zoomOpen = activeFloatingMenu === 'dock-zoom';
-  const helpOpen = activeFloatingMenu === 'utility-help';
 
   const baseTools = readOnly
     ? DOCK_TOOL_ITEMS.filter(
@@ -278,49 +273,90 @@ export function CanvasDock({
                 </div>
               )}
 
-              {radialOpen && (
-                <div
-                  data-testid="dock-radial-arc"
-                  className="absolute left-1/2 top-1/2 pointer-events-none z-50"
-                >
-                  {RADIAL_ADD_ITEMS.map((item, idx) => {
-                    const Icon = item.icon;
-                    const ox = isPhone ? Math.round(item.offsetX * 0.72) : item.offsetX;
-                    const oy = isPhone ? item.offsetY - 6 : item.offsetY;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        data-testid={`radial-add-${item.id}`}
-                        aria-label={item.label}
-                        onClick={() => {
-                          if (item.preset) {
-                            onCreatePresetArtboard(item.preset);
-                          } else {
-                            onTriggerUploadImage();
-                          }
-                          onSetActiveFloatingMenu('none');
-                        }}
-                        className="oc-radial-chip pointer-events-auto absolute h-9 px-3 rounded-full border flex items-center gap-1.5 text-[11.5px] font-semibold whitespace-nowrap cursor-pointer hover:scale-105 transition-transform"
-                        style={
-                          {
-                            '--i': idx,
-                            left: `${ox}px`,
-                            top: `${oy}px`,
-                            background: 'var(--oc-surface)',
-                            borderColor: 'var(--oc-border-strong)',
-                            boxShadow: 'var(--oc-shadow)',
+              {radialOpen &&
+                (isPhone ? (
+                  <div
+                    data-testid="dock-radial-arc"
+                    className="oc-glass-panel oc-pop-in pointer-events-auto absolute bottom-full right-0 mb-3 p-1.5 rounded-2xl border grid grid-cols-2 gap-1.5 w-[240px] z-50"
+                    style={{
+                      background: 'var(--oc-surface)',
+                      borderColor: 'var(--oc-border-strong)',
+                      boxShadow: 'var(--oc-shadow)',
+                    }}
+                  >
+                    {RADIAL_ADD_ITEMS.map((item) => {
+                      const Icon = item.icon;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          data-testid={`radial-add-${item.id}`}
+                          aria-label={item.label}
+                          onClick={() => {
+                            if (item.preset) {
+                              onCreatePresetArtboard(item.preset);
+                            } else {
+                              onTriggerUploadImage();
+                            }
+                            onSetActiveFloatingMenu('none');
+                          }}
+                          className="h-9 px-2.5 rounded-xl border flex items-center gap-1.5 text-[11.5px] font-semibold whitespace-nowrap cursor-pointer transition-colors hover:bg-[var(--oc-active)]"
+                          style={{
+                            background: 'var(--oc-surface-2)',
+                            borderColor: 'var(--oc-border)',
                             color: 'var(--oc-text)',
-                          } as CSSProperties
-                        }
-                      >
-                        <Icon className="w-3.5 h-3.5" style={{ color: 'var(--oc-accent)' }} />
-                        <span>{item.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
+                          }}
+                        >
+                          <Icon
+                            className="w-3.5 h-3.5 shrink-0"
+                            style={{ color: 'var(--oc-accent)' }}
+                          />
+                          <span className="truncate">{item.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div
+                    data-testid="dock-radial-arc"
+                    className="absolute left-1/2 top-1/2 pointer-events-none z-50"
+                  >
+                    {RADIAL_ADD_ITEMS.map((item, idx) => {
+                      const Icon = item.icon;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          data-testid={`radial-add-${item.id}`}
+                          aria-label={item.label}
+                          onClick={() => {
+                            if (item.preset) {
+                              onCreatePresetArtboard(item.preset);
+                            } else {
+                              onTriggerUploadImage();
+                            }
+                            onSetActiveFloatingMenu('none');
+                          }}
+                          className="oc-radial-chip pointer-events-auto absolute h-9 px-3 rounded-full border flex items-center gap-1.5 text-[11.5px] font-semibold whitespace-nowrap cursor-pointer hover:scale-105 transition-transform"
+                          style={
+                            {
+                              '--i': idx,
+                              left: `${item.offsetX}px`,
+                              top: `${item.offsetY}px`,
+                              background: 'var(--oc-surface)',
+                              borderColor: 'var(--oc-border-strong)',
+                              boxShadow: 'var(--oc-shadow)',
+                              color: 'var(--oc-text)',
+                            } as CSSProperties
+                          }
+                        >
+                          <Icon className="w-3.5 h-3.5" style={{ color: 'var(--oc-accent)' }} />
+                          <span>{item.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ))}
             </div>
 
             {!isPhone && (
@@ -522,71 +558,25 @@ export function CanvasDock({
               )}
             </div>
 
-            {/* "?" Utility Popover Trigger */}
-            <div className="relative" data-floating-menu="utility-help">
-              <button
-                type="button"
-                data-testid="dock-help-trigger"
-                aria-label="Help and display"
-                aria-expanded={helpOpen}
-                onClick={() => onSetActiveFloatingMenu(helpOpen ? 'none' : 'utility-help')}
-                className="oc-dock-btn"
-                style={{
-                  width: `${btnSizePx}px`,
-                  height: `${btnSizePx}px`,
-                  background: helpOpen ? 'var(--oc-pill-active)' : undefined,
-                  color: helpOpen ? 'var(--oc-text)' : 'var(--oc-text-muted)',
-                }}
-              >
-                <HelpCircle className="w-4 h-4" />
-              </button>
-
-              {helpOpen && (
-                <div
-                  data-testid="dock-help-popover"
-                  className="oc-glass-panel oc-pop-in absolute bottom-full right-0 mb-2.5 w-60 rounded-2xl p-2 z-50 flex flex-col gap-1"
-                  style={{ color: 'var(--oc-text)' }}
-                >
-                  <button
-                    type="button"
-                    data-testid="help-interactive-demo-btn"
-                    onClick={() => {
-                      onSetActiveFloatingMenu('none');
-                      onOpenQuickTour();
-                    }}
-                    className="h-8 px-2.5 rounded-xl flex items-center justify-between text-[12px] cursor-pointer"
-                    style={{ color: 'var(--oc-text)' }}
-                  >
-                    <span className="flex items-center gap-2">
-                      <Compass className="w-3.5 h-3.5" />
-                      <span>Interactive Demo</span>
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    data-testid="help-shortcuts-btn"
-                    onClick={() => {
-                      onSetActiveFloatingMenu('none');
-                      onOpenShortcuts();
-                    }}
-                    className="h-8 px-2.5 rounded-xl flex items-center justify-between text-[12px] cursor-pointer"
-                    style={{ color: 'var(--oc-text)' }}
-                  >
-                    <span className="flex items-center gap-2">
-                      <Keyboard className="w-3.5 h-3.5" />
-                      <span>Keyboard Shortcuts</span>
-                    </span>
-                    <kbd
-                      className="oc-font-mono text-[10px]"
-                      style={{ color: 'var(--oc-text-subtle)' }}
-                    >
-                      ?
-                    </kbd>
-                  </button>
-                </div>
-              )}
-            </div>
+            {/* "?" Keyboard Shortcuts Trigger */}
+            <button
+              type="button"
+              data-testid="dock-help-trigger"
+              aria-label="Keyboard shortcuts"
+              title="Keyboard shortcuts (?)"
+              onClick={() => {
+                onSetActiveFloatingMenu('none');
+                onOpenShortcuts();
+              }}
+              className="oc-dock-btn"
+              style={{
+                width: `${btnSizePx}px`,
+                height: `${btnSizePx}px`,
+                color: 'var(--oc-text-muted)',
+              }}
+            >
+              <HelpCircle className="w-4 h-4" />
+            </button>
           </>
         )}
       </div>

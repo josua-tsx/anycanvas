@@ -7,12 +7,9 @@ export interface UiPrefs {
   sidebarCollapsed: boolean;
   showFlowArrows: boolean;
   prototypeSidebarOpen: boolean;
-  hasSeenQuickTour: boolean;
-  hasCompletedFirstVisit: boolean;
   cloudMotion: boolean;
   reduceMotion: boolean;
   localDisplayName: string;
-  dismissedModeTips: string[];
   starredBoardIdsByWorkspace: Record<string, string[]>;
 }
 
@@ -23,12 +20,9 @@ export const DEFAULT_UI_PREFS: UiPrefs = {
   sidebarCollapsed: false,
   showFlowArrows: true,
   prototypeSidebarOpen: true,
-  hasSeenQuickTour: false,
-  hasCompletedFirstVisit: false,
   cloudMotion: true,
   reduceMotion: false,
   localDisplayName: '',
-  dismissedModeTips: [],
   starredBoardIdsByWorkspace: {},
 };
 
@@ -84,24 +78,14 @@ export function loadUiPrefs(): UiPrefs {
       parsed.theme === 'light' || parsed.theme === 'system' || parsed.theme === 'dark'
         ? parsed.theme
         : 'dark';
-    const hasSeenQuickTour = parsed.hasSeenQuickTour === true;
-    const hasCompletedFirstVisit =
-      typeof parsed.hasCompletedFirstVisit === 'boolean'
-        ? parsed.hasCompletedFirstVisit
-        : hasSeenQuickTour;
     return {
       theme,
       sidebarCollapsed: parsed.sidebarCollapsed === true,
       showFlowArrows: parsed.showFlowArrows !== false,
       prototypeSidebarOpen: parsed.prototypeSidebarOpen !== false,
-      hasSeenQuickTour,
-      hasCompletedFirstVisit,
       cloudMotion: parsed.cloudMotion !== false,
       reduceMotion: parsed.reduceMotion === true,
       localDisplayName: typeof parsed.localDisplayName === 'string' ? parsed.localDisplayName : '',
-      dismissedModeTips: Array.isArray(parsed.dismissedModeTips)
-        ? parsed.dismissedModeTips.filter((t): t is string => typeof t === 'string')
-        : [],
       starredBoardIdsByWorkspace: sanitizeStarredBoardMap(parsed.starredBoardIdsByWorkspace),
     };
   } catch {

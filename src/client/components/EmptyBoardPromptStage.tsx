@@ -1,12 +1,11 @@
-import { AlertTriangle, ArrowRight, Check, Plus, RefreshCw, WifiOff } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
-import type { Board, BoardBrief, WorkspaceRole } from '../../shared/types.js';
+import { Check, Copy, KeyRound, Plus, RefreshCw, Terminal, WifiOff } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
+import type { Board, WorkspaceRole } from '../../shared/types.js';
+import { buildAgentConfigs } from '../lib/agent-snippets.js';
+import * as api from '../lib/api.js';
 import type { WsConnectionStatus } from '../lib/ws.js';
 import { AnimatedBoardSketch } from './AnimatedBoardSketch.js';
 import { CloudEmblem } from './CloudEmblem.js';
-
-const SAMPLE_PROMPT =
-  'Design a travel journal called Fieldnotes. Open with a story about walking the Kiso Valley at sunset.';
 
 async function copyTextWithFallback(text: string): Promise<boolean> {
   try {
@@ -34,16 +33,15 @@ async function copyTextWithFallback(text: string): Promise<boolean> {
 }
 
 export interface EmptyBoardPromptStageProps {
-  mode: 'loading' | 'load-error' | 'empty-prompt';
+  mode: 'loading' | 'load-error' | 'empty';
   activeBoard: Board | null;
-  briefs: BoardBrief[];
   wsStatus: WsConnectionStatus;
   boardLoadError?: string | null;
   onRetryBoardLoad?: () => void;
   actorRole?: WorkspaceRole | null;
+  cloudAuthEnabled?: boolean;
+  onTokenCreated?: (plaintextToken: string) => void;
   onReconnectWs: () => void;
-  onSaveNewPrompt: (prompt: string) => Promise<void>;
-  onUpdatePrompt: (briefId: string, prompt: string) => Promise<void>;
   onAddScreenManually: () => Promise<void>;
   onOpenConnectAgent: () => void;
 }
@@ -51,32 +49,36 @@ export interface EmptyBoardPromptStageProps {
 export function EmptyBoardPromptStage({
   mode,
   activeBoard,
-  briefs,
   wsStatus,
   boardLoadError = null,
   onRetryBoardLoad,
   actorRole = 'owner',
+  cloudAuthEnabled = false,
+  onTokenCreated,
   onReconnectWs,
-  onSaveNewPrompt,
-  onUpdatePrompt,
   onAddScreenManually,
+  onOpenConnectAgent,
 }: EmptyBoardPromptStageProps) {
-  const latestBrief = briefs[0] ?? null;
-  const [draft, setDraft] = useState('');
-  const [isEditing, setIsEditing] = useState(false);
-  const [saving, setSaving] = useState(false);
   const [addingScreen, setAddingScreen] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [creatingToken, setCreatingToken] = useState(false);
+  const [createdToken, setCreatedToken] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [copiedSnippet, setCopiedSnippet] = useState(false);
+  const [copiedToken, setCopiedToken] = useState(false);
   const submittingRef = useRef(false);
 
   const isViewer = actorRole === 'viewer';
-
-  useEffect(() => {
-    setIsEditing(false);
-    setSaveError(null);
-    setDraft(latestBrief ? latestBrief.prompt : '');
-  }, [latestBrief]);
+  const configs = useMemo(
+    () =>
+      buildAgentConfigs(
+        typeof window !== 'undefined' ? window.location.origin : 'http://127.0.0.1:4321',
+        {
+          bearerToken: createdToken,
+          requireAuth: cloudAuthEnabled,
+        },
+      ),
+    [createdToken, cloudAuthEnabled],
+  );
 
   if (mode === 'loading') {
     return (
@@ -99,7 +101,7 @@ export function EmptyBoardPromptStage({
             className="text-[13.5px] leading-[1.55] max-w-[340px] mx-auto mb-5"
             style={{ color: 'var(--oc-text-muted)' }}
           >
-            Retrieving your screens and saved prompt.
+            Retrieving your screens and design system.
           </p>
           <div className="oc-loading-shimmer w-[180px] h-[3px] rounded-full" aria-hidden="true" />
         </div>
@@ -143,42 +145,35 @@ export function EmptyBoardPromptStage({
     );
   }
 
-  const showSavedView = Boolean(latestBrief) && !isEditing && !saveError;
-  const isError = Boolean(saveError);
   const isDisconnected = wsStatus === 'disconnected';
 
-  const handleSave = async () => {
-    if (submittingRef.current || isViewer) {
-      return;
-    }
-    const trimmed = draft.trim();
-    if (!trimmed) {
-      setSaveError('Write a prompt or try the sample.');
-      return;
-    }
-    submittingRef.current = true;
-    setSaving(true);
-    setSaveError(null);
-    try {
-      if (latestBrief && isEditing) {
-        await onUpdatePrompt(latestBrief.id, trimmed);
-      } else {
-        await onSaveNewPrompt(trimmed);
-      }
-      setIsEditing(false);
-    } catch (err) {
-      setSaveError(err instanceof Error ? err.message : 'Failed to save prompt.');
-    } finally {
-      submittingRef.current = false;
-      setSaving(false);
+  const handleCopySnippet = async () => {
+    const ok = await copyTextWithFallback(configs.antigravity);
+    if (ok) {
+      setCopiedSnippet(true);
+      window.setTimeout(() => setCopiedSnippet(false), 1800);
     }
   };
 
-  const handleCopy = async (text: string) => {
-    const ok = await copyTextWithFallback(text);
-    if (ok) {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
+  const handleCreateAndCopyToken = async () => {
+    if (!cloudAuthEnabled || isViewer || creatingToken) {
+      return;
+    }
+    setCreatingToken(true);
+    setActionError(null);
+    try {
+      const res = await api.createPersonalAccessToken('Canvas Agent');
+      setCreatedToken(res.token);
+      onTokenCreated?.(res.token);
+      const copied = await copyTextWithFallback(res.token);
+      if (copied) {
+        setCopiedToken(true);
+        window.setTimeout(() => setCopiedToken(false), 2000);
+      }
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to create access token.');
+    } finally {
+      setCreatingToken(false);
     }
   };
 
@@ -188,238 +183,187 @@ export function EmptyBoardPromptStage({
     }
     submittingRef.current = true;
     setAddingScreen(true);
-    setSaveError(null);
+    setActionError(null);
     try {
       await onAddScreenManually();
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : 'Failed to create board or screen.');
+      setActionError(err instanceof Error ? err.message : 'Failed to create board or screen.');
     } finally {
       submittingRef.current = false;
       setAddingScreen(false);
     }
   };
 
-  const heading = isDisconnected
-    ? 'Agent disconnected'
-    : isError
-      ? 'Your prompt didn’t save'
-      : showSavedView
-        ? 'Prompt saved'
-        : 'What do you want to design?';
-
-  const subtitle = isDisconnected
-    ? 'You can keep editing your prompt. Reconnect when you’re ready to build.'
-    : isError
-      ? 'Your text is still here. Try again or copy it before leaving this board.'
-      : showSavedView
-        ? 'Your prompt is ready. Ask your agent to start the first screen.'
-        : 'Start with a prompt or try a sample. You can connect an agent later.';
-
   return (
     <div
       data-testid="empty-board-prompt-stage"
       className="fixed inset-0 lg:left-[264px] z-10 flex items-center justify-center p-6 pointer-events-none overflow-y-auto"
     >
-      <div className="w-[min(524px,100%)] text-center my-auto pb-10 pointer-events-auto">
-        {isDisconnected ? (
+      <div className="w-[min(560px,100%)] text-center my-auto pb-10 pointer-events-auto">
+        <AnimatedBoardSketch />
+
+        <h1
+          className="text-[30px] max-sm:text-[25px] font-semibold tracking-[-1.2px] mt-5 mb-2"
+          style={{ color: 'var(--oc-text)' }}
+        >
+          Connect Agent to start designing
+        </h1>
+        <p
+          className="text-[14px] leading-[1.6] max-w-[420px] mx-auto mb-5"
+          style={{ color: 'var(--oc-text-muted)' }}
+        >
+          {isViewer
+            ? 'This board has no screens yet. Ask an editor or owner to push screens via MCP.'
+            : 'Paste this MCP config into Cursor, Codex, Antigravity, or any MCP agent and prompt your first screen.'}
+        </p>
+
+        {isDisconnected && (
           <div
             data-testid="empty-stage-disconnected-banner"
             role="status"
-            className="w-[66px] h-[66px] rounded-[22px] mx-auto flex items-center justify-center"
+            className="mb-4 px-3.5 py-2.5 rounded-xl border inline-flex items-center gap-2.5 text-[12px]"
             style={{
               background: 'var(--oc-surface)',
-              boxShadow: 'var(--oc-depth)',
-              color: 'var(--oc-accent)',
+              borderColor: 'var(--oc-border)',
+              color: 'var(--oc-text-muted)',
             }}
           >
-            <WifiOff className="w-7 h-7" />
+            <WifiOff className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--oc-accent)' }} />
+            <span>Live sync reconnecting…</span>
+            <button
+              type="button"
+              onClick={onReconnectWs}
+              className="underline font-semibold cursor-pointer"
+              style={{ color: 'var(--oc-text)' }}
+            >
+              Reconnect
+            </button>
           </div>
-        ) : isError ? (
-          <div
-            data-testid="empty-stage-save-error"
-            role="alert"
-            className="w-[66px] h-[66px] rounded-[22px] mx-auto flex items-center justify-center"
-            style={{
-              background: 'var(--oc-surface)',
-              boxShadow: 'var(--oc-depth)',
-              color: 'var(--oc-alert)',
-            }}
-          >
-            <AlertTriangle className="w-7 h-7" />
-          </div>
-        ) : showSavedView ? (
-          <div
-            className="w-[66px] h-[66px] rounded-[22px] mx-auto flex items-center justify-center"
-            style={{
-              background: 'var(--oc-surface)',
-              boxShadow: 'var(--oc-depth)',
-              color: 'var(--oc-accent)',
-            }}
-          >
-            <Check className="w-7 h-7" />
-          </div>
-        ) : (
-          <AnimatedBoardSketch />
         )}
 
-        <h1
-          role="status"
-          className="text-[30px] max-sm:text-[25px] font-semibold tracking-[-1.2px] mt-5 mb-2.5"
-          style={{ color: 'var(--oc-text)' }}
-        >
-          {heading}
-        </h1>
-        <p
-          className="text-[14px] leading-[1.6] max-w-[390px] mx-auto mb-6"
-          style={{ color: 'var(--oc-text-muted)' }}
-        >
-          {subtitle}
-        </p>
-
-        {isError && saveError && (
-          <p className="text-[12.5px] font-medium mb-3" style={{ color: 'var(--oc-alert)' }}>
-            {saveError}
+        {actionError && (
+          <p
+            data-testid="empty-stage-error"
+            role="alert"
+            className="text-[12.5px] font-medium mb-3"
+            style={{ color: 'var(--oc-danger)' }}
+          >
+            {actionError}
           </p>
         )}
 
         <div
-          className="rounded-[22px] p-5 max-sm:p-4 text-left focus-within:outline-solid focus-within:outline-2 focus-within:outline-[var(--oc-accent)]"
+          data-testid="empty-stage-connect-card"
+          className="rounded-[22px] p-5 max-sm:p-4 text-left border space-y-3"
           style={{
             background: 'var(--oc-surface)',
+            borderColor: 'var(--oc-border)',
             boxShadow: 'var(--oc-depth)',
           }}
         >
-          {showSavedView && latestBrief ? (
-            <>
-              <div
-                data-testid="empty-stage-saved-prompt"
-                className="min-h-[96px] text-[15px] leading-[1.6] whitespace-pre-wrap"
-                style={{ color: 'var(--oc-text)' }}
+          <div className="flex items-center justify-between gap-2">
+            <span
+              className="inline-flex items-center gap-1.5 text-[12px] font-semibold"
+              style={{ color: 'var(--oc-text)' }}
+            >
+              <Terminal className="w-3.5 h-3.5" style={{ color: 'var(--oc-accent)' }} />
+              <span>Active MCP Config</span>
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                data-testid="empty-stage-open-connect-drawer-btn"
+                onClick={onOpenConnectAgent}
+                className="h-7 px-2.5 rounded-lg border text-[11.5px] font-medium cursor-pointer"
+                style={{
+                  background: 'var(--oc-surface-2)',
+                  borderColor: 'var(--oc-border)',
+                  color: 'var(--oc-text-muted)',
+                }}
               >
-                {latestBrief.prompt}
-              </div>
-              <div className="flex items-center justify-between gap-2 mt-3">
-                {!isViewer ? (
-                  <button
-                    type="button"
-                    data-testid="empty-stage-edit-btn"
-                    onClick={() => {
-                      setDraft(latestBrief.prompt);
-                      setIsEditing(true);
-                      setSaveError(null);
-                    }}
-                    className="min-h-[42px] px-4 rounded-full text-[13px] font-semibold cursor-pointer hover:bg-[var(--oc-active)] transition-colors"
-                    style={{ color: 'var(--oc-text-muted)' }}
-                  >
-                    Edit prompt
-                  </button>
+                All Clients
+              </button>
+              <button
+                type="button"
+                data-testid="empty-stage-copy-mcp-btn"
+                onClick={() => void handleCopySnippet()}
+                className="h-7 px-2.5 rounded-lg border text-[11.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                style={{
+                  background: 'var(--oc-surface-2)',
+                  borderColor: 'var(--oc-border)',
+                  color: 'var(--oc-text)',
+                }}
+              >
+                {copiedSnippet ? (
+                  <Check className="w-3.5 h-3.5" />
                 ) : (
-                  <span />
+                  <Copy className="w-3.5 h-3.5" />
                 )}
+                <span>{copiedSnippet ? 'Copied' : 'Copy MCP Config'}</span>
+              </button>
+            </div>
+          </div>
+
+          <pre
+            data-testid="empty-stage-mcp-snippet"
+            className="m-0 p-3 rounded-xl border text-[11.5px] leading-[1.5] font-mono whitespace-pre-wrap break-words [overflow-wrap:anywhere] overflow-x-hidden select-all"
+            style={{
+              background: 'var(--oc-bg)',
+              borderColor: 'var(--oc-border)',
+              color: 'var(--oc-text)',
+            }}
+          >
+            <code className="break-all">{configs.antigravity}</code>
+          </pre>
+
+          {!isViewer && (
+            <div className="flex items-center justify-between gap-2 flex-wrap pt-1">
+              {cloudAuthEnabled ? (
                 <button
                   type="button"
-                  data-testid="empty-stage-copy-btn"
-                  onClick={() => void handleCopy(latestBrief.prompt)}
-                  className="min-h-[42px] px-5 rounded-full text-[13px] font-semibold cursor-pointer transition-opacity hover:opacity-95"
-                  style={{
-                    background: 'var(--oc-brand)',
-                    color: '#ffffff',
-                  }}
+                  data-testid="empty-stage-create-token-btn"
+                  disabled={creatingToken}
+                  onClick={() => void handleCreateAndCopyToken()}
+                  className="h-8 px-3 rounded-lg text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  style={{ background: 'var(--oc-brand)', color: '#ffffff' }}
                 >
-                  {copied ? 'Copied' : 'Copy prompt'}
+                  {copiedToken ? (
+                    <Check className="w-3.5 h-3.5" />
+                  ) : (
+                    <KeyRound className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {creatingToken
+                      ? 'Creating…'
+                      : copiedToken
+                        ? 'Token copied'
+                        : 'Create & copy access token'}
+                  </span>
                 </button>
-              </div>
-            </>
-          ) : (
-            <>
-              <label htmlFor="empty-stage-prompt-input" className="sr-only">
-                First prompt
-              </label>
-              <textarea
-                id="empty-stage-prompt-input"
-                data-testid="empty-stage-prompt-input"
-                value={draft}
-                disabled={isViewer}
-                onChange={(e) => {
-                  setDraft(e.target.value);
-                  if (saveError) setSaveError(null);
-                }}
-                placeholder="Describe your first screen…"
-                className="w-full h-[96px] max-sm:h-[128px] resize-none bg-transparent border-0 outline-none text-[15px] max-sm:text-[16px] leading-[1.6]"
-                style={{ color: 'var(--oc-text)' }}
-              />
-              <div className="flex items-center justify-between gap-2 mt-3">
-                {isError || isDisconnected ? (
-                  <button
-                    type="button"
-                    data-testid="empty-stage-copy-error-btn"
-                    onClick={() => void handleCopy(draft)}
-                    className="min-h-[42px] px-4 max-sm:px-3 rounded-full text-[13px] font-semibold cursor-pointer hover:bg-[var(--oc-active)] transition-colors"
-                    style={{ color: 'var(--oc-text-muted)' }}
-                  >
-                    {copied ? 'Copied' : 'Copy text'}
-                  </button>
-                ) : !isViewer ? (
-                  <button
-                    type="button"
-                    data-testid="empty-stage-sample-btn"
-                    onClick={() => {
-                      setDraft(SAMPLE_PROMPT);
-                      setSaveError(null);
-                    }}
-                    className="min-h-[42px] px-4 max-sm:px-3 rounded-full text-[13px] font-semibold cursor-pointer hover:bg-[var(--oc-active)] transition-colors"
-                    style={{ color: 'var(--oc-text-muted)' }}
-                  >
-                    Try sample
-                  </button>
-                ) : (
-                  <span />
-                )}
+              ) : (
+                <span className="text-[11.5px]" style={{ color: 'var(--oc-text-subtle)' }}>
+                  Endpoint: {configs.mcpUrl}
+                </span>
+              )}
 
-                {isDisconnected ? (
-                  <button
-                    type="button"
-                    data-testid="empty-stage-reconnect-btn"
-                    onClick={onReconnectWs}
-                    className="min-h-[42px] px-5 max-sm:px-4 rounded-full text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                    style={{ background: 'var(--oc-brand)', color: '#ffffff' }}
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    <span>Reconnect</span>
-                  </button>
-                ) : (
-                  !isViewer && (
-                    <button
-                      type="button"
-                      data-testid={isError ? 'empty-stage-retry-btn' : 'empty-stage-save-btn'}
-                      disabled={saving}
-                      onClick={() => void handleSave()}
-                      className="min-h-[42px] px-5 max-sm:px-4 rounded-full text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                      style={{ background: 'var(--oc-brand)', color: '#ffffff' }}
-                    >
-                      <span>{saving ? 'Saving…' : isError ? 'Try again' : 'Save prompt'}</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
-                  )
-                )}
-              </div>
-            </>
+              <button
+                type="button"
+                data-testid="empty-stage-add-blank-btn"
+                disabled={addingScreen}
+                onClick={() => void handleAddScreen()}
+                className="h-8 px-3 rounded-lg border text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                style={{
+                  background: 'var(--oc-surface-2)',
+                  borderColor: 'var(--oc-border)',
+                  color: 'var(--oc-text)',
+                }}
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{addingScreen ? 'Adding…' : 'Add blank screen'}</span>
+              </button>
+            </div>
           )}
         </div>
-
-        {!isViewer && (
-          <button
-            type="button"
-            data-testid="empty-stage-add-screen-btn"
-            disabled={addingScreen}
-            onClick={() => void handleAddScreen()}
-            className="mt-3 mx-auto min-h-[42px] px-4 rounded-full text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:bg-[var(--oc-active)] transition-colors disabled:opacity-50"
-            style={{ color: 'var(--oc-text-muted)' }}
-          >
-            <Plus className="w-4 h-4" />
-            <span>Add screen manually</span>
-          </button>
-        )}
       </div>
     </div>
   );

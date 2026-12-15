@@ -2,6 +2,10 @@
 
 One-page living reference of shipped capabilities across releases. For architecture and invariants, see [docs/design.md](design.md).
 
+## Workflow & UI Simplification
+
+- **Streamlined agent-first studio ([spec](specs/workflow-ui-simplification/spec.md)):** Replaced the multi-step onboarding/briefs flow with a 1-step Connect Agent launchpad on empty boards, removed retired Sections/Live Compare/Dev Inspect/CodeMirror surfaces in favor of read-only `CodeViewerPanel` + `ArtboardVersionPopover`, consolidated the Design System modal to 3 tabs (`Design Skill`, `Tokens & DESIGN.md`, `References & Fonts`), and unified team management into `TeamSettingsModal` while keeping solo personal workspaces free of team chrome.
+
 ## Core Canvas & Rendering (`v1`)
 
 - **Multi-board SQLite workspace:** Create, rename, switch, and cascade-delete boards stored locally in SQLite WAL (`~/.open-canvas/canvas.db`) behind the swappable `CanvasStore` interface.
@@ -44,7 +48,7 @@ One-page living reference of shipped capabilities across releases. For architect
 
 ## Workspace UX/UI & Guided Workflow (`v3.0`)
 
-- **Workspace UX & Guided Workflow Overhaul:** Unified Dark/Light neutral studio shell (`open-canvas:ui-prefs`), collapsible 240px `Screens & Sections` sidebar, 44px top bar with live MCP `AgentActivityTracker` status & per-screen `working` indicator, 5-tool floating dock, 3-step Guided New-Board Wizard, 4-tab Design System inspector, inline click/drag-region tagged comments (`tag`, `wPct`/`hPct`), persisted `board_briefs` queue (`list_board_briefs` / `complete_board_brief`), and floating Single View chrome ([spec](specs/workspace-ux-workflow-overhaul/spec.md)).
+- **Workspace UX & Guided Workflow Overhaul:** Unified Dark/Light neutral studio shell (`open-canvas:ui-prefs`), collapsible 240px `Screens & Sections` sidebar, 44px top bar with live MCP `AgentActivityTracker` status & per-screen `working` indicator, 5-tool floating dock, 3-step Guided New-Board Wizard, 4-tab Design System inspector, inline click-to-pin tagged comments (`tag`; legacy region `wPct`/`hPct` still stored), persisted `board_briefs` queue (`list_board_briefs` / `complete_board_brief`), and floating Single View chrome ([spec](specs/workspace-ux-workflow-overhaul/spec.md)).
 
 ## Agent-Declared Tweaks, Multi-Viewport Compare & Code Peek (`v3.1`)
 

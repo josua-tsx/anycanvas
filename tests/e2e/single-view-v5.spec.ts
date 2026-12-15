@@ -29,7 +29,7 @@ test('Single View SV01-SV04: 3 top pills, single Export menu, bottom dock, focus
     y: 0,
     viewportPreset: 'desktop',
   });
-  const a2 = await server.store.createArtboard({
+  await server.store.createArtboard({
     boardId: board.id,
     title: 'Checkout',
     html: '<main><h1>Checkout</h1></main>',
@@ -50,14 +50,14 @@ test('Single View SV01-SV04: 3 top pills, single Export menu, bottom dock, focus
   const modal = page.getByTestId('single-view-modal');
   await expect(modal).toBeVisible();
 
-  // 3 floating top pills: Back + Title | Single/3-Up/Live | Export menu (no second Close button)
+  // Floating top pills: Back + Title | Single/3-Up | Export menu (no second Close button, no Live mode)
   const topBar = modal.getByTestId('single-view-top-bar');
   await expect(topBar.getByTestId('single-view-back-btn')).toBeVisible();
   await expect(topBar).toContainText('Home Hero');
   await expect(topBar.getByRole('button', { name: 'Close Single View' })).toHaveCount(0);
   await expect(topBar.getByTestId('single-view-mode-single')).toBeVisible();
   await expect(topBar.getByTestId('single-view-mode-three-up')).toBeVisible();
-  await expect(topBar.getByTestId('single-view-mode-live')).toBeVisible();
+  await expect(topBar.getByTestId('single-view-mode-live')).toHaveCount(0);
   await expect(topBar.getByTestId('single-view-export-menu-btn')).toBeVisible();
 
   // Export menu has PNG image and HTML file
@@ -104,7 +104,7 @@ test('Single View SV01-SV04: 3 top pills, single Export menu, bottom dock, focus
 
   // Phone SV04 (390x844): zero horizontal overflow or clipped controls
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByTestId(`artboard-drag-handle-${a2.id}`).click();
+  await page.getByTestId(`artboard-drag-handle-${a1.id}`).click();
   await page.getByRole('button', { name: 'Selection Single View' }).click();
   await expect(modal).toBeVisible();
   const mobileOverflow = await page.evaluate(() => ({

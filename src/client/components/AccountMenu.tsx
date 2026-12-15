@@ -1,4 +1,4 @@
-import { ExternalLink, KeyRound, LogOut, SlidersHorizontal, Sparkles } from 'lucide-react';
+import { ExternalLink, KeyRound, LogOut, Plus, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { AuthUser, AuthWorkspace, WorkspaceUsage } from '../../shared/types.js';
 import type { ActiveFloatingMenu } from '../lib/canvas-menus.js';
@@ -11,6 +11,7 @@ export interface AccountMenuProps {
   chromiumVisionEnabled?: boolean;
   onOpenPreferences?: (tab?: 'appearance' | 'account') => void;
   onOpenAgentTokens: () => void;
+  onOpenCreateTeam?: () => void;
   onLogout: () => Promise<void>;
   canManageTokens?: boolean;
   open?: boolean;
@@ -30,6 +31,7 @@ export function AccountMenu({
   chromiumVisionEnabled = false,
   onOpenPreferences,
   onOpenAgentTokens,
+  onOpenCreateTeam,
   onLogout,
   canManageTokens = true,
   open: controlledOpen,
@@ -231,6 +233,22 @@ export function AccountMenu({
               >
                 <SlidersHorizontal className="w-3.5 h-3.5" />
                 <span>Preferences</span>
+              </button>
+            )}
+
+            {onOpenCreateTeam && (
+              <button
+                type="button"
+                data-testid="account-menu-create-team-btn"
+                onClick={() => {
+                  setOpen(false);
+                  onOpenCreateTeam();
+                }}
+                className="h-8 px-2.5 rounded-xl text-left text-[12px] inline-flex items-center gap-2 cursor-pointer transition-colors"
+                style={{ color: 'var(--oc-text)' }}
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Create Team</span>
               </button>
             )}
 

@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type {
   AgentActivitySnapshot,
   Artboard,
   ArtboardVersion,
   Board,
-  BoardBrief,
   BoardFont,
   BoardNote,
   BoardReference,
@@ -19,7 +18,6 @@ import { CanvasRightDrawers } from './components/CanvasRightDrawers.js';
 import { CanvasStage } from './components/CanvasStage.js';
 import { CanvasTopBar } from './components/CanvasTopBar.js';
 import { CanvasViewportOverlays } from './components/CanvasViewportOverlays.js';
-import type { LiveCodeDraftSnapshot } from './components/CodeViewerModal.js';
 import type { PendingCommentPick } from './components/CommentsPanel.js';
 import type { ContextMenuEntry } from './components/ContextMenu.js';
 import { FlowArrowPopover } from './components/FlowArrowPopover.js';
@@ -36,6 +34,7 @@ import type { AuthState } from './hooks/useAuth.js';
 import { useBoardActions } from './hooks/useBoardActions.js';
 import { useBoardNotes } from './hooks/useBoardNotes.js';
 import { useBoardSections } from './hooks/useBoardSections.js';
+import { useBoardStage } from './hooks/useBoardStage.js';
 import { INITIAL_AGENT_ACTIVITY, useBoardSync } from './hooks/useBoardSync.js';
 import { useBoardWorkflow } from './hooks/useBoardWorkflow.js';
 import { type CameraSafeInsets, clampZoom, useCamera } from './hooks/useCamera.js';
@@ -49,8 +48,7 @@ import { useCanvasShortcuts } from './hooks/useCanvasShortcuts.js';
 import { useCanvasToast } from './hooks/useCanvasToast.js';
 import { useBoardVirtualizationAndCss } from './hooks/useCanvasVirtualization.js';
 import { useContextMenus } from './hooks/useContextMenus.js';
-import { useDesignSystemWorkspace } from './hooks/useDesignSystemWorkspace.js';
-import { useFirstVisit } from './hooks/useFirstVisit.js';
+import { useDesignSystemPanel } from './hooks/useDesignSystemPanel.js';
 import { useFlowWiring } from './hooks/useFlowWiring.js';
 import { useHandoffWorkspace } from './hooks/useHandoffWorkspace.js';
 import { useIframeBridge } from './hooks/useIframeBridge.js';
@@ -60,7 +58,6 @@ import { usePreferences } from './hooks/usePreferences.js';
 import { useReportPresenceEditing } from './hooks/usePresence.js';
 import { DEFAULT_LOCAL_RUNTIME_CONFIG } from './hooks/useRuntimeConfig.js';
 import { useStudioModals } from './hooks/useStudioModals.js';
-import { useVisualHistory } from './hooks/useVisualHistory.js';
 import { useWorkspaceChrome } from './hooks/useWorkspaceChrome.js';
 import { useWorkspaceHome } from './hooks/useWorkspaceHome.js';
 import { useWorkspaceRouting } from './hooks/useWorkspaceRouting.js';
@@ -73,7 +70,11 @@ import {
   type HistoryStack,
   pushHistory,
 } from './lib/history.js';
-import type { ResolvedPinPosition, ToolMode } from './lib/iframe-bridge.js';
+import {
+  type ResolvedPinPosition,
+  syncCommentToolCursor,
+  type ToolMode,
+} from './lib/iframe-bridge.js';
 import { findSharedSectionForSelection } from './lib/section-geometry.js';
 
 export function App({
@@ -91,7 +92,6 @@ export function App({
   const [notes, setNotes] = useState<BoardNote[]>([]);
   const [sections, setSections] = useState<BoardSection[]>([]);
   const [loadedBoardId, setLoadedBoardId] = useState<string | null>(null);
-  const [briefs, setBriefs] = useState<BoardBrief[]>([]);
   const [agentActivity, setAgentActivity] = useState<AgentActivitySnapshot>(INITIAL_AGENT_ACTIVITY);
   const [viewportSize, setViewportSize] = useState({ width: 1280, height: 800 });
   const viewportSizeRef = useRef(viewportSize);
@@ -118,6 +118,10 @@ export function App({
   } = useCamera(viewportSizeRef, safeInsetsRef);
 
   const [toolMode, setToolMode] = useState<ToolMode>('select');
+  useLayoutEffect(() => {
+    syncCommentToolCursor(toolMode === 'comment');
+    return () => syncCommentToolCursor(false);
+  }, [toolMode]);
   const [workspaceMode, setWorkspaceMode] = useState<'design' | 'prototype'>('design');
   const [pendingCommentPick, setPendingCommentPick] = useState<PendingCommentPick | null>(null);
   const [pinPositionsByArtboard, setPinPositionsByArtboard] = useState<
@@ -131,8 +135,6 @@ export function App({
     artboardId: string;
     surface: 'sidebar' | 'canvas';
   } | null>(null);
-  const [codeModalArtboardId, setCodeModalArtboardId] = useState<string | null>(null);
-  const [liveCodeDraft, setLiveCodeDraft] = useState<LiveCodeDraftSnapshot | null>(null);
   const uploadImageInputRef = useRef<HTMLInputElement | null>(null);
   const [mcpHighlightedArtboardId, setMcpHighlightedArtboardId] = useState<string | null>(null);
   const [_copiedPrompt, setCopiedPrompt] = useState(false);
@@ -155,11 +157,12 @@ export function App({
     singleViewArtboardId,
     setSingleViewArtboardId,
     singleViewInitialMode,
-    openLiveCompare,
     showCommandPalette,
     setShowCommandPalette,
     showShortcutsModal,
     setShowShortcutsModal,
+    versionPopoverArtboardId,
+    setVersionPopoverArtboardId,
     decidedPromotePreview,
     setDecidedPromotePreview,
     resetBoardModals,
@@ -173,7 +176,6 @@ export function App({
 
   const [boardMeta, setBoardMeta] = useState<BoardMeta>({
     lockedIds: [],
-    sections: [],
     textNotes: [],
   });
   const [editingSectionId, setEditingSectionId] = useState<string | null>(null);
@@ -201,14 +203,9 @@ export function App({
     setInspectTab: guardedSetInspectTab,
     tweakArtboardId,
     setTweakArtboardId: guardedSetTweakArtboardId,
-    setCodeDirty,
     guardInspectBeforeModeChange,
-    previewHtmlByArtboardId,
-    codeDiscardNonce,
     inspectGuardProps,
     guardedSelectBoard,
-    handlePreviewHtmlChange,
-    handleDiscardPreview,
     resetInspectDrawerOnBoardChange,
   } = useInspectDrawerState({
     activeBoardIdRef,
@@ -233,7 +230,7 @@ export function App({
     rightDrawerWrapperRef,
   } = useWorkspaceChrome({ workspaceMode, rightDrawer });
   const prefs = usePreferences({ uiPrefs, setUiPrefs, auth });
-  const routeHomeCallbackRef = useRef<(section: 'boards' | 'members') => void>(() => {});
+  const routeHomeCallbackRef = useRef<() => void>(() => {});
   const routeBackToBoardCallbackRef = useRef<() => void>(() => {});
   const workspaceHome = useWorkspaceHome({
     workspaceId: auth?.workspace?.id,
@@ -242,7 +239,7 @@ export function App({
     workspaces: auth?.workspaces,
     uiPrefs,
     setUiPrefs,
-    onRouteHome: (section) => routeHomeCallbackRef.current(section),
+    onRouteHome: () => routeHomeCallbackRef.current(),
     onRouteBackToBoard: () => routeBackToBoardCallbackRef.current(),
   });
   const showCanvasChrome = !workspaceHome.homeOpen && workspaceHome.revokedWorkspaceName === null;
@@ -442,7 +439,6 @@ export function App({
     setNotes,
     setSections,
     setLoadedBoardId,
-    setBriefs,
     setAgentActivity,
     setBoardReferences,
     setBoardFonts,
@@ -464,9 +460,7 @@ export function App({
     workspaceKind: auth?.workspace?.kind ?? null,
     workspaceRole: auth?.role ?? null,
     onBoardChanged: (boardId) => {
-      setBoardMeta(
-        boardId ? loadBoardMeta(boardId) : { lockedIds: [], sections: [], textNotes: [] },
-      );
+      setBoardMeta(boardId ? loadBoardMeta(boardId) : { lockedIds: [], textNotes: [] });
       setHistoryArtboardId(null);
       resetInspectDrawerOnBoardChange();
       setPendingCommentPick(null);
@@ -497,9 +491,8 @@ export function App({
     isGuest: auth?.workspace?.kind === 'guest',
     isTeam: Boolean(auth?.required) && auth?.workspace?.kind === 'team',
     homeOpen: workspaceHome.homeOpen,
-    homeSection: workspaceHome.homeSection,
     setHomeOpenState: workspaceHome.setHomeOpen,
-    setHomeSectionState: workspaceHome.setHomeSection,
+    setTeamSettingsOpenState: workspaceHome.setTeamSettingsOpen,
     showToast,
   });
   routeHomeCallbackRef.current = workspaceRouting.navigateToHome;
@@ -578,10 +571,14 @@ export function App({
     return () => observer.disconnect();
   }, [activeBoardId]);
 
-  const visualHistoryRef = useRef<{ openHistory: (artId?: string) => void } | null>(null);
   const handleOpenHistoryDrawer = useCallback(
-    (artId?: string) => visualHistoryRef.current?.openHistory(artId),
-    [],
+    (artId?: string) => {
+      const targetId = artId ?? selectedArtboardIds[0] ?? artboards[0]?.id ?? null;
+      if (targetId) {
+        setVersionPopoverArtboardId(targetId);
+      }
+    },
+    [artboards, selectedArtboardIds, setVersionPopoverArtboardId],
   );
   // biome-ignore lint/correctness/useExhaustiveDependencies: refs and React state setters are stable across renders
   const handleClearOverlays = useCallback(() => {
@@ -616,7 +613,6 @@ export function App({
     handleRequestDeleteBoard,
     handleChangeViewport,
     handlePreviewTweaks,
-    handleRevertVersion,
     handleRevertPrevious,
   } = useBoardActions({
     boards,
@@ -684,10 +680,9 @@ export function App({
     [guardInspectBeforeModeChange, setFlowWiringState, setSelectedFlowId, workspaceMode],
   );
 
-  const firstVisit = useFirstVisit({
+  const boardStage = useBoardStage({
     boardsLoaded,
     boardLoadError,
-    boardCount: boards.length,
     activeBoardId,
     loadedBoardId,
     artboardCount: artboards.length,
@@ -695,7 +690,6 @@ export function App({
     setBoards,
     setActiveBoardId,
     setLoadedBoardId,
-    setBriefs,
     createPresetArtboard,
   });
 
@@ -706,16 +700,14 @@ export function App({
     boardMetaRef,
     clipboardRef,
     toolModeRef,
-    isModalOpen: Boolean(
-      hasModalOpen || firstVisit.stage === 'first-visit' || confirmDelete || codeModalArtboardId,
-    ),
+    isModalOpen: Boolean(hasModalOpen || confirmDelete),
     workspaceMode,
     hasActiveFloatingMenu: () => activeFloatingMenuRef.current !== 'none',
     onCloseActiveFloatingMenu: () => setActiveFloatingMenu('none'),
-    onOpenCodeViewerModal: () => {
-      if (selectedArtboardIdsRef.current.length === 1) {
-        setCodeModalArtboardId(selectedArtboardIdsRef.current[0]!);
-      }
+    onOpenCodeTab: (artboardId) => {
+      guardedSetTweakArtboardId(artboardId);
+      guardedSetInspectTab('code');
+      guardedSetRightDrawer('artboard-inspect');
     },
     hasActiveFlowDraft: () => flowWiringStateRef.current.kind !== 'idle',
     cancelFlowDraft: handleFlowEscape,
@@ -746,6 +738,14 @@ export function App({
     setActivePinCommentId,
     setHighlightedCommentId,
     setSelectedArtboardIds,
+    onDeleteSelectedNote: () => {
+      if (!selectedNoteId) return false;
+      const target = notes.find((n) => n.id === selectedNoteId);
+      if (!target) return false;
+      void deleteNote(target);
+      return true;
+    },
+    onClearNoteSelection: () => setSelectedNoteId(null),
   });
 
   const {
@@ -888,7 +888,6 @@ export function App({
     displayedArtboards,
     artboardsRef,
     comments,
-    briefs,
     camera,
     cameraRef,
     canvasViewportRef,
@@ -905,7 +904,6 @@ export function App({
     deleteSection,
     setBoards,
     setComments,
-    setBriefs,
     setPendingCommentPick,
     setActivePinCommentId,
     setHighlightedCommentId,
@@ -943,16 +941,8 @@ export function App({
     selectedIds: selectedArtboardIds,
     suspended: workspaceHome.canvasSuspended,
     toolMode,
-    previewHtmlByArtboardId,
+    previewHtmlByArtboardId: {},
   });
-
-  const visualHistory = useVisualHistory({
-    activeBoardId,
-    artboards,
-    selectedArtboardIds,
-    onRevertVersion: handleRevertVersion,
-  });
-  visualHistoryRef.current = visualHistory;
 
   const handleEndRenameTitle = useCallback(
     (id: string) =>
@@ -972,19 +962,16 @@ export function App({
     flows,
     notesCount: notes.length,
     openComments: comments,
-    pendingBriefs: briefs,
     auditByArtboardId,
     selectedArtboardIds,
     selectedSectionId,
     showToast,
   });
-  const designSystemWorkspace = useDesignSystemWorkspace({
+  const designSystemPanel = useDesignSystemPanel({
     board: activeBoard,
     artboards,
-    selectedArtboardIds,
     setBoards,
-    recordHistory,
-    performUndoIfTop,
+    readOnly: auth?.role === 'viewer',
   });
   const commandPaletteActions = useAppCommandPaletteActions({
     artboards,
@@ -998,7 +985,7 @@ export function App({
     createPresetArtboard,
     handleInspectArtboard,
     guardedSetRightDrawer,
-    openDesignSystem: () => designSystemWorkspace.openWorkspace('styles'),
+    openDesignSystem: () => designSystemPanel.openPanel('skill'),
     toggleFlowArrows,
     openShortcuts: () => setShowShortcutsModal(true),
   });
@@ -1049,7 +1036,7 @@ export function App({
         rubberBandPathRef={rubberBandPathRef}
         rubberBandEndRef={rubberBandEndRef}
         activeBoard={activeBoard}
-        firstVisitStage={firstVisit.stage}
+        boardStage={boardStage.stage}
         effectiveDrawerWidth={effectiveDrawerWidth}
         hasRightDrawer={rightDrawer !== null}
         canvasPaused={workspaceHome.homeOpen}
@@ -1093,7 +1080,6 @@ export function App({
         activePinCommentId={activePinCommentId}
         highlightedCommentId={highlightedCommentId}
         runtimeErrors={runtimeErrors}
-        previewHtmlByArtboardId={previewHtmlByArtboardId}
         notes={notes}
         selectedNoteId={selectedNoteId}
         editingNoteId={editingNoteId}
@@ -1128,8 +1114,8 @@ export function App({
         onOpenArtboardContextMenu={openArtboardContextMenu}
         onOpenSingleView={handleOpenSingleView}
         onOpenAudit={handleOpenAudit}
+        onOpenHistory={(artboardId) => setVersionPopoverArtboardId(artboardId)}
         onRevertPrevious={handleRevertPrevious}
-        onDiscardPreview={handleDiscardPreview}
         onSelectPin={handleSelectPin}
         onFlowHeaderClick={(target) => void handleFlowHeaderClick(target)}
         onFlowTargetPick={(toId) => void handleFlowTargetPick(toId)}
@@ -1190,19 +1176,17 @@ export function App({
         <CanvasViewportOverlays
           activeBoard={activeBoard}
           readOnly={auth?.role === 'viewer'}
-          firstVisit={firstVisit}
-          briefs={briefs}
+          boardStage={boardStage.stage}
+          cloudAuthEnabled={Boolean(runtimeConfig.auth?.required)}
+          onTokenCreated={prefs.handleTokenCreated}
+          onAddScreenManually={boardStage.addScreenManually}
           wsStatus={wsStatus}
           onReconnectWs={reconnectWs}
           boardLoadError={boardLoadError}
           onRetryBoardLoad={retryBoardLoad}
           flowWiringKind={flowWiringState.kind}
           toolMode={toolMode}
-          suppressFlowHint={
-            workspaceMode === 'design' &&
-            firstVisit.stage !== 'first-visit' &&
-            !uiPrefs.dismissedModeTips.includes('flow')
-          }
+          suppressFlowHint={false}
           hintCenterX={toastCenterX}
           rightDrawer={rightDrawer}
           inlineEditWarning={inlineEditWarning}
@@ -1214,7 +1198,11 @@ export function App({
           moreMenuOpen={activeFloatingMenu === 'screen-actions'}
           onSetMoreMenuOpen={(open) => setActiveFloatingMenu(open ? 'screen-actions' : 'none')}
           onRenameArtboard={(art) => setRenamingTarget({ artboardId: art.id, surface: 'canvas' })}
-          onViewCode={(art) => setCodeModalArtboardId(art.id)}
+          onViewCode={(art) => {
+            guardedSetTweakArtboardId(art.id);
+            guardedSetInspectTab('code');
+            guardedSetRightDrawer('artboard-inspect');
+          }}
           onDismissInlineEditWarning={() => setInlineEditWarning(null)}
           onInspectArtboard={(target) => handleInspectArtboard(target, 'tweaks')}
           onOpenSingleView={setSingleViewArtboardId}
@@ -1237,7 +1225,6 @@ export function App({
               artboardIds: items.map((a) => a.id),
             })
           }
-          onOpenLiveCompare={(items) => openLiveCompare(items.map((a) => a.id))}
           onCompare={openCompare}
           onTidyRow={(items) => void handleTidyRow(items)}
           onGroupSection={handleGroupIntoSection}
@@ -1272,6 +1259,7 @@ export function App({
           zoomPercent={Math.round(liveCam.zoom * 100)}
           onSetActiveFloatingMenu={setActiveFloatingMenu}
           onSelectToolMode={(mode) => {
+            syncCommentToolCursor(mode === 'comment');
             setToolMode(mode);
             setInlineEditWarning(null);
             setActiveFloatingMenu('none');
@@ -1291,10 +1279,6 @@ export function App({
             commitCamera({ panX: effectiveSidebarCollapsed ? 32 : 272, panY: 76, zoom: 1 })
           }
           onOpenShortcuts={() => setShowShortcutsModal(true)}
-          onOpenQuickTour={() => {
-            setUiPrefs((prev) => ({ ...prev, dismissedModeTips: [] }));
-            firstVisit.openOnboardingTour();
-          }}
           onToggleGlobalAnimations={() => setGlobalPlayAnimations((v) => !v)}
           onToggleFlowArrows={toggleFlowArrows}
           readOnly={auth?.role === 'viewer'}
@@ -1324,7 +1308,6 @@ export function App({
           selectedArtboardIds={selectedArtboardIds}
           selectedSectionId={selectedSectionId}
           resolveHandoffData={handoffWorkspace.resolveHandoffData}
-          onOpenDevInspect={handoffWorkspace.openDevInspect}
           showToast={showToast}
           auth={auth}
           runtimeConfig={runtimeConfig}
@@ -1402,9 +1385,9 @@ export function App({
             void focusWorldPoint(note.x + note.width / 2, note.y + note.height / 2, 1.0);
           }}
           onToggleRightDrawer={(kind) => guardedSetRightDrawer((c) => (c === kind ? null : kind))}
-          onOpenDesignSystem={() => designSystemWorkspace.openWorkspace('styles')}
-          designSystemOpen={designSystemWorkspace.open}
-          onOpenHistory={visualHistory.openHistory}
+          onOpenDesignSystem={() => designSystemPanel.openPanel('skill')}
+          designSystemOpen={designSystemPanel.open}
+          onOpenHistory={() => handleOpenHistoryDrawer()}
           onOpenCommandPalette={() => setShowCommandPalette(true)}
           onToggleConnectAgent={() =>
             guardedSetRightDrawer((c) => (c === 'connect-agent' ? null : 'connect-agent'))
@@ -1450,12 +1433,8 @@ export function App({
         loadComments={loadComments}
         onSelectTweakArtboard={guardedSetTweakArtboardId}
         onPreviewTweaks={handlePreviewTweaks}
-        codeDiscardNonce={codeDiscardNonce}
-        onCodeDirtyChange={setCodeDirty}
         inspectGuardProps={inspectGuardProps}
-        onCodeDraftSnapshotChange={setLiveCodeDraft}
-        onOpenCodeViewerModal={(artboardId) => setCodeModalArtboardId(artboardId)}
-        onPreviewHtmlChange={handlePreviewHtmlChange}
+        onShowToast={(msg) => showToast(msg)}
         onSelectComment={navigateToComment}
         onCopyCommentPrompt={handleCopySingleCommentPrompt}
         onTogglePrototypeStart={handleTogglePrototypeStart}
@@ -1526,7 +1505,6 @@ export function App({
       <AppOverlays
         workspaceMode={workspaceMode}
         toolMode={toolMode}
-        firstVisit={firstVisit}
         uiPrefs={uiPrefs}
         setUiPrefs={setUiPrefs}
         toastCenterX={toastCenterX}
@@ -1541,8 +1519,6 @@ export function App({
         compareArtboardIds={compareArtboardIds}
         singleViewArtboardId={singleViewArtboardId}
         singleViewInitialMode={singleViewInitialMode}
-        liveCompare={boardMeta.liveCompare}
-        updateBoardMeta={updateBoardMeta}
         contextMenu={contextMenu}
         confirmDelete={confirmDelete}
         showCommandPalette={showCommandPalette}
@@ -1562,9 +1538,9 @@ export function App({
         setShowCommandPalette={setShowCommandPalette}
         setShowShortcutsModal={setShowShortcutsModal}
         setDecidedPromotePreview={setDecidedPromotePreview}
-        codeModalArtboardId={codeModalArtboardId}
-        liveCodeDraft={liveCodeDraft}
-        setCodeModalArtboardId={setCodeModalArtboardId}
+        versionPopoverArtboardId={versionPopoverArtboardId}
+        setVersionPopoverArtboardId={setVersionPopoverArtboardId}
+        markLocalMutation={markLocalMutation}
         toastMessage={toastMessage}
         setToastMessage={setToastMessage}
         performUndoIfTop={performUndoIfTop}
@@ -1576,9 +1552,7 @@ export function App({
         onSelectTheme={setThemePreference}
         auth={auth}
         agentActivity={agentActivity}
-        visualHistory={visualHistory}
-        handoffWorkspace={handoffWorkspace}
-        designSystemWorkspace={designSystemWorkspace}
+        designSystemPanel={designSystemPanel}
         workspaceHome={workspaceHome}
         boards={boards}
         onSelectBoard={guardedSelectBoard}
