@@ -235,7 +235,8 @@ test('AC-4, AC-5, AC-2: 80-screen canvas thumbnails, click-to-promote, zoom LOD 
     .toBeGreaterThan(2);
 
   // Edit a virtualized artboard's HTML and ensure its thumbnail hot-swaps via /ws
-  const targetThumb = page.locator('[data-testid^="artboard-thumbnail-"]').first();
+  // Off-screen, so staggered hydration of visible screens cannot swap it to a live iframe mid-check
+  const targetThumb = page.locator('[data-testid^="artboard-thumbnail-"]').last();
   const targetTestId = await targetThumb.getAttribute('data-testid');
   const targetId = targetTestId!.replace('artboard-thumbnail-', '');
   const oldSrc = await targetThumb.getAttribute('src');

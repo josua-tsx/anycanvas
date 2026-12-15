@@ -212,6 +212,75 @@ describe('create_artboards batch (AC-2, AC-3)', () => {
       });
       expect(hugeHtml.isError).toBe(true);
 
+      const unknownDecided = await client.callTool({
+        name: 'create_artboards',
+        arguments: {
+          boardId: board.id,
+          screens: [{ ref: 'home', title: 'Home', html: '<main>H</main>' }],
+          decidedRef: 'missing',
+        },
+      });
+      expect(unknownDecided.isError).toBe(true);
+
+      const unknownFlowRef = await client.callTool({
+        name: 'create_artboards',
+        arguments: {
+          boardId: board.id,
+          screens: [{ ref: 'home', title: 'Home', html: '<main>H</main>' }],
+          flows: [{ fromRef: 'home', toRef: 'missing' }],
+        },
+      });
+      expect(unknownFlowRef.isError).toBe(true);
+
+      const ambiguousEndpoint = await client.callTool({
+        name: 'create_artboards',
+        arguments: {
+          boardId: board.id,
+          screens: [
+            { ref: 'a', title: 'A', html: '<main>A</main>' },
+            { ref: 'b', title: 'B', html: '<main>B</main>' },
+          ],
+          flows: [{ fromRef: 'a', fromArtboardId: 'also-set', toRef: 'b' }],
+        },
+      });
+      expect(ambiguousEndpoint.isError).toBe(true);
+
+      const unknownFlowArtboard = await client.callTool({
+        name: 'create_artboards',
+        arguments: {
+          boardId: board.id,
+          screens: [{ ref: 'a', title: 'A', html: '<main>A</main>' }],
+          flows: [{ fromRef: 'a', toArtboardId: 'no-such-artboard' }],
+        },
+      });
+      expect(unknownFlowArtboard.isError).toBe(true);
+
+      const tooManyFlows = await client.callTool({
+        name: 'create_artboards',
+        arguments: {
+          boardId: board.id,
+          screens: [
+            { ref: 'a', title: 'A', html: '<main>A</main>' },
+            { ref: 'b', title: 'B', html: '<main>B</main>' },
+          ],
+          flows: Array.from({ length: 101 }, (_, i) => ({
+            fromRef: 'a',
+            toRef: 'b',
+            triggerSelector: `#t${i}`,
+          })),
+        },
+      });
+      expect(tooManyFlows.isError).toBe(true);
+
+      const missingClone = await client.callTool({
+        name: 'create_artboards',
+        arguments: {
+          boardId: board.id,
+          screens: [{ title: 'Clone', cloneFromArtboardId: 'no-such-artboard' }],
+        },
+      });
+      expect(missingClone.isError).toBe(true);
+
       expect(await store.listArtboards(board.id)).toHaveLength(before);
       expect(await store.listFlows(board.id)).toHaveLength(0);
     } finally {

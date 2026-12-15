@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 import { type CanvasServerHandle, startCanvasServer } from '../../src/server/server.js';
 import { CLOUD_TEST_OAUTH_ENV, createCloudTestSession } from '../helpers/cloud-auth.js';
 import { blockExternalNetwork, startTestCanvasServer, suppressQuickTour } from './helpers.js';
@@ -18,6 +18,28 @@ test.afterEach(async () => {
   await cleanup();
 });
 
+async function measureRafFrames(page: Page): Promise<{ p95: number; max: number }> {
+  return page.evaluate(async () => {
+    const samples: number[] = [];
+    let prev = performance.now();
+    for (let i = 0; i < 60; i += 1) {
+      await new Promise<void>((r) =>
+        requestAnimationFrame(() => {
+          const now = performance.now();
+          samples.push(now - prev);
+          prev = now;
+          r();
+        }),
+      );
+    }
+    samples.sort((a, b) => a - b);
+    return {
+      p95: samples[Math.floor(samples.length * 0.95)] ?? 0,
+      max: samples[samples.length - 1] ?? 0,
+    };
+  });
+}
+
 test('AC-1 & AC-2 & AC-9: 80-screen overview caps live iframes at <= 12, click-to-promote works, rapid pan stays bounded, and CDP metrics pass', async ({
   page,
 }) => {
@@ -35,6 +57,9 @@ test('AC-1 & AC-2 & AC-9: 80-screen overview caps live iframes at <= 12, click-t
     });
     createdIds.push(art.id);
   }
+
+  // Headless Chromium paces rAF slower than vsync on some hosts, even on about:blank
+  const blankRaf = await measureRafFrames(page);
 
   await page.goto(`${server.url}/boards/${board.id}`);
   await expect(page.getByTestId('active-board-title')).toHaveText('80 Screen Perf Board');
@@ -126,25 +151,9 @@ test('AC-1 & AC-2 & AC-9: 80-screen overview caps live iframes at <= 12, click-t
   expect(docsMetric).toBeLessThanOrEqual(13);
   expect(jsHeap).toBeGreaterThan(0);
 
-  // rAF pan/zoom frame budget check (in-page rAF callback latency p95 <= 20 ms)
-  const rafP95 = await page.evaluate(async () => {
-    const samples: number[] = [];
-    let prev = performance.now();
-    for (let i = 0; i < 15; i += 1) {
-      await new Promise<void>((r) =>
-        requestAnimationFrame(() => {
-          const now = performance.now();
-          samples.push(now - prev);
-          prev = now;
-          r();
-        }),
-      );
-    }
-    samples.sort((a, b) => a - b);
-    return samples[Math.floor(samples.length * 0.95)] ?? 0;
-  });
-  // Allow reasonable CI/headful variance while checking smooth frame pacing
-  expect(rafP95).toBeLessThanOrEqual(100);
+  // rAF frame budget: canvas p95 stays within 20ms of the host's slowest blank-page frame
+  const canvasRaf = await measureRafFrames(page);
+  expect(canvasRaf.p95).toBeLessThanOrEqual(Math.max(50, blankRaf.max + 20));
   expect(frameDurations.length).toBe(8);
 });
 
