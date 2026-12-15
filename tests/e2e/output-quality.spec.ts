@@ -79,23 +79,35 @@ test('supports offline presets, token import, references, bundled & custom fonts
   await page.getByTestId('handoff-copy-feedback-btn').click();
   const promptText = await page.evaluate(() => navigator.clipboard.readText());
   expect(promptText).toContain('Open audit issues: ');
-  expect(promptText).toContain('get_board_feedback');
+  expect(promptText).toContain('board_feedback');
 
-  // 2. Open Design System panel -> Design Skill tab -> stage & save Output-Type blueprint
+  // 2. Open Design System panel -> Design Skill tab -> stage curated skill & save
   await page.getByTestId('sidebar-design-system-btn').click();
   const dsPanel = page.getByTestId('design-system-panel');
   await expect(dsPanel).toBeVisible();
   await dsPanel.getByTestId('ds-tab-skill').click();
+  await expect(dsPanel.getByTestId('ds-skill-neutral')).toBeVisible();
+  await expect(dsPanel.getByTestId('ds-skill-apple-hig')).toBeVisible();
+  await expect(dsPanel.getByTestId('ds-skill-mobile-native')).toBeVisible();
 
-  await dsPanel.getByTestId('ds-blueprint-web-app').click();
-  await dsPanel.getByTestId('ds-stage-blueprint-btn').click();
+  await dsPanel.getByTestId('ds-apply-mode-replace').click();
+  await dsPanel.getByTestId('ds-skill-apple-hig').click();
+  await expect(dsPanel.getByTestId('ds-tokens-tab')).toBeVisible();
   await dsPanel.getByTestId('ds-save-btn').click();
   await expect(dsPanel.getByTestId('ds-save-btn')).toBeDisabled();
 
+  await expect(dsPanel.getByTestId('ds-design-md-textarea')).toHaveValue(
+    /Apple HIG \/ Liquid Craft/,
+  );
+
+  await dsPanel.getByTestId('ds-tab-skill').click();
+  await dsPanel.getByTestId('ds-skill-neutral').click();
+  await expect(dsPanel.getByTestId('ds-skill-neutral')).toHaveAttribute('aria-pressed', 'true');
   await dsPanel.getByTestId('ds-tab-tokens').click();
   await expect(dsPanel.getByTestId('ds-design-md-textarea')).toHaveValue(
-    /Web App Output-Type Blueprint/,
+    /Apple HIG \/ Liquid Craft/,
   );
+  await expect(dsPanel.getByTestId('ds-tokens-css-textarea')).toHaveValue(/--accent: #0071e3;/);
 
   // 2b. Scan local codebase on populated board -> Merge keeps existing tokens
   const repoDir = join(tempDir, 'sample-codebase');
@@ -219,5 +231,5 @@ test('supports offline presets, token import, references, bundled & custom fonts
   expect(skillText.length).toBeLessThanOrEqual(2_800);
   expect(skillText).toContain('design_system');
   expect(skillText).toContain('inspect_artboard');
-  expect(skillText).toContain('resolve_feedback');
+  expect(skillText).toContain('board_feedback');
 });

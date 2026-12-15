@@ -376,6 +376,7 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
     designMd: '',
     linkedDesignMdPath: null,
     tokensCss: payload.board.tokensCss,
+    designSkillId: 'neutral',
     decidedArtboardId: null,
     prototypeStartArtboardId: payload.board.prototypeStartArtboardId,
     createdAt: '',

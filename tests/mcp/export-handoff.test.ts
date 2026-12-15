@@ -101,7 +101,7 @@ describe('MCP export_handoff scoping, assets & opt-in previews (AC-4, AC-5, AC-6
       // 1. Default includePreviews: false -> 0 renderer calls, 0 image blocks, 9 decided screens
       const defaultRes = await client1.callTool({
         name: 'export_handoff',
-        arguments: { boardId: board.id, sectionId: sec.id },
+        arguments: { boardId: board.id },
       });
       expect(captureCalls).toBe(0);
       expect(

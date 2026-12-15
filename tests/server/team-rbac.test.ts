@@ -174,6 +174,14 @@ describe('team REST role matrix', () => {
       headers(carol),
     );
     expect(viewerRead.status).toBe(200);
+    const viewerApplySkill = await requestJson(
+      handle.port,
+      'POST',
+      `/api/boards/${boardId}/design-skills/apple-hig/apply`,
+      headers(carol),
+      { mode: 'replace' },
+    );
+    expect(viewerApplySkill.status).toBe(403);
     const stranger = await requestJson(handle.port, 'GET', `/api/boards/${boardId}`, headers(dave));
     expect(stranger.status).toBe(404);
 

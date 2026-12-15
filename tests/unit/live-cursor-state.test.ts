@@ -75,7 +75,7 @@ describe('live-cursor-state (AC-1)', () => {
         makeEvent({ toolName: 'update_artboard', status: 'running', artboardId: 'art-1' }),
         makeEvent({
           id: 'evt-2',
-          toolName: 'create_artboard',
+          toolName: 'create_artboards',
           status: 'running',
           artboardId: null,
         }),
@@ -210,13 +210,13 @@ describe('live-cursor-state (AC-1)', () => {
     expect(result.editTargets[0]?.agentName).toBe('Agent B');
   });
 
-  it('computes auto-staggered buildDrafts for running create_artboard events on activeBoardId', () => {
+  it('computes auto-staggered buildDrafts for running create_artboards events on activeBoardId', () => {
     const snapshot = makeSnapshot({
       activeCount: 2,
       recentEvents: [
         makeEvent({
           id: 'c2',
-          toolName: 'create_artboard',
+          toolName: 'create_artboards',
           boardId: 'board-1',
           artboardId: null,
           agentName: 'Builder 2',
@@ -224,7 +224,7 @@ describe('live-cursor-state (AC-1)', () => {
         }),
         makeEvent({
           id: 'c1',
-          toolName: 'create_artboard',
+          toolName: 'create_artboards',
           boardId: 'board-1',
           artboardId: null,
           agentName: 'Builder 1',
@@ -232,7 +232,7 @@ describe('live-cursor-state (AC-1)', () => {
         }),
         makeEvent({
           id: 'c-other',
-          toolName: 'create_artboard',
+          toolName: 'create_artboards',
           boardId: 'board-2',
           artboardId: null,
           status: 'running',
@@ -247,7 +247,7 @@ describe('live-cursor-state (AC-1)', () => {
         recentEvents: [
           makeEvent({
             id: 'c1',
-            toolName: 'create_artboard',
+            toolName: 'create_artboards',
             boardId: 'board-1',
             artboardId: null,
           }),
@@ -294,14 +294,14 @@ describe('live-cursor-state (AC-1)', () => {
           }),
           makeEvent({
             id: 'c1',
-            toolName: 'create_artboard',
+            toolName: 'create_artboards',
             boardId: 'board-1',
             artboardId: null,
             startedAt: '2026-12-13T10:00:01.000Z',
           }),
           makeEvent({
             id: 'c2',
-            toolName: 'create_artboard',
+            toolName: 'create_artboards',
             boardId: 'board-1',
             artboardId: null,
             startedAt: '2026-12-13T10:00:02.000Z',

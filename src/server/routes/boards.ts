@@ -1,5 +1,5 @@
 import type { Hono } from 'hono';
-import { DESIGN_PRESETS } from '../../shared/design-presets.js';
+import { DESIGN_SKILLS } from '../../shared/design-skills.js';
 import {
   type CreateBoardInput,
   type DesignSystemApplyMode,
@@ -12,7 +12,7 @@ import { DesignMdFileError, readValidatedDesignMdFile } from '../design-md-file.
 import { buildHandoffBundle } from '../handoff.js';
 import { buildHandoffZip, slugifyTitle } from '../handoff-zip.js';
 import {
-  applyPresetToBoard,
+  applySkillToBoard,
   importTokensIntoBoard,
   scanCodebaseIntoBoard,
   setDecidedArtboard,
@@ -282,11 +282,11 @@ export function mountBoardRoutes(app: Hono, deps: ApiRouteDeps): void {
     }
   });
 
-  app.get('/api/design-presets', (c) => {
-    return c.json({ presets: DESIGN_PRESETS });
+  app.get('/api/design-skills', (c) => {
+    return c.json({ skills: DESIGN_SKILLS });
   });
 
-  app.post('/api/boards/:boardId/design-presets/:presetId/apply', async (c) => {
+  app.post('/api/boards/:boardId/design-skills/:skillId/apply', async (c) => {
     try {
       const { workspaceId } = getRequestPrincipal(c);
       assertWorkspaceRole(getRequestPrincipal(c), ['owner', 'editor']);
@@ -298,7 +298,7 @@ export function mountBoardRoutes(app: Hono, deps: ApiRouteDeps): void {
       }
       const mode: DesignSystemApplyMode =
         body.mode === 'merge' || body.mode === 'replace' ? body.mode : 'replace';
-      const board = await applyPresetToBoard(store, boardId, c.req.param('presetId'), mode);
+      const board = await applySkillToBoard(store, boardId, c.req.param('skillId'), mode);
       return c.json({ board });
     } catch (err) {
       return handleError(c, err);

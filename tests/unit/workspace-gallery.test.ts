@@ -15,6 +15,7 @@ function makeBoard(overrides: Partial<Board> & { id: string; name: string }): Bo
     designMd: '',
     linkedDesignMdPath: null,
     tokensCss: '',
+    designSkillId: 'neutral',
     decidedArtboardId: null,
     prototypeStartArtboardId: null,
     artboardCount: overrides.artboardCount ?? 0,

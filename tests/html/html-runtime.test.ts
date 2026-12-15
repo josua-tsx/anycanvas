@@ -148,6 +148,40 @@ describe(':root CSS token parsing, cascade resolution, and serialization (FR-9)'
     expect(reparsed.get('--font-scale')).toBe('1.2');
   });
 
+  it('hoists validated Google css2 @import into head links and strips them from inline style', () => {
+    const googleCss2 = 'https://fonts.googleapis.com/css2?family=Fraunces:wght@400;700';
+    const evilImport = '@import url("https://evil.example/css2?family=Inter");';
+    const srcdoc = buildArtboardSrcdoc({
+      artboardId: 'art-google-fonts',
+      html: `<style>@import url("${googleCss2}");${evilImport}:root { --gap: 8px; }</style><h1>Hi</h1>`,
+      boardTokensCss: `@import url("${googleCss2}");\n:root { --brand: #111; }`,
+      artboardTokensCss:
+        '@import url("https://fonts.googleapis.com/css?family=Inter");\n:root { --radius: 4px; }',
+      vendorBaseUrl: 'http://127.0.0.1:4399',
+    });
+
+    expect(srcdoc).toContain(`<link rel="stylesheet" href="${googleCss2}">`);
+    expect(srcdoc.match(new RegExp(googleCss2.replace(/[?]/g, '\\?'), 'g'))?.length).toBe(1);
+    expect(srcdoc).not.toMatch(
+      /<style[^>]*>[\s\S]*@import url\("https:\/\/fonts\.googleapis\.com\/css2/,
+    );
+    expect(srcdoc).toContain(evilImport);
+    expect(srcdoc).not.toContain(
+      '<link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Inter">',
+    );
+  });
+
+  it('preserves validated Google css2 @import above :root when upserting tokens', () => {
+    const existing = `@import url("https://fonts.googleapis.com/css2?family=Newsreader");\n:root {\n  --brand: #111;\n}`;
+    const upserted = upsertRootCssVariables(existing, { '--radius': '12px' });
+    expect(
+      upserted.indexOf('@import url("https://fonts.googleapis.com/css2?family=Newsreader");'),
+    ).toBe(0);
+    expect(upserted).toContain('--brand: #111;');
+    expect(upserted).toContain('--radius: 12px;');
+    expect(upserted).not.toContain('@import url("https://evil.example/x");');
+  });
+
   it('injects bundled offline fonts, board custom fonts, and rewrites /oc-assets URLs against vendorBaseUrl', () => {
     const rawHtml = `
       <style>.hero { background-image: url('/oc-assets/111111111111111111111111.png'); }</style>
@@ -183,6 +217,13 @@ describe(':root CSS token parsing, cascade resolution, and serialization (FR-9)'
     );
     expect(srcdoc).toContain(
       'http://127.0.0.1:4399/vendor/fonts/jetbrains-mono-latin-400-normal.woff2',
+    );
+    expect(srcdoc).toContain('http://127.0.0.1:4399/vendor/fonts/dm-sans-latin-400-normal.woff2');
+    expect(srcdoc).toContain(
+      'http://127.0.0.1:4399/vendor/fonts/geist-sans-latin-400-normal.woff2',
+    );
+    expect(srcdoc).toContain(
+      'http://127.0.0.1:4399/vendor/fonts/ibm-plex-mono-latin-400-normal.woff2',
     );
     expect(srcdoc).toContain('data-open-canvas-layer="board-fonts"');
     expect(srcdoc).toContain("font-family: 'Acme Sans'");

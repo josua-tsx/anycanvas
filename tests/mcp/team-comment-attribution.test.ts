@@ -63,8 +63,8 @@ describe('team comment attribution in get_board_feedback', () => {
         openComments: Array<{ authorType: string; authorName: string; authorUserId: string }>;
       }>(
         await client.callTool({
-          name: 'get_board_feedback',
-          arguments: { boardId: board.id },
+          name: 'board_feedback',
+          arguments: { action: 'get', boardId: board.id },
         }),
       );
       expect(feedback.openComments[0]).toMatchObject({

@@ -332,8 +332,8 @@ test('Copy Feedback Prompt copies boardId, open comment count, and concise tool 
   const clipboardText = await page.evaluate(() => navigator.clipboard.readText());
   expect(clipboardText).toContain(board.id);
   expect(clipboardText).toContain('Open comments: 1');
-  expect(clipboardText).toContain('get_board_feedback');
-  expect(clipboardText).toContain('resolve_feedback');
+  expect(clipboardText).toContain('board_feedback');
+  expect(clipboardText).toContain('`resolve`');
   expect(clipboardText).not.toContain('--brand: #4f46e5;');
   expect(clipboardText).not.toContain('--radius: 20px;');
 });

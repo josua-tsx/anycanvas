@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { dirname, resolve, sep } from 'node:path';
 import { type DefaultTreeAdapterTypes, defaultTreeAdapter, parse, parseFragment } from 'parse5';
 import { compile } from 'tailwindcss';
+import { extractGoogleFontImports } from '../shared/google-fonts.js';
 import { isExternalCdnTailwindOrLucideScript } from '../shared/html-runtime.js';
 
 export const MAX_CACHE_ENTRIES = 256;
@@ -179,12 +180,13 @@ function extractHtmlInfo(html: string): ExtractedHtmlInfo {
       }
       if (tag === 'style') {
         const cssText = getTextContent(child);
-        if (hasExternalCssImport(cssText)) {
+        const { cleanedCss } = extractGoogleFontImports(cssText);
+        if (hasExternalCssImport(cleanedCss)) {
           return { ineligibleReason: 'external_css_import', tailwindCssBlocks: [], candidates: [] };
         }
         const type = getAttr(child, 'type')?.trim().toLowerCase();
         if (type === 'text/tailwindcss') {
-          tailwindCssBlocks.push(cssText);
+          tailwindCssBlocks.push(cleanedCss);
         }
         continue;
       }

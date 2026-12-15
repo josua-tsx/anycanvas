@@ -42,33 +42,31 @@ afterEach(async () => {
 describe('MCP manage_flows, update_board & feedback/handoff (AC-6, AC-8, AC-9)', () => {
   it('creates, lists, updates, deletes flows via manage_flows and surfaces them in get_board_feedback and export_handoff', async () => {
     const { board } = parseToolJson<{ board: Board }>(
-      await client.callTool({ name: 'create_board', arguments: { name: 'MCP Flows' } }),
+      await client.callTool({ name: 'boards', arguments: { action: 'create', name: 'MCP Flows' } }),
     );
     const { artboardSummary: a1 } = parseToolJson<{ artboardSummary: { id: string } }>(
       await client.callTool({
-        name: 'create_artboard',
+        name: 'create_artboards',
         arguments: {
           boardId: board.id,
-          title: 'Home',
-          html: '<button data-flow="next">Next</button>',
+          screens: [{ title: 'Home', html: '<button data-flow="next">Next</button>' }],
         },
       }),
     );
     const { artboardSummary: a2 } = parseToolJson<{ artboardSummary: { id: string } }>(
       await client.callTool({
-        name: 'create_artboard',
+        name: 'create_artboards',
         arguments: {
           boardId: board.id,
-          title: 'Settings',
-          html: '<div>Settings</div>',
+          screens: [{ title: 'Settings', html: '<div>Settings</div>' }],
         },
       }),
     );
 
     const { board: pinned } = parseToolJson<{ board: Board }>(
       await client.callTool({
-        name: 'update_board',
-        arguments: { boardId: board.id, prototypeStartArtboardId: a1.id },
+        name: 'boards',
+        arguments: { action: 'update', boardId: board.id, prototypeStartArtboardId: a1.id },
       }),
     );
     expect(pinned.prototypeStartArtboardId).toBe(a1.id);
@@ -147,7 +145,12 @@ describe('MCP manage_flows, update_board & feedback/handoff (AC-6, AC-8, AC-9)',
       prototypeStartArtboardId: string | null;
       flows?: Flow[];
       notes: Array<{ id: string; title: string; body: string; color: string; updatedAt: string }>;
-    }>(await client.callTool({ name: 'get_board_feedback', arguments: { boardId: board.id } }));
+    }>(
+      await client.callTool({
+        name: 'board_feedback',
+        arguments: { action: 'get', boardId: board.id },
+      }),
+    );
     expect(feedbackDefault.prototypeStartArtboardId).toBe(a1.id);
     expect(feedbackDefault.flows).toBeUndefined();
     expect(feedbackDefault.notes).toHaveLength(1);
@@ -162,8 +165,8 @@ describe('MCP manage_flows, update_board & feedback/handoff (AC-6, AC-8, AC-9)',
       flows: Flow[];
     }>(
       await client.callTool({
-        name: 'get_board_feedback',
-        arguments: { boardId: board.id, includeFlows: true },
+        name: 'board_feedback',
+        arguments: { action: 'get', boardId: board.id, includeFlows: true },
       }),
     );
     expect(feedbackWithFlows.prototypeStartArtboardId).toBe(a1.id);

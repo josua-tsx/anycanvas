@@ -308,7 +308,9 @@ export function CanvasStage({
                 boardFonts={boardFonts}
                 auditReport={
                   auditByArtboardId[artboard.id] ??
-                  auditArtboardStatic(artboard, activeBoard.tokensCss)
+                  auditArtboardStatic(artboard, activeBoard.tokensCss, {
+                    neutralSkill: activeBoard.designSkillId === 'neutral',
+                  })
                 }
                 vendorBaseUrl={vendorBaseUrl}
                 assetBaseUrl={assetBaseUrl}

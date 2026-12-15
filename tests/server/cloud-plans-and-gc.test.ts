@@ -221,7 +221,7 @@ describe('cloud plans, startup reconciliation & asset GC (AC-1, AC-4)', () => {
         jsonrpc: '2.0',
         id: 1,
         method: 'tools/call',
-        params: { name: 'create_board', arguments: { name: 'MCP 5th' } },
+        params: { name: 'boards', arguments: { action: 'create', name: 'MCP 5th' } },
       },
     );
     const mcpJson = mcpRes.json as {

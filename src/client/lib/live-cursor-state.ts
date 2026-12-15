@@ -111,7 +111,7 @@ export function deriveLiveCursorTargets(
             labels: EDIT_LABELS,
           });
         }
-      } else if (event.toolName === 'create_artboard' && event.boardId === activeBoardId) {
+      } else if (event.toolName === 'create_artboards' && event.boardId === activeBoardId) {
         pendingCreates.push(event);
       }
     }

@@ -17,7 +17,7 @@ import {
   type BoardFont,
   type BoardReference,
   type Comment,
-  type DesignPreset,
+  type DesignSkill,
   MAX_ARTBOARD_HTML_BYTES,
   MAX_BINARY_ASSET_BYTES,
   MAX_DESIGN_MD_BYTES,
@@ -82,6 +82,7 @@ describe('REST API CRUD, versioning, and linked DESIGN.md reads', () => {
     expect(created.status).toBe(201);
     const boardId = created.data.board.id;
     expect(created.data.board.name).toBe('Marketing Site');
+    expect(created.data.board.designSkillId).toBe('neutral');
 
     const listed = await api<{ boards: Board[] }>('/api/boards');
     expect(listed.status).toBe(200);
@@ -306,14 +307,17 @@ describe('REST API CRUD, versioning, and linked DESIGN.md reads', () => {
   });
 
   it('supports v2.0 presets, token import, multimodal references (with degraded PDF fallback), custom fonts, audit, and renderer injection/close (AC-1..AC-6, AC-8, AC-12)', async () => {
-    const presetsRes = await api<{ presets: DesignPreset[] }>('/api/design-presets');
+    const presetsRes = await api<{ skills: DesignSkill[] }>('/api/design-skills');
     expect(presetsRes.status).toBe(200);
-    expect(presetsRes.data.presets).toHaveLength(4);
-    expect(presetsRes.data.presets.map((p) => p.id)).toEqual([
-      'web-app',
-      'mobile-app',
-      'landing-page',
-      'slide-deck',
+    expect(presetsRes.data.skills).toHaveLength(7);
+    expect(presetsRes.data.skills.map((p) => p.id)).toEqual([
+      'neutral',
+      'apple-hig',
+      'precision-saas',
+      'editorial-swiss',
+      'warm-craft',
+      'bold-brutalist',
+      'mobile-native',
     ]);
 
     const created = await api<{ board: Board }>('/api/boards', {
@@ -324,22 +328,23 @@ describe('REST API CRUD, versioning, and linked DESIGN.md reads', () => {
 
     // Legacy removed preset rejects with 404
     const legacyApply = await api<{ error: string }>(
-      `/api/boards/${boardId}/design-presets/editorial-print/apply`,
+      `/api/boards/${boardId}/design-skills/editorial-print/apply`,
       { method: 'POST' },
     );
     expect(legacyApply.status).toBe(404);
 
     // Apply Output-Type blueprint (empty body defaults to replace)
     const applyRes = await api<{ board: Board }>(
-      `/api/boards/${boardId}/design-presets/web-app/apply`,
+      `/api/boards/${boardId}/design-skills/precision-saas/apply`,
       { method: 'POST' },
     );
     expect(applyRes.status).toBe(200);
     expect(applyRes.data.board.tokensCss).toContain('--space-unit');
-    expect(applyRes.data.board.designMd).toContain('Web App');
+    expect(applyRes.data.board.designMd).toContain('Precision SaaS');
+    expect(applyRes.data.board.designSkillId).toBe('precision-saas');
 
     const badPreset = await api<{ error: string }>(
-      `/api/boards/${boardId}/design-presets/nonexistent/apply`,
+      `/api/boards/${boardId}/design-skills/nonexistent/apply`,
       { method: 'POST' },
     );
     expect(badPreset.status).toBe(404);
@@ -529,7 +534,7 @@ describe('REST API CRUD, versioning, and linked DESIGN.md reads', () => {
 
     // 1. Merge blueprint preserves existing color tokens & ## Colors, upserts --space-unit, appends missing sections
     const mergeApply = await api<{ board: Board }>(
-      `/api/boards/${boardId}/design-presets/mobile-app/apply`,
+      `/api/boards/${boardId}/design-skills/mobile-native/apply`,
       { method: 'POST', body: { mode: 'merge' } },
     );
     expect(mergeApply.status).toBe(200);
@@ -541,12 +546,13 @@ describe('REST API CRUD, versioning, and linked DESIGN.md reads', () => {
 
     // Replace mode replaces designMd and tokensCss cleanly
     const replaceApply = await api<{ board: Board }>(
-      `/api/boards/${boardId}/design-presets/slide-deck/apply`,
+      `/api/boards/${boardId}/design-skills/apple-hig/apply`,
       { method: 'POST', body: { mode: 'replace' } },
     );
     expect(replaceApply.status).toBe(200);
     expect(replaceApply.data.board.tokensCss).not.toContain('--brand-primary');
-    expect(replaceApply.data.board.designMd).toContain('Slide Deck');
+    expect(replaceApply.data.board.designMd).toContain('Apple HIG');
+    expect(replaceApply.data.board.designSkillId).toBe('apple-hig');
 
     // 2. Codebase scan endpoint: dryRun: true default leaves board unchanged; dryRun: false commits
     const scanDir = join(tempDir, 'scan-app');

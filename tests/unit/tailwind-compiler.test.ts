@@ -72,10 +72,18 @@ describe('tailwind-compiler (AC-5, AC-6)', () => {
     expect(localSrcScript).toEqual({ eligible: false, reason: 'has_script' });
   });
 
-  it('rejects external CSS @import and catches malformed CSS gracefully without throwing', async () => {
+  it('stays eligible when Google css2 @import is present and rejects other external CSS @import', async () => {
     clearCompiledCssCache();
+    const googleCss2 = await compileArtboardTailwindCss(
+      '<style type="text/tailwindcss">@import url("https://fonts.googleapis.com/css2?family=Inter"); @theme { --color-brand: #111; }</style><div class="bg-brand p-4">Hi</div>',
+    );
+    expect(googleCss2.eligible).toBe(true);
+    if (googleCss2.eligible) {
+      expect(googleCss2.css).toContain('#111');
+    }
+
     const extImport = await compileArtboardTailwindCss(
-      '<style>@import url("https://fonts.googleapis.com/css2?family=Inter");</style><div class="p-4">Hi</div>',
+      '<style>@import url("https://evil.example/theme.css");</style><div class="p-4">Hi</div>',
     );
     expect(extImport).toEqual({ eligible: false, reason: 'external_css_import' });
 

@@ -8,20 +8,16 @@ export interface AgentSessionGroup {
 }
 
 const TOOL_LABELS: Record<string, string> = {
-  list_boards: 'Listed boards',
-  create_board: 'Created board',
-  update_board: 'Updated board',
-  list_artboards: 'Listed screens',
+  boards: 'Updated boards',
   get_artboard: 'Inspected screen',
-  create_artboard: 'Created screen',
+  create_artboards: 'Created screens',
   update_artboard: 'Updated screen',
   delete_artboard: 'Deleted screen',
   inspect_artboard: 'Audited screen',
   design_system: 'Updated design system',
   board_references: 'Updated board assets',
   manage_flows: 'Updated prototype flows',
-  get_board_feedback: 'Read comments',
-  resolve_feedback: 'Resolved comments',
+  board_feedback: 'Updated comments',
   export_handoff: 'Exported handoff',
 };
 

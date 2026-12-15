@@ -166,7 +166,7 @@ describe('PAT Lifecycle, Authenticated /mcp & Cross-Tenant MCP Isolation (AC-5)'
     ).toBe(404);
   });
 
-  it('manages PATs over REST, enforces Bearer auth on POST /mcp, and isolates all 15 tools & prompts', async () => {
+  it('manages PATs over REST, enforces Bearer auth on POST /mcp, and isolates all 11 tools & prompts', async () => {
     const port = await getUnusedPort();
     const handle = await startCanvasServer({
       port,
@@ -332,17 +332,6 @@ describe('PAT Lifecycle, Authenticated /mcp & Cross-Tenant MCP Isolation (AC-5)'
       yPct: 10,
       body: 'Fix A',
     });
-    const briefA = await handle.store.createBoardBrief({
-      boardId: boardA.id,
-      intent: 'polish',
-      prompt: 'Polish A',
-    });
-    const sectionA = await handle.store.createBoardSection({
-      boardId: boardA.id,
-      title: 'Section A',
-      x: 0,
-      y: 0,
-    });
     const flowA = await handle.store.createFlow({
       boardId: boardA.id,
       fromArtboardId: artA1.id,
@@ -389,7 +378,7 @@ describe('PAT Lifecycle, Authenticated /mcp & Cross-Tenant MCP Isolation (AC-5)'
 
     // list_boards is scoped to each PAT's workspace
     const listARes = parseToolJson<{ boards: Array<{ id: string }> }>(
-      await clientA.callTool({ name: 'list_boards', arguments: {} }),
+      await clientA.callTool({ name: 'boards', arguments: { action: 'list' } }),
     );
     expect(listARes.boards.map((b) => b.id)).toEqual([boardA.id]);
 
@@ -403,30 +392,23 @@ describe('PAT Lifecycle, Authenticated /mcp & Cross-Tenant MCP Isolation (AC-5)'
 
     // User B targeting User A's primary & secondary IDs via MCP tools -> all NOT_FOUND
     const crossCalls: Array<{ name: string; arguments: Record<string, unknown> }> = [
-      { name: 'update_board', arguments: { boardId: boardA.id, name: 'Hijack' } },
+      { name: 'boards', arguments: { action: 'update', boardId: boardA.id, name: 'Hijack' } },
       {
-        name: 'update_board',
-        arguments: { boardId: boardB.id, decidedArtboardId: artA1.id },
+        name: 'boards',
+        arguments: { action: 'update', boardId: boardB.id, decidedArtboardId: artA1.id },
       },
       { name: 'design_system', arguments: { action: 'get', boardId: boardA.id } },
-      { name: 'list_artboards', arguments: { boardId: boardA.id } },
-      { name: 'list_artboards', arguments: { boardId: boardB.id, sectionId: sectionA.id } },
+      { name: 'boards', arguments: { action: 'get', boardId: boardA.id } },
       { name: 'get_artboard', arguments: { artboardId: artA1.id } },
       {
-        name: 'create_artboard',
-        arguments: { boardId: boardA.id, title: 'Hijack', html: '<p>X</p>' },
+        name: 'create_artboards',
+        arguments: { boardId: boardA.id, screens: [{ title: 'Hijack', html: '<p>X</p>' }] },
       },
       {
-        name: 'create_artboard',
-        arguments: { boardId: boardB.id, title: 'CloneLeak', cloneFromArtboardId: artA1.id },
-      },
-      {
-        name: 'create_artboard',
+        name: 'create_artboards',
         arguments: {
           boardId: boardB.id,
-          title: 'SecLeak',
-          html: '<p>X</p>',
-          sectionId: sectionA.id,
+          screens: [{ title: 'CloneLeak', cloneFromArtboardId: artA1.id }],
         },
       },
       { name: 'update_artboard', arguments: { artboardId: artA1.id, title: 'Hijack' } },
@@ -435,26 +417,26 @@ describe('PAT Lifecycle, Authenticated /mcp & Cross-Tenant MCP Isolation (AC-5)'
         name: 'inspect_artboard',
         arguments: { artboardId: artA1.id, includeScreenshot: false, domAudit: false },
       },
-      { name: 'get_board_feedback', arguments: { boardId: boardA.id } },
+      { name: 'board_feedback', arguments: { action: 'get', boardId: boardA.id } },
       {
-        name: 'get_board_feedback',
-        arguments: { boardId: boardB.id, artboardId: artA1.id },
+        name: 'board_feedback',
+        arguments: { action: 'get', boardId: boardB.id, artboardId: artA1.id },
       },
       {
-        name: 'resolve_feedback',
-        arguments: { commentIds: [commentB.id, commentA.id] },
+        name: 'board_feedback',
+        arguments: {
+          action: 'resolve',
+          boardId: boardB.id,
+          commentIds: [commentB.id, commentA.id],
+        },
       },
       {
-        name: 'resolve_feedback',
-        arguments: { commentIds: [commentB.id], briefIds: [briefA.id] },
+        name: 'board_feedback',
+        arguments: { action: 'resolve', boardId: boardA.id, commentIds: [commentB.id] },
       },
       { name: 'board_references', arguments: { action: 'list', boardId: boardA.id } },
       { name: 'board_references', arguments: { action: 'get', referenceId: refA.id } },
       { name: 'export_handoff', arguments: { boardId: boardA.id } },
-      {
-        name: 'export_handoff',
-        arguments: { boardId: boardB.id, sectionId: sectionA.id },
-      },
       {
         name: 'export_handoff',
         arguments: { boardId: boardB.id, artboardIds: [artA1.id] },
@@ -571,7 +553,7 @@ describe('PAT Lifecycle, Authenticated /mcp & Cross-Tenant MCP Isolation (AC-5)'
     });
     await bridgeClient.connect(transport);
     const listRes = parseToolJson<{ boards: Array<{ id: string }> }>(
-      await bridgeClient.callTool({ name: 'list_boards', arguments: {} }),
+      await bridgeClient.callTool({ name: 'boards', arguments: { action: 'list' } }),
     );
     expect(listRes.boards.map((b) => b.id)).toEqual([board.id]);
   });

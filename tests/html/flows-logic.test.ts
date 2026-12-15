@@ -32,6 +32,7 @@ function makeBoard(overrides: Partial<Board> = {}): Board {
     designMd: '',
     linkedDesignMdPath: null,
     tokensCss: '',
+    designSkillId: 'neutral',
     decidedArtboardId: null,
     prototypeStartArtboardId: null,
     createdAt: '2026-01-01T00:00:00Z',
@@ -218,12 +219,12 @@ describe('flow-geometry, start screen, history, prompt & handoff (AC-2, AC-3, AC
     expect(prompt).not.toContain('Home → Cart');
 
     expect(OPEN_CANVAS_MCP_INSTRUCTIONS).toContain('manage_flows');
-    expect(OPEN_CANVAS_MCP_INSTRUCTIONS).toContain('update_board');
+    expect(OPEN_CANVAS_MCP_INSTRUCTIONS).toContain('boards');
     expect(OPEN_CANVAS_MCP_INSTRUCTIONS).toContain('data-flow');
 
     const skill = buildOpenCanvasSkillMd('http://127.0.0.1:4321/mcp');
     expect(skill).toContain('manage_flows');
-    expect(skill).toContain('update_board');
+    expect(skill).toContain('boards');
   });
 
   it('includes flows in handoff payload and handoff.zip manifest.json, filtering subset exports', async () => {

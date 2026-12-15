@@ -1,4 +1,5 @@
 import type { DatabaseSync as DatabaseSyncType } from 'node:sqlite';
+import { isDesignSkillId } from '../../shared/design-skills.js';
 import {
   type Artboard,
   type ArtboardSource,
@@ -41,6 +42,7 @@ export interface BoardRow {
   design_md: string;
   linked_design_md_path: string | null;
   tokens_css: string;
+  design_skill_id?: string;
   decided_artboard_id: string | null;
   prototype_start_artboard_id: string | null;
   artboard_count?: number;
@@ -205,6 +207,8 @@ export function mapBoard(row: BoardRow): Board {
     designMd: row.design_md,
     linkedDesignMdPath: row.linked_design_md_path,
     tokensCss: row.tokens_css,
+    designSkillId:
+      row.design_skill_id && isDesignSkillId(row.design_skill_id) ? row.design_skill_id : 'neutral',
     decidedArtboardId: row.decided_artboard_id ?? null,
     prototypeStartArtboardId: row.prototype_start_artboard_id ?? null,
     ...(row.artboard_count !== undefined ? { artboardCount: Number(row.artboard_count) } : {}),
@@ -441,6 +445,7 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
       design_md TEXT NOT NULL,
       linked_design_md_path TEXT,
       tokens_css TEXT NOT NULL,
+      design_skill_id TEXT NOT NULL DEFAULT 'neutral',
       decided_artboard_id TEXT,
       prototype_start_artboard_id TEXT,
       created_at TEXT NOT NULL,
@@ -730,6 +735,9 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
   }
   if (!boardCols.some((c) => c.name === 'prototype_start_artboard_id')) {
     db.exec('ALTER TABLE boards ADD COLUMN prototype_start_artboard_id TEXT;');
+  }
+  if (!boardCols.some((c) => c.name === 'design_skill_id')) {
+    db.exec("ALTER TABLE boards ADD COLUMN design_skill_id TEXT NOT NULL DEFAULT 'neutral';");
   }
 
   const artboardCols = db.prepare('PRAGMA table_info(artboards)').all() as Array<{ name: string }>;

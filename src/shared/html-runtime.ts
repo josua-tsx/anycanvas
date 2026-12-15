@@ -8,6 +8,7 @@ import {
 } from 'parse5';
 import { BUNDLED_FONT_FACES } from './bundled-fonts.js';
 import { buildTweakControlCss } from './css-tokens.js';
+import { extractGoogleFontImports } from './google-fonts.js';
 import type { Artboard, BoardFont, TweakControl } from './types.js';
 
 type Element = DefaultTreeAdapterTypes.Element;
@@ -293,6 +294,32 @@ function rewriteOcAssetUrlsInCss(css: string, baseUrl: string): string {
   });
 }
 
+function hoistGoogleFontCss(css: string, urls: string[]): string {
+  const { cleanedCss, googleFontUrls } = extractGoogleFontImports(css);
+  for (const url of googleFontUrls) {
+    if (!urls.includes(url)) {
+      urls.push(url);
+    }
+  }
+  return cleanedCss;
+}
+
+function hoistGoogleFontsFromStyleMarkup(markup: string, urls: string[]): string {
+  return markup.replace(
+    /<style\b([^>]*)>([\s\S]*?)<\/style>/gi,
+    (_full, attrs: string, inner: string) => {
+      return `<style${attrs}>${hoistGoogleFontCss(inner, urls)}</style>`;
+    },
+  );
+}
+
+function buildGoogleFontLinkTags(urls: readonly string[]): string {
+  if (urls.length === 0) {
+    return '';
+  }
+  return `\n  ${urls.map((url) => `<link rel="stylesheet" href="${escapeAttr(url)}">`).join('\n  ')}`;
+}
+
 function rewriteOcAssetUrlsInElement(el: Element, baseUrl: string): void {
   for (const attr of el.attrs) {
     const lower = attr.name.toLowerCase();
@@ -427,12 +454,19 @@ function buildCloudCspMeta(vendorBaseUrl: string, assetBaseUrl: string): string 
 export function buildArtboardSrcdoc(options: BuildArtboardSrcdocOptions): string {
   const baseUrl = options.vendorBaseUrl.replace(/\/+$/, '');
   const assetBaseUrl = (options.assetBaseUrl?.trim() || options.vendorBaseUrl).replace(/\/+$/, '');
-  const boardTokensCss = rewriteOcAssetUrlsInCss(options.boardTokensCss ?? '', assetBaseUrl);
+  const googleFontUrls: string[] = [];
+  const boardTokensCss = hoistGoogleFontCss(
+    rewriteOcAssetUrlsInCss(options.boardTokensCss ?? '', assetBaseUrl),
+    googleFontUrls,
+  );
   const artboardTweakDefaultsCss = rewriteOcAssetUrlsInCss(
     buildTweakControlCss(options.tweakControls),
     assetBaseUrl,
   );
-  const artboardTokensCss = rewriteOcAssetUrlsInCss(options.artboardTokensCss ?? '', assetBaseUrl);
+  const artboardTokensCss = hoistGoogleFontCss(
+    rewriteOcAssetUrlsInCss(options.artboardTokensCss ?? '', assetBaseUrl),
+    googleFontUrls,
+  );
   const bundledFontsCss = buildBundledFontsCss(baseUrl);
   const boardFontsCss = buildBoardFontsCss(options.boardFonts, assetBaseUrl);
 
@@ -454,9 +488,7 @@ export function buildArtboardSrcdoc(options: BuildArtboardSrcdocOptions): string
       if (headEl) {
         const extracted = filterAndSerializeHeadNodes(headEl.childNodes);
         headMetaAndLinks = extracted.headMetaAndLinks;
-        artboardStyles = extracted.artboardStyles.map((s) =>
-          rewriteOcAssetUrlsInCss(s, assetBaseUrl),
-        );
+        artboardStyles = extracted.artboardStyles;
         headScripts = extracted.headScripts;
       }
       const bodyEl = findDirectElement(htmlEl, 'body');
@@ -472,6 +504,10 @@ export function buildArtboardSrcdoc(options: BuildArtboardSrcdocOptions): string
     stripCdnScriptsRecursive(fragment, artboardStyles, assetBaseUrl);
     bodyInnerHtml = serialize(fragment);
   }
+
+  artboardStyles = artboardStyles.map((s) =>
+    hoistGoogleFontsFromStyleMarkup(rewriteOcAssetUrlsInCss(s, assetBaseUrl), googleFontUrls),
+  );
 
   const htmlAttrs = serializeAttrsList(mergeHtmlDataAttrs(htmlAttrsList, options.tweakControls));
 
@@ -499,7 +535,7 @@ export function buildArtboardSrcdoc(options: BuildArtboardSrcdocOptions): string
 <html${htmlAttrs}>
 <head>
   <meta charset="UTF-8" />${cspMetaTag}${bridgeTag}
-  ${headMetaAndLinks.join('\n  ')}${tailwindTag}${lucideScriptTag}
+  ${headMetaAndLinks.join('\n  ')}${buildGoogleFontLinkTags(googleFontUrls)}${tailwindTag}${lucideScriptTag}
   <style data-open-canvas-layer="bundled-fonts">
 ${escapeCssForStyleTag(bundledFontsCss)}
   </style>

@@ -193,7 +193,7 @@ describe('Guest MCP & Quotas (AC-2, AC-3, AC-5)', () => {
     expect(JSON.parse(pat2Res.body).code).toBe('QUOTA_EXCEEDED');
 
     // 3. MCP list_boards scoped to guest workspace
-    const listBoardsMcp = await callMcpTool(handle.port, pat1.token, 'list_boards', {});
+    const listBoardsMcp = await callMcpTool(handle.port, pat1.token, 'boards', { action: 'list' });
     expect(listBoardsMcp.status).toBe(200);
     const listText = (listBoardsMcp.json as { result: { content: Array<{ text: string }> } }).result
       .content[0]!.text;
@@ -209,7 +209,8 @@ describe('Guest MCP & Quotas (AC-2, AC-3, AC-5)', () => {
     expect(secondBoardRest.status).toBe(403);
     expect(JSON.parse(secondBoardRest.body).code).toBe('QUOTA_EXCEEDED');
 
-    const secondBoardMcp = await callMcpTool(handle.port, pat1.token, 'create_board', {
+    const secondBoardMcp = await callMcpTool(handle.port, pat1.token, 'boards', {
+      action: 'create',
       name: 'Second Board MCP',
     });
     expect(
@@ -241,10 +242,9 @@ describe('Guest MCP & Quotas (AC-2, AC-3, AC-5)', () => {
     expect(ninthRest.status).toBe(403);
     expect(JSON.parse(ninthRest.body).code).toBe('QUOTA_EXCEEDED');
 
-    const ninthMcp = await callMcpTool(handle.port, pat1.token, 'create_artboard', {
+    const ninthMcp = await callMcpTool(handle.port, pat1.token, 'create_artboards', {
       boardId: starterBoard.id,
-      title: 'Screen 9 MCP',
-      html: '<div>Screen 9 MCP</div>',
+      screens: [{ title: 'Screen 9 MCP', html: '<div>Screen 9 MCP</div>' }],
     });
     expect((ninthMcp.json as { result: { isError?: boolean } }).result.isError).toBe(true);
 
@@ -398,7 +398,7 @@ describe('Guest MCP & Quotas (AC-2, AC-3, AC-5)', () => {
     const guest2Pat = (JSON.parse(guest2PatRes.body) as { token: string }).token;
 
     nowMs += 25 * 60 * 60 * 1000;
-    const expiredMcp = await callMcpTool(handle.port, guest2Pat, 'list_boards', {});
+    const expiredMcp = await callMcpTool(handle.port, guest2Pat, 'boards', { action: 'list' });
     expect(expiredMcp.status).toBe(401);
   });
 
@@ -465,9 +465,9 @@ describe('Guest MCP & Quotas (AC-2, AC-3, AC-5)', () => {
     expect(Number(w3.headers['retry-after'])).toBeGreaterThanOrEqual(1);
 
     // /mcp bucket (2/min): 1st & 2nd succeed, 3rd -> 429
-    expect((await callMcpTool(handle.port, pat, 'list_boards', {})).status).toBe(200);
-    expect((await callMcpTool(handle.port, pat, 'list_boards', {})).status).toBe(200);
-    const m3 = await callMcpTool(handle.port, pat, 'list_boards', {});
+    expect((await callMcpTool(handle.port, pat, 'boards', { action: 'list' })).status).toBe(200);
+    expect((await callMcpTool(handle.port, pat, 'boards', { action: 'list' })).status).toBe(200);
+    const m3 = await callMcpTool(handle.port, pat, 'boards', { action: 'list' });
     expect(m3.status).toBe(429);
     expect(Number(m3.headers['retry-after'])).toBeGreaterThanOrEqual(1);
   });

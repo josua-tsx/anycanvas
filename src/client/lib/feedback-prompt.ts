@@ -114,7 +114,7 @@ export function buildImplementPrompt({
       scopeSummary = `Section "${section.title}" (${count} ${count === 1 ? 'draft' : 'drafts'} · none Decided${refScopeSuffix})`;
       fallbackNotice = `Note: No screens in section "${section.title}" are marked Decided yet; falling back to all ${count} ${count === 1 ? 'draft' : 'drafts'} in this section.`;
     }
-    exportHint = `\`export_handoff({ boardId: "${board.id}", sectionId: "${section.id}", includePreviews: true })\``;
+    exportHint = `\`export_handoff({ boardId: "${board.id}", artboardIds: [${targetArtboards.map((a) => `"${a.id}"`).join(', ')}], includePreviews: true })\``;
   } else {
     if (!resolved.scope.fallbackToDrafts) {
       scopeKind = 'board-decided';
@@ -263,7 +263,7 @@ export function buildFeedbackPrompt({
 
   lines.push(
     '',
-    `Call \`get_board_feedback\` for this boardId${scopeHint} (set \`includeTokens: true\` or \`includeFlows: true\` if needed), patch via \`update_artboard\` (\`edits\`), verify with \`inspect_artboard\`, and batch-close via \`resolve_feedback\`.`,
+    `Call \`board_feedback\` (\`get\`) for this boardId${scopeHint} (set \`includeTokens: true\` or \`includeFlows: true\` if needed), patch via \`update_artboard\` (\`edits\`), verify with \`inspect_artboard\`, and batch-close via \`board_feedback\` (\`resolve\`).`,
   );
 
   return lines.join('\n');
@@ -292,7 +292,7 @@ export function buildBriefPrompt(input: {
     'Brief:',
     input.prompt.trim(),
     '',
-    'Call `design_system` (`get`) and `get_board_feedback` first, apply changes via `create_artboard` / `update_artboard`, and mark completed briefs done with `resolve_feedback`.',
+    'Call `design_system` (`get`) and `board_feedback` (`get`) first, apply changes via `create_artboards` / `update_artboard`, and mark completed comments done with `board_feedback` (`resolve`).',
   );
   return lines.join('\n');
 }
@@ -321,7 +321,7 @@ export function buildSingleCommentPrompt(
   lines.push(
     `Feedback: ${comment.body}`,
     '',
-    'Update the artboard via `update_artboard` (prefer `edits`) and resolve via `resolve_feedback`.',
+    'Update the artboard via `update_artboard` (prefer `edits`) and resolve via `board_feedback` (`resolve`).',
   );
   return lines.join('\n');
 }

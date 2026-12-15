@@ -210,7 +210,7 @@ describe('WebSocket live sync & port handling (FR-5, NFR-Perf-WS, NFR-Port)', ()
       }),
     );
     try {
-      await client.callTool({ name: 'list_boards', arguments: {} });
+      await client.callTool({ name: 'boards', arguments: { action: 'list' } });
       await waitForCount(conn.messages, 2);
       const activityMsgs = conn.messages.filter(
         (m): m is Extract<WsServerMessage, { type: 'agent:activity' }> =>
@@ -218,7 +218,7 @@ describe('WebSocket live sync & port handling (FR-5, NFR-Perf-WS, NFR-Port)', ()
       );
       expect(
         activityMsgs.some(
-          (m) => m.activity.status === 'creating' && m.activity.toolName === 'list_boards',
+          (m) => m.activity.status === 'creating' && m.activity.toolName === 'boards',
         ),
       ).toBe(true);
       expect(activityMsgs.at(-1)?.activity.status).toBe('creating');

@@ -82,7 +82,8 @@ test('adapts DesignSystemPanel for cloud mode (AC-3)', async ({ page }) => {
   // DesignSystemPanel hides local-disk inputs while keeping Design Skill & Tokens tabs
   await page.getByTestId('sidebar-design-system-btn').click();
   await expect(page.getByTestId('design-system-panel')).toBeVisible();
-  await expect(page.getByTestId('ds-blueprint-web-app')).toBeVisible();
+  await expect(page.getByTestId('ds-skill-neutral')).toBeVisible();
+  await expect(page.getByTestId('ds-skill-apple-hig')).toBeVisible();
 
   await page.getByTestId('ds-tab-tokens').click();
   await expect(page.getByTestId('ds-tokens-tab')).toBeVisible();

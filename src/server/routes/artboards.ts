@@ -364,7 +364,9 @@ export function mountArtboardRoutes(app: Hono, deps: ApiRouteDeps): void {
         throw new StoreError('NOT_FOUND', `Artboard not found: ${artboardId}`);
       }
       const board = await store.getBoard(artboard.boardId);
-      const audit = auditArtboardStatic(artboard, board?.tokensCss ?? '');
+      const audit = auditArtboardStatic(artboard, board?.tokensCss ?? '', {
+        neutralSkill: board?.designSkillId === 'neutral',
+      });
       return c.json({ audit });
     } catch (err) {
       return handleError(c, err);

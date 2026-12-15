@@ -12,7 +12,7 @@ const MAX_DOMAIN_ROUTE_LINES = 450;
 const PUBLIC_API_ROUTES = new Set([
   '/api/runtime',
   '/api/health',
-  '/api/design-presets',
+  '/api/design-skills',
   '/api/shares/:token',
   '/api/shares/:token/artboards/:artboardId/compiled-css',
   '/api/shares/:token/comments',

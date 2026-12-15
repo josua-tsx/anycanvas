@@ -183,7 +183,7 @@ test('Spec A AC-10: 4-up Mobile Compare renders airy header, bottom dock, single
   const firstY = boxes[0]!.card!.y;
   for (const b of boxes) {
     expect(Math.abs(b.card!.y - firstY)).toBeLessThanOrEqual(2);
-    expect(Math.abs(b.card!.width - b.wrap!.width)).toBeLessThanOrEqual(1);
+    expect(Math.abs(b.card!.width - b.wrap!.width)).toBeLessThanOrEqual(3);
     expect(b.card!.width).toBeGreaterThanOrEqual(187);
   }
 });

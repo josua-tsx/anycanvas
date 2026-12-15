@@ -16,7 +16,6 @@ import {
   type Artboard,
   type ArtboardAuditReport,
   type ArtboardVersion,
-  type BoardBrief,
   type Comment,
   MAX_ARTBOARD_HTML_BYTES,
   type TweakControl,
@@ -32,18 +31,14 @@ function parseToolJson<T>(result: Awaited<ReturnType<Client['callTool']>>): T {
 }
 
 const EXPECTED_TOOLS = [
-  'list_boards',
-  'create_board',
-  'update_board',
+  'boards',
   'design_system',
-  'list_artboards',
   'get_artboard',
-  'create_artboard',
+  'create_artboards',
   'update_artboard',
   'delete_artboard',
   'inspect_artboard',
-  'get_board_feedback',
-  'resolve_feedback',
+  'board_feedback',
   'board_references',
   'manage_flows',
   'export_handoff',
@@ -86,7 +81,7 @@ afterEach(async () => {
 });
 
 describe('MCP Streamable HTTP Gateway (/mcp)', () => {
-  it('exposes exactly 15 consolidated tools, flattened tweakControls schema, and <=8,800 char overhead (AC-1)', async () => {
+  it('exposes exactly 11 consolidated tools, flattened tweakControls schema, and <=8,000 char overhead (AC-1)', async () => {
     const toolsList = await client.listTools();
     const promptsList = await client.listPrompts();
     const instructions = client.getInstructions() ?? '';
@@ -94,17 +89,19 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
     expect(toolsList.tools.map((t) => t.name).sort()).toEqual(EXPECTED_TOOLS);
     expect(instructions).toBe(OPEN_CANVAS_MCP_INSTRUCTIONS);
 
-    const createArtboardTool = toolsList.tools.find((t) => t.name === 'create_artboard');
-    const tweakProp = (createArtboardTool?.inputSchema as { properties?: Record<string, unknown> })
-      ?.properties?.tweakControls as { items?: { anyOf?: unknown; oneOf?: unknown } } | undefined;
-    expect(tweakProp?.items?.anyOf).toBeUndefined();
-    expect(tweakProp?.items?.oneOf).toBeUndefined();
+    const createArtboardTool = toolsList.tools.find((t) => t.name === 'create_artboards');
+    const screens = (
+      createArtboardTool?.inputSchema as { properties?: { screens?: { items?: unknown } } }
+    )?.properties?.screens;
+    expect(screens?.items).toBeDefined();
+    expect(JSON.stringify(screens)).not.toContain('anyOf');
+    expect(JSON.stringify(screens)).not.toContain('oneOf');
 
     const combinedChars =
       JSON.stringify(toolsList.tools).length +
       instructions.length +
       JSON.stringify(promptsList.prompts).length;
-    expect(combinedChars).toBeLessThanOrEqual(9_400);
+    expect(combinedChars).toBeLessThanOrEqual(8_000);
   });
 
   it('returns lean metadata for boards, design_system, artboards, and export_handoff (AC-2, AC-9)', async () => {
@@ -122,8 +119,9 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
       };
     }>(
       await client.callTool({
-        name: 'create_board',
+        name: 'boards',
         arguments: {
+          action: 'create',
           name: 'Checkout Flow',
           designMd: '# Checkout\nMinimalist cards',
           tokensCss: ':root { --brand: #4f46e5; }',
@@ -139,13 +137,13 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
     expect(board.tokensCss).toBeUndefined();
 
     const { boards } = parseToolJson<{ boards: Array<typeof board> }>(
-      await client.callTool({ name: 'list_boards', arguments: {} }),
+      await client.callTool({ name: 'boards', arguments: { action: 'list' } }),
     );
     expect(boards).toHaveLength(1);
     expect(boards[0]?.designMd).toBeUndefined();
     expect(boards[0]?.tokensCss).toBeUndefined();
 
-    // 2. design_system get, update, list_presets, apply_preset, scan_codebase, import_tokens
+    // 2. design_system get, update, list_skills, apply_skill, scan_codebase, import_tokens
     const dsGet = parseToolJson<{ boardId: string; designMd: string; tokensCss: string }>(
       await client.callTool({
         name: 'design_system',
@@ -175,25 +173,28 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
     expect(dsUpdate.updated).toBe(true);
     expect(dsUpdate.designMd).toBeUndefined();
 
-    const { presets } = parseToolJson<{
-      presets: Array<{ id: string; name: string; designMd?: string; tokensCss?: string }>;
-    }>(await client.callTool({ name: 'design_system', arguments: { action: 'list_presets' } }));
-    expect(presets.map((p) => p.id)).toEqual([
-      'web-app',
-      'mobile-app',
-      'landing-page',
-      'slide-deck',
+    const { skills } = parseToolJson<{
+      skills: Array<{ id: string; name: string; designMd?: string; tokensCss?: string }>;
+    }>(await client.callTool({ name: 'design_system', arguments: { action: 'list_skills' } }));
+    expect(skills.map((p) => p.id)).toEqual([
+      'neutral',
+      'apple-hig',
+      'precision-saas',
+      'editorial-swiss',
+      'warm-craft',
+      'bold-brutalist',
+      'mobile-native',
     ]);
-    expect(presets[0]?.designMd).toBeUndefined();
-    expect(presets[0]?.tokensCss).toBeUndefined();
+    expect(skills[0]?.id).toBe('neutral');
+    expect(skills[1]?.tokensCss).toContain(':root');
 
     const applyRes = parseToolJson<{ boardId: string; updated: boolean; designMd?: string }>(
       await client.callTool({
         name: 'design_system',
         arguments: {
-          action: 'apply_preset',
+          action: 'apply_skill',
           boardId: board.id,
-          presetId: 'web-app',
+          skillId: 'precision-saas',
           mode: 'merge',
         },
       }),
@@ -260,11 +261,15 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
       artboardSummary: { id: string; htmlBytes: number; html?: string };
     }>(
       await client.callTool({
-        name: 'create_artboard',
+        name: 'create_artboards',
         arguments: {
           boardId: board.id,
-          title: 'Cart',
-          html: '<style>:root { --accent: #0f766e; }</style><main style="color:var(--ink)"><h1>Cart</h1></main>',
+          screens: [
+            {
+              title: 'Cart',
+              html: '<style>:root { --accent: #0f766e; }</style><main style="color:var(--ink)"><h1>Cart</h1></main>',
+            },
+          ],
         },
       }),
     );
@@ -273,7 +278,7 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
 
     const { artboards } = parseToolJson<{
       artboards: Array<{ id: string; html?: string; tokensCss?: string; tweakControls?: unknown }>;
-    }>(await client.callTool({ name: 'list_artboards', arguments: { boardId: board.id } }));
+    }>(await client.callTool({ name: 'boards', arguments: { action: 'get', boardId: board.id } }));
     expect(artboards).toHaveLength(1);
     expect(artboards[0]?.html).toBeUndefined();
     expect(artboards[0]?.tokensCss).toBeUndefined();
@@ -281,20 +286,21 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
 
     // 4. update_board validations & combined update
     const noopBoard = await client.callTool({
-      name: 'update_board',
-      arguments: { boardId: board.id },
+      name: 'boards',
+      arguments: { action: 'update', boardId: board.id },
     });
     expect(noopBoard.isError).toBe(true);
 
     const promoteWithoutId = await client.callTool({
-      name: 'update_board',
-      arguments: { boardId: board.id, promoteSystem: true },
+      name: 'boards',
+      arguments: { action: 'update', boardId: board.id, promoteSystem: true },
     });
     expect(promoteWithoutId.isError).toBe(true);
 
     const dryRunWithName = await client.callTool({
-      name: 'update_board',
+      name: 'boards',
       arguments: {
+        action: 'update',
         boardId: board.id,
         name: 'Nope',
         decidedArtboardId: a1.id,
@@ -312,8 +318,9 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
       promotedPreview?: { tokenCount: number };
     }>(
       await client.callTool({
-        name: 'update_board',
+        name: 'boards',
         arguments: {
+          action: 'update',
           boardId: board.id,
           name: 'Checkout v2',
           decidedArtboardId: a1.id,
@@ -404,8 +411,9 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
     try {
       const { board } = parseToolJson<{ board: { id: string } }>(
         await c.callTool({
-          name: 'create_board',
+          name: 'boards',
           arguments: {
+            action: 'create',
             name: 'Static Default Board',
             designMd: '# Rules',
             tokensCss: ':root { --bg: #fff; --ink: #111; }',
@@ -415,11 +423,15 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
 
       // Clean artboard with design system -> no nextAction, 0 Chromium calls, no image block
       const cleanCreate = await c.callTool({
-        name: 'create_artboard',
+        name: 'create_artboards',
         arguments: {
           boardId: board.id,
-          title: 'Clean Screen',
-          html: '<main style="background:var(--bg);color:var(--ink)"><h1>Clean</h1></main>',
+          screens: [
+            {
+              title: 'Clean Screen',
+              html: '<main style="background:var(--bg);color:var(--ink)"><h1>Clean</h1></main>',
+            },
+          ],
         },
       });
       const cleanPayload = parseToolJson<{
@@ -444,11 +456,12 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
         nextAction?: string;
       }>(
         await c.callTool({
-          name: 'create_artboard',
+          name: 'create_artboards',
           arguments: {
             boardId: board.id,
-            title: 'Lorem Screen',
-            html: '<main><p>Lorem ipsum dolor sit amet</p></main>',
+            screens: [
+              { title: 'Lorem Screen', html: '<main><p>Lorem ipsum dolor sit amet</p></main>' },
+            ],
           },
         }),
       );
@@ -519,15 +532,22 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
 
   it('patches HTML sequentially via update_artboard({ edits }) and rejects invalid edits atomically (AC-4)', async () => {
     const { board } = parseToolJson<{ board: { id: string } }>(
-      await client.callTool({ name: 'create_board', arguments: { name: 'Edits Board' } }),
+      await client.callTool({
+        name: 'boards',
+        arguments: { action: 'create', name: 'Edits Board' },
+      }),
     );
     const { artboardSummary } = parseToolJson<{ artboardSummary: { id: string } }>(
       await client.callTool({
-        name: 'create_artboard',
+        name: 'create_artboards',
         arguments: {
           boardId: board.id,
-          title: 'Patchable',
-          html: '<main>\n  <h1>Alpha</h1>\n  <p>Tag</p>\n  <p>Tag</p>\n</main>',
+          screens: [
+            {
+              title: 'Patchable',
+              html: '<main>\n  <h1>Alpha</h1>\n  <p>Tag</p>\n  <p>Tag</p>\n</main>',
+            },
+          ],
         },
       }),
     );
@@ -598,16 +618,20 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
   it('slices HTML in get_artboard via includeHtml, includeBoardTokens, search, and startLine/endLine (AC-5)', async () => {
     const { board } = parseToolJson<{ board: { id: string } }>(
       await client.callTool({
-        name: 'create_board',
-        arguments: { name: 'Slice Board', tokensCss: ':root { --brand: #123456; }' },
+        name: 'boards',
+        arguments: {
+          action: 'create',
+          name: 'Slice Board',
+          tokensCss: ':root { --brand: #123456; }',
+        },
       }),
     );
     const lines = Array.from({ length: 12 }, (_, i) => `<div>Line ${i + 1}</div>`);
     lines[7] = '<button data-cta="buy">Purchase Now</button>';
     const { artboardSummary } = parseToolJson<{ artboardSummary: { id: string } }>(
       await client.callTool({
-        name: 'create_artboard',
-        arguments: { boardId: board.id, title: 'Lines', html: lines.join('\n') },
+        name: 'create_artboards',
+        arguments: { boardId: board.id, screens: [{ title: 'Lines', html: lines.join('\n') }] },
       }),
     );
 
@@ -736,12 +760,18 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
 
     try {
       const { board } = parseToolJson<{ board: { id: string } }>(
-        await c.callTool({ name: 'create_board', arguments: { name: 'Inspect Board' } }),
+        await c.callTool({
+          name: 'boards',
+          arguments: { action: 'create', name: 'Inspect Board' },
+        }),
       );
       const { artboardSummary } = parseToolJson<{ artboardSummary: { id: string } }>(
         await c.callTool({
-          name: 'create_artboard',
-          arguments: { boardId: board.id, title: 'Screen', html: '<main><h1>Hi</h1></main>' },
+          name: 'create_artboards',
+          arguments: {
+            boardId: board.id,
+            screens: [{ title: 'Screen', html: '<main><h1>Hi</h1></main>' }],
+          },
         }),
       );
 
@@ -795,17 +825,24 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
   it('scopes get_board_feedback, filters non-default tweak states, and batches resolve_feedback atomically (AC-7)', async () => {
     const { board } = parseToolJson<{ board: { id: string } }>(
       await client.callTool({
-        name: 'create_board',
-        arguments: { name: 'Feedback Board', tokensCss: ':root { --accent: #3b82f6; }' },
+        name: 'boards',
+        arguments: {
+          action: 'create',
+          name: 'Feedback Board',
+          tokensCss: ':root { --accent: #3b82f6; }',
+        },
       }),
     );
     const { board: otherBoard } = parseToolJson<{ board: { id: string } }>(
-      await client.callTool({ name: 'create_board', arguments: { name: 'Other Board' } }),
+      await client.callTool({
+        name: 'boards',
+        arguments: { action: 'create', name: 'Other Board' },
+      }),
     );
     const { artboardSummary: otherArt } = parseToolJson<{ artboardSummary: { id: string } }>(
       await client.callTool({
-        name: 'create_artboard',
-        arguments: { boardId: otherBoard.id, title: 'Other', html: '<p>Other</p>' },
+        name: 'create_artboards',
+        arguments: { boardId: otherBoard.id, screens: [{ title: 'Other', html: '<p>Other</p>' }] },
       }),
     );
 
@@ -832,20 +869,24 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
 
     const { artboardSummary: a1 } = parseToolJson<{ artboardSummary: { id: string } }>(
       await client.callTool({
-        name: 'create_artboard',
+        name: 'create_artboards',
         arguments: {
           boardId: board.id,
-          title: 'Pricing',
-          html: '<main>Pricing</main>',
-          tokensCss: ':root { --accent: #10b981; }',
-          tweakControls: tweaks,
+          screens: [
+            {
+              title: 'Pricing',
+              html: '<main>Pricing</main>',
+              tokensCss: ':root { --accent: #10b981; }',
+              tweakControls: tweaks,
+            },
+          ],
         },
       }),
     );
     const { artboardSummary: a2 } = parseToolJson<{ artboardSummary: { id: string } }>(
       await client.callTool({
-        name: 'create_artboard',
-        arguments: { boardId: board.id, title: 'About', html: '<main>About</main>' },
+        name: 'create_artboards',
+        arguments: { boardId: board.id, screens: [{ title: 'About', html: '<main>About</main>' }] },
       }),
     );
 
@@ -866,52 +907,31 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
       yPct: 20,
       body: 'Fix About copy',
     });
-    const bScoped = await handle.store.createBoardBrief({
-      boardId: board.id,
-      intent: 'polish',
-      prompt: 'Polish Pricing',
-      targetArtboardIds: [a1.id],
-    });
-    const bBoardWide = await handle.store.createBoardBrief({
-      boardId: board.id,
-      intent: 'explore',
-      prompt: 'Board-wide rhythm',
-      targetArtboardIds: [],
-    });
-    const bOtherArt = await handle.store.createBoardBrief({
-      boardId: board.id,
-      intent: 'polish',
-      prompt: 'Polish About only',
-      targetArtboardIds: [a2.id],
-    });
-
     // Cross-board artboardId rejected
     const wrongBoard = await client.callTool({
-      name: 'get_board_feedback',
-      arguments: { boardId: board.id, artboardId: otherArt.id },
+      name: 'board_feedback',
+      arguments: { action: 'get', boardId: board.id, artboardId: otherArt.id },
     });
     expect(wrongBoard.isError).toBe(true);
     expect(parseToolJson<{ code: string }>(wrongBoard).code).toBe('VALIDATION_ERROR');
 
-    // Scoped feedback omits tokens/flows by default, includes board-wide briefs + non-default tweaks only
+    // Scoped feedback omits tokens/flows by default and includes non-default tweaks only
     const scoped = parseToolJson<{
       tokensCss?: string;
       artboardTokenOverrides?: unknown;
       flows?: unknown;
       openComments: Comment[];
-      briefs: BoardBrief[];
       artboardTweakStates: Array<{ artboardId: string; controls: Array<{ id: string }> }>;
     }>(
       await client.callTool({
-        name: 'get_board_feedback',
-        arguments: { boardId: board.id, artboardId: a1.id },
+        name: 'board_feedback',
+        arguments: { action: 'get', boardId: board.id, artboardId: a1.id },
       }),
     );
     expect(scoped.tokensCss).toBeUndefined();
     expect(scoped.artboardTokenOverrides).toBeUndefined();
     expect(scoped.flows).toBeUndefined();
     expect(scoped.openComments.map((c) => c.id)).toEqual([c1.id]);
-    expect(scoped.briefs.map((b) => b.id).sort()).toEqual([bBoardWide.id, bScoped.id].sort());
     expect(scoped.artboardTweakStates[0]?.controls.map((c) => c.id)).toEqual(['accent']);
 
     // includeTokens: true restores tokensCss and overrides
@@ -920,8 +940,8 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
       artboardTokenOverrides?: Array<{ artboardId: string }>;
     }>(
       await client.callTool({
-        name: 'get_board_feedback',
-        arguments: { boardId: board.id, includeTokens: true },
+        name: 'board_feedback',
+        arguments: { action: 'get', boardId: board.id, includeTokens: true },
       }),
     );
     expect(withTokens.tokensCss).toContain('--accent');
@@ -929,8 +949,12 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
 
     // resolve_feedback rejects atomically on unknown ID
     const badBatch = await client.callTool({
-      name: 'resolve_feedback',
-      arguments: { commentIds: [c1.id, 'missing-id'], briefIds: [bScoped.id] },
+      name: 'board_feedback',
+      arguments: {
+        action: 'resolve',
+        boardId: board.id,
+        commentIds: [c1.id, 'missing-id'],
+      },
     });
     expect(badBatch.isError).toBe(true);
     expect(
@@ -940,26 +964,18 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
     // resolve_feedback batch succeeds
     const resolvedBatch = parseToolJson<{
       resolvedCommentIds: string[];
-      completedBriefIds: string[];
     }>(
       await client.callTool({
-        name: 'resolve_feedback',
+        name: 'board_feedback',
         arguments: {
+          action: 'resolve',
+          boardId: board.id,
           commentIds: [c1.id, c2.id],
-          briefIds: [bScoped.id, bOtherArt.id],
         },
       }),
     );
     expect(resolvedBatch.resolvedCommentIds).toEqual([c1.id, c2.id]);
-    expect(resolvedBatch.completedBriefIds).toEqual([bScoped.id, bOtherArt.id]);
-
-    const doneBriefs = parseToolJson<{ briefs: BoardBrief[] }>(
-      await client.callTool({
-        name: 'get_board_feedback',
-        arguments: { boardId: board.id, briefStatus: 'done' },
-      }),
-    );
-    expect(doneBriefs.briefs.map((b) => b.id).sort()).toEqual([bOtherArt.id, bScoped.id].sort());
+    expect(await handle.store.listComments(board.id, { status: 'open' })).toHaveLength(0);
   });
 
   it('bounds board_references pagination/pages, handles degraded PDFs, and caps extract_design_system + compare_with_reference (AC-8)', async () => {
@@ -994,12 +1010,15 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
 
     try {
       const { board } = parseToolJson<{ board: { id: string } }>(
-        await c.callTool({ name: 'create_board', arguments: { name: 'Refs Board' } }),
+        await c.callTool({ name: 'boards', arguments: { action: 'create', name: 'Refs Board' } }),
       );
       const { artboardSummary } = parseToolJson<{ artboardSummary: { id: string } }>(
         await c.callTool({
-          name: 'create_artboard',
-          arguments: { boardId: board.id, title: 'Screen', html: '<main><h1>Hi</h1></main>' },
+          name: 'create_artboards',
+          arguments: {
+            boardId: board.id,
+            screens: [{ title: 'Screen', html: '<main><h1>Hi</h1></main>' }],
+          },
         }),
       );
 
@@ -1189,30 +1208,32 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
     const trackedClient = new Client({ name: 'tracked-client', version: '1.0.0' });
     await Promise.all([trackedServer.connect(sTrans), trackedClient.connect(cTrans)]);
     try {
-      await trackedClient.callTool({ name: 'create_board', arguments: { name: 'Tracked' } });
+      await trackedClient.callTool({
+        name: 'boards',
+        arguments: { action: 'create', name: 'Tracked' },
+      });
     } finally {
       await trackedClient.close();
       await trackedServer.close();
       trackedStore.close();
     }
-    expect(
-      activitySnapshots.some((s) => s.status === 'creating' && s.toolName === 'create_board'),
-    ).toBe(true);
+    expect(activitySnapshots.some((s) => s.status === 'creating' && s.toolName === 'boards')).toBe(
+      true,
+    );
     expect(activitySnapshots.at(-1)?.status).toBe('creating');
     expect(tracker.getSnapshot().activeCount).toBe(0);
     tracker.dispose();
 
     const { board } = parseToolJson<{ board: { id: string } }>(
-      await client.callTool({ name: 'create_board', arguments: { name: 'Resilient' } }),
+      await client.callTool({ name: 'boards', arguments: { action: 'create', name: 'Resilient' } }),
     );
 
     // >512KB HTML rejected
     const oversized = await client.callTool({
-      name: 'create_artboard',
+      name: 'create_artboards',
       arguments: {
         boardId: board.id,
-        title: 'Huge',
-        html: 'x'.repeat(MAX_ARTBOARD_HTML_BYTES + 1),
+        screens: [{ title: 'Huge', html: 'x'.repeat(MAX_ARTBOARD_HTML_BYTES + 1) }],
       },
     });
     expect(oversized.isError).toBe(true);
@@ -1239,7 +1260,7 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
     );
 
     const { boards } = parseToolJson<{ boards: Array<{ id: string }> }>(
-      await client.callTool({ name: 'list_boards', arguments: {} }),
+      await client.callTool({ name: 'boards', arguments: { action: 'list' } }),
     );
     expect(boards.map((b) => b.id)).toEqual([board.id]);
 

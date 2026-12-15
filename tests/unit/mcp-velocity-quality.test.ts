@@ -58,32 +58,40 @@ describe('MCP design velocity & quality upgrades', () => {
     try {
       const { board } = parseJson<{ board: { id: string } }>(
         await client.callTool({
-          name: 'create_board',
-          arguments: { name: 'Clone Board', tokensCss: ':root { --bg: #fff; --ink: #111; }' },
+          name: 'boards',
+          arguments: {
+            action: 'create',
+            name: 'Clone Board',
+            tokensCss: ':root { --bg: #fff; --ink: #111; }',
+          },
         }),
       );
 
       const { artboardSummary: source } = parseJson<{ artboardSummary: { id: string } }>(
         await client.callTool({
-          name: 'create_artboard',
+          name: 'create_artboards',
           arguments: {
             boardId: board.id,
-            title: 'Light Base',
-            html: '<main data-theme="light"><h1>Studio Light</h1><p>Base shell</p></main>',
-            tokensCss: ':root { --accent: #0369a1; }',
-            viewportPreset: 'mobile',
-            width: 390,
-            height: 844,
-            tweakControls: [
+            screens: [
               {
-                id: 'theme',
-                label: 'Theme',
-                kind: 'toggle',
-                target: { type: 'data-attr', name: 'data-theme' },
-                onValue: 'dark',
-                offValue: 'light',
-                value: 'light',
-                defaultValue: 'light',
+                title: 'Light Base',
+                html: '<main data-theme="light"><h1>Studio Light</h1><p>Base shell</p></main>',
+                tokensCss: ':root { --accent: #0369a1; }',
+                viewportPreset: 'mobile',
+                width: 390,
+                height: 844,
+                tweakControls: [
+                  {
+                    id: 'theme',
+                    label: 'Theme',
+                    kind: 'toggle',
+                    target: { type: 'data-attr', name: 'data-theme' },
+                    onValue: 'dark',
+                    offValue: 'light',
+                    value: 'light',
+                    defaultValue: 'light',
+                  },
+                ],
               },
             ],
           },
@@ -91,14 +99,18 @@ describe('MCP design velocity & quality upgrades', () => {
       );
 
       const cloneRes = await client.callTool({
-        name: 'create_artboard',
+        name: 'create_artboards',
         arguments: {
           boardId: board.id,
-          title: 'Dark Variant',
-          cloneFromArtboardId: source.id,
-          edits: [
-            { oldText: 'data-theme="light"', newText: 'data-theme="dark"' },
-            { oldText: 'Studio Light', newText: 'Studio Dark' },
+          screens: [
+            {
+              title: 'Dark Variant',
+              cloneFromArtboardId: source.id,
+              edits: [
+                { oldText: 'data-theme="light"', newText: 'data-theme="dark"' },
+                { oldText: 'Studio Light', newText: 'Studio Dark' },
+              ],
+            },
           ],
         },
       });
@@ -124,42 +136,43 @@ describe('MCP design velocity & quality upgrades', () => {
 
       // Validation edge cases
       const bothRes = await client.callTool({
-        name: 'create_artboard',
+        name: 'create_artboards',
         arguments: {
           boardId: board.id,
-          title: 'Invalid Both',
-          html: '<p>hi</p>',
-          cloneFromArtboardId: source.id,
+          screens: [{ title: 'Invalid Both', html: '<p>hi</p>', cloneFromArtboardId: source.id }],
         },
       });
       expect(bothRes.isError).toBe(true);
       expect(parseJson<{ code: string }>(bothRes).code).toBe('VALIDATION_ERROR');
 
       const neitherRes = await client.callTool({
-        name: 'create_artboard',
-        arguments: { boardId: board.id, title: 'Invalid Neither' },
+        name: 'create_artboards',
+        arguments: { boardId: board.id, screens: [{ title: 'Invalid Neither' }] },
       });
       expect(neitherRes.isError).toBe(true);
       expect(parseJson<{ code: string }>(neitherRes).code).toBe('VALIDATION_ERROR');
 
       const editsWithoutClone = await client.callTool({
-        name: 'create_artboard',
+        name: 'create_artboards',
         arguments: {
           boardId: board.id,
-          title: 'Invalid Edits',
-          html: '<p>hi</p>',
-          edits: [{ oldText: 'hi', newText: 'bye' }],
+          screens: [
+            {
+              title: 'Invalid Edits',
+              html: '<p>hi</p>',
+              edits: [{ oldText: 'hi', newText: 'bye' }],
+            },
+          ],
         },
       });
       expect(editsWithoutClone.isError).toBe(true);
       expect(parseJson<{ code: string }>(editsWithoutClone).code).toBe('VALIDATION_ERROR');
 
       const missingSource = await client.callTool({
-        name: 'create_artboard',
+        name: 'create_artboards',
         arguments: {
           boardId: board.id,
-          title: 'Missing Source',
-          cloneFromArtboardId: 'does-not-exist',
+          screens: [{ title: 'Missing Source', cloneFromArtboardId: 'does-not-exist' }],
         },
       });
       expect(missingSource.isError).toBe(true);
@@ -226,16 +239,23 @@ describe('MCP design velocity & quality upgrades', () => {
     const { client, cleanup } = await setupHarness();
     try {
       const { board } = parseJson<{ board: { id: string } }>(
-        await client.callTool({ name: 'create_board', arguments: { name: 'Hint Board' } }),
+        await client.callTool({
+          name: 'boards',
+          arguments: { action: 'create', name: 'Hint Board' },
+        }),
       );
 
       const badIdRes = await client.callTool({
-        name: 'create_artboard',
+        name: 'create_artboards',
         arguments: {
           boardId: board.id,
-          title: 'Bad Tweaks',
-          html: '<main><h1>Hi</h1></main>',
-          tweakControls: [{ kind: 'color', label: 'Accent' }],
+          screens: [
+            {
+              title: 'Bad Tweaks',
+              html: '<main><h1>Hi</h1></main>',
+              tweakControls: [{ kind: 'color', label: 'Accent' }],
+            },
+          ],
         },
       });
       expect(badIdRes.isError).toBe(true);
@@ -245,12 +265,16 @@ describe('MCP design velocity & quality upgrades', () => {
       expect(err1.error).toContain('target: { type: "css-var"|"data-attr", name }');
 
       const badTargetRes = await client.callTool({
-        name: 'create_artboard',
+        name: 'create_artboards',
         arguments: {
           boardId: board.id,
-          title: 'Bad Target',
-          html: '<main><h1>Hi</h1></main>',
-          tweakControls: [{ id: 'a', label: 'Accent', kind: 'color', target: '--accent' }],
+          screens: [
+            {
+              title: 'Bad Target',
+              html: '<main><h1>Hi</h1></main>',
+              tweakControls: [{ id: 'a', label: 'Accent', kind: 'color', target: '--accent' }],
+            },
+          ],
         },
       });
       expect(badTargetRes.isError).toBe(true);

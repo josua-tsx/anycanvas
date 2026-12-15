@@ -313,6 +313,13 @@ test('team switcher, invite, viewer chrome, tokens, presence, and removal', asyn
     await page.getByLabel('Role for Bob').selectOption('viewer');
     await expect(bob.getByTestId('dock-radial-add-btn')).toHaveCount(0);
     await expect(bob.getByTestId('share-popover-btn')).toHaveCount(0);
+    await bob.getByTestId('sidebar-design-system-btn').click();
+    const viewerDs = bob.getByTestId('design-system-panel');
+    await expect(viewerDs).toBeVisible();
+    await expect(viewerDs.getByTestId('ds-skill-apple-hig')).toBeDisabled();
+    await expect(viewerDs.getByTestId('ds-save-btn')).toHaveCount(0);
+    await expect(viewerDs).toContainText('Read-only viewer access');
+    await viewerDs.getByTestId('ds-panel-close-btn').click();
     await expect(page.getByTestId('dock-radial-add-btn')).toBeVisible();
     const removedResponse = page.waitForResponse(
       (response) =>

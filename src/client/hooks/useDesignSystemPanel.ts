@@ -13,7 +13,14 @@ import {
   serializeRootTokensCss,
   upsertRootCssVariables,
 } from '../../shared/css-tokens.js';
-import type { Artboard, Board, DesignSystemApplyMode } from '../../shared/types.js';
+import { extractGoogleFontImports, prependGoogleFontImports } from '../../shared/google-fonts.js';
+import type {
+  Artboard,
+  Board,
+  DesignSkill,
+  DesignSkillId,
+  DesignSystemApplyMode,
+} from '../../shared/types.js';
 import * as api from '../lib/api.js';
 
 export type DesignSystemPanelTab = 'skill' | 'tokens' | 'references';
@@ -48,15 +55,26 @@ export function mergeOrReplaceTokensCss(
   incomingTokensCss: string,
   mode: DesignSystemApplyMode,
 ): string {
-  const incomingEntries = extractRootCssVariables(incomingTokensCss, 'board-tokens');
+  const incomingFonts = extractGoogleFontImports(incomingTokensCss);
+  const incomingEntries = extractRootCssVariables(incomingFonts.cleanedCss, 'board-tokens');
   const incomingRecord: Record<string, string> = {};
   for (const entry of incomingEntries) {
     incomingRecord[entry.name] = entry.value;
   }
   if (mode === 'replace') {
-    return incomingEntries.length > 0 ? serializeRootTokensCss(incomingRecord) : incomingTokensCss;
+    const replaced =
+      incomingEntries.length > 0
+        ? serializeRootTokensCss(incomingRecord)
+        : incomingFonts.cleanedCss;
+    return prependGoogleFontImports(replaced, incomingFonts.googleFontUrls);
   }
-  return upsertRootCssVariables(existingTokensCss, incomingRecord);
+  const merged = extractGoogleFontImports(
+    upsertRootCssVariables(existingTokensCss, incomingRecord),
+  );
+  return prependGoogleFontImports(merged.cleanedCss, [
+    ...merged.googleFontUrls,
+    ...incomingFonts.googleFontUrls,
+  ]);
 }
 
 export function mergeOrReplaceDesignMd(
@@ -92,6 +110,34 @@ export function applyTokensDraftUpdate(
   return { tokensCss: nextTokensCss, dirty: true };
 }
 
+export function stageCuratedSkillDraft(input: {
+  existingTokensCss: string;
+  existingDesignMd: string;
+  skill: Pick<DesignSkill, 'id' | 'tokensCss' | 'designMd'>;
+  mode: DesignSystemApplyMode;
+}): { tokensCss: string; designMd: string; designSkillId: DesignSkillId } {
+  return {
+    tokensCss: mergeOrReplaceTokensCss(input.existingTokensCss, input.skill.tokensCss, input.mode),
+    designMd: mergeOrReplaceDesignMd(input.existingDesignMd, input.skill.designMd, input.mode),
+    designSkillId: input.skill.id,
+  };
+}
+
+export function keepDraftsWhenSelectingNeutral(input: {
+  draftTokensCss: string;
+  draftDesignMd: string;
+}): {
+  draftTokensCss: string;
+  draftDesignMd: string;
+  draftDesignSkillId: 'neutral';
+} {
+  return {
+    draftTokensCss: input.draftTokensCss,
+    draftDesignMd: input.draftDesignMd,
+    draftDesignSkillId: 'neutral',
+  };
+}
+
 export interface UseDesignSystemPanelOptions {
   board: Board | null;
   artboards: Artboard[];
@@ -109,6 +155,7 @@ export function useDesignSystemPanel({
   const [tab, setTab] = useState<DesignSystemPanelTab>('skill');
   const [draftTokensCss, setDraftTokensCss] = useState('');
   const [draftDesignMd, setDraftDesignMd] = useState('');
+  const [draftDesignSkillId, setDraftDesignSkillId] = useState<DesignSkillId>('neutral');
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -124,6 +171,7 @@ export function useDesignSystemPanel({
   );
   const boardId = board?.id ?? null;
   const boardDesignMd = board?.designMd ?? '';
+  const boardDesignSkillId = board?.designSkillId ?? 'neutral';
 
   useEffect(() => {
     if (!boardId) {
@@ -137,11 +185,12 @@ export function useDesignSystemPanel({
     if (shouldSyncIncomingBoardDraft({ prevBoardId, nextBoardId: boardId, dirty })) {
       setDraftTokensCss(baselineTokensCss);
       setDraftDesignMd(boardDesignMd);
+      setDraftDesignSkillId(boardDesignSkillId);
       setDirty(false);
       setErrorMessage(null);
       setStatusMessage(null);
     }
-  }, [boardId, boardDesignMd, baselineTokensCss, dirty]);
+  }, [boardId, boardDesignMd, boardDesignSkillId, baselineTokensCss, dirty]);
 
   const openPanel = useCallback(
     (initialTab?: DesignSystemPanelTab, trigger?: HTMLElement | null) => {
@@ -216,6 +265,7 @@ export function useDesignSystemPanel({
       const updated = await api.updateBoard(board.id, {
         tokensCss: draftTokensCss,
         designMd: draftDesignMd,
+        designSkillId: draftDesignSkillId,
       });
       setBoards((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
       setDirty(false);
@@ -228,15 +278,49 @@ export function useDesignSystemPanel({
       savingRef.current = false;
       setSaving(false);
     }
-  }, [board, readOnly, draftTokensCss, draftDesignMd, setBoards]);
+  }, [board, readOnly, draftTokensCss, draftDesignMd, draftDesignSkillId, setBoards]);
 
   const discardDraft = useCallback(() => {
     setDraftTokensCss(baselineTokensCss);
     setDraftDesignMd(boardDesignMd);
+    setDraftDesignSkillId(boardDesignSkillId);
     setDirty(false);
     setErrorMessage(null);
     setStatusMessage(null);
-  }, [baselineTokensCss, boardDesignMd]);
+  }, [baselineTokensCss, boardDesignMd, boardDesignSkillId]);
+
+  const applyNeutralSkill = useCallback(async () => {
+    if (!board || readOnly) {
+      return;
+    }
+    setDraftDesignSkillId(
+      keepDraftsWhenSelectingNeutral({ draftTokensCss, draftDesignMd }).draftDesignSkillId,
+    );
+    setErrorMessage(null);
+    try {
+      const updated = await api.updateBoard(board.id, { designSkillId: 'neutral' });
+      setBoards((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+      setStatusMessage('Using your own skill. Existing tokens and DESIGN.md were kept.');
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Failed to switch to Neutral.');
+    }
+  }, [board, readOnly, setBoards, draftTokensCss, draftDesignMd]);
+
+  const stageCuratedSkill = useCallback(
+    (skill: DesignSkill, mode: DesignSystemApplyMode) => {
+      if (readOnly) {
+        return;
+      }
+      setDraftTokensCss((prev) => mergeOrReplaceTokensCss(prev, skill.tokensCss, mode));
+      setDraftDesignMd((prev) => mergeOrReplaceDesignMd(prev, skill.designMd, mode));
+      setDraftDesignSkillId(skill.id);
+      setDirty(true);
+      setErrorMessage(null);
+      setStatusMessage(`Staged ${skill.name} into draft. Click Save to apply.`);
+      setTab('tokens');
+    },
+    [readOnly],
+  );
 
   return {
     open,
@@ -244,6 +328,7 @@ export function useDesignSystemPanel({
     setTab,
     draftTokensCss,
     draftDesignMd,
+    draftDesignSkillId,
     dirty,
     saving,
     errorMessage,
@@ -257,5 +342,7 @@ export function useDesignSystemPanel({
     stageIncomingDraft,
     saveDraft,
     discardDraft,
+    applyNeutralSkill,
+    stageCuratedSkill,
   };
 }

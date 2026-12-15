@@ -98,23 +98,22 @@ describe('Thin stdio MCP bridge (FR-14, AC-1)', () => {
       expect(instructions).toContain('assets');
 
       const tools = await client.listTools();
-      expect(tools.tools).toHaveLength(15);
+      expect(tools.tools).toHaveLength(11);
       expect(tools.tools.map((t) => t.name)).toContain('export_handoff');
 
       const board = parseToolJson<{ board: Board }>(
         await client.callTool({
-          name: 'create_board',
-          arguments: { name: 'Stdio Board', designMd: '# Stdio' },
+          name: 'boards',
+          arguments: { action: 'create', name: 'Stdio Board', designMd: '# Stdio' },
         }),
       ).board;
 
       const artboard = parseToolJson<{ artboardSummary: { id: string } }>(
         await client.callTool({
-          name: 'create_artboard',
+          name: 'create_artboards',
           arguments: {
             boardId: board.id,
-            title: 'Hero',
-            html: '<div>Initial</div>',
+            screens: [{ title: 'Hero', html: '<div>Initial</div>' }],
           },
         }),
       ).artboardSummary;
@@ -130,8 +129,8 @@ describe('Thin stdio MCP bridge (FR-14, AC-1)', () => {
 
       const feedback = parseToolJson<{ openComments: Array<{ id: string }> }>(
         await client.callTool({
-          name: 'get_board_feedback',
-          arguments: { boardId: board.id },
+          name: 'board_feedback',
+          arguments: { action: 'get', boardId: board.id },
         }),
       );
       expect(feedback.openComments.map((c) => c.id)).toEqual([comment.id]);
@@ -145,8 +144,8 @@ describe('Thin stdio MCP bridge (FR-14, AC-1)', () => {
       });
 
       await client.callTool({
-        name: 'resolve_feedback',
-        arguments: { commentIds: [comment.id] },
+        name: 'board_feedback',
+        arguments: { action: 'resolve', boardId: board.id, commentIds: [comment.id] },
       });
 
       const handoff = parseToolJson<HandoffPayload>(

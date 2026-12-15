@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { mergeDesignMd } from '../../src/server/quality-service.js';
+import { upsertRootCssVariables } from '../../src/shared/css-tokens.js';
 import { DESIGN_PRESETS, getDesignPreset } from '../../src/shared/design-presets.js';
 import {
   mergeImportedTokens,
@@ -10,9 +11,19 @@ import { MAX_BOARD_TEXT_BYTES, StoreError } from '../../src/shared/types.js';
 
 describe('Output-Type blueprints, design.md merge, & token importer (AC-1, AC-2)', () => {
   it('provides 4 palette-free Output-Type blueprints and rejects legacy aesthetic preset IDs', () => {
-    expect(DESIGN_PRESETS).toHaveLength(4);
+    expect(DESIGN_PRESETS).toHaveLength(7);
     const ids = new Set(DESIGN_PRESETS.map((p) => p.id));
-    expect(ids).toEqual(new Set(['web-app', 'mobile-app', 'landing-page', 'slide-deck']));
+    expect(ids).toEqual(
+      new Set([
+        'neutral',
+        'apple-hig',
+        'precision-saas',
+        'editorial-swiss',
+        'warm-craft',
+        'bold-brutalist',
+        'mobile-native',
+      ]),
+    );
 
     const legacyIds = [
       'editorial-print',
@@ -29,13 +40,15 @@ describe('Output-Type blueprints, design.md merge, & token importer (AC-1, AC-2)
     for (const blueprint of DESIGN_PRESETS) {
       expect(blueprint.name.length).toBeGreaterThan(0);
       expect(blueprint.summary.length).toBeGreaterThan(0);
-      expect(blueprint.designMd.length).toBeGreaterThan(80);
       expect(['desktop', 'mobile']).toContain(blueprint.defaultViewport);
       expect(blueprint.defaultHeight).toBeGreaterThan(0);
-      expect(blueprint.tokensCss).toContain(':root');
-      // Zero color palette tokens or hex literals
-      expect(blueprint.tokensCss).not.toMatch(/--(?:surface|ink|accent)-/i);
-      expect(blueprint.tokensCss).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+      if (blueprint.id === 'neutral') {
+        expect(blueprint.tokensCss).toBe('');
+        expect(blueprint.designMd).toBe('');
+      } else {
+        expect(blueprint.designMd.length).toBeGreaterThan(80);
+        expect(blueprint.tokensCss).toContain(':root');
+      }
       expect(getDesignPreset(blueprint.id)?.id).toBe(blueprint.id);
     }
 
@@ -122,5 +135,16 @@ describe('Output-Type blueprints, design.md merge, & token importer (AC-1, AC-2)
 
     const oversized = `:root {\n  --big: ${'a'.repeat(260 * 1024)};\n}`;
     expect(() => parseDesignTokens(oversized, 'css')).toThrow(TokenImportError);
+  });
+
+  it('keeps validated Google css2 @import above :root across upsertRootCssVariables', () => {
+    const existing = `@import url("https://fonts.googleapis.com/css2?family=IBM+Plex+Mono");\n@import url("https://cdn.example/x.css");\n:root {\n  --ink: #111;\n}`;
+    const next = upsertRootCssVariables(existing, { '--radius': '10px' });
+    expect(
+      next.startsWith('@import url("https://fonts.googleapis.com/css2?family=IBM+Plex+Mono");'),
+    ).toBe(true);
+    expect(next).toContain('--ink: #111;');
+    expect(next).toContain('--radius: 10px;');
+    expect(next).not.toContain('cdn.example');
   });
 });

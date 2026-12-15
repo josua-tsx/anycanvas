@@ -1,119 +1,148 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { DESIGN_PRESETS } from '../../shared/design-presets.js';
-import { AUTO_STAGGER_GAP_PX, type BoardSection, StoreError } from '../../shared/types.js';
+import { DESIGN_SKILLS, getDesignSkill, isDesignSkillId } from '../../shared/design-skills.js';
+import type { DesignSkillId } from '../../shared/types.js';
+import { StoreError } from '../../shared/types.js';
 import {
-  applyPresetToBoard,
+  applySkillToBoard,
   importTokensIntoBoard,
   scanCodebaseIntoBoard,
   setDecidedArtboard,
 } from '../quality-service.js';
 import { assertCapability } from '../runtime-config.js';
-import { validateBoardSectionPatch } from '../store/store-validators.js';
+import { validateArtboardStatus } from '../store/store-validators.js';
 import { resolveWorkspaceLimits } from '../workspace-quota.js';
 import {
   errorResult,
   okResult,
+  projectArtboardSummary,
   projectBoardSummary,
   type ResolvedCanvasMcpDeps,
   requireNonEmptyParam,
 } from './helpers.js';
 
+function parseDesignSkillId(raw: string | undefined): DesignSkillId | undefined {
+  if (raw === undefined) {
+    return undefined;
+  }
+  const trimmed = requireNonEmptyParam(raw, 'designSkillId');
+  if (!isDesignSkillId(trimmed)) {
+    throw new StoreError('NOT_FOUND', `Design skill not found: ${trimmed}`);
+  }
+  return trimmed;
+}
+
 export function registerBoardTools(server: McpServer, deps: ResolvedCanvasMcpDeps): void {
   const { store, workspaceId } = deps;
 
   server.registerTool(
-    'list_boards',
+    'boards',
     {
-      description: 'List boards.',
-      inputSchema: {},
-    },
-    async () => {
-      try {
-        const boards = await store.listBoards(workspaceId);
-        return okResult({ boards: boards.map(projectBoardSummary) });
-      } catch (err) {
-        return errorResult(err);
-      }
-    },
-  );
-
-  server.registerTool(
-    'create_board',
-    {
-      description: 'Create board.',
+      description: 'List, get, create, or update boards.',
       inputSchema: {
-        name: z.string(),
+        action: z.enum(['list', 'get', 'create', 'update']),
+        boardId: z.string().optional(),
+        name: z.string().optional(),
         designMd: z.string().optional(),
         tokensCss: z.string().optional(),
         linkedDesignMdPath: z.string().nullable().optional(),
-      },
-    },
-    async (args) => {
-      try {
-        if (args.linkedDesignMdPath !== undefined && args.linkedDesignMdPath !== null) {
-          assertCapability(deps.runtimeConfig, 'localFs', 'Linking a local DESIGN.md path');
-        }
-        const board = await store.createBoard({
-          ...args,
-          workspaceId,
-          ...(deps.runtimeConfig.mode === 'cloud'
-            ? {
-                maxBoards: resolveWorkspaceLimits(
-                  deps.runtimeConfig,
-                  deps.workspaceKind,
-                  deps.workspacePlan,
-                ).maxBoards,
-              }
-            : {}),
-        });
-        return okResult({ board: projectBoardSummary(board) });
-      } catch (err) {
-        return errorResult(err);
-      }
-    },
-  );
-
-  server.registerTool(
-    'update_board',
-    {
-      description: 'Update board metadata/anchors.',
-      inputSchema: {
-        boardId: z.string(),
-        name: z.string().optional(),
+        designSkillId: z.string().optional(),
         decidedArtboardId: z.string().nullable().optional(),
         prototypeStartArtboardId: z.string().nullable().optional(),
-        section: z.record(z.string(), z.unknown()).optional(),
+        status: z.string().optional(),
         promoteSystem: z.boolean().optional(),
         mode: z.enum(['merge', 'replace']).optional(),
         dryRun: z.boolean().optional(),
       },
     },
-    async ({
-      boardId,
-      name,
-      decidedArtboardId,
-      prototypeStartArtboardId,
-      section,
-      promoteSystem,
-      mode,
-      dryRun,
-    }) => {
+    async (args) => {
       try {
+        if (args.action === 'list') {
+          const boards = await store.listBoards(workspaceId);
+          return okResult({ boards: boards.map(projectBoardSummary) });
+        }
+
+        if (args.action === 'create') {
+          const name = requireNonEmptyParam(args.name, 'name');
+          if (args.linkedDesignMdPath !== undefined && args.linkedDesignMdPath !== null) {
+            assertCapability(deps.runtimeConfig, 'localFs', 'Linking a local DESIGN.md path');
+          }
+          const designSkillId = parseDesignSkillId(args.designSkillId);
+          const board = await store.createBoard({
+            name,
+            workspaceId,
+            ...(args.designMd !== undefined ? { designMd: args.designMd } : {}),
+            ...(args.tokensCss !== undefined ? { tokensCss: args.tokensCss } : {}),
+            ...(args.linkedDesignMdPath !== undefined
+              ? { linkedDesignMdPath: args.linkedDesignMdPath }
+              : {}),
+            ...(designSkillId !== undefined ? { designSkillId } : {}),
+            ...(deps.runtimeConfig.mode === 'cloud'
+              ? {
+                  maxBoards: resolveWorkspaceLimits(
+                    deps.runtimeConfig,
+                    deps.workspaceKind,
+                    deps.workspacePlan,
+                  ).maxBoards,
+                }
+              : {}),
+          });
+          return okResult({ board: projectBoardSummary(board) });
+        }
+
+        const boardId = requireNonEmptyParam(args.boardId, 'boardId');
+        await store.assertEntityInWorkspace('board', boardId, workspaceId);
+        const existingBoard = await store.getBoard(boardId);
+        if (!existingBoard) {
+          throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
+        }
+
+        if (args.action === 'get') {
+          const statusFilter =
+            args.status !== undefined ? validateArtboardStatus(args.status) : undefined;
+          const [artboards, flows] = await Promise.all([
+            store.listArtboards(boardId),
+            store.listFlows(boardId),
+          ]);
+          const filtered =
+            statusFilter !== undefined
+              ? artboards.filter((a) => a.status === statusFilter)
+              : artboards;
+          return okResult({
+            board: projectBoardSummary(existingBoard),
+            designSkillId: existingBoard.designSkillId,
+            artboards: filtered.map(projectArtboardSummary),
+            flowCount: flows.length,
+          });
+        }
+
+        const {
+          name,
+          decidedArtboardId,
+          prototypeStartArtboardId,
+          promoteSystem,
+          mode,
+          dryRun,
+          designMd,
+          tokensCss,
+          linkedDesignMdPath,
+        } = args;
+        const designSkillId = parseDesignSkillId(args.designSkillId);
         const hasDecidedUpdate = decidedArtboardId !== undefined;
-        const hasSectionUpdate = section !== undefined;
         const hasPromotionFlags =
           promoteSystem !== undefined || mode !== undefined || dryRun !== undefined;
+        const hasMetaUpdate =
+          name !== undefined ||
+          prototypeStartArtboardId !== undefined ||
+          designMd !== undefined ||
+          tokensCss !== undefined ||
+          linkedDesignMdPath !== undefined ||
+          designSkillId !== undefined;
 
-        if (
-          !hasDecidedUpdate &&
-          !hasSectionUpdate &&
-          name === undefined &&
-          prototypeStartArtboardId === undefined
-        ) {
+        if (!hasDecidedUpdate && !hasMetaUpdate) {
           throw new StoreError(
             'VALIDATION_ERROR',
-            'Provide at least one field to update (name, decidedArtboardId, prototypeStartArtboardId, or section).',
+            'Provide at least one field to update (name, decidedArtboardId, prototypeStartArtboardId, designSkillId, designMd, or tokensCss).',
           );
         }
         if (hasPromotionFlags && !hasDecidedUpdate) {
@@ -122,17 +151,13 @@ export function registerBoardTools(server: McpServer, deps: ResolvedCanvasMcpDep
             'promoteSystem, mode, and dryRun require decidedArtboardId.',
           );
         }
-        if (
-          dryRun === true &&
-          (name !== undefined || prototypeStartArtboardId !== undefined || hasSectionUpdate)
-        ) {
+        if (dryRun === true && hasMetaUpdate) {
           throw new StoreError(
             'VALIDATION_ERROR',
-            'dryRun: true cannot be combined with name, prototypeStartArtboardId, or section.',
+            'dryRun: true cannot be combined with name, prototypeStartArtboardId, designSkillId, designMd, or tokensCss.',
           );
         }
 
-        await store.assertEntityInWorkspace('board', boardId, workspaceId);
         if (
           deps.runtimeConfig.mode === 'cloud' &&
           typeof decidedArtboardId === 'string' &&
@@ -152,120 +177,32 @@ export function registerBoardTools(server: McpServer, deps: ResolvedCanvasMcpDep
           );
         }
 
-        let sectionResult: BoardSection | undefined;
-        let deletedSectionId: string | undefined;
-        if (hasSectionUpdate) {
-          const parsedSection = validateBoardSectionPatch(section);
-          const existingBoard = await store.getBoard(boardId);
-          if (!existingBoard) {
-            throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
-          }
-          if (parsedSection.action === 'create') {
-            if (parsedSection.id !== undefined) {
-              const existingSection = await store.getBoardSection(parsedSection.id);
-              if (existingSection) {
-                await store.assertEntityInWorkspace('section', existingSection.id, workspaceId);
-              }
-            }
-            let x = parsedSection.x;
-            if (x === undefined) {
-              const [sections, artboards] = await Promise.all([
-                store.listBoardSections(boardId),
-                store.listArtboards(boardId),
-              ]);
-              const rights = [
-                ...sections.map((s) => s.x + s.width),
-                ...artboards.map((a) => a.x + a.width),
-              ];
-              x = rights.length > 0 ? Math.max(...rights) + AUTO_STAGGER_GAP_PX : 0;
-            }
-            const y = parsedSection.y ?? 0;
-            sectionResult = await store.createBoardSection({
-              boardId,
-              ...(parsedSection.id !== undefined ? { id: parsedSection.id } : {}),
-              title: parsedSection.title,
-              x,
-              y,
-              ...(parsedSection.width !== undefined ? { width: parsedSection.width } : {}),
-              ...(parsedSection.height !== undefined ? { height: parsedSection.height } : {}),
-              ...(parsedSection.color !== undefined ? { color: parsedSection.color } : {}),
-            });
-          } else if (parsedSection.action === 'update') {
-            const existingSection = await store.getBoardSection(parsedSection.id);
-            if (!existingSection) {
-              throw new StoreError('NOT_FOUND', `Section not found: ${parsedSection.id}`);
-            }
-            if (existingSection.boardId !== boardId) {
-              throw new StoreError(
-                'VALIDATION_ERROR',
-                `Section ${parsedSection.id} does not belong to board ${boardId}`,
-              );
-            }
-            sectionResult = await store.updateBoardSection(parsedSection.id, {
-              ...(parsedSection.title !== undefined ? { title: parsedSection.title } : {}),
-              ...(parsedSection.x !== undefined ? { x: parsedSection.x } : {}),
-              ...(parsedSection.y !== undefined ? { y: parsedSection.y } : {}),
-              ...(parsedSection.width !== undefined ? { width: parsedSection.width } : {}),
-              ...(parsedSection.height !== undefined ? { height: parsedSection.height } : {}),
-              ...(parsedSection.color !== undefined ? { color: parsedSection.color } : {}),
-            });
-          } else {
-            const existingSection = await store.getBoardSection(parsedSection.id);
-            if (!existingSection) {
-              throw new StoreError('NOT_FOUND', `Section not found: ${parsedSection.id}`);
-            }
-            if (existingSection.boardId !== boardId) {
-              throw new StoreError(
-                'VALIDATION_ERROR',
-                `Section ${parsedSection.id} does not belong to board ${boardId}`,
-              );
-            }
-            await store.deleteBoardSection(parsedSection.id);
-            deletedSectionId = parsedSection.id;
-          }
-        }
+        const extraBoardUpdate = {
+          ...(name !== undefined ? { name } : {}),
+          ...(prototypeStartArtboardId !== undefined ? { prototypeStartArtboardId } : {}),
+          ...(designMd !== undefined ? { designMd } : {}),
+          ...(tokensCss !== undefined ? { tokensCss } : {}),
+          ...(linkedDesignMdPath !== undefined ? { linkedDesignMdPath } : {}),
+          ...(designSkillId !== undefined ? { designSkillId } : {}),
+        };
 
         if (hasDecidedUpdate) {
-          const extraBoardUpdate =
-            name !== undefined || prototypeStartArtboardId !== undefined
-              ? {
-                  ...(name !== undefined ? { name } : {}),
-                  ...(prototypeStartArtboardId !== undefined ? { prototypeStartArtboardId } : {}),
-                }
-              : undefined;
           const result = await setDecidedArtboard(store, boardId, {
             artboardId: decidedArtboardId,
             promoteSystem: promoteSystem ?? false,
             mode,
             dryRun: dryRun ?? false,
-            extraBoardUpdate,
+            extraBoardUpdate:
+              Object.keys(extraBoardUpdate).length > 0 ? extraBoardUpdate : undefined,
           });
           return okResult({
             board: projectBoardSummary(result.board),
             ...(result.promotedPreview ? { promotedPreview: result.promotedPreview } : {}),
-            ...(sectionResult ? { section: sectionResult } : {}),
-            ...(deletedSectionId ? { deletedSectionId } : {}),
           });
         }
 
-        if (name !== undefined || prototypeStartArtboardId !== undefined) {
-          const board = await store.updateBoard(boardId, {
-            ...(name !== undefined ? { name } : {}),
-            ...(prototypeStartArtboardId !== undefined ? { prototypeStartArtboardId } : {}),
-          });
-          return okResult({
-            board: projectBoardSummary(board),
-            ...(sectionResult ? { section: sectionResult } : {}),
-            ...(deletedSectionId ? { deletedSectionId } : {}),
-          });
-        }
-
-        const board = (await store.getBoard(boardId))!;
-        return okResult({
-          board: projectBoardSummary(board),
-          ...(sectionResult ? { section: sectionResult } : {}),
-          ...(deletedSectionId ? { deletedSectionId } : {}),
-        });
+        const board = await store.updateBoard(boardId, extraBoardUpdate);
+        return okResult({ board: projectBoardSummary(board) });
       } catch (err) {
         return errorResult(err);
       }
@@ -280,15 +217,15 @@ export function registerBoardTools(server: McpServer, deps: ResolvedCanvasMcpDep
         action: z.enum([
           'get',
           'update',
-          'list_presets',
-          'apply_preset',
+          'list_skills',
+          'apply_skill',
           'scan_codebase',
           'import_tokens',
         ]),
         boardId: z.string().optional(),
         designMd: z.string().optional(),
         tokensCss: z.string().optional(),
-        presetId: z.string().optional(),
+        skillId: z.string().optional(),
         mode: z.enum(['merge', 'replace']).optional(),
         rootPath: z.string().optional(),
         dryRun: z.boolean().optional(),
@@ -299,17 +236,20 @@ export function registerBoardTools(server: McpServer, deps: ResolvedCanvasMcpDep
     },
     async (args) => {
       try {
-        if (args.action === 'list_presets') {
+        if (args.action === 'list_skills') {
           return okResult({
-            presets: DESIGN_PRESETS.map(
-              ({ id, name, summary, defaultViewport, defaultHeight }) => ({
-                id,
-                name,
-                summary,
-                defaultViewport,
-                defaultHeight,
-              }),
-            ),
+            skills: DESIGN_SKILLS.map((item) => ({
+              id: item.id,
+              name: item.name,
+              summary: item.summary,
+              skillMode: item.skillMode,
+              fontPairing: item.fontPairing,
+              palettePreview: item.palettePreview,
+              defaultViewport: item.defaultViewport,
+              defaultHeight: item.defaultHeight,
+              tokensCss: item.tokensCss,
+              designMd: item.designMd,
+            })),
           });
         }
 
@@ -329,11 +269,25 @@ export function registerBoardTools(server: McpServer, deps: ResolvedCanvasMcpDep
               : null) ??
             decidedArtboards[0] ??
             null;
+          const skill = getDesignSkill(board.designSkillId);
+          const skillMode = board.designSkillId === 'neutral' ? 'neutral' : 'curated';
           return okResult({
             boardId: board.id,
             designMd: board.designMd,
             tokensCss: board.tokensCss,
             linkedDesignMdPath: board.linkedDesignMdPath,
+            designSkillId: board.designSkillId,
+            skillMode,
+            ...(skillMode === 'curated' && skill
+              ? {
+                  skill: {
+                    id: skill.id,
+                    name: skill.name,
+                    summary: skill.summary,
+                    fontPairing: skill.fontPairing,
+                  },
+                }
+              : {}),
             decidedArtboardId: board.decidedArtboardId ?? primaryDecided?.id ?? null,
             decidedArtboardTitle: primaryDecided?.title ?? null,
             decidedArtboards: decidedArtboards.map((a) => ({ id: a.id, title: a.title })),
@@ -356,9 +310,9 @@ export function registerBoardTools(server: McpServer, deps: ResolvedCanvasMcpDep
           });
         }
 
-        if (args.action === 'apply_preset') {
-          const presetId = requireNonEmptyParam(args.presetId, 'presetId');
-          const board = await applyPresetToBoard(store, boardId, presetId, args.mode ?? 'replace');
+        if (args.action === 'apply_skill') {
+          const skillId = requireNonEmptyParam(args.skillId, 'skillId');
+          const board = await applySkillToBoard(store, boardId, skillId, args.mode ?? 'replace');
           return okResult({
             boardId: board.id,
             updated: true,

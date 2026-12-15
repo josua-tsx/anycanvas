@@ -43,6 +43,7 @@ export class SqliteCanvasStore implements CanvasStore {
   listArtboards: CanvasStore['listArtboards'];
   getArtboard: CanvasStore['getArtboard'];
   createArtboard: CanvasStore['createArtboard'];
+  createArtboardsBatch: CanvasStore['createArtboardsBatch'];
   updateArtboard: CanvasStore['updateArtboard'];
   updateArtboardLayout: CanvasStore['updateArtboardLayout'];
   deleteArtboard: CanvasStore['deleteArtboard'];
@@ -134,6 +135,7 @@ export class SqliteCanvasStore implements CanvasStore {
     this.listArtboards = this.boardsArtboards.listArtboards;
     this.getArtboard = this.boardsArtboards.getArtboard;
     this.createArtboard = this.boardsArtboards.createArtboard;
+    this.createArtboardsBatch = this.boardsArtboards.createArtboardsBatch;
     this.updateArtboard = this.boardsArtboards.updateArtboard;
     this.updateArtboardLayout = this.boardsArtboards.updateArtboardLayout;
     this.deleteArtboard = this.boardsArtboards.deleteArtboard;

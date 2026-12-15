@@ -196,6 +196,17 @@ export interface ArtboardSource {
   model?: string;
 }
 
+export type DesignSkillId =
+  | 'neutral'
+  | 'apple-hig'
+  | 'precision-saas'
+  | 'editorial-swiss'
+  | 'warm-craft'
+  | 'bold-brutalist'
+  | 'mobile-native';
+
+export type DesignSkillMode = 'neutral' | 'curated';
+
 export interface Board {
   id: string;
   workspaceId?: string;
@@ -203,6 +214,7 @@ export interface Board {
   designMd: string;
   linkedDesignMdPath: string | null;
   tokensCss: string;
+  designSkillId: DesignSkillId;
   decidedArtboardId: string | null;
   prototypeStartArtboardId: string | null;
   artboardCount?: number;
@@ -466,6 +478,7 @@ export interface CreateBoardInput {
   designMd?: string;
   linkedDesignMdPath?: string | null;
   tokensCss?: string;
+  designSkillId?: DesignSkillId;
 }
 
 export interface UpdateBoardInput {
@@ -473,6 +486,7 @@ export interface UpdateBoardInput {
   designMd?: string;
   linkedDesignMdPath?: string | null;
   tokensCss?: string;
+  designSkillId?: DesignSkillId;
   decidedArtboardId?: string | null;
   prototypeStartArtboardId?: string | null;
 }
@@ -494,6 +508,50 @@ export interface CreateArtboardInput {
   status?: ArtboardStatus;
   source?: ArtboardSource;
   note?: string | null;
+}
+
+export interface CreateArtboardsBatchScreenInput {
+  ref?: string;
+  title: string;
+  html: string;
+  idempotencyKey?: string | null;
+  tokensCss?: string | null;
+  tweakControls?: TweakControl[];
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  viewportPreset?: ViewportPreset;
+  status?: ArtboardStatus;
+  source?: ArtboardSource;
+  note?: string | null;
+}
+
+export interface CreateArtboardsBatchFlowInput {
+  fromRef?: string;
+  fromArtboardId?: string;
+  toRef?: string;
+  toArtboardId?: string;
+  triggerSelector?: string;
+  triggerSnippet?: string;
+  label?: string;
+  transition?: string;
+}
+
+export interface CreateArtboardsBatchInput {
+  boardId: string;
+  screens: CreateArtboardsBatchScreenInput[];
+  flows?: CreateArtboardsBatchFlowInput[];
+  prototypeStartRef?: string;
+  decidedRef?: string;
+  maxArtboards?: number;
+}
+
+export interface CreateArtboardsBatchResult {
+  artboards: Artboard[];
+  reusedArtboardIds: string[];
+  flows: Flow[];
+  board: Board;
 }
 
 export interface UpdateArtboardInput {
@@ -690,6 +748,13 @@ export interface DesignPreset {
   tokensCss: string;
 }
 
+export interface DesignSkill extends DesignPreset {
+  id: DesignSkillId;
+  skillMode: DesignSkillMode;
+  palettePreview: readonly string[];
+  fontPairing: string;
+}
+
 export interface CodebaseScanResult {
   rootPath: string;
   scannedFiles: string[];
@@ -786,6 +851,10 @@ export type AuditRuleId =
   | 'AI_SLOP_GRADIENT'
   | 'CLICHE_FONT'
   | 'MISSING_TOKENS'
+  | 'DECORATIVE_MINI_DOT'
+  | 'UNSEMANTIC_HEADING_OR_EMPTY'
+  | 'GENERIC_AI_CLICHE_COPY'
+  | 'EXCESSIVE_GLOW_OR_GLASS'
   | 'CLIPPED_TEXT'
   | 'VIEWPORT_UNDERFILL'
   | 'FLAT_TYPOGRAPHY';
