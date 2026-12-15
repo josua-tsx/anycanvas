@@ -196,6 +196,9 @@ importers:
       '@fontsource/space-grotesk':
         specifier: ^5.3.1
         version: 5.3.1
+      '@fontsource/unbounded':
+        specifier: ^5.3.1
+        version: 5.3.1
       '@hono/node-server':
         specifier: ^1.13.0
         version: 1.19.19(hono@4.13.23)
@@ -211,6 +214,9 @@ importers:
       hono:
         specifier: ^4.6.0
         version: 4.13.23
+      jpeg-js:
+        specifier: ^0.4.4
+        version: 0.4.4
       lucide:
         specifier: ^0.460.0
         version: 0.460.0
@@ -223,6 +229,9 @@ importers:
       pdfjs-dist:
         specifier: ^6.5.438
         version: 6.5.438
+      pngjs:
+        specifier: ^7.0.0
+        version: 7.0.0
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -254,6 +263,9 @@ importers:
       '@types/node':
         specifier: ^22.10.0
         version: 22.20.7
+      '@types/pngjs':
+        specifier: ^6.0.5
+        version: 6.0.5
       '@types/react':
         specifier: ^19.3.3
         version: 19.3.3
@@ -677,6 +689,9 @@ packages:
 
   '@fontsource/space-grotesk@5.3.1':
     resolution: {integrity: sha512-z5zh+8Ik923J2wJy51NxiDVcGEV5PAkYCXKJ4PMle6m6A6p4nIYKdTcN+MWxxRvsQG25/8Cg3FzY7gn0V9Xsnw==}
+
+  '@fontsource/unbounded@5.3.1':
+    resolution: {integrity: sha512-X1xvgcIEPHZ3CdsDlp/s7F8LNNg6IzuIuGKqd8QU6MHcrD9J2+AL3kcb/KO8M+4mS4aS9fEnKrEGWDt4sSK0Ew==}
 
   '@hono/node-server@1.19.19':
     resolution: {integrity: sha512-Fy9R7PACOzHU9LDpfnuzVyuVYevKQRcEG2mZhmfc+DRdmayEd3RVfa2XOt2IgGcPNgA77Yk63KBszepcMFK5Ng==}
@@ -1142,6 +1157,9 @@ packages:
   '@types/node@22.20.7':
     resolution: {integrity: sha512-F/Mcc4pD3YwXQCG50hb8BjB5RmrOere6hge7n2XHf0V8tpkZOVEjwYv9Ql7n0MpMn8Bv7+q12P9w6UHsBm0Sfw==}
 
+  '@types/pngjs@6.0.5':
+    resolution: {integrity: sha512-0k5eKfrA83JOZPppLtS2C7OUtyNAl2wKNxfyYl9Q5g9lPkgBl/9hNyAu6HuEH2J4XmIv2znEpkDd0SaZVxW6iQ==}
+
   '@types/react-dom@19.3.0':
     resolution: {integrity: sha512-ZI7bU42mZXXKHn/qNLEw2IrbiINU7X5+vfgdixBHkCNpYWXjKgfQ/P+uyGb5CjOLB9UcnTeg3rylQtV2hym44Q==}
     peerDependencies:
@@ -1465,6 +1483,9 @@ packages:
   jose@6.2.19:
     resolution: {integrity: sha512-NnThKzdK4dJTUQOBoMB0bF3Xmw4EtbFTo4xzeLaoBwcuOdBVDQcKB3/86DUTWjVMXkZOdaqZVo2OU6DllhS+9Q==}
 
+  jpeg-js@0.4.4:
+    resolution: {integrity: sha512-WZzeDOEtTOBK4Mdsar0IqEU5sMr3vSV2RqkAIzUEV2BHnUfKGyswWFPFwK5EeDo93K3FohSHbLAjj0s1Wzd+dg==}
+
   json-schema-traverse@1.0.0:
     resolution: {integrity: sha512-NM8/P9n3XjXhIZn1lLhkFaACTOURQXjWhV4BA/RnOv8xvgqtqpAX9IO4mRQxSx1Rlo4tqzeqb0sOlruaOy3dug==}
 
@@ -1664,6 +1685,10 @@ packages:
     resolution: {integrity: sha512-Bfg9lfUnqknFzjWrvz2GMckl656TWYwDHiR+T8MQK1V+Sp1D+ODuxpcsnMQ31BYH+LBiKs6kXRMInesqO8F41w==}
     engines: {node: '>=20'}
     hasBin: true
+
+  pngjs@7.0.0:
+    resolution: {integrity: sha512-LKWqWJRhstyYo9pGvgor/ivk2w94eSjE3RGVuzLGlr3NmD8bf7RcYGze1mNdEHRP6TRP6rMuDHk5t44hnTRyow==}
+    engines: {node: '>=14.19.0'}
 
   postcss@8.5.34:
     resolution: {integrity: sha512-P1Qzj0XXZjMda74C7qiVnBG90UKNbyNUAOeQRBW8X63RsIMV57gevRqjnkELdwtZ/S2/uQFksJhmwuN8xShLPw==}
@@ -2188,6 +2213,8 @@ snapshots:
 
   '@fontsource/space-grotesk@5.3.1': {}
 
+  '@fontsource/unbounded@5.3.1': {}
+
   '@hono/node-server@1.19.19(hono@4.13.23)':
     dependencies:
       hono: 4.13.23
@@ -2492,6 +2519,10 @@ snapshots:
   '@types/node@22.20.7':
     dependencies:
       undici-types: 6.21.0
+
+  '@types/pngjs@6.0.5':
+    dependencies:
+      '@types/node': 22.20.7
 
   '@types/react-dom@19.3.0(@types/react@19.3.3)':
     dependencies:
@@ -2864,6 +2895,8 @@ snapshots:
 
   jose@6.2.19: {}
 
+  jpeg-js@0.4.4: {}
+
   json-schema-traverse@1.0.0: {}
 
   json-schema-typed@8.0.2: {}
@@ -2999,6 +3032,8 @@ snapshots:
   playwright@1.65.2:
     dependencies:
       playwright-core: 1.65.2
+
+  pngjs@7.0.0: {}
 
   postcss@8.5.34:
     dependencies:

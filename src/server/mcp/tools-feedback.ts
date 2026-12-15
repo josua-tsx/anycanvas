@@ -4,11 +4,12 @@ import { auditArtboardStatic } from '../../shared/artboard-audit.js';
 import { resolveEffectiveTokens, resolveEffectiveTweakValue } from '../../shared/css-tokens.js';
 import { StoreError } from '../../shared/types.js';
 import { buildHandoffBundle } from '../handoff.js';
-import { uploadBinaryAsset } from '../quality-service.js';
+import { ingestBoardReference, splitAssetIntoGrid, uploadBinaryAsset } from '../quality-service.js';
 import { createWorkspaceAssetQuotaContext } from '../workspace-quota.js';
 import {
   buildMcpVisionContext,
   errorResult,
+  loadReferencePalette,
   okResult,
   projectBoardSummary,
   projectReferenceSummary,
@@ -177,13 +178,16 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
   server.registerTool(
     'board_references',
     {
-      description: 'List/get refs or upload asset.',
+      description: 'List/get/add refs or upload asset.',
       inputSchema: {
-        action: z.enum(['list', 'get', 'upload_asset']),
+        action: z.enum(['list', 'get', 'add', 'upload_asset']),
         boardId: z.string().optional(),
         referenceId: z.string().optional(),
         localPath: z.string().optional(),
         dataUrl: z.string().optional(),
+        filename: z.string().optional(),
+        role: z.string().optional(),
+        grid: z.number().optional(),
         maxTextChars: z.number().optional(),
         textOffset: z.number().optional(),
         maxPages: z.number().optional(),
@@ -210,7 +214,33 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
             deps.runtimeConfig,
             quota,
           );
+          if (args.grid !== undefined) {
+            const tiles = await splitAssetIntoGrid(assetStore, stored, args.grid, quota);
+            return okResult({ ...stored, tiles: tiles.map((t) => t.url) });
+          }
           return okResult(stored);
+        }
+
+        if (args.action === 'add') {
+          const boardId = requireNonEmptyParam(args.boardId, 'boardId');
+          await store.assertEntityInWorkspace('board', boardId, workspaceId);
+          const reference = await ingestBoardReference(
+            store,
+            assetStore,
+            screenshotRenderer,
+            boardId,
+            { dataUrl: args.dataUrl, filename: args.filename, role: args.role },
+            deps.runtimeConfig,
+            createWorkspaceAssetQuotaContext(
+              deps.runtimeConfig,
+              deps.authStore,
+              workspaceId,
+              deps.workspaceKind,
+              deps.workspacePlan,
+            ),
+            { visionContext: buildMcpVisionContext(deps), visionRateLimiter: deps.rateLimiter },
+          );
+          return okResult({ reference: projectReferenceSummary(reference) });
         }
 
         if (args.action === 'list') {
@@ -327,12 +357,17 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
           }
         }
 
+        const palette =
+          ref.kind === 'image' || ref.kind === 'pdf'
+            ? await loadReferencePalette(assetStore, ref)
+            : null;
         const content: Array<
           { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }
         > = [
           {
             type: 'text',
             text: JSON.stringify({
+              ...(palette ? { palette } : {}),
               id: ref.id,
               boardId: ref.boardId,
               filename: ref.filename,

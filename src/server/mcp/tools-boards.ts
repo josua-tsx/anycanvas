@@ -8,6 +8,7 @@ import {
   importTokensIntoBoard,
   scanCodebaseIntoBoard,
   setDecidedArtboard,
+  updateBoardDesignSystem,
 } from '../quality-service.js';
 import { assertCapability } from '../runtime-config.js';
 import { validateArtboardStatus } from '../store/store-validators.js';
@@ -298,9 +299,10 @@ export function registerBoardTools(server: McpServer, deps: ResolvedCanvasMcpDep
           if (args.designMd === undefined && args.tokensCss === undefined) {
             throw new StoreError('VALIDATION_ERROR', 'update requires designMd and/or tokensCss.');
           }
-          const board = await store.updateBoard(boardId, {
+          const board = await updateBoardDesignSystem(store, boardId, {
             designMd: args.designMd,
             tokensCss: args.tokensCss,
+            mode: args.mode,
           });
           return okResult({
             boardId: board.id,

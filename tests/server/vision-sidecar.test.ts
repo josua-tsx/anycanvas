@@ -310,6 +310,24 @@ describe('open-canvas-vision sidecar HTTP contract (AC-2)', () => {
     expect(fallback.mode).toBe('static_fallback');
     expect(fallback.fallbackReason).toContain('401');
     await expect(badRenderer.renderPdfPages(MINIMAL_PDF_BYTES, 1)).rejects.toThrow(/401/);
+
+    const unreachableRenderer = new RemoteVisionRenderer({
+      url: 'http://127.0.0.1:1',
+      token: 'any-token',
+      rateLimitPerMin: 30,
+      thumbnailRateLimitPerMin: 60,
+      timeoutMs: 5_000,
+    });
+    const unreachable = await unreachableRenderer.captureHtml({
+      html: '<div>fail</div>',
+      width: 800,
+      height: 600,
+      serverOrigin: VIRTUAL_VISION_ORIGIN,
+    });
+    expect(unreachable.mode).toBe('static_fallback');
+    expect(unreachable.fallbackReason).toContain(
+      'Vision sidecar at http://127.0.0.1:1 is unreachable',
+    );
   });
 
   it('renders /vendor/* + inline /oc-assets/* in real Chromium while blocking external exfil requests', async () => {

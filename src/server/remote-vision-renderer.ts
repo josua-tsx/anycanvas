@@ -118,9 +118,13 @@ export class RemoteVisionRenderer implements ScreenshotRenderer {
         ...(domMetrics ? { domMetrics } : {}),
       };
     } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
       return {
         mode: 'static_fallback',
-        fallbackReason: err instanceof Error ? err.message : String(err),
+        fallbackReason:
+          err instanceof TypeError
+            ? `Vision sidecar at ${this.config.url} is unreachable (${message}).`
+            : message,
       };
     }
   }

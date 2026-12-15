@@ -1,3 +1,4 @@
+import { ROOT_VAR_BLOCK_SOURCE } from '../../shared/html-runtime.js';
 import {
   buildFlowBridgeClickBranch,
   buildFlowBridgeHelpers,
@@ -275,6 +276,12 @@ export function buildIframeBridgeScript(
   return `(function () {
   var artboardId = ${JSON.stringify(artboardId)};
   var mode = ${JSON.stringify(initialMode)};
+  var OC_ROOT_VAR_BLOCK_RE = new RegExp(${JSON.stringify(ROOT_VAR_BLOCK_SOURCE)}, 'g');
+  function ocLayerBoardCss(css) {
+    if (!css || !css.trim()) return css;
+    var roots = css.match(OC_ROOT_VAR_BLOCK_RE) || [];
+    return '@layer oc-board {\\n' + css + '\\n}\\n' + roots.join('\\n');
+  }
   var pendingPins = [];
   var prototypeFlows = [];
   var showHotspots = false;
@@ -948,14 +955,15 @@ ${buildInspectBridgeKeydownBranch()}
       var layerName = msg.layer === 'artboard' ? 'artboard-tokens' : 'board-tokens';
       var styleEl = document.querySelector('style[data-open-canvas-layer="' + layerName + '"]');
       if (styleEl) {
-        styleEl.textContent = typeof msg.css === 'string' ? msg.css : '';
+        var previewCss = typeof msg.css === 'string' ? msg.css : '';
+        styleEl.textContent = layerName === 'board-tokens' ? ocLayerBoardCss(previewCss) : previewCss;
       }
     } else if (msg.type === 'oc:preview-tweaks') {
       if (typeof msg.css === 'string') {
         var tweakLayerName = msg.layer === 'board' ? 'board-tokens' : 'artboard-tokens';
         var tweakStyleEl = document.querySelector('style[data-open-canvas-layer="' + tweakLayerName + '"]');
         if (tweakStyleEl) {
-          tweakStyleEl.textContent = msg.css;
+          tweakStyleEl.textContent = tweakLayerName === 'board-tokens' ? ocLayerBoardCss(msg.css) : msg.css;
         }
       }
       if (msg.dataAttrs && typeof msg.dataAttrs === 'object' && document.documentElement) {

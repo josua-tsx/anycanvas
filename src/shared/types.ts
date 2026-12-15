@@ -856,6 +856,7 @@ export type AuditRuleId =
   | 'GENERIC_AI_CLICHE_COPY'
   | 'EXCESSIVE_GLOW_OR_GLASS'
   | 'CLIPPED_TEXT'
+  | 'OCCLUDED_TEXT'
   | 'VIEWPORT_UNDERFILL'
   | 'FLAT_TYPOGRAPHY';
 
@@ -870,6 +871,7 @@ export interface AuditIssue {
 export interface DomAuditMetrics {
   horizontalOverflowPx: number;
   clippedSelectors: string[];
+  occludedSelectors?: string[];
   lowContrastSelectors: Array<{
     selector: string;
     ratio: number;

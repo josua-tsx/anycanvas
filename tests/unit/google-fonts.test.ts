@@ -10,6 +10,7 @@ const EXPECTED_FAMILIES = [
   'Geist Sans',
   'Space Grotesk',
   'Bricolage Grotesque',
+  'Unbounded',
   'Instrument Serif',
   'Newsreader',
   'Fraunces',
@@ -18,7 +19,7 @@ const EXPECTED_FAMILIES = [
 ] as const;
 
 describe('bundled offline fonts (AC-6)', () => {
-  it('covers all 10 families and every listed woff2 exists on disk', () => {
+  it('covers all 11 families and every listed woff2 exists on disk', () => {
     const families = new Set(BUNDLED_FONT_FACES.map((face) => face.family));
     expect(families).toEqual(new Set(EXPECTED_FAMILIES));
 

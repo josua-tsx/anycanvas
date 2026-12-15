@@ -447,6 +447,17 @@ export function foldDomAuditMetrics(
     });
   }
 
+  for (const selector of domMetrics.occludedSelectors ?? []) {
+    issues.push({
+      ruleId: 'OCCLUDED_TEXT',
+      severity: 'warn',
+      selector,
+      message: `Text inside ${selector} is painted over by an earlier background layer.`,
+      fixHint:
+        'Give the text a positioned stacking context (position: relative; z-index) above decorative layers.',
+    });
+  }
+
   for (const item of domMetrics.lowContrastSelectors) {
     const displayRatio = Math.floor(item.ratio * 100) / 100;
     const label = item.textSnippet ? `${item.selector} ("${item.textSnippet}")` : item.selector;

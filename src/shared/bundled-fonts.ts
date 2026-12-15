@@ -55,6 +55,11 @@ export const BUNDLED_FONT_FACES: readonly BundledFontFaceDef[] = [
     { weight: '600' },
     { weight: '700' },
   ]),
+  ...latinFaces('Unbounded', '@fontsource/unbounded', [
+    { weight: '500' },
+    { weight: '700' },
+    { weight: '900' },
+  ]),
   ...latinFaces('Instrument Serif', '@fontsource/instrument-serif', [
     { weight: '400' },
     { weight: '400', style: 'italic' },

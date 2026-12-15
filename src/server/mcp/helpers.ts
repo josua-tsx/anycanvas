@@ -21,6 +21,7 @@ import { AssetError } from '../assets.js';
 import type { SqliteAuthStore } from '../auth-store.js';
 import { CodebaseScanError } from '../codebase-scanner.js';
 import { DesignMdFileError } from '../design-md-file.js';
+import { decodeImage, extractPalette, type ImagePalette } from '../image-pixels.js';
 import { PdfError } from '../pdf.js';
 import { captureArtboardScreenshot } from '../quality-service.js';
 import type { SlidingWindowRateLimiter } from '../rate-limit.js';
@@ -300,6 +301,16 @@ export async function buildArtboardWriteResponse(
     });
   }
   return { content };
+}
+
+/** Palette of an image reference (or a PDF's first preview page); null when the format can't be decoded. */
+export async function loadReferencePalette(
+  assetStore: AssetStore,
+  ref: BoardReference,
+): Promise<ImagePalette | null> {
+  const binary = await loadReferenceVisualBinary(assetStore, ref);
+  const img = binary ? decodeImage(binary.bytes, binary.mimeType) : null;
+  return img ? extractPalette(img) : null;
 }
 
 export async function loadReferenceVisualBinary(
