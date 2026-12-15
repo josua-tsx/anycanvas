@@ -9,7 +9,11 @@ import {
 
 export const MAX_IMAGE_ASSET_BYTES = MAX_BINARY_ASSET_BYTES;
 
-export type AssetErrorCode = 'INVALID_ASSET' | 'PAYLOAD_TOO_LARGE' | 'ASSET_STORAGE_ERROR';
+export type AssetErrorCode =
+  | 'INVALID_ASSET'
+  | 'CORRUPT_IMAGE'
+  | 'PAYLOAD_TOO_LARGE'
+  | 'ASSET_STORAGE_ERROR';
 
 export class AssetError extends Error {
   readonly code: AssetErrorCode;

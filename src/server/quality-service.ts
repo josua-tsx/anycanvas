@@ -40,7 +40,7 @@ import {
 import { AssetError, decodeBase64DataUrl } from './assets.js';
 import { scanCodebaseDesignSystem } from './codebase-scanner.js';
 import { readValidatedUtf8TextFile } from './design-md-file.js';
-import { decodeImage, encodeJpeg, encodePng, splitGrid } from './image-pixels.js';
+import { decodeImage, encodeJpeg, encodePng, isCorruptImage, splitGrid } from './image-pixels.js';
 import { extractPdfText } from './pdf.js';
 import type { SlidingWindowRateLimiter } from './rate-limit.js';
 import { assertCapability, type ServerRuntimeConfig } from './runtime-config.js';
@@ -181,6 +181,7 @@ export async function uploadBinaryAsset(
     }
     const bytes = await readValidatedBinaryFile(input.localPath as string);
     validateBinaryMagicBytes(bytes, info.ext);
+    assertImageDecodes(bytes, info.mime);
     return putWorkspaceAsset(assetStore, bytes, info.mime, info.ext, quota);
   }
 
@@ -193,7 +194,36 @@ export async function uploadBinaryAsset(
     );
   }
   validateBinaryMagicBytes(decoded.bytes, info.ext);
+  assertImageDecodes(decoded.bytes, info.mime);
   return putWorkspaceAsset(assetStore, decoded.bytes, info.mime, info.ext, quota);
+}
+
+function assertImageDecodes(bytes: Uint8Array, mime: string): void {
+  if (isCorruptImage(bytes, mime)) {
+    throw new AssetError(
+      'CORRUPT_IMAGE',
+      'Image data is corrupt or truncated and does not decode. Re-encode it from the original file.',
+    );
+  }
+}
+
+/** Stores raw image bytes (type sniffed from the file signature), as posted to an upload link. */
+export async function uploadRawImage(
+  assetStore: AssetStore,
+  bytes: Uint8Array,
+  quota?: WorkspaceAssetQuotaContext,
+): Promise<StoredAsset> {
+  for (const info of Object.values(IMAGE_MIME_MAP)) {
+    try {
+      validateBinaryMagicBytes(bytes, info.ext);
+    } catch (err) {
+      if (err instanceof AssetError && err.code === 'INVALID_ASSET') continue;
+      throw err;
+    }
+    assertImageDecodes(bytes, info.mime);
+    return putWorkspaceAsset(assetStore, bytes, info.mime, info.ext, quota);
+  }
+  throw new AssetError('INVALID_ASSET', 'Body must be a PNG, JPEG, WebP, or GIF file.');
 }
 
 /** Splits an uploaded JPEG/PNG into an n×n grid of tile assets, row by row. */
@@ -206,10 +236,13 @@ export async function splitAssetIntoGrid(
   if (typeof grid !== 'number' || !Number.isInteger(grid) || grid < 2 || grid > 4) {
     throw new StoreError('VALIDATION_ERROR', 'grid must be an integer from 2 to 4');
   }
+  if (source.mimeType !== 'image/png' && source.mimeType !== 'image/jpeg') {
+    throw new AssetError('INVALID_ASSET', 'grid splitting supports PNG and JPEG images only.');
+  }
   const binary = await assetStore.get(source.assetKey);
   const img = binary ? decodeImage(binary.bytes, binary.mimeType) : null;
   if (!img) {
-    throw new AssetError('INVALID_ASSET', 'grid splitting supports PNG and JPEG images only.');
+    throw new AssetError('CORRUPT_IMAGE', 'grid splitting could not decode this image.');
   }
   const isPng = source.mimeType === 'image/png';
   const tiles: StoredAsset[] = [];

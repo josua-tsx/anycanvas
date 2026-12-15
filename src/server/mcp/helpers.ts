@@ -120,7 +120,7 @@ export function okResult(data: unknown) {
   };
 }
 
-export function errorResult(err: unknown) {
+export function errorResult(err: unknown, extra?: Record<string, string>) {
   if (
     err instanceof CapabilityDisabledError ||
     err instanceof StoreError ||
@@ -133,7 +133,10 @@ export function errorResult(err: unknown) {
     return {
       isError: true,
       content: [
-        { type: 'text' as const, text: JSON.stringify({ error: err.message, code: err.code }) },
+        {
+          type: 'text' as const,
+          text: JSON.stringify({ error: err.message, code: err.code, ...extra }),
+        },
       ],
     };
   }

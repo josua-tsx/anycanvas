@@ -3,8 +3,12 @@ import { z } from 'zod';
 import { auditArtboardStatic } from '../../shared/artboard-audit.js';
 import { resolveEffectiveTokens, resolveEffectiveTweakValue } from '../../shared/css-tokens.js';
 import { StoreError } from '../../shared/types.js';
+import type { StoredAsset } from '../asset-store.js';
+import { AssetError } from '../assets.js';
 import { buildHandoffBundle } from '../handoff.js';
 import { ingestBoardReference, splitAssetIntoGrid, uploadBinaryAsset } from '../quality-service.js';
+import { CapabilityDisabledError } from '../runtime-config.js';
+import { uploadLinkHint } from '../upload-link.js';
 import { createWorkspaceAssetQuotaContext } from '../workspace-quota.js';
 import {
   buildMcpVisionContext,
@@ -205,15 +209,23 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
             deps.workspaceKind,
             deps.workspacePlan,
           );
-          const stored = await uploadBinaryAsset(
-            assetStore,
-            {
-              localPath: args.localPath,
-              dataUrl: args.dataUrl,
-            },
-            deps.runtimeConfig,
-            quota,
-          );
+          let stored: StoredAsset;
+          try {
+            stored = await uploadBinaryAsset(
+              assetStore,
+              {
+                localPath: args.localPath,
+                dataUrl: args.dataUrl,
+              },
+              deps.runtimeConfig,
+              quota,
+            );
+          } catch (err) {
+            const needsLink =
+              err instanceof CapabilityDisabledError ||
+              (err instanceof AssetError && err.code === 'CORRUPT_IMAGE');
+            return errorResult(err, needsLink ? uploadLinkHint(deps) : undefined);
+          }
           if (args.grid !== undefined) {
             const tiles = await splitAssetIntoGrid(assetStore, stored, args.grid, quota);
             return okResult({ ...stored, tiles: tiles.map((t) => t.url) });
