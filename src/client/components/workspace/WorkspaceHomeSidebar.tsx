@@ -63,9 +63,6 @@ export function WorkspaceHomeSidebar({
         color: 'var(--oc-text)',
       }}
     >
-      {/* Real sky clouds rising at the bottom behind the floating user card */}
-      <div className="oc-workspace-rail-clouds" aria-hidden="true" />
-
       <div className="relative z-10 px-4 pt-4 pb-2 space-y-3.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">

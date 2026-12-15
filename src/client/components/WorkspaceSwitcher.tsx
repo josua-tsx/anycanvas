@@ -1,6 +1,7 @@
 import { Check, ChevronDown, Plus, Users } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useAnimatedPresence } from '../hooks/useAnimatedPresence.js';
 import type { AuthState } from '../hooks/useAuth.js';
 import * as api from '../lib/api.js';
 import type { ActiveFloatingMenu } from '../lib/canvas-menus.js';
@@ -39,6 +40,7 @@ export function WorkspaceSwitcher({
     }
   };
   const isControlled = controlledOpen !== undefined;
+  const menuPresence = useAnimatedPresence(open, 140);
   const [error, setError] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -165,17 +167,22 @@ export function WorkspaceSwitcher({
           isV5Link
             ? 'inline-flex items-center gap-1.5 text-left text-[12px] font-medium cursor-pointer rounded-lg px-1.5 py-1 hover:bg-[var(--oc-active)] transition-colors min-w-0'
             : isPill
-              ? 'h-7 max-w-[152px] px-2.5 rounded-full inline-flex items-center gap-1.5 text-left text-[12px] font-medium cursor-pointer'
+              ? 'h-8 max-w-[168px] px-2.5 rounded-full inline-flex items-center gap-1.5 text-left text-[12px] font-medium cursor-pointer hover:bg-[var(--oc-active)] transition-colors'
               : 'w-full h-8 px-2.5 rounded-xl flex items-center justify-between gap-2 text-left text-[12px] font-medium cursor-pointer'
         }
         style={
           isV5Link
             ? { color: 'var(--oc-text-muted)' }
-            : {
-                background: 'var(--oc-surface-2)',
-                color: 'var(--oc-text)',
-                border: '1px solid var(--oc-border)',
-              }
+            : isPill
+              ? {
+                  color: 'var(--oc-text-muted)',
+                  background: open ? 'var(--oc-active)' : undefined,
+                }
+              : {
+                  background: 'var(--oc-surface-2)',
+                  color: 'var(--oc-text)',
+                  border: '1px solid var(--oc-border)',
+                }
         }
       >
         <span className="inline-flex items-center gap-1.5 min-w-0">
@@ -192,21 +199,22 @@ export function WorkspaceSwitcher({
         <ChevronDown className="w-3 h-3 shrink-0 opacity-70" />
       </button>
 
-      {open &&
+      {menuPresence.mounted &&
         menuPos &&
         createPortal(
           <div
             ref={menuRef}
             role="menu"
             data-testid="workspace-switcher-menu"
+            data-state={menuPresence.state}
+            data-origin="top-left"
             data-floating-menu={floatingMenuId}
             onPointerDown={(e) => e.stopPropagation()}
-            className="oc-glass-panel oc-pop-in fixed z-[90] rounded-2xl p-1.5 space-y-1 shadow-xl border select-none"
+            className="oc-glass-panel oc-popover-surface oc-menu-frosted oc-menu-cascade fixed z-[90] rounded-2xl p-1.5 space-y-1 border select-none"
             style={{
               left: `${menuPos.left}px`,
               top: `${menuPos.top}px`,
               width: `${menuPos.width}px`,
-              background: 'var(--oc-surface)',
               borderColor: 'var(--oc-border-strong)',
               color: 'var(--oc-text)',
             }}

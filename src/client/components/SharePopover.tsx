@@ -1,6 +1,7 @@
 import { Check, Copy, RefreshCw } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { BoardShare, OAuthProvider, ShareDefaultMode } from '../../shared/types.js';
+import { useAnimatedPresence } from '../hooks/useAnimatedPresence.js';
 import * as api from '../lib/api.js';
 import type { ActiveFloatingMenu } from '../lib/canvas-menus.js';
 
@@ -32,6 +33,7 @@ export function SharePopover({
     }
   };
   const isControlled = controlledOpen !== undefined;
+  const menuPresence = useAnimatedPresence(open, 140);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [share, setShare] = useState<BoardShare | null>(null);
@@ -162,12 +164,13 @@ export function SharePopover({
         <span>Share</span>
       </button>
 
-      {open && (
+      {menuPresence.mounted && (
         <div
           data-testid="share-popover"
-          className="oc-glass-panel oc-pop-in absolute right-0 top-10 w-80 rounded-2xl p-3.5 z-50 space-y-3"
+          data-state={menuPresence.state}
+          data-origin="top-right"
+          className="oc-glass-panel oc-popover-surface oc-menu-frosted absolute right-0 top-10 w-80 rounded-2xl p-3.5 z-50 space-y-3"
           style={{
-            background: 'var(--oc-surface)',
             border: '1px solid var(--oc-border)',
             color: 'var(--oc-text)',
           }}

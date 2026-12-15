@@ -91,16 +91,15 @@ export function SidebarAddMenu({
             role="menu"
             data-testid="sidebar-add-menu"
             data-state={presence.state}
+            data-origin="left"
             data-floating-menu={floatingMenuId}
             onPointerDown={(e) => e.stopPropagation()}
-            className="oc-glass-panel oc-popover-surface fixed w-[228px] rounded-2xl p-1.5 z-[90] flex flex-col gap-0.5 select-none border"
+            className="oc-glass-panel oc-popover-surface oc-menu-frosted oc-menu-cascade fixed w-[228px] rounded-2xl p-1.5 z-[90] flex flex-col gap-0.5 select-none border"
             style={{
               left: `${pos.left}px`,
               top: `${pos.top}px`,
-              background: 'var(--oc-surface)',
               borderColor: 'var(--oc-border-strong)',
               color: 'var(--oc-text)',
-              boxShadow: 'var(--oc-shadow-lg)',
             }}
           >
             <div

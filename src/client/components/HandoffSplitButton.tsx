@@ -1,6 +1,7 @@
 import { Box, ChevronDown, ClipboardCopy, Download, MessageSquare } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Artboard, Board } from '../../shared/types.js';
+import { useAnimatedPresence } from '../hooks/useAnimatedPresence.js';
 import type { HandoffScopeOverride, ResolvedHandoffData } from '../hooks/useHandoffWorkspace.js';
 import type { CanvasSection } from '../lib/board-meta.js';
 import type { ActiveFloatingMenu } from '../lib/canvas-menus.js';
@@ -32,6 +33,7 @@ export function HandoffSplitButton({
   const isControlled = activeFloatingMenu !== undefined && onSetActiveFloatingMenu !== undefined;
   const [localOpen, setLocalOpen] = useState(false);
   const open = isControlled ? activeFloatingMenu === 'topbar-handoff' : localOpen;
+  const menuPresence = useAnimatedPresence(open, 140);
 
   const setOpen = (next: boolean) => {
     if (isControlled) {
@@ -190,12 +192,14 @@ export function HandoffSplitButton({
         </button>
       </div>
 
-      {open && (
+      {menuPresence.mounted && (
         <div
           data-testid="handoff-dropdown-menu"
+          data-state={menuPresence.state}
+          data-origin="top-right"
           role="menu"
           aria-label="Handoff options"
-          className="oc-glass-panel oc-pop-in absolute right-0 top-10 w-[296px] max-w-[calc(100vw-24px)] rounded-2xl p-2 z-50 flex flex-col gap-2"
+          className="oc-glass-panel oc-popover-surface oc-menu-frosted absolute right-0 top-10 w-[296px] max-w-[calc(100vw-24px)] rounded-2xl p-2 z-50 flex flex-col gap-2"
           style={{ color: 'var(--oc-text)' }}
         >
           {/* Inline scope selector */}

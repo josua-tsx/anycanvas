@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { PresenceState } from '../hooks/useAnimatedPresence.js';
 
 export type ContextMenuEntry =
   | {
@@ -20,10 +21,11 @@ export interface ContextMenuProps {
   x: number;
   y: number;
   entries: ContextMenuEntry[];
+  presenceState?: PresenceState;
   onClose: () => void;
 }
 
-export function ContextMenu({ x, y, entries, onClose }: ContextMenuProps) {
+export function ContextMenu({ x, y, entries, presenceState = 'open', onClose }: ContextMenuProps) {
   const menuRef = useRef<HTMLDivElement | null>(null);
   const [pos, setPos] = useState({ left: x, top: y });
 
@@ -66,15 +68,16 @@ export function ContextMenu({ x, y, entries, onClose }: ContextMenuProps) {
     <div
       ref={menuRef}
       data-testid="context-menu"
+      data-state={presenceState}
+      data-origin="top-left"
       role="menu"
       style={{
         left: `${pos.left}px`,
         top: `${pos.top}px`,
-        background: 'var(--oc-glass-strong)',
         border: '1px solid var(--oc-border-strong)',
         color: 'var(--oc-text)',
       }}
-      className="fixed z-[65] min-w-[210px] rounded-xl py-1.5 shadow-2xl select-none"
+      className="oc-popover-surface oc-menu-frosted oc-menu-cascade fixed z-[65] min-w-[210px] rounded-xl py-1.5 select-none"
       onContextMenu={(e) => e.preventDefault()}
     >
       {entries.map((entry) => {

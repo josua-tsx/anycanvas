@@ -9,6 +9,7 @@ import {
   useState,
 } from 'react';
 import type { Artboard, Board, Comment, PublicRuntimeConfig } from '../../shared/types.js';
+import { useAnimatedPresence, useRetainedValue } from '../hooks/useAnimatedPresence.js';
 import { computeVisibleBounds } from '../hooks/useAppStageHelpers.js';
 import { type CameraSafeInsets, useCamera } from '../hooks/useCamera.js';
 import { useCanvasVirtualization } from '../hooks/useCanvasVirtualization.js';
@@ -310,6 +311,13 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
     camera.panY,
     camera.zoom,
   ]);
+
+  const activeGuestPopoverOpen = Boolean(
+    allowComments && activeGuestComment && activeGuestPopoverCoords,
+  );
+  const guestPopoverPresence = useAnimatedPresence(activeGuestPopoverOpen, 150);
+  const retainedGuestComment = useRetainedValue(activeGuestComment);
+  const retainedGuestCoords = useRetainedValue(activeGuestPopoverCoords);
 
   const panRef = useRef<{ startX: number; startY: number; panX: number; panY: number } | null>(
     null,
@@ -642,13 +650,14 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
         </div>
       )}
 
-      {allowComments && activeGuestComment && activeGuestPopoverCoords && (
+      {guestPopoverPresence.mounted && retainedGuestComment && retainedGuestCoords && (
         <CommentPinPopover
           readOnly
-          comment={activeGuestComment}
-          artboardTitle={artboardTitles[activeGuestComment.artboardId] ?? 'Screen'}
-          screenX={activeGuestPopoverCoords.screenX}
-          screenY={activeGuestPopoverCoords.screenY}
+          comment={retainedGuestComment}
+          artboardTitle={artboardTitles[retainedGuestComment.artboardId] ?? 'Screen'}
+          screenX={retainedGuestCoords.screenX}
+          screenY={retainedGuestCoords.screenY}
+          presenceState={guestPopoverPresence.state}
           onResolve={NOOP}
           onCopyPrompt={NOOP}
           onDelete={NOOP}

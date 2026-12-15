@@ -195,7 +195,8 @@ test('team switcher, invite, viewer chrome, tokens, presence, and removal', asyn
 
     await page.getByTestId('gallery-empty-invite-btn').click();
     await expect(page.getByTestId('team-settings-modal')).toBeVisible();
-    await page.getByTestId('team-invite-role-select').selectOption('editor');
+    await page.getByTestId('team-invite-role-select').click();
+    await page.locator('[role="option"][data-value="editor"]').click();
     const inviteResponse = page.waitForResponse(
       (response) => response.url().includes('/invites') && response.request().method() === 'POST',
     );
@@ -310,7 +311,8 @@ test('team switcher, invite, viewer chrome, tokens, presence, and removal', asyn
     await page.getByTestId('workspace-switcher').click();
     await page.getByTestId('open-team-members').click();
     await expect(page.getByTestId('team-settings-modal')).toBeVisible();
-    await page.getByLabel('Role for Bob').selectOption('viewer');
+    await page.getByLabel('Role for Bob').click();
+    await page.locator('[role="option"][data-value="viewer"]').click();
     await expect(bob.getByTestId('dock-radial-add-btn')).toHaveCount(0);
     await expect(bob.getByTestId('share-popover-btn')).toHaveCount(0);
     await bob.getByTestId('sidebar-design-system-btn').click();

@@ -2,6 +2,7 @@ import { Check, ChevronDown, ClipboardCopy, Pencil, Plus, Trash2, X } from 'luci
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Board } from '../../shared/types.js';
+import { useAnimatedPresence } from '../hooks/useAnimatedPresence.js';
 import type { ActiveFloatingMenu } from '../lib/canvas-menus.js';
 
 export interface BoardSwitcherMenuProps {
@@ -48,6 +49,7 @@ export function BoardSwitcherMenu({
     }
   };
   const isControlled = controlledOpen !== undefined;
+  const menuPresence = useAnimatedPresence(boardMenuOpen, 140);
   const [newBoardName, setNewBoardName] = useState('');
   const [creatingBoard, setCreatingBoard] = useState(false);
   const [editingBoardId, setEditingBoardId] = useState<string | null>(null);
@@ -140,19 +142,20 @@ export function BoardSwitcherMenu({
   };
 
   const dropdownNode =
-    boardMenuOpen && menuPos
+    menuPresence.mounted && menuPos
       ? createPortal(
           <div
             ref={popoverRef}
             data-testid="board-switcher-menu"
+            data-state={menuPresence.state}
+            data-origin="top-left"
             data-floating-menu={floatingMenuId}
             onPointerDown={(e) => e.stopPropagation()}
-            className="oc-glass-panel oc-pop-in fixed rounded-2xl p-2 z-[90] select-none"
+            className="oc-glass-panel oc-popover-surface oc-menu-frosted fixed rounded-2xl p-2 z-[90] select-none border"
             style={{
               left: `${menuPos.left}px`,
               top: `${menuPos.top}px`,
               width: `${menuPos.minWidth}px`,
-              background: 'var(--oc-surface)',
               borderColor: 'var(--oc-border-strong)',
               color: 'var(--oc-text)',
             }}
@@ -184,7 +187,7 @@ export function BoardSwitcherMenu({
               </form>
             )}
 
-            <div className="max-h-64 overflow-y-auto flex flex-col gap-0.5">
+            <div className="oc-menu-cascade max-h-64 overflow-y-auto flex flex-col gap-0.5">
               {boards.map((board) => {
                 const isActive = activeBoard?.id === board.id;
                 const isEditing = editingBoardId === board.id;
@@ -345,23 +348,28 @@ export function BoardSwitcherMenu({
         data-testid="board-switcher-button"
         aria-expanded={boardMenuOpen}
         onClick={() => setBoardMenuOpen((v) => !v)}
-        className={`inline-flex items-center gap-2 cursor-pointer transition-colors min-w-0 ${
+        className={`inline-flex items-center gap-1.5 cursor-pointer transition-colors min-w-0 ${
           v5Title
             ? 'w-full justify-between px-[7px] py-1 rounded-xl text-left hover:bg-[var(--oc-active)]'
             : crestMode
               ? 'w-full justify-between px-2.5 py-2 rounded-[12px] text-left'
               : compact
-                ? 'h-7 px-2.5 rounded-full max-w-full'
+                ? 'h-8 px-2.5 rounded-full max-w-full hover:bg-[var(--oc-active)]'
                 : 'h-8 px-2.5 rounded-full w-full justify-between'
         }`}
         style={
           v5Title
             ? { color: 'var(--oc-text)' }
-            : {
-                background: crestMode ? 'var(--oc-switcher-bg)' : 'var(--oc-orb)',
-                border: '1px solid var(--oc-border)',
-                color: 'var(--oc-text)',
-              }
+            : compact
+              ? {
+                  color: 'var(--oc-text)',
+                  background: boardMenuOpen ? 'var(--oc-active)' : undefined,
+                }
+              : {
+                  background: crestMode ? 'var(--oc-switcher-bg)' : 'var(--oc-orb)',
+                  border: '1px solid var(--oc-border)',
+                  color: 'var(--oc-text)',
+                }
         }
       >
         {v5Title ? (
@@ -400,7 +408,7 @@ export function BoardSwitcherMenu({
         ) : (
           <span
             data-testid="active-board-title"
-            className="text-[12px] font-medium truncate tracking-[-0.01em]"
+            className={`${compact ? 'text-[12.5px] font-semibold' : 'text-[12px] font-medium'} truncate tracking-[-0.01em]`}
           >
             {activeBoard ? activeBoard.name : 'No board selected'}
           </span>

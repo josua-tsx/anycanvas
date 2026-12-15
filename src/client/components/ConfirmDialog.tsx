@@ -47,7 +47,8 @@ export function ConfirmDialog({
       role="dialog"
       aria-modal="true"
       aria-labelledby="confirm-dialog-title"
-      className="oc-backdrop fixed inset-0 z-[98] flex items-center justify-center bg-black/65 backdrop-blur-xs p-4"
+      className="oc-backdrop fixed inset-0 z-[98] flex items-center justify-center backdrop-blur-[5px] p-4"
+      style={{ background: 'var(--oc-veil)' }}
       onPointerDown={(e) => {
         if (e.target === e.currentTarget && presenceState === 'open') {
           onCancel();
@@ -56,21 +57,31 @@ export function ConfirmDialog({
     >
       <div
         data-state={presenceState}
-        className="oc-modal-surface w-full max-w-sm rounded-2xl p-5 shadow-2xl space-y-4"
+        className="oc-modal-surface w-full max-w-[400px] rounded-[24px] p-6 space-y-4"
         style={{
-          background: 'var(--oc-panel)',
-          border: '1px solid var(--oc-dock-line)',
-          color: 'var(--oc-ink)',
+          background: 'var(--oc-surface)',
+          border: '1px solid var(--oc-border-strong)',
+          boxShadow: 'var(--oc-shadow-lg)',
+          color: 'var(--oc-text)',
         }}
       >
         <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-3 min-w-0">
             {destructive && (
-              <span className="w-8 h-8 rounded-lg bg-rose-500/15 border border-rose-500/30 flex items-center justify-center shrink-0 text-rose-400">
+              <span
+                className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                style={{
+                  background: 'var(--oc-danger-bg)',
+                  color: 'var(--oc-danger)',
+                }}
+              >
                 <AlertTriangle className="w-4 h-4" />
               </span>
             )}
-            <h3 id="confirm-dialog-title" className="text-sm font-semibold">
+            <h3
+              id="confirm-dialog-title"
+              className="text-[16px] font-bold tracking-[-0.3px] truncate"
+            >
               {title}
             </h3>
           </div>
@@ -78,14 +89,14 @@ export function ConfirmDialog({
             type="button"
             aria-label="Close confirmation"
             onClick={onCancel}
-            className="p-1 rounded hover:text-white cursor-pointer"
-            style={{ color: 'var(--oc-mute)' }}
+            className="oc-tactile w-7 h-7 rounded-full inline-flex items-center justify-center cursor-pointer hover:bg-[var(--oc-active)] shrink-0 transition-colors"
+            style={{ color: 'var(--oc-text-muted)' }}
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <p className="text-xs leading-relaxed" style={{ color: 'var(--oc-dock-mute)' }}>
+        <p className="text-[13px] leading-[1.55]" style={{ color: 'var(--oc-text-muted)' }}>
           {description}
         </p>
 
@@ -94,8 +105,11 @@ export function ConfirmDialog({
             type="button"
             data-testid="confirm-dialog-cancel"
             onClick={onCancel}
-            className="h-8 px-3 rounded-md text-xs border cursor-pointer hover:bg-white/5"
-            style={{ borderColor: 'var(--oc-hair)', color: 'var(--oc-dock-mute)' }}
+            className="oc-tactile h-9 px-4 rounded-full text-[12.5px] font-medium cursor-pointer hover:bg-[var(--oc-active)] transition-colors"
+            style={{
+              background: 'var(--oc-surface-2)',
+              color: 'var(--oc-text)',
+            }}
           >
             {cancelLabel}
           </button>
@@ -103,10 +117,8 @@ export function ConfirmDialog({
             type="button"
             data-testid="confirm-dialog-confirm"
             onClick={() => void onConfirm()}
-            className={`h-8 px-3.5 rounded-md text-xs font-medium text-white cursor-pointer ${
-              destructive ? 'bg-rose-600 hover:bg-rose-500' : ''
-            }`}
-            style={!destructive ? { background: 'var(--oc-brand)' } : undefined}
+            className="oc-tactile h-9 px-4 rounded-full text-[12.5px] font-semibold text-white cursor-pointer transition-opacity hover:opacity-90"
+            style={{ background: destructive ? 'var(--oc-danger)' : 'var(--oc-brand)' }}
           >
             {confirmLabel}
           </button>

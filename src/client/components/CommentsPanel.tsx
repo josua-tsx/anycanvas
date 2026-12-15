@@ -2,6 +2,7 @@ import { CheckCheck, CheckCircle2, ClipboardCopy, RotateCcw, Trash2, X } from 'l
 import { type FormEvent, useMemo, useRef, useState } from 'react';
 import type { Comment, CommentTag, WorkspaceRole } from '../../shared/types.js';
 import { canMutateComment, partitionComments } from '../lib/comment-permissions.js';
+import { OcSelect } from './OcSelect.js';
 
 export interface PendingCommentPick {
   artboardId: string;
@@ -180,20 +181,20 @@ export function CommentsPanel({
           Open ({openComments.length})
         </span>
 
-        <select
-          aria-label="Filter comments by tag"
+        <OcSelect
+          ariaLabel="Filter comments by tag"
+          variant="ghost"
           value={tagFilter}
-          onChange={(e) => setTagFilter(e.target.value as CommentTag | 'all')}
-          className="bg-transparent text-[10.5px] font-mono outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)] cursor-pointer"
-          style={{ color: 'var(--oc-text-muted)' }}
-        >
-          <option value="all">All tags</option>
-          <option value="spacing">spacing</option>
-          <option value="contrast">contrast</option>
-          <option value="copy">copy</option>
-          <option value="layout">layout</option>
-          <option value="bug">bug</option>
-        </select>
+          onChange={(val) => setTagFilter(val as CommentTag | 'all')}
+          options={[
+            { value: 'all', label: 'All tags' },
+            { value: 'spacing', label: 'spacing' },
+            { value: 'contrast', label: 'contrast' },
+            { value: 'copy', label: 'copy' },
+            { value: 'layout', label: 'layout' },
+            { value: 'bug', label: 'bug' },
+          ]}
+        />
       </div>
 
       <div

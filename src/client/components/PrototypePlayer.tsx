@@ -14,6 +14,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { renderArtboardDocument } from '../../shared/html-runtime.js';
 import type { Artboard, Board, BoardFont, Flow, FlowTransition } from '../../shared/types.js';
+import { useAnimatedPresence } from '../hooks/useAnimatedPresence.js';
 import { resolvePrototypeStartArtboardId } from '../lib/flow-geometry.js';
 import {
   buildIframeBridgeScript,
@@ -83,6 +84,13 @@ export function PrototypePlayer({
   const [activeTransition, setActiveTransition] = useState<FlowTransition>('instant');
   const [transitionKey, setTransitionKey] = useState(0);
   const [selectorStatusByFlowId, setSelectorStatusByFlowId] = useState<Record<string, boolean>>({});
+  const initialSidebarOpenRef = useRef(sidebarOpen);
+  const sidebarToggledRef = useRef(false);
+  if (sidebarOpen !== initialSidebarOpenRef.current) {
+    sidebarToggledRef.current = true;
+  }
+  const sidebarToggled = sidebarToggledRef.current;
+  const sidebarPresence = useAnimatedPresence(sidebarOpen, 270);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
@@ -538,274 +546,280 @@ export function PrototypePlayer({
       </div>
 
       {/* Island 2: Floating 248px Left Cloud Crest Sidebar (desktop/tablet) */}
-      {sidebarOpen && (
+      {sidebarPresence.mounted && (
         <aside
           data-testid="proto-screens-drawer"
-          className="oc-glass-panel hidden sm:flex fixed top-4 left-4 bottom-4 w-[248px] z-35 rounded-[22px] flex-col overflow-hidden select-none"
+          data-state={sidebarPresence.state}
+          data-morph={sidebarToggled ? 'true' : 'false'}
+          className="oc-glass-panel oc-sidebar-morph hidden sm:block fixed top-4 left-4 z-35 rounded-[22px] overflow-hidden select-none"
         >
-          {/* Photographic Cloud Crest + Integrated Underline Tabs */}
-          <div className="oc-cloud-crest px-3.5 pt-3.5 pb-0 shrink-0">
-            <div className="relative z-10 flex flex-col gap-3">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <CloudEmblem variant="tile" size={34} />
-                  <div className="min-w-0 flex flex-col">
-                    <span
-                      className="text-[13px] font-bold leading-tight tracking-[-0.015em] truncate"
-                      style={{ color: 'var(--oc-text)' }}
-                    >
-                      Prototype
-                    </span>
-                    <span
-                      className="text-[10.5px] font-medium leading-tight truncate"
-                      style={{ color: 'var(--oc-text-subtle)' }}
-                    >
-                      {board.name}
-                    </span>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  aria-label="Collapse sidebar"
-                  title="Collapse sidebar"
-                  onClick={onToggleSidebar}
-                  className="oc-icon-orb"
-                >
-                  <PanelLeftClose className="w-3.5 h-3.5" />
-                </button>
-              </div>
-
-              <div className="flex items-center gap-3.5">
-                {tabs.map((tab) => {
-                  const active = activeTab === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      data-testid={`proto-tab-${tab.id}`}
-                      onClick={() => setActiveTab(tab.id)}
-                      className="pb-2.5 text-[11.5px] inline-flex items-center gap-1 border-b-2 transition-colors cursor-pointer"
-                      style={{
-                        borderColor: active ? 'var(--oc-brand)' : 'transparent',
-                        color: active ? 'var(--oc-text)' : 'var(--oc-text-muted)',
-                        fontWeight: active ? 700 : 500,
-                      }}
-                    >
-                      <span>{tab.label}</span>
+          <div className="oc-sidebar-morph-inner flex flex-col">
+            {/* Photographic Cloud Crest + Integrated Underline Tabs */}
+            <div className="oc-cloud-crest px-3.5 pt-3.5 pb-0 shrink-0">
+              <div className="relative z-10 flex flex-col gap-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <CloudEmblem variant="tile" size={34} />
+                    <div className="min-w-0 flex flex-col">
                       <span
-                        className="oc-font-mono text-[10px] tabular-nums"
-                        style={{ color: active ? 'var(--oc-accent)' : 'var(--oc-text-subtle)' }}
+                        className="text-[13px] font-bold leading-tight tracking-[-0.015em] truncate"
+                        style={{ color: 'var(--oc-text)' }}
                       >
-                        {tab.count}
+                        Prototype
                       </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-
-          {/* Scrollable screens + clickable areas */}
-          <div className="flex-1 min-h-0 overflow-y-auto px-3 py-3.5 flex flex-col gap-4">
-            <div className="flex flex-col gap-0.5">
-              {visibleScreens.length === 0 ? (
-                <div
-                  className="px-2 py-3 text-[11.5px] leading-relaxed rounded-lg"
-                  style={{ color: 'var(--oc-text-subtle)' }}
-                >
-                  {activeTab === 'connected'
-                    ? 'No screens wired in a flow yet.'
-                    : 'No unlinked exploration screens.'}
-                </div>
-              ) : (
-                visibleScreens.map((a) => {
-                  const isActive = a.id === currentArtboard.id;
-                  const isStart = board.prototypeStartArtboardId === a.id;
-                  const isDraft = !connectedIdSet.has(a.id);
-                  return (
-                    <button
-                      key={a.id}
-                      type="button"
-                      data-testid={`proto-drawer-screen-${a.id}`}
-                      data-active={isActive ? 'true' : 'false'}
-                      onClick={() => navigateTo(a.id, 'fade', true)}
-                      className="oc-tree-row !px-2.5 text-left text-[12.5px] cursor-pointer"
-                      style={{
-                        color: isActive ? 'var(--oc-text)' : 'var(--oc-text-muted)',
-                        fontWeight: isActive ? 600 : 400,
-                      }}
-                    >
-                      <span className="truncate">{a.title}</span>
-                      {isStart ? (
-                        <span
-                          className="oc-font-mono px-1.5 py-0.5 rounded-full text-[9px] font-semibold uppercase shrink-0"
-                          style={{
-                            background: 'var(--oc-accent-soft)',
-                            color: 'var(--oc-accent)',
-                          }}
-                        >
-                          START
-                        </span>
-                      ) : isDraft ? (
-                        <span
-                          className="oc-font-mono text-[9px] font-medium uppercase shrink-0"
-                          style={{ color: 'var(--oc-text-subtle)' }}
-                        >
-                          DRAFT
-                        </span>
-                      ) : null}
-                    </button>
-                  );
-                })
-              )}
-            </div>
-
-            <div
-              className="pt-3 flex flex-col gap-1.5"
-              style={{ borderTop: '1px solid var(--oc-border)' }}
-            >
-              <div className="px-1.5 flex items-center justify-between">
-                <span
-                  className="text-[10.5px] font-bold uppercase tracking-[0.06em]"
-                  style={{ color: 'var(--oc-text-subtle)' }}
-                >
-                  Clickable Areas
-                </span>
-                <span
-                  className="oc-font-mono text-[10.5px] tabular-nums"
-                  style={{ color: 'var(--oc-text-subtle)' }}
-                >
-                  {outgoingFlows.length}
-                </span>
-              </div>
-
-              {outgoingFlows.length === 0 ? (
-                <div className="px-1.5 flex flex-col gap-1.5">
-                  <p
-                    className="text-[11.5px] leading-relaxed"
-                    style={{ color: 'var(--oc-text-subtle)' }}
+                      <span
+                        className="text-[10.5px] font-medium leading-tight truncate"
+                        style={{ color: 'var(--oc-text-subtle)' }}
+                      >
+                        {board.name}
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Collapse sidebar"
+                    title="Collapse sidebar"
+                    onClick={onToggleSidebar}
+                    className="oc-icon-orb"
                   >
-                    No clickable areas on this screen.
-                  </p>
-                  {!readOnly && (
-                    <button
-                      type="button"
-                      onClick={() => onWireFlows(currentArtboard.id)}
-                      className="self-start text-[11.5px] font-semibold cursor-pointer inline-flex items-center gap-1"
-                      style={{ color: 'var(--oc-accent)' }}
-                    >
-                      <span>Wire elements in Flow (F)</span>
-                      <ArrowRight className="w-3 h-3" />
-                    </button>
-                  )}
+                    <PanelLeftClose className="w-3.5 h-3.5" />
+                  </button>
                 </div>
-              ) : (
-                <div className="flex flex-col gap-1">
-                  {outgoingFlows.map((f) => {
-                    const targetTitle = artboardTitleById.get(f.toArtboardId) ?? 'Next';
-                    const isStale =
-                      f.triggerSelector !== null && selectorStatusByFlowId[f.id] === false;
+
+                <div className="flex items-center gap-3.5">
+                  {tabs.map((tab) => {
+                    const active = activeTab === tab.id;
                     return (
                       <button
-                        key={f.id}
+                        key={tab.id}
                         type="button"
-                        data-testid={`proto-outgoing-link-${f.id}`}
-                        onClick={() => navigateTo(f.toArtboardId, f.transition, true)}
-                        className="p-2 rounded-lg border text-left flex flex-col gap-1 cursor-pointer transition-colors"
+                        data-testid={`proto-tab-${tab.id}`}
+                        onClick={() => setActiveTab(tab.id)}
+                        className="pb-2.5 text-[11.5px] inline-flex items-center gap-1 border-b-2 transition-colors cursor-pointer"
                         style={{
-                          background: 'var(--oc-surface)',
-                          borderColor: isStale ? 'var(--oc-warning)' : 'var(--oc-border)',
+                          borderColor: active ? 'var(--oc-brand)' : 'transparent',
+                          color: active ? 'var(--oc-text)' : 'var(--oc-text-muted)',
+                          fontWeight: active ? 700 : 500,
                         }}
                       >
-                        <div className="flex items-center justify-between gap-1.5 text-[12px] font-medium">
-                          <span className="flex items-center gap-1.5 min-w-0">
-                            {f.triggerSelector ? (
-                              <MousePointerClick
-                                className="w-3 h-3 shrink-0"
-                                style={{ color: 'var(--oc-accent)' }}
-                              />
-                            ) : (
-                              <ArrowRight
-                                className="w-3 h-3 shrink-0"
-                                style={{ color: 'var(--oc-accent)' }}
-                              />
-                            )}
-                            <span className="truncate">{f.label || targetTitle}</span>
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between gap-1 text-[10.5px]">
-                          <span className="truncate" style={{ color: 'var(--oc-text-muted)' }}>
-                            → {targetTitle}
-                          </span>
-                          {isStale && (
-                            <span
-                              className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded text-[9px] font-semibold uppercase shrink-0"
-                              style={{
-                                background: 'var(--oc-warning-bg)',
-                                color: 'var(--oc-warning)',
-                              }}
-                            >
-                              <AlertTriangle className="w-2.5 h-2.5" />
-                              MISSING TRIGGER
-                            </span>
-                          )}
-                        </div>
+                        <span>{tab.label}</span>
+                        <span
+                          className="oc-font-mono text-[10px] tabular-nums"
+                          style={{ color: active ? 'var(--oc-accent)' : 'var(--oc-text-subtle)' }}
+                        >
+                          {tab.count}
+                        </span>
                       </button>
                     );
                   })}
                 </div>
+              </div>
+            </div>
+
+            {/* Scrollable screens + clickable areas */}
+            <div className="flex-1 min-h-0 overflow-y-auto px-3 py-3.5 flex flex-col gap-4">
+              <div className="flex flex-col gap-0.5">
+                {visibleScreens.length === 0 ? (
+                  <div
+                    className="px-2 py-3 text-[11.5px] leading-relaxed rounded-lg"
+                    style={{ color: 'var(--oc-text-subtle)' }}
+                  >
+                    {activeTab === 'connected'
+                      ? 'No screens wired in a flow yet.'
+                      : 'No unlinked exploration screens.'}
+                  </div>
+                ) : (
+                  visibleScreens.map((a) => {
+                    const isActive = a.id === currentArtboard.id;
+                    const isStart = board.prototypeStartArtboardId === a.id;
+                    const isDraft = !connectedIdSet.has(a.id);
+                    return (
+                      <button
+                        key={a.id}
+                        type="button"
+                        data-testid={`proto-drawer-screen-${a.id}`}
+                        data-active={isActive ? 'true' : 'false'}
+                        onClick={() => navigateTo(a.id, 'fade', true)}
+                        className="oc-tree-row !px-2.5 text-left text-[12.5px] cursor-pointer"
+                        style={{
+                          color: isActive ? 'var(--oc-text)' : 'var(--oc-text-muted)',
+                          fontWeight: isActive ? 600 : 400,
+                        }}
+                      >
+                        <span className="truncate">{a.title}</span>
+                        {isStart ? (
+                          <span
+                            className="oc-font-mono px-1.5 py-0.5 rounded-full text-[9px] font-semibold uppercase shrink-0"
+                            style={{
+                              background: 'var(--oc-accent-soft)',
+                              color: 'var(--oc-accent)',
+                            }}
+                          >
+                            START
+                          </span>
+                        ) : isDraft ? (
+                          <span
+                            className="oc-font-mono text-[9px] font-medium uppercase shrink-0"
+                            style={{ color: 'var(--oc-text-subtle)' }}
+                          >
+                            DRAFT
+                          </span>
+                        ) : null}
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+
+              <div
+                className="pt-3 flex flex-col gap-1.5"
+                style={{ borderTop: '1px solid var(--oc-border)' }}
+              >
+                <div className="px-1.5 flex items-center justify-between">
+                  <span
+                    className="text-[10.5px] font-bold uppercase tracking-[0.06em]"
+                    style={{ color: 'var(--oc-text-subtle)' }}
+                  >
+                    Clickable Areas
+                  </span>
+                  <span
+                    className="oc-font-mono text-[10.5px] tabular-nums"
+                    style={{ color: 'var(--oc-text-subtle)' }}
+                  >
+                    {outgoingFlows.length}
+                  </span>
+                </div>
+
+                {outgoingFlows.length === 0 ? (
+                  <div className="px-1.5 flex flex-col gap-1.5">
+                    <p
+                      className="text-[11.5px] leading-relaxed"
+                      style={{ color: 'var(--oc-text-subtle)' }}
+                    >
+                      No clickable areas on this screen.
+                    </p>
+                    {!readOnly && (
+                      <button
+                        type="button"
+                        onClick={() => onWireFlows(currentArtboard.id)}
+                        className="self-start text-[11.5px] font-semibold cursor-pointer inline-flex items-center gap-1"
+                        style={{ color: 'var(--oc-accent)' }}
+                      >
+                        <span>Wire elements in Flow (F)</span>
+                        <ArrowRight className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-1">
+                    {outgoingFlows.map((f) => {
+                      const targetTitle = artboardTitleById.get(f.toArtboardId) ?? 'Next';
+                      const isStale =
+                        f.triggerSelector !== null && selectorStatusByFlowId[f.id] === false;
+                      return (
+                        <button
+                          key={f.id}
+                          type="button"
+                          data-testid={`proto-outgoing-link-${f.id}`}
+                          onClick={() => navigateTo(f.toArtboardId, f.transition, true)}
+                          className="p-2 rounded-lg border text-left flex flex-col gap-1 cursor-pointer transition-colors"
+                          style={{
+                            background: 'var(--oc-surface)',
+                            borderColor: isStale ? 'var(--oc-warning)' : 'var(--oc-border)',
+                          }}
+                        >
+                          <div className="flex items-center justify-between gap-1.5 text-[12px] font-medium">
+                            <span className="flex items-center gap-1.5 min-w-0">
+                              {f.triggerSelector ? (
+                                <MousePointerClick
+                                  className="w-3 h-3 shrink-0"
+                                  style={{ color: 'var(--oc-accent)' }}
+                                />
+                              ) : (
+                                <ArrowRight
+                                  className="w-3 h-3 shrink-0"
+                                  style={{ color: 'var(--oc-accent)' }}
+                                />
+                              )}
+                              <span className="truncate">{f.label || targetTitle}</span>
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-1 text-[10.5px]">
+                            <span className="truncate" style={{ color: 'var(--oc-text-muted)' }}>
+                              → {targetTitle}
+                            </span>
+                            {isStale && (
+                              <span
+                                className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded text-[9px] font-semibold uppercase shrink-0"
+                                style={{
+                                  background: 'var(--oc-warning-bg)',
+                                  color: 'var(--oc-warning)',
+                                }}
+                              >
+                                <AlertTriangle className="w-2.5 h-2.5" />
+                                MISSING TRIGGER
+                              </span>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Footer: Back / Restart (R) / Set Start */}
+            <div
+              className="px-3 py-2.5 border-t flex items-center justify-between gap-1.5 shrink-0"
+              style={{ borderColor: 'var(--oc-border)' }}
+            >
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  data-testid="proto-back-btn"
+                  aria-label="Back"
+                  title="Back (Backspace / Alt+←)"
+                  disabled={historyStack.length === 0}
+                  onClick={handleBack}
+                  className="w-7 h-7 rounded-full inline-flex items-center justify-center disabled:opacity-35 cursor-pointer transition-colors"
+                  style={{ background: 'var(--oc-orb)', color: 'var(--oc-text-muted)' }}
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  data-testid="proto-restart-btn"
+                  aria-label="Restart"
+                  title="Restart prototype (R)"
+                  onClick={handleRestart}
+                  className="h-7 px-2.5 rounded-full text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer transition-colors"
+                  style={{ background: 'var(--oc-orb)', color: 'var(--oc-text)' }}
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Restart (R)</span>
+                </button>
+              </div>
+              {!readOnly && (
+                <button
+                  type="button"
+                  data-testid="proto-pin-start-btn"
+                  aria-label={isPinnedStart ? 'Clear Start Screen' : 'Set Start'}
+                  title={
+                    isPinnedStart ? 'Clear Start Screen' : 'Set current screen as Start Screen'
+                  }
+                  onClick={() => onTogglePrototypeStart(currentArtboard.id, !isPinnedStart)}
+                  className="h-7 px-2.5 rounded-full text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer shrink-0 transition-colors"
+                  style={{
+                    background: isPinnedStart ? 'var(--oc-accent-soft)' : 'var(--oc-orb)',
+                    color: isPinnedStart ? 'var(--oc-accent)' : 'var(--oc-text)',
+                  }}
+                >
+                  <Star className="w-3 h-3" fill={isPinnedStart ? 'currentColor' : 'none'} />
+                  <span>{isPinnedStart ? 'Start' : 'Set Start'}</span>
+                </button>
               )}
             </div>
-          </div>
-
-          {/* Footer: Back / Restart (R) / Set Start */}
-          <div
-            className="px-3 py-2.5 border-t flex items-center justify-between gap-1.5 shrink-0"
-            style={{ borderColor: 'var(--oc-border)' }}
-          >
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                data-testid="proto-back-btn"
-                aria-label="Back"
-                title="Back (Backspace / Alt+←)"
-                disabled={historyStack.length === 0}
-                onClick={handleBack}
-                className="w-7 h-7 rounded-full inline-flex items-center justify-center disabled:opacity-35 cursor-pointer transition-colors"
-                style={{ background: 'var(--oc-orb)', color: 'var(--oc-text-muted)' }}
-              >
-                <ArrowLeft className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                data-testid="proto-restart-btn"
-                aria-label="Restart"
-                title="Restart prototype (R)"
-                onClick={handleRestart}
-                className="h-7 px-2.5 rounded-full text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer transition-colors"
-                style={{ background: 'var(--oc-orb)', color: 'var(--oc-text)' }}
-              >
-                <RotateCcw className="w-3 h-3" />
-                <span>Restart (R)</span>
-              </button>
-            </div>
-            {!readOnly && (
-              <button
-                type="button"
-                data-testid="proto-pin-start-btn"
-                aria-label={isPinnedStart ? 'Clear Start Screen' : 'Set Start'}
-                title={isPinnedStart ? 'Clear Start Screen' : 'Set current screen as Start Screen'}
-                onClick={() => onTogglePrototypeStart(currentArtboard.id, !isPinnedStart)}
-                className="h-7 px-2.5 rounded-full text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer shrink-0 transition-colors"
-                style={{
-                  background: isPinnedStart ? 'var(--oc-accent-soft)' : 'var(--oc-orb)',
-                  color: isPinnedStart ? 'var(--oc-accent)' : 'var(--oc-text)',
-                }}
-              >
-                <Star className="w-3 h-3" fill={isPinnedStart ? 'currentColor' : 'none'} />
-                <span>{isPinnedStart ? 'Start' : 'Set Start'}</span>
-              </button>
-            )}
           </div>
         </aside>
       )}
