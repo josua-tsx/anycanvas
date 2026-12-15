@@ -83,7 +83,7 @@ test('AC-7: Handoff split button copies Board/Selection Implement Prompt, Feedba
   await expect(menu.getByTestId('handoff-scope-section-btn')).toHaveCount(0);
   await menu.getByTestId('handoff-copy-feedback-btn').click();
   clipboardText = await page.evaluate(() => navigator.clipboard.readText());
-  expect(clipboardText).toContain('get_board_feedback');
+  expect(clipboardText).toContain('board_feedback');
   expect(clipboardText).toContain(`artboardId: "${a1.id}"`);
 
   await page.getByTestId('handoff-dropdown-trigger').click();

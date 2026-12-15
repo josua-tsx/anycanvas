@@ -13,6 +13,7 @@ function makeBoard(overrides: Partial<Board> = {}): Board {
     designMd: '# Design',
     linkedDesignMdPath: null,
     tokensCss: ':root { --brand: #0284c7; }',
+    designSkillId: 'neutral',
     decidedArtboardId: null,
     prototypeStartArtboardId: null,
     createdAt: '2026-12-13T00:00:00.000Z',

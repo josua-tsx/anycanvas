@@ -224,21 +224,25 @@ describe('Cloud Vision MCP integration: Pro vs Free/Guest/Team & rate/outage fal
     try {
       // 1. Free user: create_artboard(includeScreenshot: true) + inspect_artboard -> static_fallback, 0 sidecar calls
       const freeBoardRes = await freeClient.callTool({
-        name: 'create_board',
-        arguments: { name: 'Free MCP Board' },
+        name: 'boards',
+        arguments: { action: 'create', name: 'Free MCP Board' },
       });
       const freeBoardId = parseToolJson<{ board: { id: string } }>(freeBoardRes).board.id;
 
       const freeCreateRes = await freeClient.callTool({
-        name: 'create_artboard',
+        name: 'create_artboards',
         arguments: {
           boardId: freeBoardId,
-          title: 'Free Card',
-          viewportPreset: 'desktop',
-          width: 800,
-          height: 600,
-          html: '<div>Free</div>',
           includeScreenshot: true,
+          screens: [
+            {
+              title: 'Free Card',
+              viewportPreset: 'desktop',
+              width: 800,
+              height: 600,
+              html: '<div>Free</div>',
+            },
+          ],
         },
       });
       const freeCreatePayload = parseToolJson<{
@@ -263,8 +267,8 @@ describe('Cloud Vision MCP integration: Pro vs Free/Guest/Team & rate/outage fal
       // 2. Guest user: inspect_artboard -> static_fallback, 0 sidecar calls
       if (guestBoardId) {
         const guestListRes = await guestClient.callTool({
-          name: 'list_artboards',
-          arguments: { boardId: guestBoardId },
+          name: 'boards',
+          arguments: { action: 'get', boardId: guestBoardId },
         });
         const guestArtboards = parseToolJson<{ artboards: Array<{ id: string }> }>(
           guestListRes,
@@ -285,22 +289,26 @@ describe('Cloud Vision MCP integration: Pro vs Free/Guest/Team & rate/outage fal
 
       // 3. Pro user: create_artboard + update_artboard + inspect_artboard + export_handoff -> chromium + images!
       const proBoardRes = await proClient.callTool({
-        name: 'create_board',
-        arguments: { name: 'Pro MCP Board' },
+        name: 'boards',
+        arguments: { action: 'create', name: 'Pro MCP Board' },
       });
       const proBoardId = parseToolJson<{ board: { id: string } }>(proBoardRes).board.id;
 
       const proCreate = await proClient.callTool({
-        name: 'create_artboard',
+        name: 'create_artboards',
         arguments: {
           boardId: proBoardId,
-          title: 'Pro Card',
-          viewportPreset: 'desktop',
-          width: 800,
-          height: 600,
-          status: 'decided',
-          html: '<div>Pro v1</div>',
           includeScreenshot: true,
+          screens: [
+            {
+              title: 'Pro Card',
+              viewportPreset: 'desktop',
+              width: 800,
+              height: 600,
+              status: 'decided',
+              html: '<div>Pro v1</div>',
+            },
+          ],
         },
       });
       const proCreatePayload = parseToolJson<{

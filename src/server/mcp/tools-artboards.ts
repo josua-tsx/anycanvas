@@ -6,7 +6,6 @@ import {
   applyArtboardHtmlEdits,
   sliceArtboardHtml,
 } from '../../shared/artboard-html-patch.js';
-import { isArtboardInSection } from '../../shared/section-geometry.js';
 import { StoreError, type TweakControl } from '../../shared/types.js';
 import { deleteOrphanThumbnailAssets, reconcileWorkspaceAssets } from '../asset-gc.js';
 import { captureArtboardScreenshot } from '../quality-service.js';
@@ -26,65 +25,8 @@ import {
   viewportPresetSchema,
 } from './helpers.js';
 
-const cloneEditsInputSchema = z.array(z.unknown()).optional();
-
 export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcpDeps): void {
   const { store, workspaceId, screenshotRenderer, getBaseUrl } = deps;
-
-  server.registerTool(
-    'list_artboards',
-    {
-      description: 'List artboards and sections.',
-      inputSchema: {
-        boardId: z.string(),
-        sectionId: z.string().optional(),
-        status: z.string().optional(),
-      },
-    },
-    async ({ boardId, sectionId, status }) => {
-      try {
-        await store.assertEntityInWorkspace('board', boardId, workspaceId);
-        const board = await store.getBoard(boardId);
-        if (!board) {
-          throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
-        }
-        const statusFilter = status !== undefined ? validateArtboardStatus(status) : undefined;
-        const [sections, artboards] = await Promise.all([
-          store.listBoardSections(boardId),
-          store.listArtboards(boardId),
-        ]);
-        let targetSection = null;
-        if (sectionId !== undefined) {
-          const trimmedSecId = requireNonEmptyParam(sectionId, 'sectionId');
-          if (deps.runtimeConfig.mode === 'cloud') {
-            await store.assertEntityInWorkspace('section', trimmedSecId, workspaceId);
-          }
-          targetSection = await store.getBoardSection(trimmedSecId);
-          if (!targetSection) {
-            throw new StoreError('NOT_FOUND', `Section not found: ${trimmedSecId}`);
-          }
-          if (targetSection.boardId !== boardId) {
-            throw new StoreError(
-              'VALIDATION_ERROR',
-              `Section ${trimmedSecId} does not belong to board ${boardId}`,
-            );
-          }
-        }
-        const filtered = artboards.filter((a) => {
-          if (targetSection && !isArtboardInSection(a, targetSection)) {
-            return false;
-          }
-          if (statusFilter !== undefined && a.status !== statusFilter) {
-            return false;
-          }
-          return true;
-        });
-        return okResult({ sections, artboards: filtered.map(projectArtboardSummary) });
-      } catch (err) {
-        return errorResult(err);
-      }
-    },
-  );
 
   server.registerTool(
     'get_artboard',
@@ -135,115 +77,185 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
   );
 
   server.registerTool(
-    'create_artboard',
+    'create_artboards',
     {
-      description: 'Create or clone artboard.',
+      description: 'Create or clone artboards.',
       inputSchema: {
         boardId: z.string(),
-        title: z.string(),
-        html: z.string().optional(),
-        cloneFromArtboardId: z.string().optional(),
-        edits: cloneEditsInputSchema,
-        idempotencyKey: z.string().nullable().optional(),
-        tokensCss: z.string().nullable().optional(),
-        tweakControls: z.array(z.unknown()).optional(),
-        x: z.number().optional(),
-        y: z.number().optional(),
-        width: z.number().optional(),
-        height: z.number().optional(),
-        viewportPreset: viewportPresetSchema.optional(),
-        sectionId: z.string().optional(),
-        status: z.string().optional(),
-        source: sourceSchema,
-        note: z.string().nullable().optional(),
+        screens: z.array(z.unknown()),
+        flows: z.array(z.unknown()).optional(),
+        prototypeStartRef: z.string().optional(),
+        decidedRef: z.string().optional(),
         includeScreenshot: z.boolean().optional(),
         fullRes: z.boolean().optional(),
       },
     },
     async ({
+      boardId,
+      screens,
+      flows,
+      prototypeStartRef,
+      decidedRef,
       includeScreenshot,
       fullRes,
-      tweakControls,
-      html,
-      cloneFromArtboardId,
-      edits,
-      tokensCss,
-      width,
-      height,
-      viewportPreset,
-      status,
-      ...args
     }) => {
       try {
-        await store.assertEntityInWorkspace('board', args.boardId, workspaceId);
-        if (
-          deps.runtimeConfig.mode === 'cloud' &&
-          typeof args.sectionId === 'string' &&
-          args.sectionId.trim().length > 0
-        ) {
-          await store.assertEntityInWorkspace('section', args.sectionId.trim(), workspaceId);
+        await store.assertEntityInWorkspace('board', boardId, workspaceId);
+        if (!Array.isArray(screens) || screens.length === 0) {
+          throw new StoreError('VALIDATION_ERROR', 'screens must contain at least 1 item.');
         }
-        const validatedStatus = status !== undefined ? validateArtboardStatus(status) : undefined;
-        const hasHtml = html !== undefined;
-        const hasClone = cloneFromArtboardId !== undefined;
-        if (hasHtml && hasClone) {
+        if (screens.length > 12) {
+          throw new StoreError('VALIDATION_ERROR', 'screens must contain at most 12 items.');
+        }
+        if (includeScreenshot === true && screens.length > 1) {
           throw new StoreError(
             'VALIDATION_ERROR',
-            'Provide either html or cloneFromArtboardId, not both.',
-          );
-        }
-        if (!hasHtml && !hasClone) {
-          throw new StoreError('VALIDATION_ERROR', 'Provide html or cloneFromArtboardId.');
-        }
-        if (edits !== undefined && !hasClone) {
-          throw new StoreError(
-            'VALIDATION_ERROR',
-            'edits on create_artboard requires cloneFromArtboardId.',
+            'includeScreenshot: true is only allowed when screens.length === 1; use inspect_artboard instead.',
           );
         }
 
-        let resolvedHtml: string;
-        let resolvedTokensCss = tokensCss;
-        let resolvedTweakControls =
-          tweakControls !== undefined ? (tweakControls as unknown as TweakControl[]) : undefined;
-        let resolvedWidth = width;
-        let resolvedHeight = height;
-        let resolvedViewportPreset = viewportPreset;
+        const resolvedScreens = [];
+        for (const rawScreen of screens) {
+          if (!rawScreen || typeof rawScreen !== 'object' || Array.isArray(rawScreen)) {
+            throw new StoreError('VALIDATION_ERROR', 'Each screens[] item must be an object.');
+          }
+          const screen = rawScreen as {
+            ref?: string;
+            title?: string;
+            html?: string;
+            cloneFromArtboardId?: string;
+            edits?: unknown[];
+            idempotencyKey?: string | null;
+            tokensCss?: string | null;
+            tweakControls?: unknown[];
+            x?: number;
+            y?: number;
+            width?: number;
+            height?: number;
+            viewportPreset?: 'desktop' | 'tablet' | 'mobile';
+            status?: string;
+            source?: Record<string, string>;
+            note?: string | null;
+          };
+          const {
+            tweakControls,
+            html,
+            cloneFromArtboardId,
+            edits,
+            tokensCss,
+            width,
+            height,
+            viewportPreset,
+            status,
+            ...rest
+          } = screen;
+          const title = requireNonEmptyParam(rest.title, 'screens[].title');
+          const validatedStatus = status !== undefined ? validateArtboardStatus(status) : undefined;
+          const hasHtml = html !== undefined;
+          const hasClone = cloneFromArtboardId !== undefined;
+          if (hasHtml && hasClone) {
+            throw new StoreError(
+              'VALIDATION_ERROR',
+              'Provide either html or cloneFromArtboardId, not both.',
+            );
+          }
+          if (!hasHtml && !hasClone) {
+            throw new StoreError('VALIDATION_ERROR', 'Provide html or cloneFromArtboardId.');
+          }
+          if (edits !== undefined && !hasClone) {
+            throw new StoreError(
+              'VALIDATION_ERROR',
+              'edits on create_artboards requires cloneFromArtboardId.',
+            );
+          }
 
-        if (hasClone) {
-          const sourceId = requireNonEmptyParam(cloneFromArtboardId, 'cloneFromArtboardId');
-          await store.assertEntityInWorkspace('artboard', sourceId, workspaceId);
-          const sourceArtboard = await store.getArtboard(sourceId);
-          if (!sourceArtboard) {
-            throw new StoreError('NOT_FOUND', `Source artboard not found: ${sourceId}`);
+          let resolvedHtml: string;
+          let resolvedTokensCss = tokensCss;
+          let resolvedTweakControls =
+            tweakControls !== undefined ? (tweakControls as unknown as TweakControl[]) : undefined;
+          let resolvedWidth = width;
+          let resolvedHeight = height;
+          let resolvedViewportPreset = viewportPreset;
+
+          if (hasClone) {
+            const sourceId = requireNonEmptyParam(cloneFromArtboardId, 'cloneFromArtboardId');
+            await store.assertEntityInWorkspace('artboard', sourceId, workspaceId);
+            const sourceArtboard = await store.getArtboard(sourceId);
+            if (!sourceArtboard) {
+              throw new StoreError('NOT_FOUND', `Source artboard not found: ${sourceId}`);
+            }
+            resolvedHtml =
+              edits !== undefined
+                ? applyArtboardHtmlEdits(
+                    sourceArtboard.html,
+                    edits as unknown as ArtboardHtmlEdit[],
+                  ).html
+                : sourceArtboard.html;
+            if (resolvedTokensCss === undefined) {
+              resolvedTokensCss = sourceArtboard.tokensCss;
+            }
+            if (resolvedTweakControls === undefined && sourceArtboard.tweakControls.length > 0) {
+              resolvedTweakControls = sourceArtboard.tweakControls;
+            }
+            if (resolvedWidth === undefined) {
+              resolvedWidth = sourceArtboard.width;
+            }
+            if (resolvedHeight === undefined) {
+              resolvedHeight = sourceArtboard.height;
+            }
+            if (resolvedViewportPreset === undefined) {
+              resolvedViewportPreset = sourceArtboard.viewportPreset;
+            }
+          } else {
+            resolvedHtml = html!;
           }
-          resolvedHtml =
-            edits !== undefined
-              ? applyArtboardHtmlEdits(sourceArtboard.html, edits as unknown as ArtboardHtmlEdit[])
-                  .html
-              : sourceArtboard.html;
-          if (resolvedTokensCss === undefined) {
-            resolvedTokensCss = sourceArtboard.tokensCss;
-          }
-          if (resolvedTweakControls === undefined && sourceArtboard.tweakControls.length > 0) {
-            resolvedTweakControls = sourceArtboard.tweakControls;
-          }
-          if (resolvedWidth === undefined) {
-            resolvedWidth = sourceArtboard.width;
-          }
-          if (resolvedHeight === undefined) {
-            resolvedHeight = sourceArtboard.height;
-          }
-          if (resolvedViewportPreset === undefined) {
-            resolvedViewportPreset = sourceArtboard.viewportPreset;
-          }
-        } else {
-          resolvedHtml = html!;
+
+          resolvedScreens.push({
+            ...(rest.ref !== undefined ? { ref: rest.ref } : {}),
+            title,
+            html: resolvedHtml,
+            ...(rest.idempotencyKey !== undefined ? { idempotencyKey: rest.idempotencyKey } : {}),
+            ...(rest.x !== undefined ? { x: rest.x } : {}),
+            ...(rest.y !== undefined ? { y: rest.y } : {}),
+            ...(rest.source !== undefined ? { source: rest.source } : {}),
+            ...(rest.note !== undefined ? { note: rest.note } : {}),
+            ...(resolvedTokensCss !== undefined ? { tokensCss: resolvedTokensCss } : {}),
+            ...(resolvedTweakControls !== undefined
+              ? { tweakControls: resolvedTweakControls }
+              : {}),
+            ...(resolvedWidth !== undefined ? { width: resolvedWidth } : {}),
+            ...(resolvedHeight !== undefined ? { height: resolvedHeight } : {}),
+            ...(resolvedViewportPreset !== undefined
+              ? { viewportPreset: resolvedViewportPreset }
+              : {}),
+            ...(validatedStatus !== undefined ? { status: validatedStatus } : {}),
+          });
         }
 
-        const artboard = await store.createArtboard({
-          ...args,
-          html: resolvedHtml,
+        const parsedFlows = Array.isArray(flows)
+          ? flows.map((raw) => {
+              if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+                throw new StoreError('VALIDATION_ERROR', 'Each flows[] item must be an object.');
+              }
+              return raw as {
+                fromRef?: string;
+                fromArtboardId?: string;
+                toRef?: string;
+                toArtboardId?: string;
+                triggerSelector?: string;
+                triggerSnippet?: string;
+                label?: string;
+                transition?: string;
+              };
+            })
+          : undefined;
+
+        const batch = await store.createArtboardsBatch({
+          boardId,
+          screens: resolvedScreens,
+          ...(parsedFlows !== undefined ? { flows: parsedFlows } : {}),
+          ...(prototypeStartRef !== undefined ? { prototypeStartRef } : {}),
+          ...(decidedRef !== undefined ? { decidedRef } : {}),
           ...(deps.runtimeConfig.mode === 'cloud'
             ? {
                 maxArtboards: resolveWorkspaceLimits(
@@ -253,23 +265,31 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
                 ).maxArtboards,
               }
             : {}),
-          ...(resolvedTokensCss !== undefined ? { tokensCss: resolvedTokensCss } : {}),
-          ...(resolvedTweakControls !== undefined ? { tweakControls: resolvedTweakControls } : {}),
-          ...(resolvedWidth !== undefined ? { width: resolvedWidth } : {}),
-          ...(resolvedHeight !== undefined ? { height: resolvedHeight } : {}),
-          ...(resolvedViewportPreset !== undefined
-            ? { viewportPreset: resolvedViewportPreset }
-            : {}),
-          ...(validatedStatus !== undefined ? { status: validatedStatus } : {}),
         });
-        const isScreenshotFrame = artboard.source?.agent === 'screenshot';
-        const shouldCapture = includeScreenshot === true;
-        return await buildArtboardWriteResponse(deps, {
-          artboard,
+
+        const last = batch.artboards[batch.artboards.length - 1]!;
+        const shouldCapture = includeScreenshot === true && batch.artboards.length === 1;
+        const writeResult = await buildArtboardWriteResponse(deps, {
+          artboard: last,
           shouldCapture,
           fullRes,
-          isScreenshotFrame,
+          isScreenshotFrame: last.source?.agent === 'screenshot',
         });
+        const firstText = writeResult.content.find((block) => block.type === 'text');
+        if (firstText && firstText.type === 'text') {
+          const parsed = JSON.parse(firstText.text) as Record<string, unknown>;
+          firstText.text = JSON.stringify({
+            ...parsed,
+            artboards: batch.artboards.map(projectArtboardSummary),
+            flows: batch.flows,
+            board: {
+              id: batch.board.id,
+              decidedArtboardId: batch.board.decidedArtboardId,
+              prototypeStartArtboardId: batch.board.prototypeStartArtboardId,
+            },
+          });
+        }
+        return writeResult;
       } catch (err) {
         return errorResult(err);
       }
@@ -426,7 +446,9 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
             throw new StoreError('NOT_FOUND', `Artboard not found: ${artboardId}`);
           }
           const board = await store.getBoard(artboard.boardId);
-          const audit = auditArtboardStatic(artboard, board?.tokensCss ?? '');
+          const audit = auditArtboardStatic(artboard, board?.tokensCss ?? '', {
+            neutralSkill: board?.designSkillId === 'neutral',
+          });
           return okResult({ artboardId, audit });
         }
 

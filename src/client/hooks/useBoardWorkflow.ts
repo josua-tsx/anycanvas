@@ -36,6 +36,7 @@ export interface CachedAuditEntry {
   tweakControls: readonly TweakControl[];
   agent: string | null;
   boardTokensCss: string;
+  neutralSkill: boolean;
   report: ArtboardAuditReport;
 }
 
@@ -43,6 +44,7 @@ export function computeIncrementalAudits(
   cache: Map<string, CachedAuditEntry>,
   artboards: readonly Artboard[],
   boardTokensCss: string,
+  neutralSkill = false,
 ): Record<string, ArtboardAuditReport> {
   const activeIds = new Set<string>();
   const map: Record<string, ArtboardAuditReport> = {};
@@ -57,18 +59,20 @@ export function computeIncrementalAudits(
       prev.tokensCss === art.tokensCss &&
       prev.tweakControls === art.tweakControls &&
       prev.agent === agent &&
-      prev.boardTokensCss === boardTokensCss
+      prev.boardTokensCss === boardTokensCss &&
+      prev.neutralSkill === neutralSkill
     ) {
       map[art.id] = prev.report;
       continue;
     }
-    const report = auditArtboardStatic(art, boardTokensCss);
+    const report = auditArtboardStatic(art, boardTokensCss, { neutralSkill });
     cache.set(art.id, {
       html: art.html,
       tokensCss: art.tokensCss,
       tweakControls: art.tweakControls,
       agent,
       boardTokensCss,
+      neutralSkill,
       report,
     });
     map[art.id] = report;
@@ -192,7 +196,7 @@ export function useBoardWorkflow({
       if (!activeBoard) {
         return;
       }
-      const updated = await api.applyDesignPreset(activeBoard.id, presetId, 'replace');
+      const updated = await api.applyDesignSkill(activeBoard.id, presetId, 'replace');
       setBoards((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
     },
     [activeBoard, setBoards],
@@ -334,7 +338,12 @@ export function useBoardWorkflow({
       auditCacheRef.current.clear();
       return {};
     }
-    return computeIncrementalAudits(auditCacheRef.current, artboards, activeBoard.tokensCss);
+    return computeIncrementalAudits(
+      auditCacheRef.current,
+      artboards,
+      activeBoard.tokensCss,
+      activeBoard.designSkillId === 'neutral',
+    );
   }, [activeBoard, artboards]);
 
   const handleInspectArtboard = useCallback(

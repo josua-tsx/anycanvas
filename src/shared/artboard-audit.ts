@@ -27,6 +27,26 @@ const SLOP_GRADIENT_RE =
   /linear-gradient\([^)]*(?:#6366f1|#8b5cf6|#a855f7|#ec4899|indigo|purple|violet)[^)]*(?:#6366f1|#8b5cf6|#a855f7|#ec4899|indigo|purple|violet)/i;
 const CLICHE_FONT_RE =
   /font-family\s*:\s*['"]?(?:Inter|Roboto|Arial)['"]?(?:\s*,\s*(?:Inter|Roboto|Arial|sans-serif))*\s*(?:;|}|$)/i;
+const CLICHE_COPY_RE =
+  /unlock the power of|revolutionize your workflow|seamless experience|elevate your|sarah chen|alex rivera/i;
+const LARGE_HEADING_CLASS_RE = /\btext-(?:2xl|3xl|4xl|5xl|6xl|7xl|8xl|9xl)\b/;
+const ROUNDED_FULL_RE = /\b(?:rounded-full|animate-ping|animate-pulse)\b/;
+const GLOW_COLOR_RE = /(?:purple|indigo|cyan|pink|#(?:6366f1|8b5cf6|a855f7|ec4899|22d3ee|06b6d4))/i;
+const BOX_SHADOW_RE = /box-shadow\s*:\s*([^;]+)/gi;
+const FORM_OR_MEDIA_TAGS = new Set([
+  'img',
+  'svg',
+  'button',
+  'input',
+  'select',
+  'textarea',
+  'option',
+  'label',
+]);
+
+export interface AuditArtboardStaticOptions {
+  neutralSkill?: boolean;
+}
 
 function isElement(node: ChildNode): node is Element {
   return defaultTreeAdapter.isElementNode(node);
@@ -79,6 +99,18 @@ function stripRootBlocks(css: string): string {
   return css.replace(/:root(?:\[[^\]]+\])*\s*\{[^}]*\}/gi, '');
 }
 
+function getTextContent(el: Element): string {
+  let out = '';
+  for (const child of el.childNodes) {
+    if (defaultTreeAdapter.isTextNode(child)) {
+      out += child.value;
+    } else if (isElement(child)) {
+      out += getTextContent(child);
+    }
+  }
+  return out;
+}
+
 function describeElement(el: Element): string {
   const id = getAttr(el, 'id');
   if (id) {
@@ -107,6 +139,7 @@ export function isAuditPassing(report: ArtboardAuditReport): boolean {
 export function auditArtboardStatic(
   artboard: Pick<Artboard, 'html' | 'tokensCss' | 'source'> & { tweakControls?: TweakControl[] },
   boardTokensCss: string,
+  options: AuditArtboardStaticOptions = {},
 ): ArtboardAuditReport {
   if (artboard.source?.agent === 'screenshot') {
     return { score: 100, mode: 'static', issues: [] };
@@ -138,12 +171,14 @@ export function auditArtboardStatic(
   const hasAnyTokens = effectiveTokens.length > 0;
   const hasFontToken = effectiveTokens.some((t) => /font/i.test(t.name));
 
-  if (!hasAnyTokens) {
+  const suppressTaste = options.neutralSkill === true;
+
+  if (!hasAnyTokens && !suppressTaste) {
     pushUnique(
       'MISSING_TOKENS',
       'warn',
       'Board and artboard define zero :root CSS custom properties.',
-      'Apply a design preset or define semantic :root CSS tokens in Board.tokensCss.',
+      'Apply a design skill or define semantic :root CSS tokens in Board.tokensCss.',
     );
   }
 
@@ -153,7 +188,10 @@ export function auditArtboardStatic(
 
   const nonRootStyleCss = extractStyleBlocksFromHtml(artboard.html).map(stripRootBlocks).join('\n');
 
-  if (SLOP_GRADIENT_RE.test(nonRootStyleCss) || SLOP_GRADIENT_RE.test(artboard.html)) {
+  if (
+    !suppressTaste &&
+    (SLOP_GRADIENT_RE.test(nonRootStyleCss) || SLOP_GRADIENT_RE.test(artboard.html))
+  ) {
     pushUnique(
       'AI_SLOP_GRADIENT',
       'warn',
@@ -162,7 +200,7 @@ export function auditArtboardStatic(
     );
   }
 
-  if (hasFontToken && CLICHE_FONT_RE.test(nonRootStyleCss)) {
+  if (!suppressTaste && hasFontToken && CLICHE_FONT_RE.test(nonRootStyleCss)) {
     pushUnique(
       'CLICHE_FONT',
       'warn',
@@ -171,7 +209,7 @@ export function auditArtboardStatic(
     );
   }
 
-  if (hasAnyTokens) {
+  if (!suppressTaste && hasAnyTokens) {
     const hardcodedMatches = nonRootStyleCss.match(HEX_COLOR_RE) ?? [];
     if (hardcodedMatches.length > 0) {
       const uniqueHexes = Array.from(new Set(hardcodedMatches.map((h) => h.toLowerCase())));
@@ -186,10 +224,75 @@ export function auditArtboardStatic(
     }
   }
 
+  let visibleText = '';
+  let semanticHeadingCount = 0;
+  let fakeHeadingCount = 0;
+
+  const isLargeHeadingStyled = (el: Element): boolean => {
+    const cls = getAttr(el, 'class') ?? '';
+    if (LARGE_HEADING_CLASS_RE.test(cls)) {
+      return true;
+    }
+    const style = getAttr(el, 'style') ?? '';
+    const sizeMatch = /font-size\s*:\s*(\d+(?:\.\d+)?)px/i.exec(style);
+    return sizeMatch !== null && Number(sizeMatch[1]) >= 24;
+  };
+
+  const isDecorativeMiniDot = (el: Element, tag: string): boolean => {
+    if (FORM_OR_MEDIA_TAGS.has(tag)) {
+      return false;
+    }
+    const cls = getAttr(el, 'class') ?? '';
+    const style = getAttr(el, 'style') ?? '';
+    const rounded = ROUNDED_FULL_RE.test(cls) || /border-radius\s*:\s*(?:50%|9999px)/i.test(style);
+    const ping = /\banimate-(?:ping|pulse)\b/.test(cls);
+    if (!rounded && !ping) {
+      return false;
+    }
+    const widthMatch = /(?:^|;)\s*width\s*:\s*(\d+(?:\.\d+)?)px/i.exec(style);
+    const heightMatch = /(?:^|;)\s*height\s*:\s*(\d+(?:\.\d+)?)px/i.exec(style);
+    const wClass = /\bw-(?:1|2|3)\b/.test(cls);
+    const hClass = /\bh-(?:1|2|3)\b/.test(cls);
+    const tiny =
+      wClass ||
+      hClass ||
+      (widthMatch !== null && Number(widthMatch[1]) <= 12) ||
+      (heightMatch !== null && Number(heightMatch[1]) <= 12);
+    if (!tiny && !ping) {
+      return false;
+    }
+    const text = getTextContent(el).trim();
+    return text.length === 0;
+  };
+
+  const hasExcessiveGlow = (css: string): boolean => {
+    BOX_SHADOW_RE.lastIndex = 0;
+    for (const match of css.matchAll(BOX_SHADOW_RE)) {
+      const value = match[1] ?? '';
+      if (!GLOW_COLOR_RE.test(value)) {
+        continue;
+      }
+      const blurMatch = /(?:\d+(?:\.\d+)?)px\s+(\d+(?:\.\d+)?)px/g.exec(
+        value.replace(/inset/gi, ''),
+      );
+      if (blurMatch && Number(blurMatch[1]) >= 20) {
+        return true;
+      }
+      if (/\d{2,}px/.test(value) && GLOW_COLOR_RE.test(value)) {
+        const sizes = [...value.matchAll(/(\d+(?:\.\d+)?)px/g)].map((m) => Number(m[1]));
+        if (sizes.some((n) => n >= 20)) {
+          return true;
+        }
+      }
+    }
+    return /bg-clip-text/.test(css) && /gradient/.test(css);
+  };
+
   const walk = (node: ParentNode): void => {
     for (const child of node.childNodes) {
       if (defaultTreeAdapter.isTextNode(child)) {
         const text = child.value;
+        visibleText += text;
         if (LOREM_RE.test(text) || PLACEHOLDER_RE.test(text)) {
           pushUnique(
             'LOREM_IPSUM',
@@ -206,6 +309,22 @@ export function auditArtboardStatic(
       const tag = child.tagName.toLowerCase();
       const selector = describeElement(child);
 
+      if (tag === 'h1' || tag === 'h2' || tag === 'h3') {
+        semanticHeadingCount += 1;
+      }
+      if ((tag === 'div' || tag === 'span') && isLargeHeadingStyled(child)) {
+        fakeHeadingCount += 1;
+      }
+      if (!suppressTaste && isDecorativeMiniDot(child, tag)) {
+        pushUnique(
+          'DECORATIVE_MINI_DOT',
+          'warn',
+          `Decorative mini-dot on ${selector}.`,
+          'Remove status dots; use a text tag or a semantic icon.',
+          selector,
+        );
+      }
+
       if (tag === 'img') {
         const alt = getAttr(child, 'alt');
         if (alt === undefined || alt.trim().length === 0) {
@@ -221,7 +340,7 @@ export function auditArtboardStatic(
 
       const inlineStyle = getAttr(child, 'style');
       if (inlineStyle) {
-        if (hasAnyTokens) {
+        if (hasAnyTokens && !suppressTaste) {
           const hexMatch = inlineStyle.match(HEX_COLOR_RE);
           if (hexMatch && hexMatch.length > 0) {
             pushUnique(
@@ -258,6 +377,40 @@ export function auditArtboardStatic(
   };
 
   walk(root);
+
+  const trimmedVisible = visibleText.replace(/\s+/g, ' ').trim();
+  if (trimmedVisible.length > 0 && trimmedVisible.length < 40 && semanticHeadingCount === 0) {
+    pushUnique(
+      'UNSEMANTIC_HEADING_OR_EMPTY',
+      'warn',
+      'Screen copy is shorter than 40 characters.',
+      'Add realistic product copy or a semantic heading.',
+    );
+  }
+  if (!suppressTaste && fakeHeadingCount >= 3 && semanticHeadingCount === 0) {
+    pushUnique(
+      'UNSEMANTIC_HEADING_OR_EMPTY',
+      'warn',
+      'Large heading-styled div/span elements are used without h1–h3.',
+      'Use semantic heading tags for screen titles.',
+    );
+  }
+  if (!suppressTaste && CLICHE_COPY_RE.test(visibleText)) {
+    pushUnique(
+      'GENERIC_AI_CLICHE_COPY',
+      'warn',
+      'Generic AI cliché copy detected.',
+      'Rewrite with specific product language.',
+    );
+  }
+  if (!suppressTaste && (hasExcessiveGlow(nonRootStyleCss) || hasExcessiveGlow(artboard.html))) {
+    pushUnique(
+      'EXCESSIVE_GLOW_OR_GLASS',
+      'warn',
+      'Neon glow or gradient-clipped text looks like AI slop.',
+      'Use restrained shadows; apple-hig may keep subtle backdrop-filter glass.',
+    );
+  }
 
   return {
     score: computeAuditScore(issues),

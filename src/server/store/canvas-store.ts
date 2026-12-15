@@ -14,6 +14,8 @@ import {
   type Comment,
   type CommentStatus,
   type CreateArtboardInput,
+  type CreateArtboardsBatchInput,
+  type CreateArtboardsBatchResult,
   type CreateBoardBriefInput,
   type CreateBoardFontInput,
   type CreateBoardInput,
@@ -70,6 +72,7 @@ export interface CanvasStore {
   listArtboards(boardId: string): Promise<Artboard[]>;
   getArtboard(artboardId: string): Promise<Artboard | null>;
   createArtboard(input: CreateArtboardInput): Promise<Artboard>;
+  createArtboardsBatch(input: CreateArtboardsBatchInput): Promise<CreateArtboardsBatchResult>;
   updateArtboard(artboardId: string, input: UpdateArtboardInput): Promise<Artboard>;
   updateArtboardLayout(artboardId: string, input: UpdateArtboardLayoutInput): Promise<Artboard>;
   deleteArtboard(artboardId: string): Promise<void>;

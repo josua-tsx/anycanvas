@@ -23,7 +23,7 @@ describe('AgentActivityTracker', () => {
       expect(tracker.getSnapshot().sessionStartedAt).toBe('2026-01-01T00:00:00.000Z');
 
       await tracker.track(
-        { toolName: 'create_artboard', boardId: 'b1', artboardId: 'a1' },
+        { toolName: 'create_artboards', boardId: 'b1', artboardId: 'a1' },
         async () => {
           expect(tracker.getSnapshot().status).toBe('creating');
           expect(tracker.getSnapshot().activeCount).toBe(1);
@@ -83,7 +83,7 @@ describe('AgentActivityTracker', () => {
     expect(tracker.getSnapshot().status).toBe('ready');
     expect(tracker.getSnapshot().sessionCount).toBe(1);
 
-    await tracker.track({ toolName: 'list_boards', sessionId: 'http:local:Cursor' }, async () => ({
+    await tracker.track({ toolName: 'boards', sessionId: 'http:local:Cursor' }, async () => ({
       ok: true,
     }));
     expect(tracker.getSnapshot().recentEvents[0]?.sessionId).toBe('http:local:Cursor');

@@ -1,3 +1,4 @@
+import { extractGoogleFontImports, prependGoogleFontImports } from './google-fonts.js';
 import type { CssTokenEntry, CssTokenKind, TweakControl } from './types.js';
 
 const COMMENT_RE = /\/\*[\s\S]*?\*\//g;
@@ -159,7 +160,8 @@ export function upsertRootCssVariables(
   existingCss: string,
   updates: Record<string, string>,
 ): string {
-  const current = extractRootCssVariables(existingCss);
+  const { cleanedCss, googleFontUrls } = extractGoogleFontImports(existingCss);
+  const current = extractRootCssVariables(cleanedCss);
   const map: Record<string, string> = {};
   for (const entry of current) {
     map[entry.name] = entry.value;
@@ -169,5 +171,5 @@ export function upsertRootCssVariables(
       map[name] = value;
     }
   }
-  return serializeRootTokensCss(map);
+  return prependGoogleFontImports(serializeRootTokensCss(map), googleFontUrls);
 }

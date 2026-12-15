@@ -7,7 +7,7 @@ import {
   serializeRootTokensCss,
   upsertRootCssVariables,
 } from '../shared/css-tokens.js';
-import { getDesignPreset } from '../shared/design-presets.js';
+import { getDesignSkill } from '../shared/design-skills.js';
 import { renderArtboardDocument } from '../shared/html-runtime.js';
 import {
   mergeImportedTokens,
@@ -320,28 +320,41 @@ function mergeTokensStrings(existingCss: string, incomingCss: string): string {
   return upsertRootCssVariables(existingCss, updates);
 }
 
+export async function applySkillToBoard(
+  store: CanvasStore,
+  boardId: string,
+  skillId: string,
+  mode: DesignSystemApplyMode = 'replace',
+): Promise<Board> {
+  const skill = getDesignSkill(skillId);
+  if (!skill) {
+    throw new StoreError('NOT_FOUND', `Design skill not found: ${skillId}`);
+  }
+  const board = await store.getBoard(boardId);
+  if (!board) {
+    throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
+  }
+  if (skill.id === 'neutral') {
+    return store.updateBoard(boardId, { designSkillId: 'neutral' });
+  }
+  const designMd =
+    mode === 'merge' ? mergeDesignMd(board.designMd, skill.designMd) : skill.designMd;
+  const tokensCss =
+    mode === 'merge' ? mergeTokensStrings(board.tokensCss, skill.tokensCss) : skill.tokensCss;
+  return store.updateBoard(boardId, {
+    designMd,
+    tokensCss,
+    designSkillId: skill.id,
+  });
+}
+
 export async function applyPresetToBoard(
   store: CanvasStore,
   boardId: string,
   presetId: string,
   mode: DesignSystemApplyMode = 'replace',
 ): Promise<Board> {
-  const preset = getDesignPreset(presetId);
-  if (!preset) {
-    throw new StoreError('NOT_FOUND', `Design preset not found: ${presetId}`);
-  }
-  const board = await store.getBoard(boardId);
-  if (!board) {
-    throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
-  }
-  const designMd =
-    mode === 'merge' ? mergeDesignMd(board.designMd, preset.designMd) : preset.designMd;
-  const tokensCss =
-    mode === 'merge' ? mergeTokensStrings(board.tokensCss, preset.tokensCss) : preset.tokensCss;
-  return store.updateBoard(boardId, {
-    designMd,
-    tokensCss,
-  });
+  return applySkillToBoard(store, boardId, presetId, mode);
 }
 
 export async function scanCodebaseIntoBoard(
@@ -383,6 +396,10 @@ export async function setDecidedArtboard(
     extraBoardUpdate?: {
       name?: string;
       prototypeStartArtboardId?: string | null;
+      designMd?: string;
+      tokensCss?: string;
+      linkedDesignMdPath?: string | null;
+      designSkillId?: Board['designSkillId'];
     };
   },
 ): Promise<{ board: Board; promotedPreview: PromotedSystemPreview | null }> {
@@ -815,7 +832,9 @@ export async function captureArtboardScreenshot(
   const board = await store.getBoard(artboard.boardId);
   const boardTokensCss = board?.tokensCss ?? '';
   const boardFonts = await store.listBoardFonts(artboard.boardId);
-  const staticReport = auditArtboardStatic(artboard, boardTokensCss);
+  const staticReport = auditArtboardStatic(artboard, boardTokensCss, {
+    neutralSkill: board?.designSkillId === 'neutral',
+  });
 
   const opts: Required<
     Omit<CaptureArtboardOptions, 'timeoutMs' | 'assetStore' | 'visionContext' | 'visionRateLimiter'>

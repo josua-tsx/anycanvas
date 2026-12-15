@@ -9,6 +9,7 @@ function makeBoard(overrides: Partial<Board> = {}): Board {
     designMd: '# Design',
     linkedDesignMdPath: null,
     tokensCss: ':root { --brand: #0284c7; }',
+    designSkillId: 'neutral',
     decidedArtboardId: null,
     prototypeStartArtboardId: null,
     createdAt: '2026-12-09T00:00:00.000Z',
@@ -108,7 +109,7 @@ describe('buildImplementPrompt precedence & formatting (AC-7)', () => {
     expect(res.toastText).toBe('Copied Implement Prompt · Spec B (2 Decided)');
     expect(res.prompt).toContain('Section: Spec B (sec-b)');
     expect(res.prompt).toContain(
-      'export_handoff({ boardId: "board-1", sectionId: "sec-b", includePreviews: true })',
+      'export_handoff({ boardId: "board-1", artboardIds: ["b1", "b2"], includePreviews: true })',
     );
     expect(res.prompt).not.toContain('Feed Alt');
   });

@@ -35,11 +35,15 @@ function instrumentMcpToolRegistration(
         boardId?: unknown;
         artboardId?: unknown;
         source?: { agent?: unknown };
+        screens?: Array<{ source?: { agent?: unknown } }>;
       };
+      const screenAgent = toolInput.screens?.[0]?.source?.agent;
       const sourceAgent =
         typeof toolInput.source?.agent === 'string'
           ? normalizeAgentClientName(toolInput.source.agent)
-          : null;
+          : typeof screenAgent === 'string'
+            ? normalizeAgentClientName(screenAgent)
+            : null;
       const boardId = typeof toolInput.boardId === 'string' ? toolInput.boardId : null;
       const artboardId = typeof toolInput.artboardId === 'string' ? toolInput.artboardId : null;
       return tracker.track(

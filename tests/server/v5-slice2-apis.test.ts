@@ -258,7 +258,7 @@ describe('v5 Slice 2 APIs (AC-6, AC-8, AC-11)', () => {
         jsonrpc: '2.0',
         id: 1,
         method: 'tools/call',
-        params: { name: 'list_boards', arguments: {} },
+        params: { name: 'boards', arguments: { action: 'list' } },
       }),
     });
     expect(mcpRes.status).toBe(200);

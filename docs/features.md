@@ -6,6 +6,10 @@ One-page living reference of shipped capabilities across releases. For architect
 
 - **Streamlined agent-first studio ([spec](specs/workflow-ui-simplification/spec.md)):** Replaced the multi-step onboarding/briefs flow with a 1-step Connect Agent launchpad on empty boards, removed retired Sections/Live Compare/Dev Inspect/CodeMirror surfaces in favor of read-only `CodeViewerPanel` + `ArtboardVersionPopover`, consolidated the Design System modal to 3 tabs (`Design Skill`, `Tokens & DESIGN.md`, `References & Fonts`), and unified team management into `TeamSettingsModal` while keeping solo personal workspaces free of team chrome.
 
+## Fast MCP & Curated Design Skills
+
+- **11-tool MCP and Design Skills ([spec](specs/fast-mcp-design-skills/spec.md)):** MCP drops from 15 to 11 tools, and `create_artboards` commits 1–12 screens plus flows, Start, and Decided in one transaction. New boards start in `Neutral (Use My Own Skill)`, and Tab 1 offers 6 curated skills with real tokens and `DESIGN.md` rules. Artboards get 10 offline bundled fonts and validated Google Fonts `css2` hoisting. The static audit adds 4 slop rules, and Neutral mode turns off taste warnings.
+
 ## Core Canvas & Rendering (`v1`)
 
 - **Multi-board SQLite workspace:** Create, rename, switch, and cascade-delete boards stored locally in SQLite WAL (`~/.open-canvas/canvas.db`) behind the swappable `CanvasStore` interface.

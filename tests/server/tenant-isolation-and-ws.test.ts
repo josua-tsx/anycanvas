@@ -546,7 +546,7 @@ describe('Cloud Tenant Isolation & WebSocket Scoping (AC-3, AC-4)', () => {
     // AgentActivity scoped to User A's workspaceId -> User A receives agent:activity, User B receives 0
     await handle.agentActivity.track(
       {
-        toolName: 'create_artboard',
+        toolName: 'create_artboards',
         agentName: 'Claude Code',
         boardId: boardA.id,
         workspaceId: userA.workspace.id,
@@ -561,7 +561,7 @@ describe('Cloud Tenant Isolation & WebSocket Scoping (AC-3, AC-4)', () => {
     ).toBe(true);
     expect(
       connA.messages.some(
-        (m) => m.type === 'agent:activity' && m.activity.toolName === 'create_artboard',
+        (m) => m.type === 'agent:activity' && m.activity.toolName === 'create_artboards',
       ),
     ).toBe(true);
     expect(connB.messages).toHaveLength(0);

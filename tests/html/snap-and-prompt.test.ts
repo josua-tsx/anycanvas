@@ -45,6 +45,7 @@ describe('Canvas snap guides, scoped prompts, and undo stack helpers', () => {
       designMd: '# Rules',
       linkedDesignMdPath: null,
       tokensCss: ':root { --brand: #e85d04; }',
+      designSkillId: 'neutral',
       decidedArtboardId: null,
       prototypeStartArtboardId: null,
       createdAt: '2026-01-01T00:00:00Z',
@@ -125,8 +126,8 @@ describe('Canvas snap guides, scoped prompts, and undo stack helpers', () => {
     expect(scoped).toContain('Open comments: 1');
     expect(scoped).toContain('Scoped artboards: Home (a1)');
     expect(scoped).toContain('artboardId: "a1"');
-    expect(scoped).toContain('get_board_feedback');
-    expect(scoped).toContain('resolve_feedback');
+    expect(scoped).toContain('board_feedback');
+    expect(scoped).toContain('board_feedback');
     expect(scoped).not.toContain('Fix Settings padding');
     expect(scoped).not.toContain('Settings (a2)');
     expect(scoped).not.toContain('--brand: #e85d04');
@@ -136,7 +137,7 @@ describe('Canvas snap guides, scoped prompts, and undo stack helpers', () => {
     expect(single).toContain('Comment ID: c2');
     expect(single).toContain('Fix Settings padding');
     expect(single).toContain('update_artboard');
-    expect(single).toContain('resolve_feedback');
+    expect(single).toContain('board_feedback');
   });
 
   it('caps history stack cleanly and clears redo future on new push', () => {
@@ -159,6 +160,7 @@ describe('Canvas snap guides, scoped prompts, and undo stack helpers', () => {
       designMd: '# Rules',
       linkedDesignMdPath: null,
       tokensCss: ':root { --ink: #111111; }',
+      designSkillId: 'neutral',
       decidedArtboardId: null,
       prototypeStartArtboardId: null,
       createdAt: '2026-01-01T00:00:00Z',
@@ -211,7 +213,7 @@ describe('Canvas snap guides, scoped prompts, and undo stack helpers', () => {
       auditByArtboardId,
     });
     expect(prompt).toContain('Open audit issues: 2');
-    expect(prompt).toContain('get_board_feedback');
+    expect(prompt).toContain('board_feedback');
     expect(prompt).not.toContain('LOREM_IPSUM');
     expect(prompt).not.toContain('HARDCODED_COLOR');
 
@@ -221,7 +223,7 @@ describe('Canvas snap guides, scoped prompts, and undo stack helpers', () => {
     expect(skill).toContain('design_system');
     expect(skill).toContain('inspect_artboard');
     expect(skill).toContain('compare_with_reference');
-    expect(skill).toContain('resolve_feedback');
+    expect(skill).toContain('board_feedback');
     expect(skill).toContain('includeScreenshot');
 
     expect(OPEN_CANVAS_MCP_INSTRUCTIONS.length).toBeGreaterThan(100);
@@ -233,9 +235,10 @@ describe('Canvas snap guides, scoped prompts, and undo stack helpers', () => {
     // Source-first precedence & removal of legacy 6 aesthetic preset IDs (v2.1b AC-8)
     expect(OPEN_CANVAS_MCP_INSTRUCTIONS).toContain('scan_codebase');
     expect(OPEN_CANVAS_MCP_INSTRUCTIONS).toContain('extract_design_system');
-    expect(OPEN_CANVAS_MCP_INSTRUCTIONS).toContain('update_board');
-    expect(OPEN_CANVAS_MCP_INSTRUCTIONS).toContain('web-app');
-    expect(OPEN_CANVAS_MCP_INSTRUCTIONS).toContain('resolve_feedback');
+    expect(OPEN_CANVAS_MCP_INSTRUCTIONS).toContain('boards');
+    expect(OPEN_CANVAS_MCP_INSTRUCTIONS).toContain('list_skills');
+    expect(OPEN_CANVAS_MCP_INSTRUCTIONS).toContain('apply_skill');
+    expect(OPEN_CANVAS_MCP_INSTRUCTIONS).toContain('board_feedback');
     expect(OPEN_CANVAS_MCP_INSTRUCTIONS.toLowerCase()).toContain('mini-dot');
 
     for (const surface of [OPEN_CANVAS_MCP_INSTRUCTIONS, skill]) {
@@ -255,6 +258,7 @@ describe('Canvas snap guides, scoped prompts, and undo stack helpers', () => {
       designMd: '# Editorial',
       linkedDesignMdPath: null,
       tokensCss: '',
+      designSkillId: 'neutral',
       decidedArtboardId: null,
       prototypeStartArtboardId: null,
       createdAt: '2026-01-01T00:00:00Z',
@@ -321,7 +325,7 @@ describe('Canvas snap guides, scoped prompts, and undo stack helpers', () => {
     expect(briefPrompt).toContain('high-fi');
     expect(briefPrompt).toContain('Editorial Landing');
     expect(briefPrompt).toContain('design_system');
-    expect(briefPrompt).toContain('resolve_feedback');
+    expect(briefPrompt).toContain('board_feedback');
 
     const singlePrompt = buildSingleCommentPrompt(board, art1, regionComment);
     expect(singlePrompt).toContain('#layout');
@@ -345,6 +349,7 @@ describe('Canvas snap guides, scoped prompts, and undo stack helpers', () => {
       designMd: '',
       linkedDesignMdPath: null,
       tokensCss: ':root { --accent: #3b82f6; }',
+      designSkillId: 'neutral',
       decidedArtboardId: null,
       prototypeStartArtboardId: null,
       createdAt: '2026-01-01T00:00:00Z',
@@ -416,7 +421,7 @@ describe('Canvas snap guides, scoped prompts, and undo stack helpers', () => {
       scopedArtboardIds: ['a1'],
     });
     expect(scopedPrompt).toContain('Scoped artboards: Pricing (a1)');
-    expect(scopedPrompt).toContain('get_board_feedback');
+    expect(scopedPrompt).toContain('board_feedback');
     expect(scopedPrompt).not.toContain('Accent (--accent)');
     expect(scopedPrompt).not.toContain('data-mode');
 

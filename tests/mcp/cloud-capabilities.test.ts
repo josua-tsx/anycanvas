@@ -73,8 +73,8 @@ describe('MCP cloud capability gates and static fallback (AC-2)', () => {
 
     // 1. create_board with linkedDesignMdPath -> CLOUD_CAPABILITY_DISABLED
     const createLinked = await client.callTool({
-      name: 'create_board',
-      arguments: { name: 'Bad', linkedDesignMdPath: '/tmp/DESIGN.md' },
+      name: 'boards',
+      arguments: { action: 'create', name: 'Bad', linkedDesignMdPath: '/tmp/DESIGN.md' },
     });
     expect(createLinked.isError).toBe(true);
     expect(parseToolJson<{ code: string }>(createLinked).code).toBe('CLOUD_CAPABILITY_DISABLED');

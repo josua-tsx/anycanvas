@@ -434,7 +434,7 @@ describe('cloud shares, stakeholder commenting & MCP attribution (AC-2, AC-3)', 
         jsonrpc: '2.0',
         id: 1,
         method: 'tools/call',
-        params: { name: 'get_board_feedback', arguments: { boardId: board.id } },
+        params: { name: 'board_feedback', arguments: { action: 'get', boardId: board.id } },
       },
     );
     const mcpText =

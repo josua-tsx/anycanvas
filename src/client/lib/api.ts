@@ -21,7 +21,7 @@ import type {
   CreateFlowInput,
   CreatePersonalAccessTokenResponse,
   CreateSharedCommentInput,
-  DesignPreset,
+  DesignSkill,
   DesignSystemApplyMode,
   EmailDeliveryStatus,
   Flow,
@@ -523,21 +523,35 @@ export async function uploadImageAsset(dataUrl: string): Promise<UploadedImageAs
   return data.asset;
 }
 
-export async function listDesignPresets(): Promise<DesignPreset[]> {
-  const data = await requestJson<{ presets: DesignPreset[] }>('/api/design-presets');
-  return data.presets;
+export async function listDesignSkills(): Promise<DesignSkill[]> {
+  const data = await requestJson<{ skills: DesignSkill[] }>('/api/design-skills');
+  return data.skills;
 }
 
+export async function applyDesignSkill(
+  boardId: string,
+  skillId: string,
+  mode?: DesignSystemApplyMode,
+): Promise<Board> {
+  const data = await requestJson<{ board: Board }>(
+    `/api/boards/${encodeURIComponent(boardId)}/design-skills/${encodeURIComponent(skillId)}/apply`,
+    mode ? { method: 'POST', body: JSON.stringify({ mode }) } : { method: 'POST' },
+  );
+  return data.board;
+}
+
+/** @deprecated Use listDesignSkills */
+export async function listDesignPresets(): Promise<DesignSkill[]> {
+  return listDesignSkills();
+}
+
+/** @deprecated Use applyDesignSkill */
 export async function applyDesignPreset(
   boardId: string,
   presetId: string,
   mode?: DesignSystemApplyMode,
 ): Promise<Board> {
-  const data = await requestJson<{ board: Board }>(
-    `/api/boards/${encodeURIComponent(boardId)}/design-presets/${encodeURIComponent(presetId)}/apply`,
-    mode ? { method: 'POST', body: JSON.stringify({ mode }) } : { method: 'POST' },
-  );
-  return data.board;
+  return applyDesignSkill(boardId, presetId, mode);
 }
 
 export async function scanCodebaseDesignSystem(

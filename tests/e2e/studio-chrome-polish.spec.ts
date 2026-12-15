@@ -172,6 +172,8 @@ test('Spec A AC-10: 4-up Mobile Compare renders airy header, bottom dock, single
   const modal = page.getByTestId('compare-modal');
   await expect(modal).toBeVisible();
   await expect(modal.getByTestId('compare-dock')).toBeVisible();
+  // The overlay enters with a spring scale; boxes measured mid-transition disagree by several px
+  await modal.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
 
   const boxes = await Promise.all(
     ids.map(async (id) => ({

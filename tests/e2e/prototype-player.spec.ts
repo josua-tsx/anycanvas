@@ -174,17 +174,22 @@ test('AC-4: Docked Prototype sub-bar non-overlap, custom Screen picker Escape/di
   await expect(page.getByTestId('prototype-iframe')).toHaveAttribute('data-artboard-id', a1.id);
   await expect(page.getByTestId('prototype-player-bar')).toHaveCount(0);
 
-  const topBarBox = await page.getByTestId('canvas-top-bar').boundingBox();
-  const drawerBox = await page.getByTestId('proto-screens-drawer').boundingBox();
-  const dockBox = await page.getByTestId('prototype-dock').boundingBox();
-  const frameBox = await page.getByTestId('prototype-stage-frame').boundingBox();
-  expect(topBarBox).not.toBeNull();
-  expect(drawerBox).not.toBeNull();
-  expect(dockBox).not.toBeNull();
-  expect(frameBox).not.toBeNull();
-  expect(frameBox!.y).toBeGreaterThanOrEqual(topBarBox!.y + topBarBox!.height);
-  expect(frameBox!.x).toBeGreaterThanOrEqual(drawerBox!.x + drawerBox!.width);
-  expect(dockBox!.y).toBeGreaterThanOrEqual(frameBox!.y + frameBox!.height - 1);
+  await expect
+    .poll(async () => {
+      const topBarBox = await page.getByTestId('canvas-top-bar').boundingBox();
+      const drawerBox = await page.getByTestId('proto-screens-drawer').boundingBox();
+      const dockBox = await page.getByTestId('prototype-dock').boundingBox();
+      const frameBox = await page.getByTestId('prototype-stage-frame').boundingBox();
+      if (!topBarBox || !drawerBox || !dockBox || !frameBox) {
+        return false;
+      }
+      return (
+        frameBox.y >= topBarBox.y + topBarBox.height &&
+        frameBox.x >= drawerBox.x + drawerBox.width &&
+        dockBox.y >= frameBox.y + frameBox.height - 1
+      );
+    })
+    .toBe(true);
 
   // Underline filter tabs show Connected (3), Explore (0), All (3)
   await expect(page.getByTestId('proto-tab-connected')).toContainText('Connected3');

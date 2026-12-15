@@ -23,23 +23,50 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
   const { store, workspaceId, assetStore, screenshotRenderer, getBaseUrl } = deps;
 
   server.registerTool(
-    'get_board_feedback',
+    'board_feedback',
     {
-      description: 'Get feedback, briefs, and tweaks.',
+      description: 'Get or resolve board feedback.',
       inputSchema: {
+        action: z.enum(['get', 'resolve']),
         boardId: z.string(),
         artboardId: z.string().optional(),
         includeTokens: z.boolean().optional(),
         includeFlows: z.boolean().optional(),
-        briefStatus: z.enum(['pending', 'done', 'all']).optional(),
+        commentIds: z.array(z.string()).optional(),
       },
     },
-    async ({ boardId, artboardId, includeTokens, includeFlows, briefStatus }) => {
+    async ({ boardId, action, artboardId, includeTokens, includeFlows, commentIds }) => {
       try {
         await store.assertEntityInWorkspace('board', boardId, workspaceId);
         const board = await store.getBoard(boardId);
         if (!board) {
           throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
+        }
+
+        if (action === 'resolve') {
+          const hasComments = Array.isArray(commentIds) && commentIds.length > 0;
+          if (!hasComments) {
+            throw new StoreError('VALIDATION_ERROR', 'Provide at least one commentId to resolve.');
+          }
+          for (const id of commentIds) {
+            if (typeof id !== 'string' || id.trim().length === 0) {
+              continue;
+            }
+            const trimmed = id.trim();
+            await store.assertEntityInWorkspace('comment', trimmed, workspaceId);
+            const comment = await store.getComment(trimmed);
+            if (!comment) {
+              throw new StoreError('NOT_FOUND', `Comment not found: ${trimmed}`);
+            }
+            if (comment.boardId !== boardId) {
+              throw new StoreError(
+                'VALIDATION_ERROR',
+                `Comment ${trimmed} does not belong to board ${boardId}`,
+              );
+            }
+          }
+          const result = await store.resolveFeedbackBatch({ commentIds });
+          return okResult(result);
         }
 
         if (artboardId !== undefined) {
@@ -58,31 +85,20 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
           }
         }
 
-        const effectiveBriefStatus = briefStatus ?? 'pending';
         const wantTokens = includeTokens === true;
         const wantFlows = includeFlows === true;
 
-        const [artboards, openComments, rawBriefs, flows] = await Promise.all([
+        const [artboards, openComments, flows] = await Promise.all([
           store.listArtboards(boardId),
           store.listComments(boardId, {
             status: 'open',
             ...(artboardId !== undefined ? { artboardId } : {}),
           }),
-          effectiveBriefStatus === 'all'
-            ? store.listBoardBriefs(boardId)
-            : store.listBoardBriefs(boardId, effectiveBriefStatus),
           wantFlows ? store.listFlows(boardId) : Promise.resolve([]),
         ]);
 
         const scopedArtboards =
           artboardId !== undefined ? artboards.filter((a) => a.id === artboardId) : artboards;
-
-        const briefs =
-          artboardId !== undefined
-            ? rawBriefs.filter(
-                (b) => b.targetArtboardIds.length === 0 || b.targetArtboardIds.includes(artboardId),
-              )
-            : rawBriefs;
 
         const artboardTokenOverrides = wantTokens
           ? scopedArtboards
@@ -96,7 +112,9 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
 
         const openAuditIssues = scopedArtboards
           .map((a) => {
-            const report = auditArtboardStatic(a, board.tokensCss);
+            const report = auditArtboardStatic(a, board.tokensCss, {
+              neutralSkill: board.designSkillId === 'neutral',
+            });
             return {
               artboardId: a.id,
               title: a.title,
@@ -146,52 +164,10 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
           ...(wantTokens ? { tokensCss: board.tokensCss, artboardTokenOverrides } : {}),
           artboardTweakStates,
           openComments,
-          briefs,
           notes,
           openAuditIssues,
           ...(wantFlows ? { flows } : {}),
         });
-      } catch (err) {
-        return errorResult(err);
-      }
-    },
-  );
-
-  server.registerTool(
-    'resolve_feedback',
-    {
-      description: 'Resolve comments and briefs.',
-      inputSchema: {
-        commentIds: z.array(z.string()).optional(),
-        briefIds: z.array(z.string()).optional(),
-      },
-    },
-    async ({ commentIds, briefIds }) => {
-      try {
-        const hasComments = Array.isArray(commentIds) && commentIds.length > 0;
-        const hasBriefs = Array.isArray(briefIds) && briefIds.length > 0;
-        if (!hasComments && !hasBriefs) {
-          throw new StoreError(
-            'VALIDATION_ERROR',
-            'Provide at least one commentId or briefId to resolve.',
-          );
-        }
-        if (commentIds) {
-          for (const id of commentIds) {
-            if (typeof id === 'string' && id.trim().length > 0) {
-              await store.assertEntityInWorkspace('comment', id.trim(), workspaceId);
-            }
-          }
-        }
-        if (briefIds) {
-          for (const id of briefIds) {
-            if (typeof id === 'string' && id.trim().length > 0) {
-              await store.assertEntityInWorkspace('brief', id.trim(), workspaceId);
-            }
-          }
-        }
-        const result = await store.resolveFeedbackBatch({ commentIds, briefIds });
-        return okResult(result);
       } catch (err) {
         return errorResult(err);
       }
@@ -391,23 +367,15 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
       description: 'Export handoff JSON.',
       inputSchema: {
         boardId: z.string(),
-        sectionId: z.string().optional(),
         artboardIds: z.array(z.string()).optional(),
         status: z.string().optional(),
         includeHtml: z.boolean().optional(),
         includePreviews: z.boolean().optional(),
       },
     },
-    async ({ boardId, sectionId, artboardIds, status, includeHtml, includePreviews }) => {
+    async ({ boardId, artboardIds, status, includeHtml, includePreviews }) => {
       try {
         await store.assertEntityInWorkspace('board', boardId, workspaceId);
-        if (
-          deps.runtimeConfig.mode === 'cloud' &&
-          typeof sectionId === 'string' &&
-          sectionId.trim().length > 0
-        ) {
-          await store.assertEntityInWorkspace('section', sectionId.trim(), workspaceId);
-        }
         if (deps.runtimeConfig.mode === 'cloud' && Array.isArray(artboardIds)) {
           for (const id of artboardIds) {
             if (typeof id === 'string' && id.trim().length > 0) {
@@ -426,7 +394,6 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
           store,
           {
             boardId,
-            sectionId,
             artboardIds,
             status,
             includePreviews: includePreviews ?? false,

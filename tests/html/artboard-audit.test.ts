@@ -226,4 +226,59 @@ describe('Artboard static anti-slop audit & DOM metric folding (AC-7, AC-9)', ()
     expect(contrastIssue?.message).toContain('4.49:1');
     expect(contrastIssue?.message).not.toContain('4.50:1');
   });
+
+  it('detects new slop rules on curated boards and suppresses taste warnings in neutral mode', () => {
+    const boardTokens = `:root { --bg: #fff; --ink: #111; --font-sans: "Plus Jakarta Sans", sans-serif; }`;
+    const slop = makeArtboard({
+      html: `
+        <style>
+          .glow { box-shadow: 0 0 24px 8px #a855f7; }
+          .clip { background: linear-gradient(#6366f1, #ec4899); -webkit-background-clip: text; }
+        </style>
+        <div class="w-2 h-2 rounded-full" style="width:8px;height:8px;border-radius:50%"></div>
+        <div class="text-2xl">One</div>
+        <div class="text-3xl">Two</div>
+        <span class="text-4xl">Three</span>
+        <p>Unlock the power of a seamless experience with Sarah Chen.</p>
+      `,
+    });
+    const curated = auditArtboardStatic(slop, boardTokens);
+    const curatedIds = new Set(curated.issues.map((i) => i.ruleId));
+    expect(curatedIds.has('DECORATIVE_MINI_DOT')).toBe(true);
+    expect(curatedIds.has('UNSEMANTIC_HEADING_OR_EMPTY')).toBe(true);
+    expect(curatedIds.has('GENERIC_AI_CLICHE_COPY')).toBe(true);
+    expect(curatedIds.has('EXCESSIVE_GLOW_OR_GLASS')).toBe(true);
+
+    const cleanSkill = makeArtboard({
+      html: `<main style="background:var(--bg);color:var(--ink);font-family:var(--font-sans)"><h1>Studio Ledger</h1><p>Invoice #1842 is due on 12 May for $4,200.</p><img src="/oc-assets/logo.png" alt="Studio mark" /></main>`,
+    });
+    expect(auditArtboardStatic(cleanSkill, boardTokens).issues).toEqual([]);
+
+    const taste = makeArtboard({
+      html: `
+        <style>
+          body { font-family: Inter, sans-serif; background: linear-gradient(135deg, #6366f1, #a855f7); color: #ff00ff; }
+        </style>
+        <div class="w-2 h-2 rounded-full" style="width:8px;height:8px;border-radius:50%"></div>
+        <div class="text-2xl">A</div><div class="text-3xl">B</div><span class="text-4xl">C</span>
+        <p>Elevate your seamless experience for the billing dashboard used by finance teams every Monday morning.</p>
+        <img src="x.png" alt="Chart" />
+      `,
+    });
+    const suppressed = auditArtboardStatic(taste, '', { neutralSkill: true });
+    const suppressedIds = new Set(suppressed.issues.map((i) => i.ruleId));
+    expect(suppressedIds.has('CLICHE_FONT')).toBe(false);
+    expect(suppressedIds.has('AI_SLOP_GRADIENT')).toBe(false);
+    expect(suppressedIds.has('DECORATIVE_MINI_DOT')).toBe(false);
+    expect(suppressedIds.has('EXCESSIVE_GLOW_OR_GLASS')).toBe(false);
+    expect(suppressedIds.has('GENERIC_AI_CLICHE_COPY')).toBe(false);
+    expect(suppressedIds.has('MISSING_TOKENS')).toBe(false);
+    expect(suppressedIds.has('HARDCODED_COLOR')).toBe(false);
+    expect(suppressedIds.has('UNSEMANTIC_HEADING_OR_EMPTY')).toBe(false);
+
+    const empty = makeArtboard({ html: '<main><p>Hi</p></main>' });
+    const emptyReport = auditArtboardStatic(empty, '', { neutralSkill: true });
+    expect(emptyReport.issues.some((i) => i.ruleId === 'UNSEMANTIC_HEADING_OR_EMPTY')).toBe(true);
+    expect(emptyReport.issues.some((i) => i.ruleId === 'LOREM_IPSUM')).toBe(false);
+  });
 });

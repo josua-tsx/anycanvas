@@ -57,11 +57,11 @@ test('shows edit/build cursors during in-flight MCP calls, clears immediately on
   await editPromise;
   await expect(editOverlay).toBeHidden({ timeout: 3500 });
 
-  // 2. In-flight create_artboard shows A11 drafting card with Layout/Copy/Style and clears after flourish
+  // 2. In-flight create_artboards shows A11 drafting card with Layout/Copy/Style and clears after flourish
   let resolveBuild!: () => void;
   const buildPromise = server.agentActivity.track(
     {
-      toolName: 'create_artboard',
+      toolName: 'create_artboards',
       boardId: board.id,
       agentName: 'Builder',
     },

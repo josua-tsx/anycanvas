@@ -1,7 +1,7 @@
-import { FolderSearch, Layers, RefreshCw, Save, Sparkles, Unlink, Upload, X } from 'lucide-react';
+import { FolderSearch, RefreshCw, Save, Unlink, Upload, X } from 'lucide-react';
 import { type Dispatch, type SetStateAction, useEffect, useState } from 'react';
 import { serializeRootTokensCss } from '../../shared/css-tokens.js';
-import { DESIGN_PRESETS } from '../../shared/design-presets.js';
+import { DESIGN_SKILLS } from '../../shared/design-skills.js';
 import { parseDesignTokens, TokenImportError } from '../../shared/token-importer.js';
 import type {
   Board,
@@ -13,6 +13,7 @@ import type {
 } from '../../shared/types.js';
 import type { DesignSystemPanelTab, useDesignSystemPanel } from '../hooks/useDesignSystemPanel.js';
 import * as api from '../lib/api.js';
+import { DesignSkillTab } from './design-system/DesignSkillTab.js';
 import { DesignSystemAssetsTab } from './design-system/DesignSystemAssetsTab.js';
 
 export interface DesignSystemPanelProps {
@@ -51,7 +52,6 @@ export function DesignSystemPanel({
   readOnly = false,
   onShowToast,
 }: DesignSystemPanelProps) {
-  const [selectedPresetId, setSelectedPresetId] = useState(DESIGN_PRESETS[0]?.id ?? 'web-app');
   const [applyMode, setApplyMode] = useState<DesignSystemApplyMode>('merge');
   const [importText, setImportText] = useState('');
   const [scanPath, setScanPath] = useState('.');
@@ -90,17 +90,6 @@ export function DesignSystemPanel({
     { id: 'tokens', label: 'Tokens & DESIGN.md' },
     { id: 'references', label: 'References & Fonts' },
   ];
-
-  const handleStageBlueprint = () => {
-    if (readOnly) return;
-    const preset = DESIGN_PRESETS.find((p) => p.id === selectedPresetId);
-    if (!preset) return;
-    panel.stageIncomingDraft({
-      designMd: preset.designMd,
-      mode: applyMode,
-      label: preset.name,
-    });
-  };
 
   const handleImportTokens = () => {
     if (readOnly) return;
@@ -341,78 +330,16 @@ export function DesignSystemPanel({
 
         <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-5">
           {panel.tab === 'skill' && (
-            <div data-testid="ds-skill-tab" className="space-y-4">
-              <div className="flex items-center justify-between gap-3 flex-wrap">
-                <div>
-                  <h3 className="text-[13.5px] font-semibold">Output-Type Blueprint</h3>
-                  <p className="text-[12px]" style={{ color: 'var(--oc-text-muted)' }}>
-                    Stage a structural blueprint into your DESIGN.md draft before saving.
-                  </p>
-                </div>
-                <div
-                  className="inline-flex items-center p-0.5 rounded-lg border"
-                  style={{ borderColor: 'var(--oc-border)', background: 'var(--oc-surface)' }}
-                >
-                  {(['merge', 'replace'] as const).map((mode) => (
-                    <button
-                      key={mode}
-                      type="button"
-                      data-testid={`ds-apply-mode-${mode}`}
-                      onClick={() => setApplyMode(mode)}
-                      className="px-2.5 py-1 rounded-md text-[11.5px] font-medium capitalize cursor-pointer"
-                      style={{
-                        background: applyMode === mode ? 'var(--oc-surface-2)' : 'transparent',
-                        color: applyMode === mode ? 'var(--oc-text)' : 'var(--oc-text-muted)',
-                      }}
-                    >
-                      {mode}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {DESIGN_PRESETS.map((preset) => {
-                  const selected = selectedPresetId === preset.id;
-                  return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      data-testid={`ds-blueprint-${preset.id}`}
-                      onClick={() => setSelectedPresetId(preset.id)}
-                      className="text-left p-3 rounded-xl border cursor-pointer transition-colors"
-                      style={{
-                        background: selected ? 'var(--oc-surface-2)' : 'var(--oc-surface)',
-                        borderColor: selected ? 'var(--oc-accent)' : 'var(--oc-border)',
-                      }}
-                    >
-                      <div className="flex items-center gap-2">
-                        <Layers className="w-3.5 h-3.5" style={{ color: 'var(--oc-accent)' }} />
-                        <span className="text-[12.5px] font-semibold">{preset.name}</span>
-                      </div>
-                      <p className="text-[11.5px] mt-1" style={{ color: 'var(--oc-text-muted)' }}>
-                        {preset.summary}
-                      </p>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {!readOnly && (
-                <div className="flex justify-end">
-                  <button
-                    type="button"
-                    data-testid="ds-stage-blueprint-btn"
-                    onClick={handleStageBlueprint}
-                    className="h-8 px-3 rounded-lg text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                    style={{ background: 'var(--oc-brand)', color: '#ffffff' }}
-                  >
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span>Stage Blueprint ({applyMode})</span>
-                  </button>
-                </div>
-              )}
-            </div>
+            <DesignSkillTab
+              skills={DESIGN_SKILLS}
+              boardSkillId={board.designSkillId}
+              draftSkillId={panel.draftDesignSkillId}
+              applyMode={applyMode}
+              readOnly={readOnly}
+              onApplyModeChange={setApplyMode}
+              onSelectNeutral={() => void panel.applyNeutralSkill()}
+              onSelectCurated={(skill) => panel.stageCuratedSkill(skill, applyMode)}
+            />
           )}
 
           {panel.tab === 'tokens' && (

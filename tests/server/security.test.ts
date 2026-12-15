@@ -439,6 +439,7 @@ describe('Server Host & route-aware Origin security middleware (NFR-Sec-Server)'
     });
     expect(getRes.status).toBe(200);
     expect(getRes.headers['content-type']).toBe('font/woff2');
+    expect(getRes.headers['cache-control']).toBe('public, max-age=31536000, immutable');
     expect(getRes.headers['access-control-allow-origin']).toBe('*');
     expect(getRes.headers['cross-origin-resource-policy']).toBe('cross-origin');
     expect(getRes.headers['x-content-type-options']).toBe('nosniff');
@@ -461,6 +462,14 @@ describe('Server Host & route-aware Origin security middleware (NFR-Sec-Server)'
       headers: { Host: 'evil.com', Origin: 'null' },
     });
     expect(badHost.status).toBe(403);
+
+    const extraFont = await rawRequest(handle.port, {
+      method: 'GET',
+      path: '/vendor/fonts/geist-sans-latin-400-normal.woff2',
+      headers: { Host: host, Origin: 'null' },
+    });
+    expect(extraFont.status).toBe(200);
+    expect(extraFont.headers['content-type']).toBe('font/woff2');
 
     const postFont = await rawRequest(handle.port, {
       method: 'POST',

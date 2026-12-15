@@ -140,7 +140,7 @@ export function useLiveAgentCursors({
 
       const nowMs = Date.now();
       const matchingMcpEvent = agentActivity.recentEvents.find((e) => {
-        if (e.toolName !== 'create_artboard' && e.toolName !== 'update_artboard') {
+        if (e.toolName !== 'create_artboards' && e.toolName !== 'update_artboard') {
           return false;
         }
         if (e.boardId && e.boardId !== activeBoardId) {
@@ -178,7 +178,9 @@ export function useLiveAgentCursors({
 
       const hasRunningCreate = agentActivity.recentEvents.some(
         (e) =>
-          e.status === 'running' && e.toolName === 'create_artboard' && e.boardId === activeBoardId,
+          e.status === 'running' &&
+          e.toolName === 'create_artboards' &&
+          e.boardId === activeBoardId,
       );
       if (hasRunningCreate) {
         setClearedBuildCount((prev) => prev + 1);
@@ -200,7 +202,7 @@ export function useLiveAgentCursors({
           normalizeAgentClientName(matchingMcpEvent.agentName) ??
           normalizeAgentClientName(agentActivity.agentName) ??
           'MCP Agent',
-        kind: matchingMcpEvent.toolName === 'create_artboard' ? 'create' : 'update',
+        kind: matchingMcpEvent.toolName === 'create_artboards' ? 'create' : 'update',
         expiresAt: nowMs + LIVE_CURSOR_FLOURISH_MS,
       };
       setFlourishes((prev) => {

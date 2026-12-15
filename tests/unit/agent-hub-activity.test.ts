@@ -25,7 +25,7 @@ function makeEvent(overrides: Partial<AgentActivityEvent>): AgentActivityEvent {
 describe('agent-hub-activity', () => {
   it('maps MCP tool names to plain-language labels', () => {
     expect(formatAgentActionLabel('update_artboard')).toBe('Updated screen');
-    expect(formatAgentActionLabel('create_artboard')).toBe('Created screen');
+    expect(formatAgentActionLabel('create_artboards')).toBe('Created screens');
     expect(formatAgentActionLabel('design_system')).toBe('Updated design system');
     expect(formatAgentActionLabel('export_handoff')).toBe('Exported handoff');
     expect(formatAgentActionLabel('custom_unknown_tool')).toBe('custom_unknown_tool');
@@ -50,7 +50,7 @@ describe('agent-hub-activity', () => {
       makeEvent({
         id: 'e2',
         sessionId: null,
-        toolName: 'list_artboards',
+        toolName: 'boards',
         startedAt: '2026-12-13T11:00:00.000Z',
       }),
       makeEvent({

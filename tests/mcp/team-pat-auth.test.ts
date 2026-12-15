@@ -193,8 +193,8 @@ describe('team PAT MCP auth', () => {
     for (let index = 1; index <= 4; index += 1) {
       const created = parseToolJson<{ board: { id: string } }>(
         await bobClient.callTool({
-          name: 'create_board',
-          arguments: { name: `Board ${index}` },
+          name: 'boards',
+          arguments: { action: 'create', name: `Board ${index}` },
         }),
       );
       expect(created.board.id).toBeTruthy();
@@ -202,8 +202,8 @@ describe('team PAT MCP auth', () => {
 
     handle.authStore.reconcileOwnerWorkspacePlans(alice.user.id, new Set());
     const overFree = await bobClient.callTool({
-      name: 'create_board',
-      arguments: { name: 'Over the free cap' },
+      name: 'boards',
+      arguments: { action: 'create', name: 'Over the free cap' },
     });
     expect(overFree.isError).toBe(true);
     expect(parseToolJson<{ code: string }>(overFree).code).toBe('QUOTA_EXCEEDED');

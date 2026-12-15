@@ -89,7 +89,7 @@ export function registerMcpPrompts(server: McpServer, deps: ResolvedCanvasMcpDep
         goal
           ? `Goal: ${goal}`
           : 'Goal: Design a high-craft UI mockup aligned to the board design system.',
-        `Variant count: ${parsedVariants} contrasting direction(s) via create_artboard.`,
+        `Variant count: ${parsedVariants} contrasting direction(s) via create_artboards.`,
         `Decided artboard ID: ${board.decidedArtboardId ?? decidedArtboard?.id ?? 'none'}`,
         `Decided artboard title: ${decidedArtboard?.title ?? 'none'}`,
         ...(decidedArtboards.length > 1
@@ -97,9 +97,9 @@ export function registerMcpPrompts(server: McpServer, deps: ResolvedCanvasMcpDep
           : []),
         '',
         '## Workflow Contract',
-        '1. Source-first grounding: scan any target repo via `design_system` (`scan_codebase`), inspect attached references via `board_references` (`list` + `get`, or chat mockups), and synthesize with `extract_design_system` before considering palette-free Output-Type blueprints (`web-app`, `mobile-app`, `landing-page`, `slide-deck`).',
+        '1. Source-first grounding: scan any target repo via `design_system` (`scan_codebase`), inspect attached references via `board_references` (`list` + `get`, or chat mockups), and synthesize with `extract_design_system` before considering curated Design Skills (`list_skills` + `apply_skill`) or staying `neutral`.',
         '2. Follow the board DESIGN.md and :root CSS tokens below (no hardcoded hex bypassing tokens, no purple gradients, no Inter/Roboto overrides, no lorem ipsum, include alt text).',
-        '3. Push artboards via `create_artboard` (fast static audit), inspect at checkpoints via `inspect_artboard` (or `compare_with_reference` when visual references are attached).',
+        '3. Push artboards via `create_artboards` (fast static audit), inspect at checkpoints via `inspect_artboard` (or `compare_with_reference` when visual references are attached).',
         '4. Self-fix every `error` and craft warning via `update_artboard` (`edits` or `html`) before finishing.',
         ...(decidedArtboard
           ? [
@@ -111,7 +111,7 @@ export function registerMcpPrompts(server: McpServer, deps: ResolvedCanvasMcpDep
         '',
         '## DESIGN.md',
         board.designMd ||
-          '(empty — run `design_system` (`scan_codebase` or `apply_preset`) or `extract_design_system` first)',
+          '(empty — run `design_system` (`scan_codebase` or `apply_skill`) or `extract_design_system` first)',
         '',
         '## Active :root Tokens',
         board.tokensCss || '(empty)',
@@ -152,7 +152,9 @@ export function registerMcpPrompts(server: McpServer, deps: ResolvedCanvasMcpDep
         throw new McpError(ErrorCode.InvalidParams, `Artboard not found: ${artboardId}`);
       }
       const board = await store.getBoard(artboard.boardId);
-      const staticAudit = auditArtboardStatic(artboard, board?.tokensCss ?? '');
+      const staticAudit = auditArtboardStatic(artboard, board?.tokensCss ?? '', {
+        neutralSkill: board?.designSkillId === 'neutral',
+      });
       const openComments = await store.listComments(artboard.boardId, {
         artboardId: artboard.id,
         status: 'open',
@@ -178,7 +180,7 @@ export function registerMcpPrompts(server: McpServer, deps: ResolvedCanvasMcpDep
           ? openComments.map((c) => `- (${c.selector}): ${c.body} [commentId: ${c.id}]`).join('\n')
           : '- None',
         '',
-        'Call `inspect_artboard` on this artboardId to inspect rendered layout and WCAG contrast, fix issues with `update_artboard`, and mark completed pins via `resolve_feedback`.',
+        'Call `inspect_artboard` on this artboardId to inspect rendered layout and WCAG contrast, fix issues with `update_artboard`, and mark completed pins via `board_feedback` (`resolve`).',
       ].join('\n');
 
       return {

@@ -153,6 +153,7 @@ export function projectBoardSummary(board: Board) {
     name: board.name,
     decidedArtboardId: board.decidedArtboardId,
     prototypeStartArtboardId: board.prototypeStartArtboardId,
+    designSkillId: board.designSkillId,
     hasDesignMd: board.designMd.trim().length > 0,
     designMdBytes,
     hasTokensCss: board.tokensCss.trim().length > 0,
@@ -216,9 +217,10 @@ function computeActionableNextAction(
     return `Resolve ${warnCount} audit warning(s) via update_artboard or inspect_artboard.`;
   }
   const missingDesignSystem =
-    !board || (board.designMd.trim().length === 0 && board.tokensCss.trim().length === 0);
+    board?.designSkillId !== 'neutral' &&
+    (!board || (board.designMd.trim().length === 0 && board.tokensCss.trim().length === 0));
   if (missingDesignSystem) {
-    return 'Lock board design system via design_system (update, import_tokens, scan_codebase, or apply_preset).';
+    return 'Lock board design system via design_system (update, import_tokens, scan_codebase, or apply_skill).';
   }
   return undefined;
 }
@@ -245,7 +247,9 @@ export async function buildArtboardWriteResponse(
   const { artboard, shouldCapture, fullRes = false, isScreenshotFrame } = params;
   const board = await store.getBoard(artboard.boardId);
 
-  let audit = auditArtboardStatic(artboard, board?.tokensCss ?? '');
+  let audit = auditArtboardStatic(artboard, board?.tokensCss ?? '', {
+    neutralSkill: board?.designSkillId === 'neutral',
+  });
   let imageBytes: Uint8Array | undefined;
   let mimeType: 'image/jpeg' | 'image/png' | 'image/webp' | undefined;
 

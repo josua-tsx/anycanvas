@@ -72,6 +72,9 @@ describe('incremental audit memo & targeted iframe bridge (AC-8)', () => {
     const fifth = computeIncrementalAudits(cache, [a2Mutated], ':root { --x: 1; }');
     expect(Object.keys(fifth)).toEqual(['a2']);
     expect(cache.has('a1')).toBe(false);
+
+    const sixth = computeIncrementalAudits(cache, [a2Mutated], ':root { --x: 1; }', true);
+    expect(sixth.a2).not.toBe(fifth.a2);
   });
 
   it('posts only changed postMessage types and resets on oc:ready / unmount', () => {

@@ -631,7 +631,9 @@ export function useBoardActions(options: UseBoardActionsOptions) {
       const openComments = commentsRef.current.filter((c) => c.status === 'open');
       const auditMap: Record<string, ArtboardAuditReport> = {};
       for (const art of artboardsRef.current) {
-        auditMap[art.id] = auditArtboardStatic(art, board.tokensCss);
+        auditMap[art.id] = auditArtboardStatic(art, board.tokensCss, {
+          neutralSkill: board.designSkillId === 'neutral',
+        });
       }
       const prompt = buildFeedbackPrompt({
         board,

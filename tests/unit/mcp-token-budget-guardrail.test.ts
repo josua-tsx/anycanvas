@@ -59,12 +59,12 @@ describe('MCP token-budget guardrail (AC-1, AC-10)', () => {
       const promptsRes = await client.listPrompts();
       const instructions = client.getInstructions() ?? '';
 
-      expect(toolsRes.tools).toHaveLength(15);
+      expect(toolsRes.tools).toHaveLength(11);
       const schemaOverheadChars =
         JSON.stringify(toolsRes.tools).length +
         instructions.length +
         JSON.stringify(promptsRes.prompts).length;
-      expect(schemaOverheadChars).toBeLessThanOrEqual(9_400);
+      expect(schemaOverheadChars).toBeLessThanOrEqual(8_000);
 
       const skillMd = buildOpenCanvasSkillMd('http://127.0.0.1:4321/mcp');
       expect(skillMd.length).toBeLessThanOrEqual(2_800);
@@ -78,8 +78,9 @@ describe('MCP token-budget guardrail (AC-1, AC-10)', () => {
       let workflowResponseChars = 0;
 
       const boardRes = await client.callTool({
-        name: 'create_board',
+        name: 'boards',
         arguments: {
+          action: 'create',
           name: 'Budget Board',
           designMd: '# Tokens\nClean editorial UI',
           tokensCss: ':root { --bg: #fff; --ink: #111; }',
@@ -91,11 +92,15 @@ describe('MCP token-budget guardrail (AC-1, AC-10)', () => {
       const artboardIds: string[] = [];
       for (const title of ['Home', 'Catalog', 'Checkout']) {
         const res = await client.callTool({
-          name: 'create_artboard',
+          name: 'create_artboards',
           arguments: {
             boardId: board.id,
-            title,
-            html: `<main style="background:var(--bg);color:var(--ink)"><h1>${title}</h1><p>Real copy</p></main>`,
+            screens: [
+              {
+                title,
+                html: `<main style="background:var(--bg);color:var(--ink)"><h1>${title}</h1><p>Real copy</p></main>`,
+              },
+            ],
           },
         });
         workflowResponseChars += textChars(res);
@@ -110,15 +115,10 @@ describe('MCP token-budget guardrail (AC-1, AC-10)', () => {
         yPct: 10,
         body: 'Refine title',
       });
-      const brief = await store.createBoardBrief({
-        boardId: board.id,
-        intent: 'polish',
-        prompt: 'Tighten copy',
-      });
 
       const fbRes = await client.callTool({
-        name: 'get_board_feedback',
-        arguments: { boardId: board.id },
+        name: 'board_feedback',
+        arguments: { action: 'get', boardId: board.id },
       });
       workflowResponseChars += textChars(fbRes);
 
@@ -134,8 +134,8 @@ describe('MCP token-budget guardrail (AC-1, AC-10)', () => {
       }
 
       const resolveRes = await client.callTool({
-        name: 'resolve_feedback',
-        arguments: { commentIds: [comment.id], briefIds: [brief.id] },
+        name: 'board_feedback',
+        arguments: { action: 'resolve', boardId: board.id, commentIds: [comment.id] },
       });
       workflowResponseChars += textChars(resolveRes);
 
