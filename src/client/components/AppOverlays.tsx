@@ -10,34 +10,24 @@ import type {
 } from '../../shared/types.js';
 import { isThumbnailWarmingEligible } from '../hooks/useArtboardThumbnails.js';
 import type { AuthState } from '../hooks/useAuth.js';
-import type { useDesignSystemWorkspace } from '../hooks/useDesignSystemWorkspace.js';
-import type { useFirstVisit } from '../hooks/useFirstVisit.js';
-import type { useHandoffWorkspace } from '../hooks/useHandoffWorkspace.js';
+import type { useDesignSystemPanel } from '../hooks/useDesignSystemPanel.js';
 import type { usePreferences } from '../hooks/usePreferences.js';
-import type { useVisualHistory } from '../hooks/useVisualHistory.js';
 import type { useWorkspaceHome } from '../hooks/useWorkspaceHome.js';
 import * as api from '../lib/api.js';
-import type { BoardMeta } from '../lib/board-meta.js';
 import type { UiPrefs, UiThemePreference } from '../lib/ui-prefs.js';
 import { AccessRecoveryScreen } from './AccessRecoveryScreen.js';
+import { ArtboardVersionPopover } from './ArtboardVersionPopover.js';
 import { CanvasModals, type CanvasModalsProps } from './CanvasModals.js';
 import { CanvasToast, type ToastState } from './CanvasToast.js';
-import { CodeViewerModal, type LiveCodeDraftSnapshot } from './CodeViewerModal.js';
-import { DesignSystemWorkspaceOverlay } from './DesignSystemWorkspaceOverlay.js';
-import { DevInspectOverlay } from './DevInspectOverlay.js';
-import { FirstVisitModeTip, type FirstVisitTipMode } from './FirstVisitModeTip.js';
+import { DesignSystemPanel } from './DesignSystemPanel.js';
 import { PreferencesModal } from './PreferencesModal.js';
-import { TryFirstOnboarding } from './TryFirstOnboarding.js';
-import { VisualHistoryOverlay } from './VisualHistoryOverlay.js';
 import { WorkspaceHomeOverlay } from './WorkspaceHomeOverlay.js';
 import { CreateTeamModal } from './workspace/CreateTeamModal.js';
-import { InviteTeammatesModal } from './workspace/InviteTeammatesModal.js';
-import { WorkspaceMembersView } from './workspace/WorkspaceMembersView.js';
+import { TeamSettingsModal } from './workspace/TeamSettingsModal.js';
 
 export interface AppOverlaysProps {
   workspaceMode: 'design' | 'prototype';
   toolMode: string;
-  firstVisit: ReturnType<typeof useFirstVisit>;
   uiPrefs: UiPrefs;
   setUiPrefs: Dispatch<SetStateAction<UiPrefs>>;
   toastCenterX: number;
@@ -52,8 +42,6 @@ export interface AppOverlaysProps {
   compareArtboardIds: string[];
   singleViewArtboardId: string | null;
   singleViewInitialMode: CanvasModalsProps['singleViewInitialMode'];
-  liveCompare: BoardMeta['liveCompare'];
-  updateBoardMeta: (updater: (prev: BoardMeta) => BoardMeta) => void;
   contextMenu: CanvasModalsProps['contextMenu'];
   confirmDelete: CanvasModalsProps['confirmDelete'];
   showCommandPalette: boolean;
@@ -73,9 +61,9 @@ export interface AppOverlaysProps {
   setShowCommandPalette: Dispatch<SetStateAction<boolean>>;
   setShowShortcutsModal: Dispatch<SetStateAction<boolean>>;
   setDecidedPromotePreview: Dispatch<SetStateAction<CanvasModalsProps['decidedPromotePreview']>>;
-  codeModalArtboardId: string | null;
-  liveCodeDraft: LiveCodeDraftSnapshot | null;
-  setCodeModalArtboardId: Dispatch<SetStateAction<string | null>>;
+  versionPopoverArtboardId: string | null;
+  setVersionPopoverArtboardId: Dispatch<SetStateAction<string | null>>;
+  markLocalMutation: (artboardId: string) => void;
   toastMessage: ToastState | null;
   setToastMessage: Dispatch<SetStateAction<ToastState | null>>;
   performUndoIfTop: (entryId: number) => Promise<boolean>;
@@ -87,9 +75,7 @@ export interface AppOverlaysProps {
   onSelectTheme: (theme: UiThemePreference) => void;
   auth?: AuthState;
   agentActivity: AgentActivitySnapshot;
-  visualHistory?: ReturnType<typeof useVisualHistory>;
-  handoffWorkspace?: ReturnType<typeof useHandoffWorkspace>;
-  designSystemWorkspace?: ReturnType<typeof useDesignSystemWorkspace>;
+  designSystemPanel?: ReturnType<typeof useDesignSystemPanel>;
   workspaceHome?: ReturnType<typeof useWorkspaceHome>;
   boards?: Board[];
   onSelectBoard?: (boardId: string) => unknown;
@@ -101,11 +87,10 @@ export interface AppOverlaysProps {
 }
 
 export function AppOverlays({
-  workspaceMode,
-  toolMode,
-  firstVisit,
+  workspaceMode: _workspaceMode,
+  toolMode: _toolMode,
   uiPrefs,
-  setUiPrefs,
+  setUiPrefs: _setUiPrefs,
   toastCenterX,
   activeBoard,
   activeBoardId,
@@ -118,8 +103,6 @@ export function AppOverlays({
   compareArtboardIds,
   singleViewArtboardId,
   singleViewInitialMode,
-  liveCompare,
-  updateBoardMeta,
   contextMenu,
   confirmDelete,
   showCommandPalette,
@@ -139,9 +122,9 @@ export function AppOverlays({
   setShowCommandPalette,
   setShowShortcutsModal,
   setDecidedPromotePreview,
-  codeModalArtboardId,
-  liveCodeDraft,
-  setCodeModalArtboardId,
+  versionPopoverArtboardId,
+  setVersionPopoverArtboardId,
+  markLocalMutation,
   toastMessage,
   setToastMessage,
   performUndoIfTop,
@@ -153,9 +136,7 @@ export function AppOverlays({
   onSelectTheme,
   auth,
   agentActivity,
-  visualHistory,
-  handoffWorkspace,
-  designSystemWorkspace,
+  designSystemPanel,
   workspaceHome,
   boards = [],
   onSelectBoard,
@@ -167,42 +148,16 @@ export function AppOverlays({
 }: AppOverlaysProps) {
   const assetBaseUrl = runtimeConfig.assetBaseUrl;
   const cloudCsp = runtimeConfig.capabilities.cloudCsp;
-  const liveLocalhostSnapshotEnabled = runtimeConfig.capabilities.liveLocalhostSnapshot;
   const oauthProviders = runtimeConfig.auth?.providers ?? [];
   const localFsEnabled = runtimeConfig.capabilities.localFs;
   const maxTeamsPerOwner = runtimeConfig.teams?.maxTeamsPerOwner ?? 5;
   const emailEnabled = runtimeConfig.invites?.emailEnabled === true;
-  const codeModalTarget = codeModalArtboardId
-    ? artboards.find((a) => a.id === codeModalArtboardId)
+  const versionPopoverTarget = versionPopoverArtboardId
+    ? artboards.find((a) => a.id === versionPopoverArtboardId)
     : undefined;
 
   return (
     <>
-      {workspaceMode === 'design' &&
-        firstVisit.stage !== 'first-visit' &&
-        (toolMode === 'flow' || toolMode === 'comment' || toolMode === 'edit') &&
-        !uiPrefs.dismissedModeTips.includes(toolMode) && (
-          <FirstVisitModeTip
-            mode={toolMode as FirstVisitTipMode}
-            centerX={toastCenterX}
-            onDismiss={() =>
-              setUiPrefs((prev) =>
-                prev.dismissedModeTips.includes(toolMode)
-                  ? prev
-                  : { ...prev, dismissedModeTips: [...prev.dismissedModeTips, toolMode] },
-              )
-            }
-          />
-        )}
-
-      {firstVisit.stage === 'first-visit' && (
-        <TryFirstOnboarding
-          manualRelaunch={firstVisit.manualOnboardingOpen}
-          onComplete={firstVisit.completeFirstVisit}
-          onClose={firstVisit.closeOnboardingTour}
-        />
-      )}
-
       <CanvasModals
         activeBoard={activeBoard}
         artboards={artboards}
@@ -210,15 +165,10 @@ export function AppOverlays({
         vendorBaseUrl={vendorBaseUrl}
         assetBaseUrl={assetBaseUrl}
         cloudCsp={cloudCsp}
-        liveLocalhostSnapshotEnabled={liveLocalhostSnapshotEnabled}
         showCompareModal={showCompareModal}
         compareArtboardIds={compareArtboardIds}
         singleViewArtboardId={singleViewArtboardId}
         singleViewInitialMode={singleViewInitialMode}
-        liveCompare={liveCompare}
-        onChangeLiveCompare={(nextLiveCompare) =>
-          updateBoardMeta((prev) => ({ ...prev, liveCompare: nextLiveCompare }))
-        }
         contextMenu={contextMenu}
         confirmDelete={confirmDelete}
         showCommandPalette={showCommandPalette}
@@ -261,7 +211,7 @@ export function AppOverlays({
               if (remaining.length === 1) {
                 onSelectBoard?.(remaining[0]!.id);
               } else if (remaining.length >= 2) {
-                workspaceHome?.openHome('boards');
+                workspaceHome?.openHome();
               } else if (typeof window !== 'undefined') {
                 window.history.replaceState(null, '', '/');
               }
@@ -297,11 +247,14 @@ export function AppOverlays({
         }}
       />
 
-      {codeModalTarget && (
-        <CodeViewerModal
-          artboard={codeModalTarget}
-          liveDraft={liveCodeDraft}
-          onClose={() => setCodeModalArtboardId(null)}
+      {versionPopoverTarget && (
+        <ArtboardVersionPopover
+          artboard={versionPopoverTarget}
+          readOnly={auth?.role === 'viewer'}
+          onClose={() => setVersionPopoverArtboardId(null)}
+          setArtboards={setArtboards}
+          markLocalMutation={markLocalMutation}
+          onShowToast={(msg) => setToastMessage({ id: Date.now(), text: msg, durationMs: 3200 })}
         />
       )}
 
@@ -357,120 +310,19 @@ export function AppOverlays({
         onRefreshAuth={auth?.refresh}
       />
 
-      {visualHistory && (
-        <VisualHistoryOverlay
-          open={visualHistory.historyOpen}
+      {designSystemPanel && (
+        <DesignSystemPanel
+          panel={designSystemPanel}
           board={activeBoard}
-          artboards={artboards}
-          boardFonts={boardFonts}
-          vendorBaseUrl={vendorBaseUrl}
-          assetBaseUrl={assetBaseUrl}
-          cloudCsp={cloudCsp}
-          activeArtboardId={visualHistory.activeArtboardId}
-          versions={visualHistory.activeVersions}
-          boardVersionEntries={visualHistory.boardVersionEntries}
-          loading={visualHistory.loading}
-          errorMessage={visualHistory.errorMessage}
-          selectedIndex={visualHistory.selectedIndex}
-          compareMode={visualHistory.compareMode}
-          compareSplitPct={visualHistory.compareSplitPct}
-          restoreConfirmOpen={visualHistory.restoreConfirmOpen}
-          restoring={visualHistory.restoring}
-          onSelectIndex={visualHistory.setSelectedIndex}
-          onSelectArtboard={visualHistory.selectArtboard}
-          onToggleCompare={() => visualHistory.setCompareMode((c) => !c)}
-          onChangeCompareSplit={visualHistory.setCompareSplitPct}
-          onRequestRestore={() => visualHistory.setRestoreConfirmOpen(true)}
-          onCancelRestore={() => visualHistory.setRestoreConfirmOpen(false)}
-          onConfirmRestore={visualHistory.confirmRestore}
-          onRetry={visualHistory.retryLoad}
-          onClose={visualHistory.closeHistory}
-          readOnly={auth?.role === 'viewer'}
-        />
-      )}
-
-      {handoffWorkspace && (
-        <DevInspectOverlay
-          open={handoffWorkspace.devInspectOpen}
-          board={activeBoard}
-          artboards={artboards}
-          activeArtboardId={handoffWorkspace.activeArtboardId}
-          onChangeActiveArtboardId={handoffWorkspace.setActiveArtboardId}
-          boardFonts={boardFonts}
-          vendorBaseUrl={vendorBaseUrl}
-          assetBaseUrl={assetBaseUrl}
-          cloudCsp={cloudCsp}
-          onClose={handoffWorkspace.closeDevInspect}
-        />
-      )}
-
-      {designSystemWorkspace && (
-        <DesignSystemWorkspaceOverlay
-          workspace={designSystemWorkspace}
-          board={activeBoard}
-          artboards={artboards}
-          boardFonts={boardFonts}
+          setBoards={setBoards}
           references={boardReferences}
-          vendorBaseUrl={vendorBaseUrl}
-          assetBaseUrl={assetBaseUrl}
-          cloudCsp={cloudCsp}
+          setReferences={setBoardReferences}
+          fonts={boardFonts}
+          setFonts={setBoardFonts}
           localFsEnabled={localFsEnabled}
           isGuest={auth?.workspace?.kind === 'guest'}
           readOnly={auth?.role === 'viewer'}
-          onRefreshFromDisk={async (path) => {
-            if (!activeBoard) return;
-            const updated = await api.refreshBoardDesignMd(activeBoard.id, path);
-            setBoards((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
-          }}
-          onUnlinkPath={async () => {
-            if (!activeBoard) return;
-            const updated = await api.updateBoard(activeBoard.id, { linkedDesignMdPath: null });
-            setBoards((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
-          }}
-          onScanCodebase={async (input) => {
-            if (!activeBoard) {
-              throw new Error('No active board');
-            }
-            const res = await api.scanCodebaseDesignSystem(activeBoard.id, input);
-            if (!input.dryRun) {
-              setBoards((prev) => prev.map((b) => (b.id === res.board.id ? res.board : b)));
-            }
-            return res.scan;
-          }}
-          onUploadReference={
-            setBoardReferences
-              ? async (input) => {
-                  if (!activeBoard) return;
-                  const created = await api.uploadBoardReference(activeBoard.id, input);
-                  setBoardReferences((prev) => [...prev, created]);
-                }
-              : undefined
-          }
-          onDeleteReference={
-            setBoardReferences
-              ? async (referenceId) => {
-                  await api.deleteBoardReference(referenceId);
-                  setBoardReferences((prev) => prev.filter((r) => r.id !== referenceId));
-                }
-              : undefined
-          }
-          onUploadFont={
-            setBoardFonts
-              ? async (input) => {
-                  if (!activeBoard) return;
-                  const created = await api.uploadBoardFont(activeBoard.id, input);
-                  setBoardFonts((prev) => [...prev, created]);
-                }
-              : undefined
-          }
-          onDeleteFont={
-            setBoardFonts
-              ? async (fontId) => {
-                  await api.deleteBoardFont(fontId);
-                  setBoardFonts((prev) => prev.filter((f) => f.id !== fontId));
-                }
-              : undefined
-          }
+          onShowToast={(msg) => setToastMessage({ id: Date.now(), text: msg, durationMs: 3200 })}
         />
       )}
 
@@ -486,7 +338,6 @@ export function AppOverlays({
             onSelectBoard={onSelectBoard}
             onCreateBoard={onCreateBoard}
             onRenameBoard={onRenameBoard}
-            onOpenInteractiveDemo={firstVisit.openOnboardingTour}
             assetBaseUrl={assetBaseUrl}
             cloudCsp={cloudCsp}
             canWarmThumbnails={isThumbnailWarmingEligible(runtimeConfig, auth?.workspace?.plan)}
@@ -503,35 +354,23 @@ export function AppOverlays({
               await api.deleteBoard(boardId);
               await loadBoards(activeBoardId === boardId ? null : activeBoardId);
             }}
-            membersView={
-              auth?.workspace?.kind === 'team' && auth.user ? (
-                <WorkspaceMembersView
-                  workspaceId={auth.workspace.id}
-                  workspaceName={auth.workspace.name}
-                  isOwner={auth.role === 'owner'}
-                  selfUserId={auth.user.id}
-                  invitesNonce={workspaceHome.invitesNonce}
-                  onOpenInviteModal={workspaceHome.openInviteModal}
-                  onWorkspaceChanged={async () => {
-                    await auth.refresh();
-                  }}
-                  onLeftWorkspace={async () => {
-                    workspaceHome.markSelfLeftWorkspace();
-                    await auth.refresh();
-                    workspaceHome.setHomeSection('boards');
-                  }}
-                />
-              ) : undefined
-            }
           />
-          {auth?.workspace?.kind === 'team' && (
-            <InviteTeammatesModal
-              open={workspaceHome.inviteModalOpen}
+          {auth?.workspace?.kind === 'team' && auth.user && auth.role && (
+            <TeamSettingsModal
+              open={workspaceHome.teamSettingsOpen}
               workspaceId={auth.workspace.id}
               workspaceName={auth.workspace.name}
-              emailEnabled={emailEnabled}
-              onClose={workspaceHome.closeInviteModal}
-              onInvited={workspaceHome.bumpInvitesNonce}
+              currentUserId={auth.user.id}
+              role={auth.role}
+              onClose={workspaceHome.closeTeamSettings}
+              onRefreshAuth={auth.refresh}
+              onWorkspaceRevoked={(name) =>
+                workspaceHome.triggerRevoked(name ?? auth.workspace?.name ?? 'this team workspace')
+              }
+              onMarkSelfLeft={workspaceHome.markSelfLeftWorkspace}
+              onShowToast={(msg) =>
+                setToastMessage({ id: Date.now(), text: msg, durationMs: 3200 })
+              }
             />
           )}
           {workspaceHome.revokedWorkspaceName !== null && (
@@ -547,7 +386,7 @@ export function AppOverlays({
             onClose={workspaceHome.closeCreateTeam}
             onCreated={async () => {
               await auth?.refresh();
-              workspaceHome.openHome('boards');
+              workspaceHome.openHome();
             }}
           />
         </>

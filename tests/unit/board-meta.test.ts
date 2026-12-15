@@ -27,7 +27,7 @@ function createMemoryStorage(options?: { throwOnSet?: boolean }): MemoryStorage 
   };
 }
 
-describe('board-meta liveCompare persistence and validation (AC-2)', () => {
+describe('board-meta persistence and legacy key cleanup', () => {
   const originalWindow = globalThis.window;
 
   beforeEach(() => {
@@ -51,35 +51,22 @@ describe('board-meta liveCompare persistence and validation (AC-2)', () => {
     }
   });
 
-  it('returns default BoardMeta with undefined liveCompare when window is absent or storage is empty', () => {
+  it('returns default BoardMeta when window is absent or storage is empty', () => {
     expect(loadBoardMeta('board-1')).toEqual({
       lockedIds: [],
-      sections: [],
       textNotes: [],
     });
 
     Reflect.deleteProperty(globalThis, 'window');
     expect(loadBoardMeta('board-1')).toEqual({
       lockedIds: [],
-      sections: [],
       textNotes: [],
     });
   });
 
-  it('persists and reloads liveCompare alongside lockedIds, sections, and textNotes', () => {
+  it('persists and reloads lockedIds and textNotes while silently ignoring legacy sections and liveCompare', () => {
     const meta: BoardMeta = {
       lockedIds: ['art-1'],
-      sections: [
-        {
-          id: 'sec-1',
-          title: 'Auth',
-          x: 0,
-          y: 0,
-          width: 400,
-          height: 300,
-          color: '#0ea5e9',
-        },
-      ],
       textNotes: [
         {
           id: 'note-1',
@@ -90,82 +77,30 @@ describe('board-meta liveCompare persistence and validation (AC-2)', () => {
           color: '#6ea8ff',
         },
       ],
-      liveCompare: {
-        baseUrl: 'http://localhost:3000',
-        routesByArtboardId: {
-          a1: '/pricing',
-          a2: '/settings?tab=1',
-        },
-      },
     };
 
     saveBoardMeta('board-1', meta);
-    expect(window.localStorage.getItem('open-canvas:board-meta:board-1')).not.toBeNull();
     expect(loadBoardMeta('board-1')).toEqual(meta);
-  });
 
-  it('sanitizes corrupt liveCompare payloads', () => {
     window.localStorage.setItem(
-      'open-canvas:board-meta:board-routes',
+      'open-canvas:board-meta:board-legacy',
       JSON.stringify({
-        lockedIds: [],
-        sections: [],
+        lockedIds: ['art-2'],
+        sections: [
+          { id: 'sec-1', title: 'Auth', x: 0, y: 0, width: 400, height: 300, color: '#0ea5e9' },
+        ],
         textNotes: [],
-        liveCompare: {
-          baseUrl: 'http://localhost:5173',
-          routesByArtboardId: {
-            a1: '/home',
-            a2: 42,
-            a3: null,
-            a4: '/about',
-          },
-        },
+        liveCompare: { baseUrl: 'http://localhost:3000', routesByArtboardId: { a1: '/home' } },
       }),
     );
 
-    expect(loadBoardMeta('board-routes').liveCompare).toEqual({
-      baseUrl: 'http://localhost:5173',
-      routesByArtboardId: {
-        a1: '/home',
-        a4: '/about',
-      },
+    const loaded = loadBoardMeta('board-legacy');
+    expect(loaded).toEqual({
+      lockedIds: ['art-2'],
+      textNotes: [],
     });
-
-    window.localStorage.setItem(
-      'open-canvas:board-meta:board-missing-routes',
-      JSON.stringify({
-        liveCompare: {
-          baseUrl: 'http://localhost:5173',
-          routesByArtboardId: ['invalid'],
-        },
-      }),
-    );
-
-    expect(loadBoardMeta('board-missing-routes').liveCompare).toEqual({
-      baseUrl: 'http://localhost:5173',
-      routesByArtboardId: {},
-    });
-
-    window.localStorage.setItem(
-      'open-canvas:board-meta:board-invalid-obj',
-      JSON.stringify({
-        liveCompare: {
-          baseUrl: 123,
-          routesByArtboardId: { a1: '/home' },
-        },
-      }),
-    );
-
-    expect(loadBoardMeta('board-invalid-obj').liveCompare).toBeUndefined();
-
-    window.localStorage.setItem(
-      'open-canvas:board-meta:board-array',
-      JSON.stringify({
-        liveCompare: ['invalid'],
-      }),
-    );
-
-    expect(loadBoardMeta('board-array').liveCompare).toBeUndefined();
+    expect('sections' in loaded).toBe(false);
+    expect('liveCompare' in loaded).toBe(false);
   });
 
   it('ignores localStorage.setItem errors gracefully', () => {
@@ -178,12 +113,7 @@ describe('board-meta liveCompare persistence and validation (AC-2)', () => {
     expect(() =>
       saveBoardMeta('board-1', {
         lockedIds: [],
-        sections: [],
         textNotes: [],
-        liveCompare: {
-          baseUrl: 'http://localhost:3000',
-          routesByArtboardId: {},
-        },
       }),
     ).not.toThrow();
   });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { CanvasSection } from '../../src/client/lib/board-meta.js';
+import type { CanvasSection } from '../../src/client/lib/section-geometry.js';
 import {
   computeResizedSectionRect,
   findSharedSectionForSelection,

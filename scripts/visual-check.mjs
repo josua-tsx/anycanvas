@@ -1,5 +1,4 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
-import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -136,17 +135,12 @@ async function run() {
     port: 0,
     dbPath: join(tempDir, 'visual.db'),
   });
-  const liveFixtureServer = createServer((_req, res) => {
-    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-    res.end(LIGHT_EDITORIAL_HTML);
-  });
-  await new Promise((resolve) => liveFixtureServer.listen(0, '127.0.0.1', () => resolve()));
-  const liveAddr = liveFixtureServer.address();
-  const liveFixtureUrl =
-    liveAddr && typeof liveAddr === 'object' ? `http://127.0.0.1:${liveAddr.port}` : '';
 
   let browser;
   try {
+    const emptyBoard = await server.store.createBoard({
+      name: 'Empty Launchpad Board',
+    });
     const board = await server.store.createBoard({
       name: 'Visual Smoke Studio',
       designMd: '# Visual Smoke\nVerify Light and Dark chrome contrast.',
@@ -194,39 +188,15 @@ async function run() {
 
     browser = await chromium.launch({ headless: true });
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-    await page.addInitScript(() => {
-      try {
-        if (window.self !== window.top) return;
-        const raw = window.localStorage.getItem('open-canvas:ui-prefs');
-        const existing = raw ? JSON.parse(raw) : {};
-        window.localStorage.setItem(
-          'open-canvas:ui-prefs',
-          JSON.stringify({
-            ...existing,
-            hasSeenQuickTour: true,
-            dismissedModeTips: ['flow', 'comment', 'edit'],
-          }),
-        );
-      } catch {
-        // Ignore sandboxed iframe origins
-      }
-    });
     await page.route('**/*', (route) => {
       const url = route.request().url();
-      if (
-        url.startsWith(`${server.url}/`) ||
-        (liveFixtureUrl && url.startsWith(`${liveFixtureUrl}/`)) ||
-        url.startsWith('data:') ||
-        url.startsWith('blob:')
-      ) {
+      if (url.startsWith(`${server.url}/`) || url.startsWith('data:') || url.startsWith('blob:')) {
         return route.continue();
       }
       return route.abort('failed');
     });
 
-    await page.goto(server.url);
-    await page.getByTestId('board-switcher-button').click();
-    await page.getByTestId(`board-item-${board.id}`).click();
+    await page.goto(`${server.url}/boards/${board.id}`);
     await page.getByTestId(`artboard-frame-${lightArtboard.id}`).waitFor({ state: 'visible' });
     await page.waitForTimeout(300);
 
@@ -295,29 +265,27 @@ async function run() {
     await page.screenshot({ path: darkSinglePath });
     saved.push(darkSinglePath);
 
-    // 8. Dark theme Live Compare
-    await page.getByTestId('single-view-mode-live').click();
-    await page.getByTestId('live-compare-base-url').fill(liveFixtureUrl);
-    await page.getByTestId('live-compare-apply').click();
-    await page.getByTestId('live-app-iframe').waitFor({ state: 'visible' });
-    await page.waitForTimeout(250);
-    const darkLivePath = join(outDir, 'dark-live-compare.png');
-    await page.screenshot({ path: darkLivePath });
-    saved.push(darkLivePath);
+    // 8. Dark theme 3-tab Design System panel
     await page.keyboard.press('Escape');
     await page.getByTestId('single-view-modal').waitFor({ state: 'hidden' });
+    await page.getByTestId('sidebar-design-system-btn').click();
+    await page.getByTestId('design-system-panel').waitFor({ state: 'visible' });
+    await page.waitForTimeout(200);
+    const darkDesignSystemPath = join(outDir, 'dark-design-system.png');
+    await page.screenshot({ path: darkDesignSystemPath });
+    saved.push(darkDesignSystemPath);
+    await page.keyboard.press('Escape');
+    await page.getByTestId('design-system-panel').waitFor({ state: 'hidden' });
 
-    // 9. Light theme Live Compare
+    // 9. Light theme Empty Board Connect Agent launchpad
     await ensureTheme(page, 'light');
-    await page.getByTestId(`outline-artboard-${lightArtboard.id}`).click();
-    await page.getByTestId('selection-more-btn').click();
-    await page.getByTestId('selection-live-compare-btn').click();
-    await page.getByTestId('single-view-live-compare').waitFor({ state: 'visible' });
-    await page.getByTestId('live-app-iframe').waitFor({ state: 'visible' });
+    await page.getByTestId('board-switcher-button').click();
+    await page.getByTestId(`board-item-${emptyBoard.id}`).click();
+    await page.getByTestId('empty-board-prompt-stage').waitFor({ state: 'visible' });
     await page.waitForTimeout(250);
-    const lightLivePath = join(outDir, 'light-live-compare.png');
-    await page.screenshot({ path: lightLivePath });
-    saved.push(lightLivePath);
+    const lightLaunchpadPath = join(outDir, 'light-empty-launchpad.png');
+    await page.screenshot({ path: lightLaunchpadPath });
+    saved.push(lightLaunchpadPath);
 
     console.log('Visual smoke screenshots saved:');
     for (const file of saved) {
@@ -325,7 +293,6 @@ async function run() {
     }
   } finally {
     await browser?.close();
-    await new Promise((resolve) => liveFixtureServer.close(() => resolve()));
     await server.close();
     rmSync(tempDir, { recursive: true, force: true });
   }

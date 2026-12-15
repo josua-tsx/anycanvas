@@ -4,16 +4,7 @@ import { join } from 'node:path';
 import { expect, type Page } from '@playwright/test';
 import { type CanvasServerHandle, startCanvasServer } from '../../src/server/server.js';
 
-export async function suppressQuickTour(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    if (!window.localStorage.getItem('open-canvas:ui-prefs')) {
-      window.localStorage.setItem(
-        'open-canvas:ui-prefs',
-        JSON.stringify({ hasSeenQuickTour: true, hasCompletedFirstVisit: true }),
-      );
-    }
-  });
-}
+export async function suppressQuickTour(_page: Page): Promise<void> {}
 
 export async function blockExternalNetwork(page: Page, serverUrl: string): Promise<void> {
   await page.route('**/*', (route) => {

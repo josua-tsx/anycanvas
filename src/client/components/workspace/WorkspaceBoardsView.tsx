@@ -6,7 +6,6 @@ import {
   Pencil,
   Plus,
   Search,
-  Sparkles,
   Star,
   Trash2,
   UserPlus,
@@ -27,6 +26,7 @@ import {
 import { ConfirmDialog } from '../ConfirmDialog.js';
 import { BoardPreviewThumbnail } from './BoardPreviewThumbnail.js';
 import { EmptyWorkspaceGallerySvg } from './EmptyWorkspaceGallerySvg.js';
+import { NewBoardIllustrationSvg } from './NewBoardIllustrationSvg.js';
 
 export interface WorkspaceBoardsViewProps {
   workspaceName: string;
@@ -50,7 +50,6 @@ export interface WorkspaceBoardsViewProps {
   onRenameBoard: (boardId: string, name: string) => Promise<void>;
   onDeleteBoard: (boardId: string) => Promise<void>;
   onOpenInviteModal: () => void;
-  onOpenInteractiveDemo?: () => void;
   assetBaseUrl: string | null;
   cloudCsp: boolean;
   canWarmThumbnails?: boolean;
@@ -85,7 +84,6 @@ export function WorkspaceBoardsView({
   onRenameBoard,
   onDeleteBoard,
   onOpenInviteModal,
-  onOpenInteractiveDemo,
   assetBaseUrl,
   cloudCsp,
   canWarmThumbnails = false,
@@ -581,7 +579,7 @@ export function WorkspaceBoardsView({
               data-testid="gallery-empty-state"
               className={
                 boards.length === 0
-                  ? 'py-10 sm:py-16 px-4 text-center max-w-lg mx-auto my-6 space-y-5'
+                  ? 'min-h-[calc(100vh-220px)] flex flex-col items-center justify-center py-8 px-4 text-center max-w-lg mx-auto space-y-5'
                   : 'rounded-2xl border p-8 sm:p-10 text-center max-w-lg mx-auto my-8 space-y-4'
               }
               style={
@@ -639,22 +637,6 @@ export function WorkspaceBoardsView({
                       >
                         <UserPlus className="w-4 h-4" />
                         <span>Invite teammates</span>
-                      </button>
-                    )}
-                    {onOpenInteractiveDemo && (
-                      <button
-                        type="button"
-                        data-testid="workspace-home-empty-try-demo-btn"
-                        onClick={onOpenInteractiveDemo}
-                        className="h-9 px-4 rounded-xl text-[13px] font-medium inline-flex items-center gap-1.5 cursor-pointer border"
-                        style={{
-                          background: 'var(--oc-surface-2)',
-                          borderColor: 'var(--oc-border)',
-                          color: 'var(--oc-text)',
-                        }}
-                      >
-                        <Sparkles className="w-4 h-4" style={{ color: 'var(--oc-accent)' }} />
-                        <span>Interactive Demo</span>
                       </button>
                     )}
                   </div>
@@ -1053,7 +1035,18 @@ export function WorkspaceBoardsView({
               color: 'var(--oc-text)',
             }}
           >
-            <h2 className="text-[16px] font-semibold">New board</h2>
+            <div className="flex flex-col items-center text-center space-y-3">
+              <NewBoardIllustrationSvg className="pointer-events-none" />
+              <div className="space-y-1">
+                <h2 className="text-[16px] font-semibold">New board</h2>
+                <p
+                  className="text-[12px] leading-relaxed"
+                  style={{ color: 'var(--oc-text-muted)' }}
+                >
+                  A workspace for your screens, design tokens, interactive flows, and agent prompts.
+                </p>
+              </div>
+            </div>
             <input
               type="text"
               data-testid="gallery-create-board-input"

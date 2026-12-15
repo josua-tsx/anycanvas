@@ -20,7 +20,6 @@ import {
   type DesignPreset,
   MAX_ARTBOARD_HTML_BYTES,
   MAX_BINARY_ASSET_BYTES,
-  MAX_BRIEF_TEXT_BYTES,
   MAX_DESIGN_MD_BYTES,
   type TweakControl,
 } from '../../src/shared/types.js';
@@ -46,7 +45,14 @@ async function api<T>(
     body,
   });
   const text = await res.text();
-  const data = text.length > 0 ? (JSON.parse(text) as T) : (undefined as T);
+  let data: T = undefined as T;
+  if (text.length > 0) {
+    try {
+      data = JSON.parse(text) as T;
+    } catch {
+      data = text as unknown as T;
+    }
+  }
   return { status: res.status, data };
 }
 
@@ -883,7 +889,7 @@ describe('REST API CRUD, versioning, and linked DESIGN.md reads', () => {
     });
     expect(badComment.status).toBe(400);
 
-    // Briefs CRUD: POST -> GET -> PATCH -> DELETE
+    // Retired Briefs REST endpoints return 404 (AC-3)
     const createBrief = await api<{ brief: BoardBrief }>(`/api/boards/${boardId}/briefs`, {
       method: 'POST',
       body: {
@@ -893,44 +899,21 @@ describe('REST API CRUD, versioning, and linked DESIGN.md reads', () => {
         targetArtboardIds: [artboardId],
       },
     });
-    expect(createBrief.status).toBe(201);
-    expect(createBrief.data.brief.status).toBe('pending');
-    expect(createBrief.data.brief.fidelity).toBe('wireframe');
-    const briefId = createBrief.data.brief.id;
+    expect(createBrief.status).toBe(404);
 
     const listBriefs = await api<{ briefs: BoardBrief[] }>(`/api/boards/${boardId}/briefs`);
-    expect(listBriefs.status).toBe(200);
-    expect(listBriefs.data.briefs.map((b) => b.id)).toEqual([briefId]);
+    expect(listBriefs.status).toBe(404);
 
-    const patchBrief = await api<{ brief: BoardBrief }>(`/api/briefs/${briefId}`, {
+    const patchBrief = await api<{ brief: BoardBrief }>('/api/briefs/nonexistent-brief', {
       method: 'PATCH',
       body: { status: 'done' },
     });
-    expect(patchBrief.status).toBe(200);
-    expect(patchBrief.data.brief.status).toBe('done');
-    expect(patchBrief.data.brief.completedAt).not.toBeNull();
+    expect(patchBrief.status).toBe(404);
 
-    // > 16 KB brief rejected with 413
-    const oversizeBrief = await api<{ code: string }>(`/api/boards/${boardId}/briefs`, {
-      method: 'POST',
-      body: {
-        intent: 'custom',
-        prompt: 'z'.repeat(MAX_BRIEF_TEXT_BYTES + 1),
-      },
-    });
-    expect(oversizeBrief.status).toBe(413);
-
-    // Missing brief -> 404
-    const missingBrief = await api<{ code: string }>('/api/briefs/nonexistent-brief', {
-      method: 'PATCH',
-      body: { status: 'done' },
-    });
-    expect(missingBrief.status).toBe(404);
-
-    const delBrief = await api<{ deleted: boolean }>(`/api/briefs/${briefId}`, {
+    const delBrief = await api<{ deleted: boolean }>('/api/briefs/nonexistent-brief', {
       method: 'DELETE',
     });
-    expect(delBrief.status).toBe(204);
+    expect(delBrief.status).toBe(404);
 
     // GET /api/agent-activity initial idle snapshot
     const activityRes = await api<{

@@ -177,15 +177,14 @@ describe('Cloud capability gates & scoped gzip compression (AC-2, AC-6)', () => 
     expect(scanRes.status).toBe(403);
     expect(JSON.parse(scanRes.body.toString('utf8')).code).toBe('CLOUD_CAPABILITY_DISABLED');
 
-    // 3. live-snapshot -> 403 CLOUD_CAPABILITY_DISABLED without calling captureUrl
+    // 3. live-snapshot -> retired (404) without calling captureUrl
     const snapshotRes = await rawRequest(handle.port, {
       method: 'POST',
       path: '/api/live-snapshot',
       headers: cloudHeaders,
       body: JSON.stringify({ url: 'http://127.0.0.1:3000', width: 1280, height: 800 }),
     });
-    expect(snapshotRes.status).toBe(403);
-    expect(JSON.parse(snapshotRes.body.toString('utf8')).code).toBe('CLOUD_CAPABILITY_DISABLED');
+    expect(snapshotRes.status).toBe(404);
     expect(spyRenderer.captureUrl).not.toHaveBeenCalled();
 
     // 4. design-tokens/import: localPath rejected, inline content allowed

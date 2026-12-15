@@ -5,6 +5,7 @@ import type { AuthState } from '../hooks/useAuth.js';
 import * as api from '../lib/api.js';
 import type { ActiveFloatingMenu } from '../lib/canvas-menus.js';
 import { workspaceInitials } from '../lib/workspace-gallery.js';
+import { shouldShowTeamChrome } from './workspace/TeamSettingsModal.js';
 
 export interface WorkspaceSwitcherProps {
   auth: AuthState;
@@ -110,7 +111,19 @@ export function WorkspaceSwitcher({
     };
   }, [open, isControlled, updateMenuPosition]);
 
-  if (!auth.required || !auth.user || !auth.workspace || auth.workspace.kind === 'guest') {
+  const teamCount = (auth.workspaces ?? []).filter((w) => w.kind === 'team').length;
+  const showTeamChrome = shouldShowTeamChrome({
+    isCloud: auth.required && Boolean(auth.user) && auth.workspace?.kind !== 'guest',
+    workspaceKind: auth.workspace?.kind,
+    teamCount,
+  });
+  if (
+    !showTeamChrome ||
+    !auth.required ||
+    !auth.user ||
+    !auth.workspace ||
+    auth.workspace.kind === 'guest'
+  ) {
     return null;
   }
 

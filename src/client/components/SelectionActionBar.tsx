@@ -40,7 +40,6 @@ export interface SelectionActionBarProps {
   onToggleLock: (artboardIds: string[]) => void;
   onDownloadPng: (artboard: Artboard) => void;
   onOpenHandoff: (artboards: Artboard[]) => void;
-  onOpenLiveCompare?: (artboards: Artboard[]) => void;
   onCompare: (artboardIds: string[]) => void;
   onTidyRow: (artboards: Artboard[]) => void;
   onGroupSection: (artboards: Artboard[]) => void;
@@ -67,7 +66,6 @@ export function SelectionActionBar({
   onToggleLock,
   onDownloadPng,
   onOpenHandoff,
-  onOpenLiveCompare,
   onCompare,
   onTidyRow,
   onGroupSection,
@@ -426,22 +424,6 @@ export function SelectionActionBar({
                 </button>
                 <div className="my-0.5 h-px" style={{ background: 'var(--oc-border)' }} />
               </>
-            )}
-
-            {onOpenLiveCompare && (
-              <button
-                type="button"
-                data-testid="selection-live-compare-btn"
-                onClick={() => {
-                  onSetMoreMenuOpen?.(false);
-                  onOpenLiveCompare(selectedArtboards);
-                }}
-                className="h-8 px-2.5 rounded-xl text-left text-[12px] flex items-center gap-2 cursor-pointer"
-                style={{ color: 'var(--oc-text)' }}
-              >
-                <Columns2 className="w-3.5 h-3.5" />
-                <span>Compare with Live App</span>
-              </button>
             )}
 
             {!readOnly && (

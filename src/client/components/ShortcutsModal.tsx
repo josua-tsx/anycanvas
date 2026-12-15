@@ -14,7 +14,6 @@ const GROUPS = [
       ['Select', 'V'],
       ['Hand', 'H'],
       ['Draw artboard', 'A'],
-      ['Draw section', 'S'],
       ['Comment', 'C'],
       ['Note', 'N'],
       ['Interact', 'I'],

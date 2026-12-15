@@ -203,10 +203,6 @@ export function useArtboardHistory({
           setArtboards((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
           break;
         }
-        case 'sections': {
-          updateBoardMeta((prev) => ({ ...prev, sections: cmd.before }));
-          break;
-        }
         case 'text-notes': {
           updateBoardMeta((prev) => ({ ...prev, textNotes: cmd.before }));
           break;
@@ -405,10 +401,6 @@ export function useArtboardHistory({
             tweakControls: cmd.afterTweakControls,
           });
           setArtboards((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
-          break;
-        }
-        case 'sections': {
-          updateBoardMeta((prev) => ({ ...prev, sections: cmd.after }));
           break;
         }
         case 'text-notes': {

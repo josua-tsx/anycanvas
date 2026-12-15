@@ -33,7 +33,7 @@ export interface UseCanvasShortcutsOptions {
   workspaceMode?: 'design' | 'prototype';
   hasActiveFloatingMenu?: () => boolean;
   onCloseActiveFloatingMenu?: () => void;
-  onOpenCodeViewerModal?: () => void;
+  onOpenCodeTab?: (artboardId: string) => void;
   hasActiveFlowDraft?: () => boolean;
   cancelFlowDraft?: () => void;
   animateCameraTo: (target: CameraState, durationMs?: number) => void;
@@ -58,6 +58,8 @@ export interface UseCanvasShortcutsOptions {
   setActivePinCommentId: Dispatch<SetStateAction<string | null>>;
   setHighlightedCommentId: Dispatch<SetStateAction<string | null>>;
   setSelectedArtboardIds: Dispatch<SetStateAction<string[]>>;
+  onDeleteSelectedNote?: () => boolean;
+  onClearNoteSelection?: () => void;
 }
 
 export function useCanvasShortcuts(options: UseCanvasShortcutsOptions): void {
@@ -72,7 +74,7 @@ export function useCanvasShortcuts(options: UseCanvasShortcutsOptions): void {
     workspaceMode = 'design',
     hasActiveFloatingMenu,
     onCloseActiveFloatingMenu,
-    onOpenCodeViewerModal,
+    onOpenCodeTab,
     hasActiveFlowDraft,
     cancelFlowDraft,
     animateCameraTo,
@@ -97,10 +99,16 @@ export function useCanvasShortcuts(options: UseCanvasShortcutsOptions): void {
     setActivePinCommentId,
     setHighlightedCommentId,
     setSelectedArtboardIds,
+    onDeleteSelectedNote,
+    onClearNoteSelection,
   } = options;
 
   const onClearContextMenuRef = useRef(onClearContextMenu);
   onClearContextMenuRef.current = onClearContextMenu;
+  const onDeleteSelectedNoteRef = useRef(onDeleteSelectedNote);
+  onDeleteSelectedNoteRef.current = onDeleteSelectedNote;
+  const onClearNoteSelectionRef = useRef(onClearNoteSelection);
+  onClearNoteSelectionRef.current = onClearNoteSelection;
 
   // Global keyboard shortcuts (tools, zoom, undo/redo, clipboard, command palette, help).
   // biome-ignore lint/correctness/useExhaustiveDependencies: refs and React state setters are stable across renders
@@ -232,7 +240,7 @@ export function useCanvasShortcuts(options: UseCanvasShortcutsOptions): void {
         if (e.shiftKey && e.key.toLowerCase() === 'c' && !e.metaKey && !e.ctrlKey) {
           if (selectedArtboardIdsRef.current.length === 1) {
             e.preventDefault();
-            onOpenCodeViewerModal?.();
+            onOpenCodeTab?.(selectedArtboardIdsRef.current[0]!);
           }
           return;
         }
@@ -253,10 +261,6 @@ export function useCanvasShortcuts(options: UseCanvasShortcutsOptions): void {
               return;
             case 'a':
               setToolMode('artboard');
-              setInlineEditWarning(null);
-              return;
-            case 's':
-              setToolMode('section');
               setInlineEditWarning(null);
               return;
             case 'c':
@@ -285,6 +289,10 @@ export function useCanvasShortcuts(options: UseCanvasShortcutsOptions): void {
           if (selected.length > 0) {
             e.preventDefault();
             requestDeleteArtboards(selected);
+            return;
+          }
+          if (onDeleteSelectedNoteRef.current?.()) {
+            e.preventDefault();
           }
           return;
         }
@@ -305,6 +313,7 @@ export function useCanvasShortcuts(options: UseCanvasShortcutsOptions): void {
             setToolMode('select');
           } else {
             setSelectedArtboardIds([]);
+            onClearNoteSelectionRef.current?.();
           }
         }
       }

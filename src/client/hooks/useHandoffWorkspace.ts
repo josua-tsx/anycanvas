@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback } from 'react';
 import type {
   Artboard,
   ArtboardAuditReport,
   Board,
-  BoardBrief,
   BoardSection,
   Comment,
   Flow,
@@ -38,7 +37,6 @@ export interface UseHandoffWorkspaceOptions {
   flows: readonly Flow[];
   notesCount: number;
   openComments: readonly Comment[];
-  pendingBriefs: readonly BoardBrief[];
   auditByArtboardId: Record<string, ArtboardAuditReport>;
   selectedArtboardIds: readonly string[];
   selectedSectionId: string | null;
@@ -52,43 +50,11 @@ export function useHandoffWorkspace({
   flows,
   notesCount,
   openComments,
-  pendingBriefs,
   auditByArtboardId,
   selectedArtboardIds,
   selectedSectionId: canvasSelectedSectionId,
   showToast,
 }: UseHandoffWorkspaceOptions) {
-  const [devInspectOpen, setDevInspectOpen] = useState(false);
-  const [activeArtboardId, setActiveArtboardId] = useState<string | null>(null);
-  const previousFocusRef = useRef<HTMLElement | null>(null);
-
-  const activeBoardId = activeBoard?.id ?? null;
-
-  useEffect(() => {
-    void activeBoardId;
-    setDevInspectOpen(false);
-    setActiveArtboardId(null);
-  }, [activeBoardId]);
-
-  const openDevInspect = useCallback(
-    (artboardId?: string | null) => {
-      previousFocusRef.current =
-        document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      const resolvedId = artboardId ?? selectedArtboardIds[0] ?? artboards[0]?.id ?? null;
-      setActiveArtboardId(resolvedId);
-      setDevInspectOpen(true);
-    },
-    [artboards, selectedArtboardIds],
-  );
-
-  const closeDevInspect = useCallback(() => {
-    setDevInspectOpen(false);
-    const prev = previousFocusRef.current;
-    if (prev?.isConnected) {
-      window.requestAnimationFrame(() => prev.focus());
-    }
-  }, []);
-
   const resolveHandoffData = useCallback(
     (override?: HandoffScopeOverride): ResolvedHandoffData | null => {
       if (!activeBoard) return null;
@@ -130,7 +96,6 @@ export function useHandoffWorkspace({
             board: activeBoard,
             openComments: [...openComments],
             artboards: artboardList,
-            pendingBriefs: [...pendingBriefs],
             flows: flowList,
             scopedArtboardIds: scoped.scopedArtboardIds,
             auditByArtboardId,
@@ -157,7 +122,6 @@ export function useHandoffWorkspace({
       flows,
       notesCount,
       openComments,
-      pendingBriefs,
       sections,
       selectedArtboardIds,
     ],
@@ -181,11 +145,6 @@ export function useHandoffWorkspace({
   );
 
   return {
-    devInspectOpen,
-    activeArtboardId,
-    setActiveArtboardId,
-    openDevInspect,
-    closeDevInspect,
     resolveHandoffData,
     copyDirectImplementPrompt,
   };

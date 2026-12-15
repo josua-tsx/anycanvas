@@ -48,9 +48,17 @@ function requestJson(
         res.on('data', (chunk) => chunks.push(Buffer.from(chunk)));
         res.on('end', () => {
           const text = Buffer.concat(chunks).toString('utf8');
+          let json: Record<string, unknown> = {};
+          if (text) {
+            try {
+              json = JSON.parse(text) as Record<string, unknown>;
+            } catch {
+              json = { raw: text };
+            }
+          }
           resolve({
             status: res.statusCode ?? 0,
-            json: text ? (JSON.parse(text) as Record<string, unknown>) : {},
+            json,
           });
         });
       },
@@ -111,81 +119,64 @@ describe('v5 Slice 2 APIs (AC-6, AC-8, AC-11)', () => {
     const boards = boardsRes.json.boards as Array<Record<string, unknown>>;
     expect(boards.find((b) => b.id === board.id)?.artboardCount).toBe(2);
 
-    // AC-11: GET /api/boards/:boardId/versions
+    // Retired GET /api/boards/:boardId/versions -> 404 (AC-3)
     const versionsRes = await requestJson(
       handle.port,
       'GET',
       `/api/boards/${board.id}/versions`,
       headers,
     );
-    expect(versionsRes.status).toBe(200);
-    const versions = versionsRes.json.versions as Array<Record<string, unknown>>;
-    expect(versions).toHaveLength(3);
-    expect(versions.map((v) => `${v.artboardTitle}:v${v.versionNumber}`)).toEqual([
-      'Alpha:v2',
-      'Beta:v1',
-      'Alpha:v1',
-    ]);
-    for (const v of versions) {
-      expect('html' in v).toBe(false);
-    }
+    expect(versionsRes.status).toBe(404);
 
-    const limitedRes = await requestJson(
+    // Active per-artboard versions remain available (AC-4)
+    const artboardVersionsRes = await requestJson(
       handle.port,
       'GET',
-      `/api/boards/${board.id}/versions?limit=2`,
+      `/api/artboards/${a1.id}/versions`,
       headers,
     );
-    expect(limitedRes.status).toBe(200);
-    expect(limitedRes.json.versions).toHaveLength(2);
+    expect(artboardVersionsRes.status).toBe(200);
+    expect((artboardVersionsRes.json.versions as unknown[]).length).toBe(2);
 
-    for (const badLimit of ['0', '-1', '251', 'abc', '1.5', '']) {
-      const badRes = await requestJson(
-        handle.port,
-        'GET',
-        `/api/boards/${board.id}/versions?limit=${badLimit}`,
-        headers,
-      );
-      expect(badRes.status).toBe(400);
-    }
-
-    // AC-6: PATCH /api/briefs/:briefId prompt editing
+    // Retired briefs REST routes -> 404 (AC-3)
     const brief = await handle.store.createBoardBrief({
       boardId: board.id,
       intent: 'polish',
       prompt: 'Initial prompt',
     });
-    const emptyPatch = await requestJson(
+    const listBriefsRes = await requestJson(
+      handle.port,
+      'GET',
+      `/api/boards/${board.id}/briefs`,
+      headers,
+    );
+    expect(listBriefsRes.status).toBe(404);
+
+    const createBriefRes = await requestJson(
+      handle.port,
+      'POST',
+      `/api/boards/${board.id}/briefs`,
+      headers,
+      { intent: 'polish', prompt: 'New' },
+    );
+    expect(createBriefRes.status).toBe(404);
+
+    const patchBriefRes = await requestJson(
       handle.port,
       'PATCH',
       `/api/briefs/${brief.id}`,
       headers,
-      {},
+      { prompt: 'Updated' },
     );
-    expect(emptyPatch.status).toBe(400);
+    expect(patchBriefRes.status).toBe(404);
 
-    const blankPrompt = await requestJson(
+    const delBriefRes = await requestJson(
       handle.port,
-      'PATCH',
+      'DELETE',
       `/api/briefs/${brief.id}`,
       headers,
-      {
-        prompt: '   ',
-      },
     );
-    expect(blankPrompt.status).toBe(400);
-
-    const hugePrompt = await requestJson(handle.port, 'PATCH', `/api/briefs/${brief.id}`, headers, {
-      prompt: 'x'.repeat(16 * 1024 + 1),
-    });
-    expect(hugePrompt.status).toBe(413);
-
-    const edited = await requestJson(handle.port, 'PATCH', `/api/briefs/${brief.id}`, headers, {
-      prompt: '  Updated initial prompt  ',
-    });
-    expect(edited.status).toBe(200);
-    expect(asRecord(edited.json.brief).prompt).toBe('Updated initial prompt');
-    expect(asRecord(edited.json.brief).status).toBe('pending');
+    expect(delBriefRes.status).toBe(404);
 
     // AC-8: POST /api/comments/:commentId/reopen + WS event
     const comment = await handle.store.createComment({
@@ -341,7 +332,7 @@ describe('v5 Slice 2 APIs (AC-6, AC-8, AC-11)', () => {
       title: 'Team Screen',
       html: '<div>Team</div>',
     });
-    const teamBrief = await handle.store.createBoardBrief({
+    const _teamBrief = await handle.store.createBoardBrief({
       boardId: teamBoard.id,
       intent: 'polish',
       prompt: 'Team prompt',
@@ -373,15 +364,25 @@ describe('v5 Slice 2 APIs (AC-6, AC-8, AC-11)', () => {
     });
     await handle.store.resolveComment(aliceComment.id);
 
-    // Viewer cannot edit brief -> 403
-    const viewerBrief = await requestJson(
+    // Viewer cannot mutate board or revert artboard version -> 403 (AC-8)
+    const teamVersions = await handle.store.listArtboardVersions(teamArtboard.id);
+    const viewerRevert = await requestJson(
       handle.port,
-      'PATCH',
-      `/api/briefs/${teamBrief.id}`,
+      'POST',
+      `/api/artboards/${teamArtboard.id}/revert`,
       cloudHeaders(bob),
-      { prompt: 'Hijack' },
+      { versionId: teamVersions[0]!.id },
     );
-    expect(viewerBrief.status).toBe(403);
+    expect(viewerRevert.status).toBe(403);
+
+    const viewerNote = await requestJson(
+      handle.port,
+      'POST',
+      `/api/boards/${teamBoard.id}/notes`,
+      cloudHeaders(bob),
+      { title: 'Blocked', body: 'Viewer cannot create notes', x: 10, y: 10 },
+    );
+    expect(viewerNote.status).toBe(403);
 
     // Viewer can reopen own comment -> 200, but 403 on Alice's comment
     const bobReopenOwn = await requestJson(
@@ -412,23 +413,14 @@ describe('v5 Slice 2 APIs (AC-6, AC-8, AC-11)', () => {
     );
     expect(aliceReopen.status).toBe(200);
 
-    // Foreign user Carol gets 404 on team board versions, brief, and comment
+    // Foreign user Carol gets 404 on team artboard versions and comment
     const carolVersions = await requestJson(
       handle.port,
       'GET',
-      `/api/boards/${teamBoard.id}/versions`,
+      `/api/artboards/${teamArtboard.id}/versions`,
       cloudHeaders(carol),
     );
     expect(carolVersions.status).toBe(404);
-
-    const carolBrief = await requestJson(
-      handle.port,
-      'PATCH',
-      `/api/briefs/${teamBrief.id}`,
-      cloudHeaders(carol),
-      { prompt: 'Foreign' },
-    );
-    expect(carolBrief.status).toBe(404);
 
     const carolReopen = await requestJson(
       handle.port,

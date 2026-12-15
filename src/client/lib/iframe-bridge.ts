@@ -21,7 +21,6 @@ export type ToolMode =
   | 'select'
   | 'hand'
   | 'artboard'
-  | 'section'
   | 'comment'
   | 'edit'
   | 'interact'

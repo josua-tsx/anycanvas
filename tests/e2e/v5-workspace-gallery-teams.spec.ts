@@ -271,17 +271,15 @@ test('Spec 4 team journeys: W01-W05, M01-M04, R01-R03, R07-R08, and duplicate-co
     await page.goto(server.url);
     await page.getByTestId('sign-in-github-btn').click();
 
-    // Duplicate-control guardrail on Canvas: strictly 1 workspace-switcher, 0 inside AccountMenu
-    await expect(page.getByTestId('workspace-switcher')).toHaveCount(1);
+    // Personal workspace with 0 teams hides workspace-switcher; AccountMenu owns Create team
+    await expect(page.getByTestId('workspace-switcher')).toHaveCount(0);
     await page.getByTestId('account-menu-btn').click();
     await expect(
       page.getByTestId('account-menu-popover').getByTestId('workspace-switcher'),
     ).toHaveCount(0);
-    await page.getByTestId('account-menu-btn').click();
 
     // W01 -> W02 -> W03 empty team welcome
-    await page.getByTestId('workspace-switcher').click();
-    await page.getByTestId('create-team-btn').click();
+    await page.getByTestId('account-menu-create-team-btn').click();
     await page.getByTestId('create-team-name').fill('River Studio');
     await page.getByTestId('create-team-submit').click();
     await expect(page.getByTestId('workspace-home-overlay')).toBeVisible();
@@ -289,35 +287,23 @@ test('Spec 4 team journeys: W01-W05, M01-M04, R01-R03, R07-R08, and duplicate-co
     await expect(page.getByTestId('workspace-switcher')).toHaveCount(1);
     await expect(page.getByTestId('team-settings-modal')).toHaveCount(0);
 
-    // W04 create Viewer link invite + second link to revoke in M04
+    // W04 create Viewer link invite + rotate to revoke old link
     await page.getByTestId('gallery-empty-invite-btn').click();
-    await expect(page.getByTestId('invite-delivery-email')).toBeDisabled();
-    await page.getByTestId('invite-submit-btn').click();
-    const validViewerUrl = await page.getByTestId('invite-generated-link').inputValue();
-    await page.getByTestId('invite-role-select').selectOption('editor');
-    await page.getByTestId('invite-submit-btn').click();
-    const revokedInviteUrl = await page.getByTestId('invite-generated-link').inputValue();
-    await page
-      .getByTestId('invite-teammates-modal')
-      .getByRole('button', { name: 'Done', exact: true })
-      .click();
+    await expect(page.getByTestId('team-settings-modal')).toBeVisible();
+    await page.getByTestId('team-invite-role-select').selectOption('viewer');
+    await page.getByTestId('team-invite-create-btn').click();
+    const revokedInviteUrl = (
+      (await page.getByTestId('team-invite-url').textContent()) ?? ''
+    ).trim();
+    await page.getByTestId('team-invite-rotate-btn').click();
+    await expect(page.getByTestId('team-invite-url')).not.toHaveText(revokedInviteUrl);
+    const validViewerUrl = ((await page.getByTestId('team-invite-url').textContent()) ?? '').trim();
+    await page.getByTestId('team-settings-close-btn').click();
 
     // Create a board so Viewer can inspect it
     await page.getByTestId('gallery-empty-create-btn').click();
     await page.getByTestId('gallery-create-board-input').fill('Team Showcase');
     await page.getByTestId('gallery-create-board-submit').click();
-
-    // M01 / M04: open Members -> Invitations -> revoke the Editor link
-    await page.getByTestId('open-workspace-home-btn').click();
-    await page.getByTestId('workspace-nav-members').click();
-    await page.getByTestId('members-tab-invites').click();
-    await expect(page.locator('[data-testid^="invite-row-"]')).toHaveCount(2);
-    await page
-      .locator('[data-testid^="invite-row-"]', { hasText: 'Editor link' })
-      .locator('[data-testid^="invite-revoke-"]')
-      .click();
-    await page.getByTestId('confirm-dialog-confirm').click();
-    await expect(page.locator('[data-testid^="invite-row-"]')).toHaveCount(1);
 
     // Bob: R07 invalid link -> Draft a message
     const bobCtx = await browser.newContext();
@@ -362,25 +348,23 @@ test('Spec 4 team journeys: W01-W05, M01-M04, R01-R03, R07-R08, and duplicate-co
     );
     await bob.keyboard.press('Escape');
 
-    // Bob leaves team via Members -> Leave team
-    await bob.getByTestId('open-workspace-home-btn').click();
-    await bob.getByTestId('workspace-nav-members').click();
-    await bob.getByTestId('leave-team-btn').click();
-    await bob.getByTestId('confirm-dialog-confirm').click();
-    await expect(bob.getByTestId('workspace-switcher')).toContainText("Bob's Workspace");
+    // Bob leaves team via Team Settings -> Leave team
+    await bob.getByTestId('workspace-switcher').click();
+    await bob.getByTestId('open-team-members').click();
+    await bob.getByTestId('team-leave-btn').click();
+    await expect(bob.getByTestId('workspace-switcher')).toHaveCount(0);
     await bobCtx.close();
 
-    // Alice renames and deletes River Studio
-    await page.getByTestId('workspace-settings-menu-btn').click();
-    await page.getByTestId('workspace-rename-btn').click();
-    await page.getByTestId('workspace-rename-input').fill('River Studio Renamed');
-    await page.getByTestId('workspace-rename-submit').click();
+    // Alice renames and deletes River Studio via TeamSettingsModal
+    await page.getByTestId('workspace-switcher').click();
+    await page.getByTestId('open-team-members').click();
+    await page.getByTestId('team-settings-name-input').fill('River Studio Renamed');
+    await page.getByTestId('team-settings-rename-btn').click();
     await expect(page.getByTestId('workspace-switcher')).toContainText('River Studio Renamed');
 
-    await page.getByTestId('workspace-settings-menu-btn').click();
-    await page.getByTestId('workspace-delete-btn').click();
-    await page.getByTestId('confirm-dialog-confirm').click();
-    await expect(page.getByTestId('workspace-switcher')).toContainText("Alice's Workspace");
+    await page.getByTestId('team-delete-btn').click();
+    await page.getByTestId('team-delete-confirm-btn').click();
+    await expect(page.getByTestId('workspace-switcher')).toHaveCount(0);
   } finally {
     await server.close();
     await idp.close();

@@ -2,6 +2,10 @@
 
 One-page living reference of shipped capabilities across releases. For architecture and invariants, see [docs/design.md](design.md).
 
+## Workflow & UI Simplification
+
+- **Streamlined agent-first studio ([spec](specs/workflow-ui-simplification/spec.md)):** Replaced the multi-step onboarding/briefs flow with a 1-step Connect Agent launchpad on empty boards, removed retired Sections/Live Compare/Dev Inspect/CodeMirror surfaces in favor of read-only `CodeViewerPanel` + `ArtboardVersionPopover`, consolidated the Design System modal to 3 tabs (`Design Skill`, `Tokens & DESIGN.md`, `References & Fonts`), and unified team management into `TeamSettingsModal` while keeping solo personal workspaces free of team chrome.
+
 ## Core Canvas & Rendering (`v1`)
 
 - **Multi-board SQLite workspace:** Create, rename, switch, and cascade-delete boards stored locally in SQLite WAL (`~/.open-canvas/canvas.db`) behind the swappable `CanvasStore` interface.

@@ -77,22 +77,17 @@ export function CanvasDragOverlays({
         />
       )}
 
-      {(dragState?.type === 'draw-artboard' || dragState?.type === 'draw-section') && (
+      {dragState?.type === 'draw-artboard' && (
         <div
-          data-testid={
-            dragState.type === 'draw-artboard' ? 'draw-artboard-preview' : 'draw-section-preview'
-          }
+          data-testid="draw-artboard-preview"
           className="pointer-events-none absolute rounded-xl"
           style={{
             left: `${Math.min(dragState.startWorldX, dragState.currentWorldX)}px`,
             top: `${Math.min(dragState.startWorldY, dragState.currentWorldY)}px`,
             width: `${Math.max(2, Math.abs(dragState.currentWorldX - dragState.startWorldX))}px`,
             height: `${Math.max(2, Math.abs(dragState.currentWorldY - dragState.startWorldY))}px`,
-            border: `${Math.max(1.5, 2 * invZoom)}px dashed ${
-              dragState.type === 'draw-artboard' ? 'var(--oc-accent)' : 'var(--oc-success)'
-            }`,
-            background:
-              dragState.type === 'draw-artboard' ? 'var(--oc-accent-soft)' : 'var(--oc-success-bg)',
+            border: `${Math.max(1.5, 2 * invZoom)}px dashed var(--oc-accent)`,
+            background: 'var(--oc-accent-soft)',
           }}
         >
           <span
@@ -113,7 +108,8 @@ export function CanvasDragOverlays({
 
       {dragState?.type === 'resize' && (
         <div
-          className="pointer-events-none absolute rounded px-2 py-0.5 text-[11px] font-mono text-white"
+          data-testid="resize-dimension-badge"
+          className="pointer-events-none absolute z-40 rounded-lg px-2 py-0.5 text-[11px] font-mono font-medium whitespace-nowrap"
           style={{
             left: `${
               (artboards.find((a) => a.id === dragState.artboardId)?.x ?? 0) + dragState.width + 8
@@ -122,7 +118,9 @@ export function CanvasDragOverlays({
               (artboards.find((a) => a.id === dragState.artboardId)?.y ?? 0) + dragState.height + 8
             }px`,
             background: 'var(--oc-surface)',
+            color: 'var(--oc-text)',
             border: '1px solid var(--oc-accent)',
+            boxShadow: 'var(--oc-shadow)',
             transform: `scale(${invZoom})`,
             transformOrigin: 'top left',
           }}

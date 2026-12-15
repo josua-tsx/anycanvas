@@ -1,5 +1,5 @@
 import { Menu, X } from 'lucide-react';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Board } from '../../shared/types.js';
 import type { AuthState } from '../hooks/useAuth.js';
@@ -23,12 +23,10 @@ export interface WorkspaceHomeOverlayProps {
   onCreateBoard: (name: string) => Promise<void>;
   onRenameBoard: (boardId: string, name: string) => Promise<void>;
   onDeleteBoard: (boardId: string) => Promise<void>;
-  onOpenInteractiveDemo?: () => void;
   assetBaseUrl: string | null;
   cloudCsp: boolean;
   canWarmThumbnails?: boolean;
   onBoardThumbnailsReady?: (readyByBoardId: Record<string, string>) => void;
-  membersView?: ReactNode;
 }
 
 export function WorkspaceHomeOverlay({
@@ -41,12 +39,10 @@ export function WorkspaceHomeOverlay({
   onCreateBoard,
   onRenameBoard,
   onDeleteBoard,
-  onOpenInteractiveDemo,
   assetBaseUrl,
   cloudCsp,
   canWarmThumbnails,
   onBoardThumbnailsReady,
-  membersView,
 }: WorkspaceHomeOverlayProps) {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const overlayRef = useRef<HTMLDivElement | null>(null);
@@ -85,7 +81,7 @@ export function WorkspaceHomeOverlay({
           setMobileNavOpen(false);
           return;
         }
-        if (activeBoardId && !workspaceHome.createTeamOpen && !workspaceHome.inviteModalOpen) {
+        if (activeBoardId && !workspaceHome.createTeamOpen && !workspaceHome.teamSettingsOpen) {
           event.preventDefault();
           workspaceHome.closeHome();
         }
@@ -96,7 +92,7 @@ export function WorkspaceHomeOverlay({
   }, [
     workspaceHome.homeOpen,
     workspaceHome.createTeamOpen,
-    workspaceHome.inviteModalOpen,
+    workspaceHome.teamSettingsOpen,
     workspaceHome.closeHome,
     activeBoardId,
     mobileNavOpen,
@@ -138,11 +134,6 @@ export function WorkspaceHomeOverlay({
   const sidebarNode = (
     <WorkspaceHomeSidebar
       auth={auth}
-      activeSection={workspaceHome.homeSection}
-      onChangeSection={(section) => {
-        workspaceHome.openHome(section);
-        setMobileNavOpen(false);
-      }}
       starredBoards={starredBoards}
       boardCount={boards.length}
       activeBoardId={activeBoardId}
@@ -150,11 +141,10 @@ export function WorkspaceHomeOverlay({
       onOpenBoard={handleOpenBoard}
       onBackToCanvas={workspaceHome.closeHome}
       onOpenCreateTeam={(trigger) => workspaceHome.openCreateTeam(trigger)}
-      onOpenMembers={() => {
-        workspaceHome.openHome('members');
+      onOpenTeamSettings={() => {
+        workspaceHome.openTeamSettings();
         setMobileNavOpen(false);
       }}
-      onOpenInteractiveDemo={onOpenInteractiveDemo}
       maxTeamsPerOwner={maxTeamsPerOwner}
       memberCount={currentSummary?.memberCount ?? null}
     />
@@ -239,38 +229,33 @@ export function WorkspaceHomeOverlay({
       )}
 
       {/* Main Content */}
-      {workspaceHome.homeSection === 'members' && isTeam && membersView ? (
-        membersView
-      ) : (
-        <WorkspaceBoardsView
-          workspaceName={workspaceName}
-          isTeam={isTeam}
-          isViewer={isViewer}
-          canInviteTeammates={canInviteTeammates}
-          boards={boards}
-          activeBoardId={activeBoardId}
-          filter={workspaceHome.filter}
-          onChangeFilter={workspaceHome.setFilter}
-          sort={workspaceHome.sort}
-          onChangeSort={workspaceHome.setSort}
-          viewMode={workspaceHome.viewMode}
-          onChangeViewMode={workspaceHome.setViewMode}
-          searchQuery={workspaceHome.searchQuery}
-          onChangeSearchQuery={workspaceHome.setSearchQuery}
-          starredIds={workspaceHome.starredIds}
-          onToggleStar={workspaceHome.toggleStarBoard}
-          onOpenBoard={handleOpenBoard}
-          onCreateBoard={handleCreateAndOpen}
-          onRenameBoard={onRenameBoard}
-          onDeleteBoard={onDeleteBoard}
-          onOpenInviteModal={workspaceHome.openInviteModal}
-          onOpenInteractiveDemo={onOpenInteractiveDemo}
-          assetBaseUrl={assetBaseUrl}
-          cloudCsp={cloudCsp}
-          canWarmThumbnails={canWarmThumbnails}
-          onBoardThumbnailsReady={onBoardThumbnailsReady}
-        />
-      )}
+      <WorkspaceBoardsView
+        workspaceName={workspaceName}
+        isTeam={isTeam}
+        isViewer={isViewer}
+        canInviteTeammates={canInviteTeammates}
+        boards={boards}
+        activeBoardId={activeBoardId}
+        filter={workspaceHome.filter}
+        onChangeFilter={workspaceHome.setFilter}
+        sort={workspaceHome.sort}
+        onChangeSort={workspaceHome.setSort}
+        viewMode={workspaceHome.viewMode}
+        onChangeViewMode={workspaceHome.setViewMode}
+        searchQuery={workspaceHome.searchQuery}
+        onChangeSearchQuery={workspaceHome.setSearchQuery}
+        starredIds={workspaceHome.starredIds}
+        onToggleStar={workspaceHome.toggleStarBoard}
+        onOpenBoard={handleOpenBoard}
+        onCreateBoard={handleCreateAndOpen}
+        onRenameBoard={onRenameBoard}
+        onDeleteBoard={onDeleteBoard}
+        onOpenInviteModal={workspaceHome.openTeamSettings}
+        assetBaseUrl={assetBaseUrl}
+        cloudCsp={cloudCsp}
+        canWarmThumbnails={canWarmThumbnails}
+        onBoardThumbnailsReady={onBoardThumbnailsReady}
+      />
     </div>,
     document.body,
   );

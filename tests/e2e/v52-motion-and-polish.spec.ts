@@ -96,17 +96,10 @@ test('detached Sidebar + menu, non-wrapping Code toolbar, and human-friendly gro
   await expect(page.getByTestId('tweak-token---font-display')).toContainText('Heading font');
   await expect(page.getByLabel('Font family for --font-display')).toBeVisible();
 
-  // 3) Inspect Drawer: Code tab single-row non-wrapping toolbar + footer byte counter
+  // 3) Inspect Drawer: read-only Code tab toolbar
   await page.getByTestId('inspect-tab-code').click();
-  const toolbar = page.getByTestId('code-toolbar');
-  await expect(toolbar).toBeVisible();
-  const toolbarBox = await toolbar.boundingBox();
-  expect(toolbarBox!.height).toBeLessThanOrEqual(40);
-
-  const byteCounter = page.getByTestId('code-byte-counter');
-  await expect(byteCounter).toBeVisible();
-  const editorBox = await page.getByTestId('code-editor-host').boundingBox();
-  const counterBox = await byteCounter.boundingBox();
-  // Byte counter lives in the footer below the editor host
-  expect(counterBox!.y).toBeGreaterThanOrEqual(editorBox!.y + editorBox!.height - 4);
+  const codePanel = page.getByTestId('code-viewer-panel');
+  await expect(codePanel).toBeVisible();
+  await expect(codePanel.getByTestId('code-viewer-copy-btn')).toBeVisible();
+  await expect(codePanel.getByTestId('code-viewer-download-btn')).toBeVisible();
 });

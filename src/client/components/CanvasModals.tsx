@@ -6,7 +6,6 @@ import type {
   ViewportPreset,
 } from '../../shared/types.js';
 import { useAnimatedPresence, useRetainedValue } from '../hooks/useAnimatedPresence.js';
-import type { BoardLiveCompareMeta } from '../lib/board-meta.js';
 import { CommandPalette, type CommandPaletteAction } from './CommandPalette.js';
 import { CompareModal } from './CompareModal.js';
 import { ConfirmDialog } from './ConfirmDialog.js';
@@ -32,13 +31,10 @@ export interface CanvasModalsProps {
   vendorBaseUrl: string;
   assetBaseUrl: string | null;
   cloudCsp: boolean;
-  liveLocalhostSnapshotEnabled?: boolean;
   showCompareModal: boolean;
   compareArtboardIds: string[];
   singleViewArtboardId: string | null;
-  singleViewInitialMode?: 'single' | 'three-up' | 'live';
-  liveCompare?: BoardLiveCompareMeta;
-  onChangeLiveCompare?: (next: BoardLiveCompareMeta) => void;
+  singleViewInitialMode?: 'single' | 'three-up';
   contextMenu: { x: number; y: number; entries: ContextMenuEntry[] } | null;
   confirmDelete: ConfirmDeleteTarget | null;
   showCommandPalette: boolean;
@@ -70,13 +66,10 @@ export function CanvasModals({
   vendorBaseUrl,
   assetBaseUrl,
   cloudCsp,
-  liveLocalhostSnapshotEnabled = true,
   showCompareModal,
   compareArtboardIds,
   singleViewArtboardId,
   singleViewInitialMode,
-  liveCompare,
-  onChangeLiveCompare,
   contextMenu,
   confirmDelete,
   showCommandPalette,
@@ -136,10 +129,7 @@ export function CanvasModals({
           vendorBaseUrl={vendorBaseUrl}
           assetBaseUrl={assetBaseUrl}
           cloudCsp={cloudCsp}
-          liveLocalhostSnapshotEnabled={liveLocalhostSnapshotEnabled}
           initialViewMode={singleViewInitialMode}
-          liveCompare={liveCompare}
-          onChangeLiveCompare={onChangeLiveCompare}
           onSelectArtboard={onSelectSingleView}
           onChangeViewport={onChangeViewport}
           onExportPng={onExportPng}

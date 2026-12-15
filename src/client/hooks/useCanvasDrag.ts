@@ -591,23 +591,6 @@ export function useCanvasDrag(options: UseCanvasDragOptions) {
       return;
     }
 
-    if (toolModeRef.current === 'section') {
-      beginDrag(
-        {
-          type: 'draw-section',
-          startClientX: e.clientX,
-          startClientY: e.clientY,
-          startWorldX,
-          startWorldY,
-          currentWorldX: startWorldX,
-          currentWorldY: startWorldY,
-        },
-        e.currentTarget,
-        e.pointerId,
-      );
-      return;
-    }
-
     if (toolModeRef.current === 'flow') {
       return;
     }
@@ -661,7 +644,7 @@ export function useCanvasDrag(options: UseCanvasDragOptions) {
         return;
       }
 
-      if (toolModeRef.current === 'artboard' || toolModeRef.current === 'section') {
+      if (toolModeRef.current === 'artboard') {
         const viewportRect = canvasViewportRef.current?.getBoundingClientRect();
         if (!viewportRect) {
           return;
@@ -673,7 +656,7 @@ export function useCanvasDrag(options: UseCanvasDragOptions) {
           (e.clientY - viewportRect.top - cameraRef.current.panY) / cameraRef.current.zoom;
         beginDrag(
           {
-            type: toolModeRef.current === 'artboard' ? 'draw-artboard' : 'draw-section',
+            type: 'draw-artboard',
             startClientX: e.clientX,
             startClientY: e.clientY,
             startWorldX,

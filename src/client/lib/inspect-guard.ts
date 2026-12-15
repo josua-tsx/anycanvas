@@ -11,36 +11,22 @@ export type InspectDiscardIntent =
 
 /**
  * Pure state-transition predicate for Inspect's inline `DiscardGuard` (AC-4).
- * Exempts `tweaks` <-> `audit` tab switches so unsaved Tweaks drafts survive
- * while inspecting contrast audit fixes.
+ * Code tab is read-only so only `tweaksDirty` requires guarding on non-tab exits.
  */
 export function requiresInspectDiscardGuard(params: {
   rightDrawer: RightDrawerKind;
   currentTab: InspectTab;
   tweaksDirty: boolean;
-  codeDirty: boolean;
   intent: InspectDiscardIntent;
 }): boolean {
-  const { rightDrawer, currentTab, tweaksDirty, codeDirty, intent } = params;
+  const { rightDrawer, tweaksDirty, intent } = params;
   if (rightDrawer !== 'artboard-inspect') {
     return false;
   }
 
   if (intent.kind === 'switch-tab') {
-    if (intent.tab === currentTab) {
-      return false;
-    }
-    if (
-      (currentTab === 'tweaks' && intent.tab === 'audit') ||
-      (currentTab === 'audit' && intent.tab === 'tweaks')
-    ) {
-      return false;
-    }
-    if (currentTab === 'code') {
-      return codeDirty;
-    }
     return false;
   }
 
-  return tweaksDirty || codeDirty;
+  return tweaksDirty;
 }

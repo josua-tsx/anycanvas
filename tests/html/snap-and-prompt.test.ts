@@ -142,11 +142,11 @@ describe('Canvas snap guides, scoped prompts, and undo stack helpers', () => {
   it('caps history stack cleanly and clears redo future on new push', () => {
     let stack: HistoryStack = {
       ...EMPTY_HISTORY,
-      future: [{ type: 'sections', label: 'redo me', before: [], after: [] }],
+      future: [{ type: 'text-notes', label: 'redo me', before: [], after: [] }],
     };
-    stack = pushHistory(stack, { type: 'sections', label: 'cmd1', before: [], after: [] }, 2);
-    stack = pushHistory(stack, { type: 'sections', label: 'cmd2', before: [], after: [] }, 2);
-    stack = pushHistory(stack, { type: 'sections', label: 'cmd3', before: [], after: [] }, 2);
+    stack = pushHistory(stack, { type: 'text-notes', label: 'cmd1', before: [], after: [] }, 2);
+    stack = pushHistory(stack, { type: 'text-notes', label: 'cmd2', before: [], after: [] }, 2);
+    stack = pushHistory(stack, { type: 'text-notes', label: 'cmd3', before: [], after: [] }, 2);
 
     expect(stack.future).toEqual([]);
     expect(stack.past.map((c) => c.label)).toEqual(['cmd2', 'cmd3']);

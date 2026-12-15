@@ -28,7 +28,6 @@ export function useWorkspaceChrome({ workspaceMode, rightDrawer }: UseWorkspaceC
     typeof window !== 'undefined' ? window.innerWidth < 1024 : false,
   );
   const [compactDrawerOpen, setCompactDrawerOpen] = useState(false);
-  const [showQuickTour, setShowQuickTour] = useState(false);
   const [activeFloatingMenu, setActiveFloatingMenu] = useState<ActiveFloatingMenu>('none');
   const activeFloatingMenuRef = useRef<ActiveFloatingMenu>(activeFloatingMenu);
   activeFloatingMenuRef.current = activeFloatingMenu;
@@ -169,8 +168,6 @@ export function useWorkspaceChrome({ workspaceMode, rightDrawer }: UseWorkspaceC
     toggleSidebar,
     togglePrototypeSidebar,
     toggleFlowArrows,
-    showQuickTour,
-    setShowQuickTour,
     activeFloatingMenu,
     setActiveFloatingMenu,
     activeFloatingMenuRef,

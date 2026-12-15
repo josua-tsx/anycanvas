@@ -1,8 +1,5 @@
 import type { Hono } from 'hono';
 import {
-  type BriefFidelity,
-  type BriefIntent,
-  type BriefStatus,
   type CommentStatus,
   type CreateBoardNoteInput,
   type CreateBoardSectionInput,
@@ -123,88 +120,6 @@ export function mountFeedbackRoutes(app: Hono, deps: ApiRouteDeps): void {
       }
       await store.deleteComment(commentId);
       return c.json({ deleted: true });
-    } catch (err) {
-      return handleError(c, err);
-    }
-  });
-
-  app.get('/api/boards/:boardId/briefs', async (c) => {
-    try {
-      const { workspaceId } = getRequestPrincipal(c);
-      const boardId = c.req.param('boardId');
-      await store.assertEntityInWorkspace('board', boardId, workspaceId);
-      const statusParam = c.req.query('status');
-      let status: BriefStatus | undefined;
-      if (statusParam !== undefined) {
-        if (statusParam !== 'pending' && statusParam !== 'done') {
-          throw new StoreError('VALIDATION_ERROR', `Invalid brief status: ${statusParam}`);
-        }
-        status = statusParam;
-      }
-      const briefs = await store.listBoardBriefs(boardId, status);
-      return c.json({ briefs });
-    } catch (err) {
-      return handleError(c, err);
-    }
-  });
-
-  app.post('/api/boards/:boardId/briefs', async (c) => {
-    try {
-      const { workspaceId } = getRequestPrincipal(c);
-      assertWorkspaceRole(getRequestPrincipal(c), ['owner', 'editor']);
-      const boardId = c.req.param('boardId');
-      await store.assertEntityInWorkspace('board', boardId, workspaceId);
-      const body = await readJsonBody<{
-        intent?: unknown;
-        fidelity?: unknown;
-        prompt?: unknown;
-        targetArtboardIds?: unknown;
-      }>(c);
-      if (Array.isArray(body.targetArtboardIds)) {
-        for (const id of body.targetArtboardIds) {
-          if (typeof id === 'string' && id.trim().length > 0) {
-            await store.assertEntityInWorkspace('artboard', id.trim(), workspaceId);
-          }
-        }
-      }
-      const brief = await store.createBoardBrief({
-        boardId,
-        intent: body.intent as BriefIntent,
-        fidelity: body.fidelity as BriefFidelity | undefined,
-        prompt: body.prompt as string,
-        targetArtboardIds: body.targetArtboardIds as string[] | undefined,
-      });
-      return c.json({ brief }, 201);
-    } catch (err) {
-      return handleError(c, err);
-    }
-  });
-
-  app.patch('/api/briefs/:briefId', async (c) => {
-    try {
-      const { workspaceId } = getRequestPrincipal(c);
-      assertWorkspaceRole(getRequestPrincipal(c), ['owner', 'editor']);
-      const briefId = c.req.param('briefId');
-      await store.assertEntityInWorkspace('brief', briefId, workspaceId);
-      const body = await readJsonBody<{ status?: unknown; prompt?: unknown }>(c);
-      const brief = await store.updateBoardBrief(briefId, {
-        ...(body.status !== undefined ? { status: body.status as BriefStatus } : {}),
-        ...(body.prompt !== undefined ? { prompt: body.prompt as string } : {}),
-      });
-      return c.json({ brief });
-    } catch (err) {
-      return handleError(c, err);
-    }
-  });
-
-  app.delete('/api/briefs/:briefId', async (c) => {
-    try {
-      const { workspaceId } = getRequestPrincipal(c);
-      assertWorkspaceRole(getRequestPrincipal(c), ['owner', 'editor']);
-      const briefId = c.req.param('briefId');
-      await store.assertEntityInWorkspace('brief', briefId, workspaceId);
-      await store.deleteBoardBrief(briefId);
-      return c.body(null, 204);
     } catch (err) {
       return handleError(c, err);
     }

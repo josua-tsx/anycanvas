@@ -12,7 +12,6 @@ import type {
   Artboard,
   ArtboardVersion,
   Board,
-  BoardBrief,
   BoardFont,
   BoardNote,
   BoardPresenceUser,
@@ -67,7 +66,6 @@ export interface UseBoardSyncOptions {
   setNotes: Dispatch<SetStateAction<BoardNote[]>>;
   setSections: Dispatch<SetStateAction<BoardSection[]>>;
   setLoadedBoardId: Dispatch<SetStateAction<string | null>>;
-  setBriefs: Dispatch<SetStateAction<BoardBrief[]>>;
   setAgentActivity: Dispatch<SetStateAction<AgentActivitySnapshot>>;
   setBoardReferences: Dispatch<SetStateAction<BoardReference[]>>;
   setBoardFonts: Dispatch<SetStateAction<BoardFont[]>>;
@@ -119,7 +117,6 @@ export function useBoardSync(options: UseBoardSyncOptions) {
     setNotes,
     setSections,
     setLoadedBoardId,
-    setBriefs,
     setAgentActivity,
     setBoardReferences,
     setBoardFonts,
@@ -360,25 +357,6 @@ export function useBoardSync(options: UseBoardSyncOptions) {
   }, []);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: React state setters are stable
-  const loadBriefs = useCallback(async (boardId: string | null) => {
-    if (!boardId) {
-      setBriefs([]);
-      return;
-    }
-    try {
-      const next = await api.listBoardBriefs(boardId);
-      if (activeBoardIdRef.current !== boardId) {
-        return;
-      }
-      setBriefs(next);
-    } catch {
-      if (activeBoardIdRef.current === boardId) {
-        setBriefs([]);
-      }
-    }
-  }, []);
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: React state setters are stable
   const loadAgentActivity = useCallback(async () => {
     try {
       const next = await api.getAgentActivity();
@@ -460,7 +438,6 @@ export function useBoardSync(options: UseBoardSyncOptions) {
       }
     });
     void loadComments(activeBoardId);
-    void loadBriefs(activeBoardId);
     void loadBoardReferences(activeBoardId);
     void loadBoardFonts(activeBoardId);
   }, [
@@ -470,7 +447,6 @@ export function useBoardSync(options: UseBoardSyncOptions) {
     loadNotes,
     loadSections,
     loadComments,
-    loadBriefs,
     loadBoardReferences,
     loadBoardFonts,
     setMcpHighlightedArtboardId,
@@ -695,12 +671,6 @@ export function useBoardSync(options: UseBoardSyncOptions) {
           void loadComments(event.boardId);
         }
         if (
-          (event.type === 'brief:changed' || event.type === 'brief:deleted') &&
-          event.boardId === activeBoardIdRef.current
-        ) {
-          void loadBriefs(event.boardId);
-        }
-        if (
           (event.type === 'reference:changed' || event.type === 'reference:deleted') &&
           event.boardId === activeBoardIdRef.current
         ) {
@@ -746,7 +716,6 @@ export function useBoardSync(options: UseBoardSyncOptions) {
           void loadNotes(activeBoardIdRef.current);
           void loadSections(activeBoardIdRef.current);
           void loadComments(activeBoardIdRef.current);
-          void loadBriefs(activeBoardIdRef.current);
           void loadBoardReferences(activeBoardIdRef.current);
           void loadBoardFonts(activeBoardIdRef.current);
         }
@@ -863,7 +832,6 @@ export function useBoardSync(options: UseBoardSyncOptions) {
     loadNotes,
     loadSections,
     loadComments,
-    loadBriefs,
     loadAgentActivity,
     loadBoardReferences,
     loadBoardFonts,

@@ -1,4 +1,4 @@
-import { AlertTriangle, Lock, Plus, RotateCcw, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, History, Lock, Plus, RotateCcw, ShieldAlert } from 'lucide-react';
 import {
   type MouseEvent,
   memo,
@@ -82,7 +82,6 @@ export interface ArtboardFrameProps {
   activePinCommentId?: string | null;
   highlightedCommentId?: string | null;
   runtimeError?: string;
-  previewHtml?: string;
   precompiledTailwindCss?: string;
   isCssPending?: boolean;
   thumbnailUrl?: string | null;
@@ -98,8 +97,8 @@ export interface ArtboardFrameProps {
   onContextMenu: (artboard: Artboard, event: MouseEvent<HTMLDivElement>) => void;
   onOpenSingleView: (artboard: Artboard) => void;
   onOpenAudit: (artboard: Artboard) => void;
+  onOpenHistory?: (artboardId: string) => void;
   onRevertPrevious: (artboard: Artboard) => void;
-  onDiscardPreview?: (artboardId: string) => void;
   onSelectPin?: (comment: Comment) => void;
   onFlowHeaderClick?: (artboard: Artboard) => void;
   onFlowTargetPick?: (toArtboardId: string) => void;
@@ -144,7 +143,6 @@ export const ArtboardFrame = memo(function ArtboardFrame({
   activePinCommentId,
   highlightedCommentId,
   runtimeError,
-  previewHtml,
   precompiledTailwindCss,
   isCssPending = false,
   thumbnailUrl,
@@ -156,8 +154,8 @@ export const ArtboardFrame = memo(function ArtboardFrame({
   onContextMenu,
   onOpenSingleView,
   onOpenAudit,
+  onOpenHistory,
   onRevertPrevious,
-  onDiscardPreview,
   onSelectPin,
   onFlowHeaderClick,
   onFlowTargetPick,
@@ -201,7 +199,6 @@ export const ArtboardFrame = memo(function ArtboardFrame({
         tokensCss: artboard.tokensCss,
         tweakControls: artboard.tweakControls,
       },
-      htmlOverride: previewHtml ?? undefined,
       boardTokensCss,
       boardFonts,
       vendorBaseUrl,
@@ -220,7 +217,6 @@ export const ArtboardFrame = memo(function ArtboardFrame({
     artboard.html,
     artboard.tokensCss,
     artboard.tweakControls,
-    previewHtml,
     precompiledTailwindCss,
     boardTokensCss,
     boardFonts,
@@ -251,8 +247,7 @@ export const ArtboardFrame = memo(function ArtboardFrame({
     isFlowRePickingOther ||
     toolMode === 'select' ||
     toolMode === 'hand' ||
-    toolMode === 'artboard' ||
-    toolMode === 'section';
+    toolMode === 'artboard';
 
   const commitTitleRename = async () => {
     if (committingTitleRef.current) {
@@ -438,6 +433,21 @@ export const ArtboardFrame = memo(function ArtboardFrame({
               {auditReport.score} ({auditReport.issues.length})
             </button>
           )}
+          {onOpenHistory && (
+            <button
+              type="button"
+              data-testid={`artboard-history-btn-${artboard.id}`}
+              aria-label="Version history"
+              title="Version history"
+              onClick={() => onOpenHistory(artboard.id)}
+              className="inline-flex items-center justify-center w-5 h-5 rounded cursor-pointer transition-colors"
+              style={{
+                color: 'var(--oc-text-muted)',
+              }}
+            >
+              <History className="w-3 h-3" />
+            </button>
+          )}
         </div>
       </div>
 
@@ -454,17 +464,11 @@ export const ArtboardFrame = memo(function ArtboardFrame({
           <button
             type="button"
             data-testid={`artboard-error-action-${artboard.id}`}
-            onClick={() =>
-              previewHtml !== undefined && onDiscardPreview
-                ? onDiscardPreview(artboard.id)
-                : onRevertPrevious(artboard)
-            }
+            onClick={() => onRevertPrevious(artboard)}
             className="shrink-0 inline-flex items-center gap-1 rounded bg-rose-600 hover:bg-rose-500 px-2 py-1 text-[11px] font-medium text-white cursor-pointer"
           >
             <RotateCcw className="w-3 h-3" />
-            {previewHtml !== undefined && onDiscardPreview
-              ? 'Discard Preview'
-              : 'Revert to Previous Version'}
+            Revert to Previous Version
           </button>
         </div>
       )}
@@ -678,7 +682,7 @@ export const ArtboardFrame = memo(function ArtboardFrame({
             className={`absolute inset-0 rounded-xl ${
               toolMode === 'hand'
                 ? 'cursor-grab'
-                : toolMode === 'artboard' || toolMode === 'section'
+                : toolMode === 'artboard'
                   ? 'cursor-crosshair'
                   : ''
             }`}

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { formatWorkspacePath, parseWorkspaceRoute } from '../../src/client/lib/workspace-routes.js';
 
 describe('workspace-routes', () => {
-  it('parses /, /boards, /members, and /boards/:boardId', () => {
+  it('parses /, /boards, legacy /members -> /boards (openTeamSettings), and /boards/:boardId', () => {
     expect(parseWorkspaceRoute({ pathname: '/' })).toEqual({
       route: { kind: 'root' },
       isLegacyParam: false,
@@ -12,8 +12,8 @@ describe('workspace-routes', () => {
       isLegacyParam: false,
     });
     expect(parseWorkspaceRoute({ pathname: '/members' })).toEqual({
-      route: { kind: 'members' },
-      isLegacyParam: false,
+      route: { kind: 'boards', openTeamSettings: true },
+      isLegacyParam: true,
     });
     expect(parseWorkspaceRoute({ pathname: '/boards/abc-123' })).toEqual({
       route: { kind: 'board', boardId: 'abc-123' },
@@ -51,7 +51,7 @@ describe('workspace-routes', () => {
   it('formats routes into canonical paths', () => {
     expect(formatWorkspacePath({ kind: 'root' })).toBe('/');
     expect(formatWorkspacePath({ kind: 'boards' })).toBe('/boards');
-    expect(formatWorkspacePath({ kind: 'members' })).toBe('/members');
+    expect(formatWorkspacePath({ kind: 'boards', openTeamSettings: true })).toBe('/boards');
     expect(formatWorkspacePath({ kind: 'board', boardId: 'a/b' })).toBe('/boards/a%2Fb');
   });
 });

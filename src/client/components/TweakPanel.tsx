@@ -602,41 +602,26 @@ export function TweakPanel({
                       <div
                         key={token.name}
                         data-testid={`tweak-token-${token.name}`}
-                        className="rounded-xl border p-3 space-y-2"
+                        title={meta.description}
+                        className="rounded-xl border p-2.5 space-y-1.5"
                         style={{
                           background: 'var(--oc-bg)',
                           borderColor: 'var(--oc-border)',
                         }}
                       >
-                        <div className="space-y-0.5">
-                          <div className="flex items-start justify-between gap-2">
-                            <span className="text-[12.5px] font-semibold leading-snug">
-                              {meta.title}
-                            </span>
-                            <span
-                              className="text-[10.5px] oc-font-mono tabular-nums shrink-0"
-                              style={{ color: 'var(--oc-text-muted)' }}
-                            >
-                              {meta.isFont ? primaryFont : currentValue}
-                            </span>
-                          </div>
-                          <p
-                            className="text-[11px] leading-snug"
-                            style={{ color: 'var(--oc-text-muted)' }}
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[12px] font-semibold leading-tight truncate">
+                            {meta.title}
+                          </span>
+                          <code
+                            className="shrink-0 px-1.5 py-0.5 rounded text-[10px] oc-font-mono truncate max-w-[140px]"
+                            style={{
+                              background: 'var(--oc-surface-2)',
+                              color: 'var(--oc-text-subtle)',
+                            }}
                           >
-                            {meta.description}
-                          </p>
-                          <div className="pt-0.5">
-                            <code
-                              className="inline-block px-1.5 py-0.5 rounded-md text-[10px] oc-font-mono break-all"
-                              style={{
-                                background: 'var(--oc-surface-2)',
-                                color: 'var(--oc-text-subtle)',
-                              }}
-                            >
-                              {token.name}
-                            </code>
-                          </div>
+                            {token.name}
+                          </code>
                         </div>
 
                         {token.kind === 'color' ? (

@@ -1,18 +1,10 @@
-import {
-  Box,
-  ChevronDown,
-  ClipboardCopy,
-  Download,
-  MessageSquare,
-  SlidersHorizontal,
-} from 'lucide-react';
+import { Box, ChevronDown, ClipboardCopy, Download, MessageSquare } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Artboard, Board } from '../../shared/types.js';
 import type { HandoffScopeOverride, ResolvedHandoffData } from '../hooks/useHandoffWorkspace.js';
 import type { CanvasSection } from '../lib/board-meta.js';
 import type { ActiveFloatingMenu } from '../lib/canvas-menus.js';
 import { type HandoffScopeMode, resolveInitialHandoffScope } from '../lib/handoff-prompt-extras.js';
-import { isArtboardInSection } from '../lib/section-geometry.js';
 
 export interface HandoffSplitButtonProps {
   board: Board | null;
@@ -21,7 +13,6 @@ export interface HandoffSplitButtonProps {
   selectedArtboardIds: readonly string[];
   canvasSelectedSectionId: string | null;
   resolveHandoffData: (override?: HandoffScopeOverride) => ResolvedHandoffData | null;
-  onOpenDevInspect: (artboardId?: string | null) => void;
   showToast: (text: string) => void;
   activeFloatingMenu?: ActiveFloatingMenu;
   onSetActiveFloatingMenu?: (menu: ActiveFloatingMenu) => void;
@@ -34,7 +25,6 @@ export function HandoffSplitButton({
   selectedArtboardIds,
   canvasSelectedSectionId,
   resolveHandoffData,
-  onOpenDevInspect,
   showToast,
   activeFloatingMenu,
   onSetActiveFloatingMenu,
@@ -52,7 +42,7 @@ export function HandoffSplitButton({
   };
 
   const [scope, setScope] = useState<HandoffScopeMode>('board');
-  const [selectedSectionId, setSelectedSectionId] = useState<string | null>(null);
+  const [sectionId, setSectionId] = useState<string>(canvasSelectedSectionId ?? '');
   const [fallbackPromptText, setFallbackPromptText] = useState<string | null>(null);
   const fallbackRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -75,9 +65,9 @@ export function HandoffSplitButton({
     () =>
       resolveHandoffData({
         scope,
-        sectionId: selectedSectionId,
+        sectionId: scope === 'section' ? sectionId || null : null,
       }),
-    [resolveHandoffData, scope, selectedSectionId],
+    [resolveHandoffData, scope, sectionId],
   );
 
   const isBoardEmpty = !board || artboards.length === 0;
@@ -97,21 +87,24 @@ export function HandoffSplitButton({
   }, [resolvedData]);
 
   const initScopeFromCanvas = () => {
+    const nextSectionId = canvasSelectedSectionId ?? sections[0]?.id ?? '';
     const nextScope = resolveInitialHandoffScope({
       selectedArtboardIds,
       selectedSectionId: canvasSelectedSectionId,
       sections,
     });
-    const nextSectionId = canvasSelectedSectionId ?? sections[0]?.id ?? null;
+    setSectionId(nextSectionId);
     setScope(nextScope);
-    setSelectedSectionId(nextSectionId);
     return { nextScope, nextSectionId };
   };
 
   const handlePrimaryClick = async () => {
     if (isBoardEmpty) return;
     const { nextScope, nextSectionId } = initScopeFromCanvas();
-    const fresh = resolveHandoffData({ scope: nextScope, sectionId: nextSectionId });
+    const fresh = resolveHandoffData({
+      scope: nextScope,
+      sectionId: nextScope === 'section' ? nextSectionId || null : null,
+    });
     if (!fresh || fresh.scoped.isEmpty || !fresh.scoped.prompt) {
       setFallbackPromptText(null);
       setOpen(true);
@@ -153,16 +146,6 @@ export function HandoffSplitButton({
     } catch {
       setFallbackPromptText(text);
     }
-  };
-
-  const handleOpenDevInspect = () => {
-    const targetId =
-      resolvedData?.scoped.targetArtboards[0]?.id ??
-      selectedArtboardIds[0] ??
-      artboards[0]?.id ??
-      null;
-    setOpen(false);
-    onOpenDevInspect(targetId);
   };
 
   return (
@@ -249,10 +232,10 @@ export function HandoffSplitButton({
                   aria-pressed={scope === 'section'}
                   onClick={() => {
                     setFallbackPromptText(null);
-                    if (!selectedSectionId) {
-                      setSelectedSectionId(canvasSelectedSectionId ?? sections[0]?.id ?? null);
-                    }
                     setScope('section');
+                    if (!sectionId && sections[0]) {
+                      setSectionId(sections[0].id);
+                    }
                   }}
                   className="h-7 px-2 rounded-lg text-[11.5px] font-semibold cursor-pointer transition-all"
                   style={{
@@ -287,27 +270,24 @@ export function HandoffSplitButton({
             {scope === 'section' && sections.length > 0 && (
               <select
                 data-testid="handoff-section-select"
-                aria-label="Handoff section"
-                value={selectedSectionId ?? sections[0]?.id ?? ''}
+                aria-label="Target section"
+                value={sectionId}
                 onChange={(e) => {
                   setFallbackPromptText(null);
-                  setSelectedSectionId(e.target.value || null);
+                  setSectionId(e.target.value);
                 }}
-                className="h-8 px-2.5 rounded-xl text-[12px] font-medium outline-none w-full"
+                className="w-full h-8 px-2.5 rounded-xl border text-[12px] outline-none"
                 style={{
-                  background: 'var(--oc-surface)',
-                  border: '1px solid var(--oc-border)',
+                  background: 'var(--oc-surface-2)',
+                  borderColor: 'var(--oc-border)',
                   color: 'var(--oc-text)',
                 }}
               >
-                {sections.map((sec) => {
-                  const secCount = artboards.filter((a) => isArtboardInSection(a, sec)).length;
-                  return (
-                    <option key={sec.id} value={sec.id}>
-                      {sec.title} ({secCount})
-                    </option>
-                  );
-                })}
+                {sections.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.title}
+                  </option>
+                ))}
               </select>
             )}
 
@@ -411,24 +391,6 @@ export function HandoffSplitButton({
                 <span className="truncate">Download .zip bundle</span>
               </button>
             )}
-
-            <div className="my-1 border-t" style={{ borderColor: 'var(--oc-border)' }} />
-
-            <button
-              type="button"
-              role="menuitem"
-              data-testid="handoff-dev-inspect-btn"
-              disabled={isBoardEmpty}
-              onClick={handleOpenDevInspect}
-              className="w-full h-9 px-2.5 rounded-xl text-[12.5px] font-medium flex items-center gap-2 cursor-pointer transition-colors hover:bg-[var(--oc-active)] disabled:opacity-40 disabled:cursor-not-allowed"
-              style={{ color: 'var(--oc-text)' }}
-            >
-              <SlidersHorizontal
-                className="w-3.5 h-3.5 shrink-0"
-                style={{ color: 'var(--oc-text-muted)' }}
-              />
-              <span className="truncate">Dev Inspect</span>
-            </button>
           </div>
 
           {fallbackPromptText !== null && (

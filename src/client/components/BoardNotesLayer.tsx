@@ -1,5 +1,5 @@
 import { Copy, Trash2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type {
   BoardNote,
   NoteColor,
@@ -77,11 +77,19 @@ function NoteCard({
 }) {
   const [draftTitle, setDraftTitle] = useState(note.title);
   const [draftBody, setDraftBody] = useState(note.body);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
     if (!editing) {
       setDraftTitle(note.title);
       setDraftBody(note.body);
+      return;
+    }
+    const el = textareaRef.current;
+    if (el) {
+      el.focus();
+      const len = el.value.length;
+      el.setSelectionRange(len, len);
     }
   }, [editing, note.title, note.body]);
 
@@ -262,6 +270,7 @@ function NoteCard({
             style={{ color: 'var(--oc-text)' }}
           />
           <textarea
+            ref={textareaRef}
             data-testid={`note-body-input-${note.id}`}
             autoFocus
             value={draftBody}

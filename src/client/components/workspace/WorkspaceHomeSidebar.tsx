@@ -1,15 +1,13 @@
-import { ArrowLeft, LayoutGrid, Sparkles, Star, Users } from 'lucide-react';
+import { ArrowLeft, LayoutGrid, Plus, Star, Users } from 'lucide-react';
 import type { Board } from '../../../shared/types.js';
 import type { AuthState } from '../../hooks/useAuth.js';
-import type { WorkspaceHomeSection } from '../../hooks/useWorkspaceHome.js';
 import { workspaceInitials } from '../../lib/workspace-gallery.js';
 import { CloudEmblem } from '../CloudEmblem.js';
 import { WorkspaceSwitcher } from '../WorkspaceSwitcher.js';
+import { shouldShowTeamChrome } from './TeamSettingsModal.js';
 
 export interface WorkspaceHomeSidebarProps {
   auth?: AuthState;
-  activeSection: WorkspaceHomeSection;
-  onChangeSection: (section: WorkspaceHomeSection) => void;
   starredBoards: Board[];
   boardCount?: number;
   activeBoardId: string | null;
@@ -17,16 +15,13 @@ export interface WorkspaceHomeSidebarProps {
   onOpenBoard: (boardId: string, sourceRect?: DOMRect | null) => void;
   onBackToCanvas: () => void;
   onOpenCreateTeam: (trigger?: HTMLElement | null) => void;
-  onOpenMembers: () => void;
-  onOpenInteractiveDemo?: () => void;
+  onOpenTeamSettings: () => void;
   maxTeamsPerOwner: number;
   memberCount?: number | null;
 }
 
 export function WorkspaceHomeSidebar({
   auth,
-  activeSection,
-  onChangeSection,
   starredBoards,
   boardCount,
   activeBoardId,
@@ -34,14 +29,19 @@ export function WorkspaceHomeSidebar({
   onOpenBoard,
   onBackToCanvas,
   onOpenCreateTeam,
-  onOpenMembers,
-  onOpenInteractiveDemo,
+  onOpenTeamSettings,
   maxTeamsPerOwner,
   memberCount,
 }: WorkspaceHomeSidebarProps) {
   const isCloudUser =
     Boolean(auth?.required) && Boolean(auth?.user) && auth?.workspace?.kind !== 'guest';
   const isTeam = isCloudUser && auth?.workspace?.kind === 'team';
+  const teamCount = (auth?.workspaces ?? []).filter((w) => w.kind === 'team').length;
+  const showTeamChrome = shouldShowTeamChrome({
+    isCloud: isCloudUser,
+    workspaceKind: auth?.workspace?.kind,
+    teamCount,
+  });
   const workspaceName = isCloudUser ? (auth?.workspace?.name ?? 'Personal') : 'Local Workspace';
   const roleLabel = isTeam
     ? auth?.role === 'owner'
@@ -93,7 +93,7 @@ export function WorkspaceHomeSidebar({
             auth={auth}
             maxTeamsPerOwner={maxTeamsPerOwner}
             onOpenCreateTeam={onOpenCreateTeam}
-            onOpenMembers={onOpenMembers}
+            onOpenMembers={onOpenTeamSettings}
           />
         ) : (
           <div
@@ -126,17 +126,13 @@ export function WorkspaceHomeSidebar({
         <button
           type="button"
           data-testid="workspace-nav-boards"
-          aria-current={activeSection === 'boards' ? 'page' : undefined}
-          onClick={() => onChangeSection('boards')}
-          className="oc-tactile w-full h-9 px-3 rounded-xl flex items-center justify-between gap-2 text-[13px] font-medium cursor-pointer"
+          aria-current="page"
+          className="oc-tactile w-full h-9 px-3 rounded-xl flex items-center justify-between gap-2 text-[13px] font-semibold cursor-pointer"
           style={{
-            background: activeSection === 'boards' ? 'var(--oc-surface)' : 'transparent',
-            color: activeSection === 'boards' ? 'var(--oc-accent)' : 'var(--oc-text-muted)',
-            fontWeight: activeSection === 'boards' ? 600 : 500,
+            background: 'var(--oc-surface)',
+            color: 'var(--oc-accent)',
             boxShadow:
-              activeSection === 'boards'
-                ? '0 1px 4px rgba(15, 23, 42, 0.06), inset 0 0 0 1px color-mix(in srgb, var(--oc-sky-blue) 28%, transparent)'
-                : 'none',
+              '0 1px 4px rgba(15, 23, 42, 0.06), inset 0 0 0 1px color-mix(in srgb, var(--oc-sky-blue) 28%, transparent)',
           }}
         >
           <span className="inline-flex items-center gap-2.5">
@@ -156,23 +152,14 @@ export function WorkspaceHomeSidebar({
         {isTeam && (
           <button
             type="button"
-            data-testid="workspace-nav-members"
-            aria-current={activeSection === 'members' ? 'page' : undefined}
-            onClick={() => onChangeSection('members')}
-            className="oc-tactile w-full h-9 px-3 rounded-xl flex items-center justify-between gap-2 text-[13px] font-medium cursor-pointer"
-            style={{
-              background: activeSection === 'members' ? 'var(--oc-surface)' : 'transparent',
-              color: activeSection === 'members' ? 'var(--oc-accent)' : 'var(--oc-text-muted)',
-              fontWeight: activeSection === 'members' ? 600 : 500,
-              boxShadow:
-                activeSection === 'members'
-                  ? '0 1px 4px rgba(15, 23, 42, 0.06), inset 0 0 0 1px color-mix(in srgb, var(--oc-sky-blue) 28%, transparent)'
-                  : 'none',
-            }}
+            data-testid="workspace-nav-team-settings"
+            onClick={onOpenTeamSettings}
+            className="oc-tactile w-full h-9 px-3 rounded-xl flex items-center justify-between gap-2 text-[13px] font-medium cursor-pointer hover:bg-[var(--oc-orb)]"
+            style={{ color: 'var(--oc-text-muted)' }}
           >
             <span className="inline-flex items-center gap-2.5">
               <Users className="w-4 h-4 shrink-0" />
-              <span>Members</span>
+              <span>Team Settings</span>
             </span>
             {typeof memberCount === 'number' && (
               <span
@@ -182,6 +169,19 @@ export function WorkspaceHomeSidebar({
                 {memberCount}
               </span>
             )}
+          </button>
+        )}
+
+        {isCloudUser && !showTeamChrome && (
+          <button
+            type="button"
+            data-testid="workspace-nav-create-team"
+            onClick={(e) => onOpenCreateTeam(e.currentTarget)}
+            className="oc-tactile w-full h-9 px-3 rounded-xl flex items-center gap-2.5 text-[13px] font-medium cursor-pointer hover:bg-[var(--oc-orb)]"
+            style={{ color: 'var(--oc-text-muted)' }}
+          >
+            <Plus className="w-4 h-4 shrink-0" />
+            <span>Create Team</span>
           </button>
         )}
       </nav>
@@ -224,21 +224,6 @@ export function WorkspaceHomeSidebar({
       )}
 
       {starredBoards.length === 0 && <div className="flex-1" />}
-
-      {onOpenInteractiveDemo && (
-        <div className="relative z-10 px-3 pb-2">
-          <button
-            type="button"
-            data-testid="workspace-home-try-demo-btn"
-            onClick={onOpenInteractiveDemo}
-            className="oc-tactile w-full h-9 px-3 rounded-xl flex items-center gap-2.5 text-[12.5px] font-medium cursor-pointer hover:bg-[var(--oc-orb)]"
-            style={{ color: 'var(--oc-text-muted)' }}
-          >
-            <Sparkles className="w-4 h-4 shrink-0" style={{ color: 'var(--oc-accent)' }} />
-            <span>Interactive Demo</span>
-          </button>
-        </div>
-      )}
 
       {/* Floating frosted user card resting over the rising sky clouds */}
       <div className="relative z-10 px-3 pb-3.5 pt-1">

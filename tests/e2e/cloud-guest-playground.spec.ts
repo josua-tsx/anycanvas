@@ -182,8 +182,9 @@ test('auto-enters guest playground, supports 1-lifetime PAT, restricts binary up
   await expect(page.getByTestId('cloud-sign-in-screen')).toHaveCount(0);
   expect(guestCreateCount).toBe(1);
 
-  // Verify seeded starter board artboards are rendered
-  await expect(page.locator('iframe[data-artboard-id]')).toHaveCount(2);
+  // Verify guest lands directly on Connect Agent launchpad (no precomputed screens)
+  await expect(page.getByTestId('empty-board-prompt-stage')).toBeVisible();
+  await expect(page.locator('iframe[data-artboard-id]')).toHaveCount(0);
 
   // 2. Agent Hub -> Setup: mint 1st lifetime guest PAT, verify reveal & revoke switches to sign-in CTA
   await page.getByTestId('guest-status-btn').click();
@@ -201,19 +202,19 @@ test('auto-enters guest playground, supports 1-lifetime PAT, restricts binary up
   await expect(page.getByTestId('guest-pat-signin-cta')).toBeVisible();
   await page.getByTestId('workspace-tokens-close-btn').click();
 
-  // 3. Design System -> Assets tab shows guest binary upload notice & font sign-in prompt
+  // 3. Design System -> References & Fonts tab shows guest binary upload notice & font sign-in prompt
   await page.getByTestId('sidebar-design-system-btn').click();
-  await page.getByTestId('ds-tab-assets').click();
+  await page.getByTestId('ds-tab-references').click();
   await expect(page.getByTestId('guest-binary-upload-notice')).toBeVisible();
   await page.getByTestId('ds-assets-tab-fonts').click();
   await expect(page.getByTestId('guest-font-signin-prompt')).toBeVisible();
-  await page.getByTestId('ds-back-btn').click();
+  await page.getByTestId('ds-panel-close-btn').click();
 
   // 4. Click Sign in with GitHub from GuestStatusMenu popover -> upgrades in-place to AccountMenu
   await page.getByTestId('guest-status-btn').click();
   await page.getByTestId('guest-signin-github-btn').click();
   await expect(page.getByTestId('account-menu-btn')).toBeVisible();
-  await expect(page.locator('iframe[data-artboard-id]')).toHaveCount(2);
+  await expect(page.getByTestId('empty-board-prompt-stage')).toBeVisible();
 
   // 5. Explicit Sign Out -> lands on CloudSignInScreen with "Continue as Guest"
   await page.getByTestId('account-menu-btn').click();

@@ -6,14 +6,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import {
-  type Artboard,
-  type BoardSection,
-  MIN_SECTION_HEIGHT,
-  MIN_SECTION_WIDTH,
-  SECTION_COLORS,
-  type UpdateBoardSectionInput,
-} from '../../shared/types.js';
+import type { Artboard, BoardSection, UpdateBoardSectionInput } from '../../shared/types.js';
 import * as api from '../lib/api.js';
 import type { BoardMeta } from '../lib/board-meta.js';
 import {
@@ -51,18 +44,17 @@ function upsertSections(prev: BoardSection[], incoming: BoardSection[]): BoardSe
 
 export function useBoardSections({
   activeBoardId,
-  loadedBoardId,
+  loadedBoardId: _loadedBoardId,
   sections,
   setSections,
   setArtboards,
-  boardMeta,
-  updateBoardMeta,
+  boardMeta: _boardMeta,
+  updateBoardMeta: _updateBoardMeta,
   recordHistory,
   markLocalMutation,
   showToast,
 }: UseBoardSectionsOptions) {
   const [selectedSectionId, setSelectedSectionId] = useState<string | null>(null);
-  const migratedBoardsRef = useRef<Set<string>>(new Set());
   const sectionsRef = useRef<BoardSection[]>(sections);
   sectionsRef.current = sections;
   const activeBoardIdRef = useRef<string | null>(activeBoardId);
@@ -72,46 +64,6 @@ export function useBoardSections({
     void activeBoardId;
     setSelectedSectionId(null);
   }, [activeBoardId]);
-
-  // One-time idempotent migration of legacy localStorage BoardMeta.sections -> SQLite board_sections
-  useEffect(() => {
-    if (!activeBoardId || loadedBoardId !== activeBoardId) return;
-    if (migratedBoardsRef.current.has(activeBoardId)) return;
-    if (boardMeta.sections.length === 0) return;
-
-    const targetBoardId = activeBoardId;
-    migratedBoardsRef.current.add(targetBoardId);
-    const legacySections = [...boardMeta.sections];
-
-    void (async () => {
-      try {
-        for (let i = 0; i < legacySections.length; i += 1) {
-          const legacy = legacySections[i]!;
-          const title = legacy.title.trim() || `Section ${i + 1}`;
-          const color = legacy.color.trim() || SECTION_COLORS[i % SECTION_COLORS.length]!;
-          const created = await api.createBoardSection(targetBoardId, {
-            id: legacy.id,
-            title,
-            x: Math.round(legacy.x),
-            y: Math.round(legacy.y),
-            width: Math.max(MIN_SECTION_WIDTH, Math.round(legacy.width)),
-            height: Math.max(MIN_SECTION_HEIGHT, Math.round(legacy.height)),
-            color,
-          });
-          if (activeBoardIdRef.current !== targetBoardId) {
-            return;
-          }
-          setSections((prev) => upsertSections(prev, [created]));
-          updateBoardMeta((prev) => ({
-            ...prev,
-            sections: prev.sections.filter((s) => s.id !== legacy.id),
-          }));
-        }
-      } catch {
-        migratedBoardsRef.current.delete(targetBoardId);
-      }
-    })();
-  }, [activeBoardId, loadedBoardId, boardMeta.sections, setSections, updateBoardMeta]);
 
   const createSection = useCallback(
     async (
