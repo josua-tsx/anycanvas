@@ -94,6 +94,7 @@ describe('MCP cloud capability gates and static fallback (AC-2)', () => {
     });
     expect(importLocal.isError).toBe(true);
     expect(parseToolJson<{ code: string }>(importLocal).code).toBe('CLOUD_CAPABILITY_DISABLED');
+    expect(parseToolJson<{ error: string }>(importLocal).error).toContain('`content` instead');
 
     const importInline = await client.callTool({
       name: 'design_system',
@@ -112,6 +113,7 @@ describe('MCP cloud capability gates and static fallback (AC-2)', () => {
     });
     expect(uploadLocal.isError).toBe(true);
     expect(parseToolJson<{ code: string }>(uploadLocal).code).toBe('CLOUD_CAPABILITY_DISABLED');
+    expect(parseToolJson<{ error: string }>(uploadLocal).error).toContain('`dataUrl` instead');
 
     const uploadDataUrl = await client.callTool({
       name: 'board_references',

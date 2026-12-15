@@ -146,7 +146,12 @@ export async function uploadBinaryAsset(
   quota?: WorkspaceAssetQuotaContext,
 ): Promise<StoredAsset> {
   if (runtimeConfig && input.localPath !== undefined && input.localPath !== null) {
-    assertCapability(runtimeConfig, 'localFs', 'Uploading binary assets from localPath');
+    assertCapability(
+      runtimeConfig,
+      'localFs',
+      'Uploading binary assets from localPath',
+      'Pass the file as a base64 `dataUrl` instead.',
+    );
   }
   const hasLocalPath = typeof input.localPath === 'string' && input.localPath.trim().length > 0;
   const hasDataUrl = typeof input.dataUrl === 'string' && input.dataUrl.trim().length > 0;
@@ -564,7 +569,12 @@ export async function importTokensIntoBoard(
   runtimeConfig?: ServerRuntimeConfig,
 ): Promise<{ board: Board; importedCount: number; tokens: Record<string, string> }> {
   if (runtimeConfig && input.localPath !== undefined && input.localPath !== null) {
-    assertCapability(runtimeConfig, 'localFs', 'Importing design tokens from localPath');
+    assertCapability(
+      runtimeConfig,
+      'localFs',
+      'Importing design tokens from localPath',
+      'Pass the file text as `content` instead.',
+    );
   }
   const board = await store.getBoard(boardId);
   if (!board) {
