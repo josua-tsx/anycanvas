@@ -713,6 +713,12 @@ ${buildInspectBridgeMousemoveBranch()}
     return regionBoxEl;
   }
 
+  function isInsideIframeViewport(clientX, clientY) {
+    var vw = window.innerWidth || (document.documentElement ? document.documentElement.clientWidth : 0);
+    var vh = window.innerHeight || (document.documentElement ? document.documentElement.clientHeight : 0);
+    return clientX >= 0 && clientY >= 0 && clientX <= vw && clientY <= vh;
+  }
+
   document.addEventListener('pointerdown', function (e) {
     if (mode !== 'comment' || e.button !== 0) {
       return;
@@ -723,6 +729,7 @@ ${buildInspectBridgeMousemoveBranch()}
     }
     e.preventDefault();
     regionDrag = {
+      pointerId: e.pointerId,
       startX: e.clientX,
       startY: e.clientY,
       curX: e.clientX,
@@ -741,14 +748,28 @@ ${buildInspectBridgeMousemoveBranch()}
     var dx = Math.abs(regionDrag.curX - regionDrag.startX);
     var dy = Math.abs(regionDrag.curY - regionDrag.startY);
     if (dx >= 8 && dy >= 8) {
+      if (!regionDrag.dragging && document.documentElement && typeof regionDrag.pointerId === 'number') {
+        try {
+          document.documentElement.setPointerCapture(regionDrag.pointerId);
+        } catch (_err) {}
+      }
       regionDrag.dragging = true;
       hideHover();
       var box = ensureRegionBox();
       if (box) {
-        box.style.left = Math.min(regionDrag.startX, regionDrag.curX) + 'px';
-        box.style.top = Math.min(regionDrag.startY, regionDrag.curY) + 'px';
-        box.style.width = dx + 'px';
-        box.style.height = dy + 'px';
+        var vw = window.innerWidth || (document.documentElement ? document.documentElement.clientWidth : 0);
+        var vh = window.innerHeight || (document.documentElement ? document.documentElement.clientHeight : 0);
+        var clampedLeft = Math.max(0, Math.min(regionDrag.startX, regionDrag.curX));
+        var clampedTop = Math.max(0, Math.min(regionDrag.startY, regionDrag.curY));
+        var clampedRight = Math.min(vw, Math.max(regionDrag.startX, regionDrag.curX));
+        var clampedBottom = Math.min(vh, Math.max(regionDrag.startY, regionDrag.curY));
+        var inside = isInsideIframeViewport(e.clientX, e.clientY);
+        box.style.left = clampedLeft + 'px';
+        box.style.top = clampedTop + 'px';
+        box.style.width = Math.max(0, clampedRight - clampedLeft) + 'px';
+        box.style.height = Math.max(0, clampedBottom - clampedTop) + 'px';
+        box.style.opacity = inside ? '1' : '0.35';
+        box.style.borderStyle = inside ? 'solid' : 'dashed';
         box.style.display = 'block';
       }
     } else if (regionBoxEl) {
@@ -761,10 +782,7 @@ ${buildInspectBridgeMousemoveBranch()}
       return;
     }
     var drag = regionDrag;
-    regionDrag = null;
-    if (regionBoxEl) {
-      regionBoxEl.style.display = 'none';
-    }
+    cancelRegionDrag();
     if (mode !== 'comment') {
       return;
     }
@@ -777,6 +795,11 @@ ${buildInspectBridgeMousemoveBranch()}
     setTimeout(function () { suppressNextCommentClick = false; }, 120);
     e.preventDefault();
     e.stopPropagation();
+
+    // Cancel cleanly if the user dragged outside the artboard frame and released outside
+    if (!isInsideIframeViewport(e.clientX, e.clientY)) {
+      return;
+    }
 
     var docBox = getDocBox();
     var leftPx = Math.max(0, Math.min(drag.startX, e.clientX) + window.scrollX);
@@ -803,9 +826,19 @@ ${buildInspectBridgeMousemoveBranch()}
   }, true);
 
   function cancelRegionDrag() {
+    var activeDrag = regionDrag;
     regionDrag = null;
+    if (activeDrag && document.documentElement && typeof activeDrag.pointerId === 'number') {
+      try {
+        if (document.documentElement.hasPointerCapture(activeDrag.pointerId)) {
+          document.documentElement.releasePointerCapture(activeDrag.pointerId);
+        }
+      } catch (_err) {}
+    }
     if (regionBoxEl) {
       regionBoxEl.style.display = 'none';
+      regionBoxEl.style.opacity = '1';
+      regionBoxEl.style.borderStyle = 'solid';
     }
   }
   document.addEventListener('pointercancel', cancelRegionDrag, true);

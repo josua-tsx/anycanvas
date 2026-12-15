@@ -77,19 +77,37 @@ function NoteCard({
 }) {
   const [draftTitle, setDraftTitle] = useState(note.title);
   const [draftBody, setDraftBody] = useState(note.body);
+  const titleInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const prevEditingRef = useRef(false);
+  const lastClickRef = useRef<{ time: number; x: number; y: number } | null>(null);
 
   useEffect(() => {
+    const wasEditing = prevEditingRef.current;
+    prevEditingRef.current = editing;
     if (!editing) {
       setDraftTitle(note.title);
       setDraftBody(note.body);
       return;
     }
-    const el = textareaRef.current;
-    if (el) {
-      el.focus();
-      const len = el.value.length;
-      el.setSelectionRange(len, len);
+    if (!wasEditing) {
+      const focusEditor = () => {
+        const el = textareaRef.current;
+        if (!el) return;
+        el.focus();
+        const len = el.value.length;
+        el.setSelectionRange(len, len);
+      };
+      focusEditor();
+      const raf = window.requestAnimationFrame(() => {
+        if (
+          document.activeElement !== textareaRef.current &&
+          document.activeElement !== titleInputRef.current
+        ) {
+          focusEditor();
+        }
+      });
+      return () => window.cancelAnimationFrame(raf);
     }
   }, [editing, note.title, note.body]);
 
@@ -103,6 +121,7 @@ function NoteCard({
 
   return (
     <div
+      data-text-note-id={note.id}
       data-testid={`board-note-${note.id}`}
       onPointerDown={(e) => {
         if (editing) {
@@ -113,10 +132,28 @@ function NoteCard({
       }}
       onClick={(e) => {
         e.stopPropagation();
+        if (editing) {
+          return;
+        }
+        const now = e.timeStamp;
+        const prev = lastClickRef.current;
+        const isRapidRepeat =
+          prev !== null &&
+          now - prev.time <= 450 &&
+          Math.hypot(e.clientX - prev.x, e.clientY - prev.y) <= 16;
+        if (e.detail >= 2 || isRapidRepeat) {
+          lastClickRef.current = null;
+          onSelectNote(note.id);
+          onStartEditNote(note.id);
+          return;
+        }
+        lastClickRef.current = { time: now, x: e.clientX, y: e.clientY };
         onSelectNote(note.id);
       }}
       onDoubleClick={(e) => {
+        e.preventDefault();
         e.stopPropagation();
+        lastClickRef.current = null;
         onSelectNote(note.id);
         onStartEditNote(note.id);
       }}
@@ -139,6 +176,8 @@ function NoteCard({
         <div
           data-testid={`note-toolbar-${note.id}`}
           onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()}
           className="oc-glass-pill absolute -top-[46px] left-0 h-[38px] px-2.5 rounded-full flex items-center gap-1.5 z-30 whitespace-nowrap"
         >
           <div className="flex items-center gap-1.5 pr-1">
@@ -217,6 +256,8 @@ function NoteCard({
             key={c.id}
             data-testid={`note-resize-handle-${note.id}-${c.id}`}
             onPointerDown={(e) => onStartResizeNote(note, c.id, e)}
+            onClick={(e) => e.stopPropagation()}
+            onDoubleClick={(e) => e.stopPropagation()}
             className={`absolute w-2.5 h-2.5 rounded-[3px] z-20 shadow-sm ${c.posClass} ${c.cursorClass}`}
             style={{
               background: 'var(--oc-surface)',
@@ -261,6 +302,7 @@ function NoteCard({
           }}
         >
           <input
+            ref={titleInputRef}
             type="text"
             data-testid={`note-title-input-${note.id}`}
             value={draftTitle}

@@ -59,10 +59,21 @@ test('Element-pinned comments: capture selector, reject empty comment, resolve b
 
   await page.goto(server.url);
 
-  // Enter Comment mode and click #cta-btn inside sandboxed iframe
+  // Enter Comment mode and verify dragging outside the artboard cancels instead of creating a phantom region
   await page.getByRole('button', { name: 'Comment', exact: true }).click();
+  const frameEl = page.locator(`iframe[data-artboard-id="${artboard.id}"]`);
   const frameLocator = page.frameLocator(`iframe[data-artboard-id="${artboard.id}"]`);
   await expect(frameLocator.locator('#cta-btn')).toBeVisible();
+  const frameBox = await frameEl.boundingBox();
+  expect(frameBox).not.toBeNull();
+  await page.mouse.move(frameBox!.x + 40, frameBox!.y + 40);
+  await page.mouse.down();
+  await page.mouse.move(frameBox!.x + frameBox!.width + 40, frameBox!.y + 140, { steps: 6 });
+  await page.mouse.up();
+  await expect(page.getByTestId('inline-comment-popover')).toHaveCount(0);
+  await expect(page.getByTestId('pending-comment-region')).toHaveCount(0);
+
+  // Click #cta-btn inside sandboxed iframe
   await frameLocator.locator('#cta-btn').click();
 
   const popover = page.getByTestId('inline-comment-popover');

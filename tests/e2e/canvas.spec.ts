@@ -587,6 +587,29 @@ test('Animations pause by default, Jump toast navigates camera, and board text n
   await note.click();
   await page.keyboard.press('Delete');
   await expect(page.locator('[data-testid^="board-note-"]')).toHaveCount(0);
+
+  // Create note -> click outside without typing -> double-click with slight pointer jitter -> type
+  await page.keyboard.press('t');
+  await page.mouse.click(vpBox!.x + 760, vpBox!.y + 200);
+  const emptyNote = page.locator('[data-testid^="board-note-"]').first();
+  await expect(emptyNote.locator('textarea')).toBeVisible();
+  await page.mouse.click(vpBox!.x + 720, vpBox!.y + 160);
+  await expect(emptyNote.locator('textarea')).toHaveCount(0);
+  const emptyBox = await emptyNote.boundingBox();
+  expect(emptyBox).not.toBeNull();
+  await page.mouse.click(emptyBox!.x + emptyBox!.width / 2, emptyBox!.y + emptyBox!.height / 2);
+  await page.mouse.move(
+    emptyBox!.x + emptyBox!.width / 2 + 4,
+    emptyBox!.y + emptyBox!.height / 2 + 4,
+  );
+  await page.mouse.click(
+    emptyBox!.x + emptyBox!.width / 2 + 4,
+    emptyBox!.y + emptyBox!.height / 2 + 4,
+  );
+  await expect(emptyNote.locator('textarea')).toBeVisible();
+  await page.keyboard.type('After blur');
+  await page.keyboard.press('Escape');
+  await expect(emptyNote).toContainText('After blur');
 });
 
 test('Uploaded local screenshot asset renders inside sandboxed artboard iframe', async ({
