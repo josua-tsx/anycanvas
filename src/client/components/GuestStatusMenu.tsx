@@ -1,6 +1,7 @@
 import { Clock, Code2, KeyRound, LogIn, SlidersHorizontal } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { AuthWorkspace, OAuthProvider, WorkspaceUsage } from '../../shared/types.js';
+import { useAnimatedPresence } from '../hooks/useAnimatedPresence.js';
 import type { ActiveFloatingMenu } from '../lib/canvas-menus.js';
 
 export interface GuestStatusMenuProps {
@@ -48,6 +49,7 @@ export function GuestStatusMenu({
     }
   };
   const isControlled = controlledOpen !== undefined;
+  const menuPresence = useAnimatedPresence(open, 140);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -83,12 +85,13 @@ export function GuestStatusMenu({
         <span className="oc-font-mono text-[11px]">{remainingLabel}</span>
       </button>
 
-      {open && (
+      {menuPresence.mounted && (
         <div
           data-testid="guest-status-popover"
-          className="oc-glass-panel oc-pop-in absolute right-0 top-10 w-72 rounded-2xl p-3.5 z-50 space-y-3"
+          data-state={menuPresence.state}
+          data-origin="top-right"
+          className="oc-glass-panel oc-popover-surface oc-menu-frosted absolute right-0 top-10 w-72 rounded-2xl p-3.5 z-50 space-y-3"
           style={{
-            background: 'var(--oc-surface)',
             border: '1px solid var(--oc-border)',
             color: 'var(--oc-text)',
           }}

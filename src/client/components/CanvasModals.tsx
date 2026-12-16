@@ -103,6 +103,9 @@ export function CanvasModals({
   const promotePresence = useAnimatedPresence(Boolean(decidedPromotePreview), 165);
   const retainedPromote = useRetainedValue(decidedPromotePreview);
 
+  const contextMenuPresence = useAnimatedPresence(Boolean(contextMenu), 135);
+  const retainedContextMenu = useRetainedValue(contextMenu);
+
   return (
     <>
       {comparePresence.mounted && retainedCompareIds && activeBoard && (
@@ -137,11 +140,12 @@ export function CanvasModals({
         />
       )}
 
-      {contextMenu && (
+      {contextMenuPresence.mounted && retainedContextMenu && (
         <ContextMenu
-          x={contextMenu.x}
-          y={contextMenu.y}
-          entries={contextMenu.entries}
+          x={retainedContextMenu.x}
+          y={retainedContextMenu.y}
+          entries={retainedContextMenu.entries}
+          presenceState={contextMenuPresence.state}
           onClose={onCloseContextMenu}
         />
       )}

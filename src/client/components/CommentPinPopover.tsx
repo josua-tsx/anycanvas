@@ -1,6 +1,7 @@
 import { CheckCircle2, ClipboardCopy, Trash2, X } from 'lucide-react';
 import { type FormEvent, useEffect, useState } from 'react';
 import type { Comment, CommentTag, WorkspaceRole } from '../../shared/types.js';
+import type { PresenceState } from '../hooks/useAnimatedPresence.js';
 import { CloudEmblem } from './CloudEmblem.js';
 import type { PendingCommentPick } from './CommentsPanel.js';
 
@@ -18,6 +19,7 @@ export interface CommentPinPopoverProps {
   onCopyPrompt: (comment: Comment) => void | Promise<void>;
   onDelete: (commentId: string) => void | Promise<void>;
   onClose: () => void;
+  presenceState?: PresenceState;
   readOnly?: boolean;
   actorRole?: WorkspaceRole | null;
   actorUserId?: string | null;
@@ -52,6 +54,7 @@ export function CommentPinPopover({
   onCopyPrompt,
   onDelete,
   onClose,
+  presenceState = 'open',
   readOnly = false,
   actorRole = null,
   actorUserId = null,
@@ -73,6 +76,7 @@ export function CommentPinPopover({
 
   const left = Math.min(Math.max(16, screenX + 16), window.innerWidth - 312);
   const top = Math.min(Math.max(52, screenY - 20), window.innerHeight - 250);
+  const side = left < screenX ? 'left' : 'right';
 
   if (pendingPick && onSubmitPending) {
     const hasRegion = typeof pendingPick.wPct === 'number' && typeof pendingPick.hPct === 'number';
@@ -96,14 +100,19 @@ export function CommentPinPopover({
     return (
       <form
         data-testid="inline-comment-popover"
+        data-state={presenceState}
+        data-side={side}
         onSubmit={handleSubmit}
         onPointerDown={(e) => e.stopPropagation()}
         style={{
           left: `${left}px`,
           top: `${top}px`,
+          background: 'var(--oc-surface)',
+          border: '1px solid var(--oc-border-strong)',
+          boxShadow: 'var(--oc-shadow-lg)',
           color: 'var(--oc-text)',
         }}
-        className="oc-glass-panel oc-pop-in fixed z-40 w-[300px] rounded-[20px] p-3 flex flex-col gap-2.5 select-text"
+        className="oc-comment-expand fixed z-40 w-[308px] rounded-[22px] p-3.5 flex flex-col gap-2.5 select-text"
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
@@ -131,7 +140,7 @@ export function CommentPinPopover({
             type="button"
             aria-label="Cancel inline comment"
             onClick={() => onCancelPending?.()}
-            className="p-0.5 rounded cursor-pointer hover:bg-white/10"
+            className="oc-tactile w-7 h-7 rounded-full inline-flex items-center justify-center cursor-pointer hover:bg-[var(--oc-active)] transition-colors"
             style={{ color: 'var(--oc-text-muted)' }}
           >
             <X className="w-3.5 h-3.5" />
@@ -178,9 +187,9 @@ export function CommentPinPopover({
             }
           }}
           placeholder="Leave feedback for your agent..."
-          className="w-full rounded-md px-2.5 py-2 text-[11.5px] border resize-none outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]"
+          className="w-full rounded-xl px-3 py-2 text-[12px] border resize-none outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]"
           style={{
-            background: 'var(--oc-bg)',
+            background: 'var(--oc-surface-2)',
             borderColor: 'var(--oc-border)',
             color: 'var(--oc-text)',
           }}
@@ -212,54 +221,67 @@ export function CommentPinPopover({
   return (
     <div
       data-testid="comment-pin-popover"
+      data-state={presenceState}
+      data-side={side}
       onPointerDown={(e) => e.stopPropagation()}
       style={{
         left: `${left}px`,
         top: `${top}px`,
+        background: 'var(--oc-surface)',
+        border: '1px solid var(--oc-border-strong)',
+        boxShadow: 'var(--oc-shadow-lg)',
         color: 'var(--oc-text)',
       }}
-      className="oc-glass-panel oc-pop-in fixed z-40 w-[300px] rounded-[20px] p-3.5 space-y-2.5 select-text"
+      className="oc-comment-expand fixed z-40 w-[308px] rounded-[22px] p-3.5 space-y-2.5 select-text"
     >
       <div className="flex items-center justify-between gap-2">
-        <div className="min-w-0 flex items-center gap-1.5">
-          <span className="text-[11px] font-semibold truncate">{artboardTitle}</span>
+        <div className="min-w-0 flex items-center gap-2">
+          <span
+            className="w-5 h-5 rounded-full inline-flex items-center justify-center shrink-0"
+            style={{
+              background: 'linear-gradient(135deg, var(--oc-sky-bright), var(--oc-brand))',
+            }}
+          >
+            <CloudEmblem size={11} />
+          </span>
+          <div className="min-w-0 flex items-baseline gap-1.5">
+            <span className="text-[12px] font-semibold truncate">{artboardTitle}</span>
+            <span className="text-[10.5px] shrink-0" style={{ color: 'var(--oc-text-subtle)' }}>
+              {formatRelativeTime(comment.createdAt)}
+            </span>
+          </div>
           {comment.authorType === 'member' && comment.authorName && (
             <span
               data-testid="pin-member-badge"
-              className="px-1.5 py-0.5 rounded text-[9.5px] font-medium truncate max-w-[110px]"
+              className="px-1.5 py-0.5 rounded-md text-[9.5px] font-medium truncate max-w-[100px]"
               style={{
                 background: 'var(--oc-surface-2)',
                 color: 'var(--oc-text-muted)',
-                border: '1px solid var(--oc-border)',
               }}
             >
-              {comment.authorName} · Member
+              {comment.authorName}
             </span>
           )}
           {comment.authorType === 'stakeholder' && comment.authorName && (
             <span
               data-testid="pin-stakeholder-badge"
-              className="px-1.5 py-0.5 rounded text-[9.5px] font-medium truncate max-w-[110px]"
+              className="px-1.5 py-0.5 rounded-md text-[9.5px] font-medium truncate max-w-[100px]"
               style={{
                 background: 'var(--oc-surface-2)',
                 color: 'var(--oc-text-muted)',
-                border: '1px solid var(--oc-border)',
               }}
             >
-              {comment.authorName} · Stakeholder
+              {comment.authorName}
             </span>
           )}
           {comment.tag && (
             <span
-              className="px-1.5 py-0.5 rounded text-[9.5px] font-medium"
+              className="px-1.5 py-0.5 rounded-md text-[9.5px] font-semibold shrink-0"
               style={{ background: 'var(--oc-accent-soft)', color: 'var(--oc-accent)' }}
             >
               {comment.tag}
             </span>
           )}
-          <span className="text-[10px]" style={{ color: 'var(--oc-text-muted)' }}>
-            {formatRelativeTime(comment.createdAt)}
-          </span>
         </div>
         <div className="flex items-center gap-0.5 shrink-0">
           {!readOnly &&
@@ -270,7 +292,7 @@ export function CommentPinPopover({
                 title="Resolve comment"
                 aria-label="Resolve pinned comment"
                 onClick={() => void onResolve(comment.id)}
-                className="p-1 rounded hover:bg-white/10 cursor-pointer"
+                className="oc-tactile w-6 h-6 rounded-full inline-flex items-center justify-center hover:bg-[var(--oc-active)] cursor-pointer transition-colors"
                 style={{ color: 'var(--oc-success)' }}
               >
                 <CheckCircle2 className="w-3.5 h-3.5" />
@@ -282,7 +304,7 @@ export function CommentPinPopover({
               title="Copy prompt for this comment"
               aria-label="Copy prompt for pinned comment"
               onClick={() => void onCopyPrompt(comment)}
-              className="p-1 rounded hover:bg-white/10 cursor-pointer"
+              className="oc-tactile w-6 h-6 rounded-full inline-flex items-center justify-center hover:bg-[var(--oc-active)] cursor-pointer transition-colors"
               style={{ color: 'var(--oc-text-muted)' }}
             >
               <ClipboardCopy className="w-3.5 h-3.5" />
@@ -294,17 +316,22 @@ export function CommentPinPopover({
               title="Delete comment"
               aria-label="Delete pinned comment"
               onClick={() => void onDelete(comment.id)}
-              className="p-1 rounded hover:bg-white/10 cursor-pointer"
+              className="oc-tactile w-6 h-6 rounded-full inline-flex items-center justify-center hover:bg-[var(--oc-active)] cursor-pointer transition-colors"
               style={{ color: 'var(--oc-text-muted)' }}
             >
               <Trash2 className="w-3.5 h-3.5" />
             </button>
           )}
+          <span
+            aria-hidden="true"
+            className="w-px h-3.5 mx-0.5 shrink-0"
+            style={{ background: 'var(--oc-border)' }}
+          />
           <button
             type="button"
             aria-label="Close comment popover"
             onClick={onClose}
-            className="p-1 rounded hover:bg-white/10 cursor-pointer"
+            className="oc-tactile w-6 h-6 rounded-full inline-flex items-center justify-center hover:bg-[var(--oc-active)] cursor-pointer transition-colors"
             style={{ color: 'var(--oc-text-muted)' }}
           >
             <X className="w-3.5 h-3.5" />
@@ -312,13 +339,17 @@ export function CommentPinPopover({
         </div>
       </div>
 
-      <p className="text-xs leading-relaxed" style={{ color: 'var(--oc-text)' }}>
+      <p className="text-[13px] leading-[1.5] break-words" style={{ color: 'var(--oc-text)' }}>
         {comment.body}
       </p>
 
       <div
-        className="text-[10px] font-mono rounded px-2 py-1 truncate"
-        style={{ background: 'var(--oc-bg)', color: 'var(--oc-text-muted)' }}
+        className="text-[10.5px] oc-font-mono rounded-xl px-2.5 py-1.5 truncate border"
+        style={{
+          background: 'var(--oc-surface-2)',
+          borderColor: 'var(--oc-border)',
+          color: 'var(--oc-text-muted)',
+        }}
       >
         {comment.wPct !== null && comment.hPct !== null
           ? `region ${Math.round(comment.wPct)}%×${Math.round(comment.hPct)}% · ${comment.selector}`

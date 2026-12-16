@@ -3,6 +3,7 @@ import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { encodePng } from '../../src/server/image-pixels.js';
 import { S3AssetStore } from '../../src/server/s3-asset-store.js';
 import { type CanvasServerHandle, startCanvasServer } from '../../src/server/server.js';
 import { CLOUD_TEST_OAUTH_ENV, createCloudTestSession } from '../helpers/cloud-auth.js';
@@ -12,7 +13,9 @@ const HOST = 'app.example.com';
 
 const PNG_1 = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
 const PNG_2 = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 5, 6, 7, 8]);
-const PNG_3 = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 9, 10, 11, 12]);
+const PNG_3 = Buffer.from(
+  encodePng({ width: 1, height: 1, data: Uint8Array.from([0, 0, 0, 255]) }),
+);
 const WOFF2_1 = Buffer.from([0x77, 0x4f, 0x46, 0x32, 0x00, 0x01, 0x02, 0x03]);
 
 function toDataUrl(buf: Buffer, mime: string): string {

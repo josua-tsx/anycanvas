@@ -211,7 +211,8 @@ test('AC-1 & AC-2: Custom tweakControls group/dedupe, live <50ms preview without
 
   // Apply changes and Save to Artboard (no new ArtboardVersion created)
   await customSection.getByRole('switch', { name: 'Dark Mode' }).click();
-  await customSection.getByLabel('Density').selectOption('compact');
+  await customSection.getByLabel('Density').click();
+  await page.locator('[role="option"][data-value="compact"]').click();
   await customSection.getByRole('slider', { name: 'Card Padding' }).fill('36');
   await saveArtboardBtn.click();
   await expect(tweakPanel.getByText(`Saved overrides to ${art.title}.`)).toBeVisible();

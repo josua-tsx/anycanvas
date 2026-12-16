@@ -80,23 +80,29 @@ describe('MCP design velocity & quality upgrades', () => {
                 viewportPreset: 'mobile',
                 width: 390,
                 height: 844,
-                tweakControls: [
-                  {
-                    id: 'theme',
-                    label: 'Theme',
-                    kind: 'toggle',
-                    target: { type: 'data-attr', name: 'data-theme' },
-                    onValue: 'dark',
-                    offValue: 'light',
-                    value: 'light',
-                    defaultValue: 'light',
-                  },
-                ],
               },
             ],
           },
         }),
       );
+
+      const tweakPatch = await client.callTool({
+        name: 'update_artboard',
+        arguments: {
+          artboardId: source.id,
+          tweakControls: [
+            {
+              label: 'Theme',
+              kind: 'toggle',
+              target: 'data-theme',
+              onValue: 'dark',
+              offValue: 'light',
+              value: 'light',
+            },
+          ],
+        },
+      });
+      expect(tweakPatch.isError).not.toBe(true);
 
       const cloneRes = await client.callTool({
         name: 'create_artboards',
@@ -293,43 +299,44 @@ describe('MCP design velocity & quality upgrades', () => {
         }),
       );
 
+      const { artboardSummary: targetArtboard } = parseJson<{
+        artboardSummary: { id: string };
+      }>(
+        await client.callTool({
+          name: 'create_artboards',
+          arguments: {
+            boardId: board.id,
+            screens: [{ title: 'Bad Tweaks', html: '<main><h1>Hi</h1></main>' }],
+          },
+        }),
+      );
+
       const badIdRes = await client.callTool({
-        name: 'create_artboards',
+        name: 'update_artboard',
         arguments: {
-          boardId: board.id,
-          screens: [
-            {
-              title: 'Bad Tweaks',
-              html: '<main><h1>Hi</h1></main>',
-              tweakControls: [{ kind: 'color', label: 'Accent' }],
-            },
-          ],
+          artboardId: targetArtboard.id,
+          tweakControls: [{ label: 'Accent', target: '--accent' }],
         },
       });
       expect(badIdRes.isError).toBe(true);
       const err1 = parseJson<{ error: string; code: string }>(badIdRes);
       expect(err1.code).toBe('VALIDATION_ERROR');
-      expect(err1.error).toContain('tweakControls[0].id must be a non-empty string');
-      expect(err1.error).toContain('target: { type: "css-var"|"data-attr", name }');
+      expect(err1.error).toContain(
+        'tweakControls[0].kind must be slider, color, select, or toggle',
+      );
+      expect(err1.error).toContain('target: "--var"|"data-*"');
 
       const badTargetRes = await client.callTool({
-        name: 'create_artboards',
+        name: 'update_artboard',
         arguments: {
-          boardId: board.id,
-          screens: [
-            {
-              title: 'Bad Target',
-              html: '<main><h1>Hi</h1></main>',
-              tweakControls: [{ id: 'a', label: 'Accent', kind: 'color', target: '--accent' }],
-            },
-          ],
+          artboardId: targetArtboard.id,
+          tweakControls: [{ label: 'Accent', kind: 'color', target: '', value: '#111' }],
         },
       });
       expect(badTargetRes.isError).toBe(true);
       const err2 = parseJson<{ error: string; code: string }>(badTargetRes);
       expect(err2.code).toBe('VALIDATION_ERROR');
-      expect(err2.error).toContain('tweakControls[0].target must be an object');
-      expect(err2.error).toContain('target: { type: "css-var"|"data-attr", name }');
+      expect(err2.error).toContain('target: "--var"|"data-*"');
     } finally {
       await cleanup();
     }

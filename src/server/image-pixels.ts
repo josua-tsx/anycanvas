@@ -42,6 +42,29 @@ export function decodeImage(bytes: Uint8Array, mimeType: string): RgbaImage | nu
   return null;
 }
 
+/**
+ * True when JPEG/PNG bytes fail to decode. Other formats and images over the
+ * decode cap are not checked, so large valid images are never reported corrupt.
+ */
+export function isCorruptImage(bytes: Uint8Array, mimeType: string): boolean {
+  try {
+    if (mimeType === 'image/jpeg') {
+      jpeg.decode(bytes, { useTArray: true, maxResolutionInMP: MAX_DECODE_PIXELS / 1_000_000 });
+      return false;
+    }
+    if (mimeType === 'image/png') {
+      const view = Buffer.from(bytes);
+      if (view.length < 24) return true;
+      if (view.readUInt32BE(16) * view.readUInt32BE(20) > MAX_DECODE_PIXELS) return false;
+      PNG.sync.read(view);
+      return false;
+    }
+  } catch (err) {
+    return !(err instanceof Error && err.message.includes('maxResolutionInMP'));
+  }
+  return false;
+}
+
 export function encodeJpeg(img: RgbaImage, quality = 88): Uint8Array {
   return new Uint8Array(
     jpeg.encode({ width: img.width, height: img.height, data: Buffer.from(img.data) }, quality)

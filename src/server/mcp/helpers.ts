@@ -35,6 +35,7 @@ import {
   type ScreenshotRenderer,
 } from '../screenshot-renderer.js';
 import type { CanvasStore } from '../store/canvas-store.js';
+import { TWEAK_CONTROL_SHAPE_HINT } from '../store/store-validators.js';
 import type { ThumbnailService } from '../thumbnail-service.js';
 import type { VisionWorkspaceContext } from '../vision-access.js';
 import type { RuntimeWorkspaceKind } from '../workspace-quota.js';
@@ -79,7 +80,58 @@ export const INSPECT_SCREENSHOT_TIMEOUT_MS = 15_000;
 
 export const viewportPresetSchema = z.enum(['desktop', 'tablet', 'mobile']);
 
-export const sourceSchema = z.record(z.string(), z.string()).optional();
+export const sourceSchema = z
+  .object({
+    agent: z.string().optional(),
+    model: z.string().optional(),
+  })
+  .optional();
+
+export const artboardEditSchema = z.object({
+  oldText: z.string(),
+  newText: z.string(),
+  replaceAll: z.boolean().optional(),
+});
+
+export const tweakControlInputSchema = z.object({
+  label: z.string(),
+  target: z.string(),
+  kind: z.enum(['slider', 'color', 'select', 'toggle']).optional(),
+  value: z.string().optional(),
+  min: z.number().optional(),
+  max: z.number().optional(),
+  step: z.number().optional(),
+  unit: z.string().optional(),
+  options: z.array(z.string()).optional(),
+  onValue: z.string().optional(),
+  offValue: z.string().optional(),
+});
+
+export const screenInputSchema = z.object({
+  ref: z.string().optional(),
+  title: z.string(),
+  html: z.string().optional(),
+  cloneFromArtboardId: z.string().optional(),
+  edits: z.array(artboardEditSchema).optional(),
+  tokensCss: z.string().optional(),
+  viewportPreset: viewportPresetSchema.optional(),
+  width: z.number().optional(),
+  height: z.number().optional(),
+  x: z.number().optional(),
+  y: z.number().optional(),
+  status: z.string().optional(),
+  idempotencyKey: z.string().optional(),
+});
+
+export const flowInputSchema = z.object({
+  fromRef: z.string().optional(),
+  fromArtboardId: z.string().optional(),
+  toRef: z.string().optional(),
+  toArtboardId: z.string().optional(),
+  triggerSelector: z.string().optional(),
+  label: z.string().optional(),
+  transition: z.enum(['instant', 'fade', 'slide-left']).optional(),
+});
 
 function isCanvasMcpDeps(input: CanvasStore | CanvasMcpDeps): input is CanvasMcpDeps {
   return 'store' in input;
@@ -120,7 +172,10 @@ export function okResult(data: unknown) {
   };
 }
 
-export function errorResult(err: unknown) {
+const MCP_TWEAK_CONTROL_SHAPE_HINT =
+  'Expected { label, kind: "slider"|"color"|"select"|"toggle", target: "--var"|"data-*", value, options?: [...], ... }';
+
+export function errorResult(err: unknown, extra?: Record<string, unknown>) {
   if (
     err instanceof CapabilityDisabledError ||
     err instanceof StoreError ||
@@ -130,10 +185,19 @@ export function errorResult(err: unknown) {
     err instanceof CodebaseScanError ||
     err instanceof PdfError
   ) {
+    const message =
+      err instanceof StoreError &&
+      err.code === 'VALIDATION_ERROR' &&
+      err.message.includes(TWEAK_CONTROL_SHAPE_HINT)
+        ? err.message.replace(TWEAK_CONTROL_SHAPE_HINT, MCP_TWEAK_CONTROL_SHAPE_HINT)
+        : err.message;
     return {
       isError: true,
       content: [
-        { type: 'text' as const, text: JSON.stringify({ error: err.message, code: err.code }) },
+        {
+          type: 'text' as const,
+          text: JSON.stringify({ error: message, code: err.code, ...extra }),
+        },
       ],
     };
   }

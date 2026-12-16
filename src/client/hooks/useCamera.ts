@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Artboard } from '../../shared/types.js';
+import { isReducedMotionActive } from './useAnimatedPresence.js';
 
 export const MIN_ZOOM = 0.1;
 export const MAX_ZOOM = 4.0;
@@ -129,10 +130,7 @@ export function useCamera(
   const animateCameraTo = useCallback(
     (target: CameraState, durationMs = 240, onDone?: (completed: boolean) => void) => {
       cancelCameraAnimationRef.current?.();
-      const reducedMotion =
-        typeof window !== 'undefined' &&
-        typeof window.matchMedia === 'function' &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const reducedMotion = isReducedMotionActive();
       if (durationMs <= 0 || reducedMotion) {
         commitCamera({
           panX: target.panX,
@@ -148,7 +146,7 @@ export function useCamera(
 
       const step = (now: number) => {
         const raw = Math.min(1, (now - startTime) / durationMs);
-        const eased = 1 - (1 - raw) ** 3;
+        const eased = 1 - (1 - raw) ** 4;
         const next: CameraState = {
           panX: start.panX + (target.panX - start.panX) * eased,
           panY: start.panY + (target.panY - start.panY) * eased,
@@ -185,10 +183,7 @@ export function useCamera(
       opts?: { forcePan?: boolean },
     ): Promise<boolean> => {
       const current = cameraRef.current;
-      const reducedMotion =
-        typeof window !== 'undefined' &&
-        typeof window.matchMedia === 'function' &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const reducedMotion = isReducedMotionActive();
       if (!opts?.forcePan && (current.zoom >= 0.95 || reducedMotion)) {
         return Promise.resolve(true);
       }
@@ -209,7 +204,7 @@ export function useCamera(
         return Promise.resolve(true);
       }
       return new Promise((resolve) => {
-        animateCameraTo(target, 240, resolve);
+        animateCameraTo(target, 300, resolve);
       });
     },
     [animateCameraTo, applyCameraToDom, commitCamera, safeInsetsRef, viewportSizeRef],

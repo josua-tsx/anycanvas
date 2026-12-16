@@ -12,6 +12,7 @@ import { registerFeedbackTools } from './mcp/tools-feedback.js';
 import { registerFlowTools } from './mcp/tools-flows.js';
 import { rateLimitExceededResponse } from './rate-limit.js';
 import type { CanvasStore } from './store/canvas-store.js';
+import { mountUploadLinkRoute } from './upload-link.js';
 import { resolveWorkspaceLimits } from './workspace-quota.js';
 
 export type { CanvasMcpDeps } from './mcp/helpers.js';
@@ -150,4 +151,5 @@ export function mountMcpRoutes(app: Hono, storeOrDeps: CanvasStore | CanvasMcpDe
 
   app.get('/mcp', (c) => c.text('Method Not Allowed', 405, { Allow: 'POST' }));
   app.delete('/mcp', (c) => c.text('Method Not Allowed', 405, { Allow: 'POST' }));
+  mountUploadLinkRoute(app, resolveMcpDeps(storeOrDeps));
 }

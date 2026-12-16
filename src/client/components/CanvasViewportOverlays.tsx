@@ -8,6 +8,7 @@ import type {
   PromotedSystemPreview,
   WorkspaceRole,
 } from '../../shared/types.js';
+import { useAnimatedPresence, useRetainedValue } from '../hooks/useAnimatedPresence.js';
 import type { BoardStage } from '../hooks/useBoardStage.js';
 import * as api from '../lib/api.js';
 import type { CanvasSection } from '../lib/board-meta.js';
@@ -36,6 +37,7 @@ export interface PendingPinPopoverData {
 export interface CanvasViewportOverlaysProps {
   activeBoard: Board | null;
   readOnly?: boolean;
+  sidebarCollapsed?: boolean;
   boardStage: BoardStage;
   cloudAuthEnabled?: boolean;
   onTokenCreated?: (plaintextToken: string) => void;
@@ -96,6 +98,7 @@ export interface CanvasViewportOverlaysProps {
 export function CanvasViewportOverlays({
   activeBoard,
   readOnly = false,
+  sidebarCollapsed = false,
   boardStage,
   cloudAuthEnabled = false,
   onTokenCreated,
@@ -146,6 +149,14 @@ export function CanvasViewportOverlays({
   actorUserId = null,
   onOpenConnectAgent,
 }: CanvasViewportOverlaysProps) {
+  const pendingPinPresence = useAnimatedPresence(Boolean(pendingPinPopoverData), 150);
+  const retainedPendingPin = useRetainedValue(pendingPinPopoverData);
+  const activePinPresence = useAnimatedPresence(
+    Boolean(!pendingPinPopoverData && activePinPopoverData),
+    150,
+  );
+  const retainedActivePin = useRetainedValue(activePinPopoverData);
+
   return (
     <>
       {inlineEditWarning && (
@@ -236,12 +247,13 @@ export function CanvasViewportOverlays({
         />
       )}
 
-      {pendingPinPopoverData ? (
+      {pendingPinPresence.mounted && retainedPendingPin ? (
         <CommentPinPopover
-          pendingPick={pendingPinPopoverData.pendingPick}
-          artboardTitle={pendingPinPopoverData.artboardTitle}
-          screenX={pendingPinPopoverData.screenX}
-          screenY={pendingPinPopoverData.screenY}
+          pendingPick={retainedPendingPin.pendingPick}
+          artboardTitle={retainedPendingPin.artboardTitle}
+          screenX={retainedPendingPin.screenX}
+          screenY={retainedPendingPin.screenY}
+          presenceState={pendingPinPresence.state}
           onSubmitPending={onSubmitInlineComment}
           onCancelPending={onCancelPendingComment}
           onResolve={() => {}}
@@ -250,12 +262,14 @@ export function CanvasViewportOverlays({
           onClose={onCancelPendingComment}
         />
       ) : (
-        activePinPopoverData && (
+        activePinPresence.mounted &&
+        retainedActivePin && (
           <CommentPinPopover
-            comment={activePinPopoverData.comment}
-            artboardTitle={activePinPopoverData.artboardTitle}
-            screenX={activePinPopoverData.screenX}
-            screenY={activePinPopoverData.screenY}
+            comment={retainedActivePin.comment}
+            artboardTitle={retainedActivePin.artboardTitle}
+            screenX={retainedActivePin.screenX}
+            screenY={retainedActivePin.screenY}
+            presenceState={activePinPresence.state}
             onResolve={async (commentId) => {
               const resolved = await api.resolveComment(commentId);
               onSetComments((prev) => prev.map((c) => (c.id === resolved.id ? resolved : c)));
@@ -325,6 +339,7 @@ export function CanvasViewportOverlays({
           onRetryBoardLoad={onRetryBoardLoad}
           actorRole={actorRole}
           cloudAuthEnabled={cloudAuthEnabled}
+          sidebarCollapsed={sidebarCollapsed}
           onTokenCreated={onTokenCreated}
           onReconnectWs={onReconnectWs}
           onAddScreenManually={onAddScreenManually}

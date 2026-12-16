@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { Artboard } from '../../shared/types.js';
+import { useAnimatedPresence } from '../hooks/useAnimatedPresence.js';
 import type { CanvasSection } from '../lib/board-meta.js';
 
 export interface SelectionActionBarProps {
@@ -76,6 +77,7 @@ export function SelectionActionBar({
 }: SelectionActionBarProps) {
   const [decidedConfirmed, setDecidedConfirmed] = useState(false);
   const [copiedHtmlConfirmed, setCopiedHtmlConfirmed] = useState(false);
+  const morePresence = useAnimatedPresence(moreMenuOpen, 140);
   const barRef = useRef<HTMLDivElement | null>(null);
   const decidedTimerRef = useRef<number | null>(null);
   const htmlTimerRef = useRef<number | null>(null);
@@ -327,10 +329,12 @@ export function SelectionActionBar({
           <MoreHorizontal className="w-3.5 h-3.5" />
         </button>
 
-        {moreMenuOpen && (
+        {morePresence.mounted && (
           <div
             data-testid="selection-more-menu"
-            className="oc-glass-panel oc-pop-in absolute right-0 top-10 w-60 rounded-[22px] p-1.5 z-50 flex flex-col gap-0.5"
+            data-state={morePresence.state}
+            data-origin="top-right"
+            className="oc-glass-panel oc-popover-surface oc-menu-frosted oc-menu-cascade absolute right-0 top-10 w-60 rounded-[22px] p-1.5 z-50 flex flex-col gap-0.5"
             style={{ color: 'var(--oc-text)' }}
           >
             {single && (

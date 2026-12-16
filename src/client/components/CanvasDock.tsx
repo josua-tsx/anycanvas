@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { type CSSProperties, type RefObject, useRef, useState } from 'react';
 import type { ViewportPreset } from '../../shared/types.js';
+import { useAnimatedPresence } from '../hooks/useAnimatedPresence.js';
 import type { ActiveFloatingMenu } from '../lib/canvas-menus.js';
 import type { ToolMode } from '../lib/iframe-bridge.js';
 
@@ -129,6 +130,7 @@ export function CanvasDock({
 
   const radialOpen = activeFloatingMenu === 'radial-add' && hasActiveBoard;
   const zoomOpen = activeFloatingMenu === 'dock-zoom';
+  const zoomPresence = useAnimatedPresence(zoomOpen, 140);
 
   const baseTools = readOnly
     ? DOCK_TOOL_ITEMS.filter(
@@ -432,10 +434,12 @@ export function CanvasDock({
                 </span>
               </button>
 
-              {zoomOpen && (
+              {zoomPresence.mounted && (
                 <div
                   data-testid="dock-zoom-popover"
-                  className="oc-glass-panel oc-pop-in absolute bottom-full right-0 mb-2.5 w-48 rounded-2xl p-1.5 z-50 flex flex-col gap-0.5"
+                  data-state={zoomPresence.state}
+                  data-origin="bottom-right"
+                  className="oc-glass-panel oc-popover-surface oc-menu-frosted oc-menu-cascade absolute bottom-full right-0 mb-2.5 w-48 rounded-2xl p-1.5 z-50 flex flex-col gap-0.5"
                   style={{ color: 'var(--oc-text)' }}
                 >
                   <button

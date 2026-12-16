@@ -5,6 +5,7 @@ import {
   encodeJpeg,
   encodePng,
   extractPalette,
+  isCorruptImage,
   paletteDrift,
   type RgbaImage,
   sideBySide,
@@ -36,6 +37,21 @@ describe('image-pixels', () => {
     expect(jpg).toMatchObject({ width: 20, height: 10 });
     expect(decodeImage(new Uint8Array([1, 2, 3]), 'image/webp')).toBeNull();
     expect(decodeImage(new Uint8Array([1, 2, 3]), 'image/png')).toBeNull();
+  });
+
+  it('flags truncated PNG/JPEG data but skips other formats and over-cap headers', () => {
+    const img = solidBands(32, 32, [[188, 220, 255]]);
+    const png = encodePng(img);
+    const jpg = encodeJpeg(img);
+    expect(isCorruptImage(png, 'image/png')).toBe(false);
+    expect(isCorruptImage(jpg, 'image/jpeg')).toBe(false);
+    expect(isCorruptImage(png.slice(0, png.length >> 1), 'image/png')).toBe(true);
+    expect(isCorruptImage(jpg.slice(0, jpg.length >> 1), 'image/jpeg')).toBe(true);
+    expect(isCorruptImage(new Uint8Array([1, 2, 3]), 'image/webp')).toBe(false);
+    const huge = Buffer.from(png);
+    huge.writeUInt32BE(100_000, 16);
+    huge.writeUInt32BE(100_000, 20);
+    expect(isCorruptImage(new Uint8Array(huge), 'image/png')).toBe(false);
   });
 
   it('extracts dominant colors and top/middle/bottom bands', () => {

@@ -12,6 +12,7 @@ import {
   groupTokensByCategory,
   humanizeCssToken,
 } from '../lib/tweak-token-labels.js';
+import { OcSelect } from './OcSelect.js';
 
 export interface TweakPreviewPayload {
   layer?: 'artboard' | 'board';
@@ -329,23 +330,13 @@ export function TweakPanel({
             >
               Target Artboard
             </label>
-            <select
+            <OcSelect
               id="tweak-artboard-select"
+              ariaLabel="Target Artboard"
               value={selectedArtboard.id}
-              onChange={(e) => onSelectArtboard(e.target.value)}
-              className="w-full rounded-md border px-2.5 py-1.5 text-xs outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]"
-              style={{
-                background: 'var(--oc-surface)',
-                borderColor: 'var(--oc-border)',
-                color: 'var(--oc-text)',
-              }}
-            >
-              {artboards.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.title}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => onSelectArtboard(val)}
+              options={artboards.map((a) => ({ value: a.id, label: a.title }))}
+            />
           </div>
         )}
 
@@ -464,23 +455,12 @@ export function TweakPanel({
                       )}
 
                       {control.kind === 'select' && (
-                        <select
-                          aria-label={control.label}
+                        <OcSelect
+                          ariaLabel={control.label}
                           value={currentValue}
-                          onChange={(e) => handleCustomControlChange(control, e.target.value)}
-                          className="w-full rounded border px-2 py-1 text-xs outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]"
-                          style={{
-                            background: 'var(--oc-bg)',
-                            borderColor: 'var(--oc-border)',
-                            color: 'var(--oc-text)',
-                          }}
-                        >
-                          {control.options.map((opt) => (
-                            <option key={opt.value} value={opt.value}>
-                              {opt.label}
-                            </option>
-                          ))}
-                        </select>
+                          onChange={(val) => handleCustomControlChange(control, val)}
+                          options={control.options}
+                        />
                       )}
 
                       {control.kind === 'toggle' && (
@@ -649,30 +629,24 @@ export function TweakPanel({
                           </div>
                         ) : meta.isFont ? (
                           <div className="space-y-1.5">
-                            <select
-                              aria-label={`Font family for ${token.name}`}
+                            <OcSelect
+                              ariaLabel={`Font family for ${token.name}`}
                               value={matchingPreset ? matchingPreset.value : '__custom__'}
-                              onChange={(e) => {
-                                if (e.target.value !== '__custom__') {
-                                  handleTokenChange(token.name, e.target.value);
+                              onChange={(val) => {
+                                if (val !== '__custom__') {
+                                  handleTokenChange(token.name, val);
                                 }
                               }}
-                              className="w-full h-8 rounded-lg border px-2 text-xs font-medium outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]"
-                              style={{
-                                background: 'var(--oc-surface)',
-                                borderColor: 'var(--oc-border)',
-                                color: 'var(--oc-text)',
-                              }}
-                            >
-                              {!matchingPreset && (
-                                <option value="__custom__">{primaryFont} (current)</option>
-                              )}
-                              {COMMON_FONT_PRESETS.map((preset) => (
-                                <option key={preset.label} value={preset.value}>
-                                  {preset.label}
-                                </option>
-                              ))}
-                            </select>
+                              options={[
+                                ...(!matchingPreset
+                                  ? [{ value: '__custom__', label: `${primaryFont} (current)` }]
+                                  : []),
+                                ...COMMON_FONT_PRESETS.map((preset) => ({
+                                  value: preset.value,
+                                  label: preset.label,
+                                })),
+                              ]}
+                            />
                             <input
                               type="text"
                               aria-label={`Value for ${token.name}`}

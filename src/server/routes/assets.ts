@@ -99,7 +99,12 @@ export function mountAssetRoutes(app: Hono, deps: ApiRouteDeps): void {
         assetStore,
         screenshotRenderer,
         boardId,
-        body,
+        {
+          dataUrl: body.dataUrl,
+          text: body.text,
+          filename: body.filename,
+          role: body.role,
+        },
         runtimeConfig,
         quota,
         {

@@ -1,6 +1,7 @@
 import { ExternalLink, KeyRound, LogOut, Plus, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { AuthUser, AuthWorkspace, WorkspaceUsage } from '../../shared/types.js';
+import { useAnimatedPresence } from '../hooks/useAnimatedPresence.js';
 import type { ActiveFloatingMenu } from '../lib/canvas-menus.js';
 
 export interface AccountMenuProps {
@@ -49,6 +50,7 @@ export function AccountMenu({
     }
   };
   const isControlled = controlledOpen !== undefined;
+  const menuPresence = useAnimatedPresence(open, 140);
   const [signingOut, setSigningOut] = useState(false);
   const [upgradeNotice, setUpgradeNotice] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -91,12 +93,13 @@ export function AccountMenu({
         <span className="sr-only">{user.name}</span>
       </button>
 
-      {open && (
+      {menuPresence.mounted && (
         <div
           data-testid="account-menu-popover"
-          className="oc-glass-panel oc-pop-in absolute right-0 top-10 w-64 rounded-2xl p-3 z-50 space-y-3"
+          data-state={menuPresence.state}
+          data-origin="top-right"
+          className="oc-glass-panel oc-popover-surface oc-menu-frosted absolute right-0 top-10 w-64 rounded-2xl p-3 z-50 space-y-3"
           style={{
-            background: 'var(--oc-surface)',
             border: '1px solid var(--oc-border)',
             color: 'var(--oc-text)',
           }}
@@ -219,7 +222,7 @@ export function AccountMenu({
             </div>
           )}
 
-          <div className="flex flex-col gap-1">
+          <div className="oc-menu-cascade flex flex-col gap-1">
             {onOpenPreferences && (
               <button
                 type="button"

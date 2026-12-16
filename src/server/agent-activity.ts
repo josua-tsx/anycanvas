@@ -259,11 +259,14 @@ export class AgentActivityTracker {
         isError?: boolean;
         content?: Array<{ type?: string; text?: string }>;
       } | null;
+      const errorText =
+        maybeToolResult && typeof maybeToolResult === 'object' && maybeToolResult.isError
+          ? maybeToolResult.content?.find(
+              (item) => item?.type === 'text' && typeof item.text === 'string',
+            )?.text
+          : undefined;
       if (maybeToolResult && typeof maybeToolResult === 'object' && maybeToolResult.isError) {
         hadError = true;
-        const errorText = maybeToolResult.content?.find(
-          (item) => item?.type === 'text' && typeof item.text === 'string',
-        )?.text;
         state.lastError = errorText || 'MCP tool returned an error';
         eventEntry.status = 'error';
         eventEntry.summary = `${meta.toolName} error`;

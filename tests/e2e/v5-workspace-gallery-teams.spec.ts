@@ -290,7 +290,8 @@ test('Spec 4 team journeys: W01-W05, M01-M04, R01-R03, R07-R08, and duplicate-co
     // W04 create Viewer link invite + rotate to revoke old link
     await page.getByTestId('gallery-empty-invite-btn').click();
     await expect(page.getByTestId('team-settings-modal')).toBeVisible();
-    await page.getByTestId('team-invite-role-select').selectOption('viewer');
+    await page.getByTestId('team-invite-role-select').click();
+    await page.locator('[role="option"][data-value="viewer"]').click();
     await page.getByTestId('team-invite-create-btn').click();
     const revokedInviteUrl = (
       (await page.getByTestId('team-invite-url').textContent()) ?? ''

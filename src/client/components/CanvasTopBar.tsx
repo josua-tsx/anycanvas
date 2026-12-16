@@ -3,9 +3,9 @@ import {
   Command,
   Download,
   LayoutGrid,
-  Menu,
   Moon,
   MoreHorizontal,
+  PanelLeftOpen,
   Play,
   SlidersHorizontal,
   Sun,
@@ -17,6 +17,7 @@ import type {
   BoardPresenceUser,
   PublicRuntimeConfig,
 } from '../../shared/types.js';
+import { useAnimatedPresence } from '../hooks/useAnimatedPresence.js';
 import type { AuthState } from '../hooks/useAuth.js';
 import type { HandoffScopeOverride, ResolvedHandoffData } from '../hooks/useHandoffWorkspace.js';
 import type { useWorkspaceHome } from '../hooks/useWorkspaceHome.js';
@@ -29,7 +30,6 @@ import { GuestStatusMenu } from './GuestStatusMenu.js';
 import { HandoffSplitButton } from './HandoffSplitButton.js';
 import { PresenceAvatarStack } from './PresenceAvatarStack.js';
 import { SharePopover } from './SharePopover.js';
-import { WorkspaceSwitcher } from './WorkspaceSwitcher.js';
 
 export interface CanvasTopBarProps {
   boards: Board[];
@@ -101,6 +101,14 @@ export function CanvasTopBar({
   const moreRef = useRef<HTMLDivElement | null>(null);
   const isControlled = Boolean(onSetActiveFloatingMenu);
   const moreOpen = isControlled ? activeFloatingMenu === 'topbar-more' : internalMoreOpen;
+  const initialCollapsedRef = useRef(sidebarCollapsed);
+  const sidebarToggledRef = useRef(false);
+  if (sidebarCollapsed !== initialCollapsedRef.current) {
+    sidebarToggledRef.current = true;
+  }
+  const sidebarToggled = sidebarToggledRef.current;
+  const collapsedPillPresence = useAnimatedPresence(sidebarCollapsed, 100);
+  const morePresence = useAnimatedPresence(moreOpen, 140);
   const setMoreOpen = (next: boolean | ((prev: boolean) => boolean)) => {
     const resolved = typeof next === 'function' ? next(moreOpen) : next;
     if (onSetActiveFloatingMenu) {
@@ -113,7 +121,6 @@ export function CanvasTopBar({
   const oauthProviders = runtimeConfig?.auth?.providers ?? [];
   const proUpgradeUrl = runtimeConfig?.plans?.proUpgradeUrl ?? null;
   const chromiumVisionEnabled = runtimeConfig?.capabilities.chromiumVision ?? false;
-  const maxTeamsPerOwner = runtimeConfig?.teams?.maxTeamsPerOwner ?? 5;
   const localInitial = (localDisplayName.trim()[0] ?? 'J').toUpperCase();
 
   useEffect(() => {
@@ -140,12 +147,14 @@ export function CanvasTopBar({
 
   return (
     <>
-      {/* Collapsed Sidebar Top-Left Pill (T01 Tablet / Phone — capped cleanly at 390px) */}
-      {sidebarCollapsed && (
+      {/* Collapsed Sidebar Top-Left Capsule (matches top-right capsule geometry) */}
+      {collapsedPillPresence.mounted && (
         <div
           data-testid="collapsed-sidebar-pill"
+          data-state={collapsedPillPresence.state}
+          data-morph={sidebarToggled ? 'true' : 'false'}
           onPointerDown={(e) => e.stopPropagation()}
-          className="oc-glass-pill oc-pop-in absolute top-4 left-4 z-40 h-11 px-2.5 rounded-full flex items-center gap-2 select-none max-w-[calc(100vw-124px)] sm:max-w-[min(57vw,320px)] md:max-w-[min(55vw,440px)]"
+          className="oc-glass-pill oc-sidebar-pill-morph absolute top-4 left-4 z-40 h-[42px] p-[5px] rounded-[32px] flex items-center gap-[3px] select-none max-w-[calc(100vw-124px)] sm:max-w-[min(57vw,320px)]"
           style={{ color: 'var(--oc-text)' }}
         >
           <button
@@ -153,10 +162,10 @@ export function CanvasTopBar({
             aria-label="Expand sidebar"
             title="Expand sidebar"
             onClick={onToggleSidebar}
-            className="w-7 h-7 rounded-full inline-flex items-center justify-center cursor-pointer hover:bg-[var(--oc-active)] shrink-0"
+            className="w-8 h-8 rounded-full inline-flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--oc-active)] shrink-0"
             style={{ color: 'var(--oc-text-muted)' }}
           >
-            <Menu className="w-4 h-4" />
+            <PanelLeftOpen className="w-4 h-4" />
           </button>
           <div className="min-w-0 flex-1 overflow-hidden">
             <BoardSwitcherMenu
@@ -177,36 +186,25 @@ export function CanvasTopBar({
               floatingMenuId="sidebar-board"
             />
           </div>
-          {auth && (
-            <div className="hidden md:block shrink-0">
-              <WorkspaceSwitcher
-                auth={auth}
-                variant="pill"
-                maxTeamsPerOwner={maxTeamsPerOwner}
-                onOpenCreateTeam={workspaceHome?.openCreateTeam}
-                onOpenMembers={workspaceHome?.openTeamSettings}
-                open={isControlled ? activeFloatingMenu === 'sidebar-workspace' : undefined}
-                onOpenChange={
-                  onSetActiveFloatingMenu
-                    ? (open) => onSetActiveFloatingMenu(open ? 'sidebar-workspace' : 'none')
-                    : undefined
-                }
-                floatingMenuId="sidebar-workspace"
-              />
-            </div>
-          )}
           {workspaceHome && auth?.workspace?.kind !== 'guest' && (
-            <button
-              type="button"
-              data-testid="open-workspace-home-btn"
-              aria-label="All boards"
-              title="All boards"
-              onClick={(e) => workspaceHome.openHome(e.currentTarget)}
-              className="hidden sm:inline-flex w-7 h-7 rounded-full items-center justify-center cursor-pointer hover:bg-[var(--oc-active)] shrink-0"
-              style={{ color: 'var(--oc-text-muted)' }}
-            >
-              <LayoutGrid className="w-3.5 h-3.5" />
-            </button>
+            <>
+              <span
+                aria-hidden="true"
+                className="hidden sm:block w-px h-3.5 shrink-0"
+                style={{ background: 'var(--oc-border)' }}
+              />
+              <button
+                type="button"
+                data-testid="open-workspace-home-btn"
+                aria-label="All boards"
+                title="All boards"
+                onClick={(e) => workspaceHome.openHome(e.currentTarget)}
+                className="hidden sm:inline-flex w-8 h-8 rounded-full items-center justify-center cursor-pointer transition-colors hover:bg-[var(--oc-active)] shrink-0"
+                style={{ color: 'var(--oc-text-muted)' }}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+              </button>
+            </>
           )}
         </div>
       )}
@@ -309,10 +307,12 @@ export function CanvasTopBar({
             <MoreHorizontal className="w-4 h-4" />
           </button>
 
-          {moreOpen && (
+          {morePresence.mounted && (
             <div
               data-testid="topbar-more-menu"
-              className="oc-glass-panel oc-pop-in absolute right-0 top-11 w-56 rounded-2xl p-1.5 z-50 flex flex-col gap-0.5"
+              data-state={morePresence.state}
+              data-origin="top-right"
+              className="oc-glass-panel oc-popover-surface oc-menu-frosted oc-menu-cascade absolute right-0 top-11 w-56 rounded-2xl p-1.5 z-50 flex flex-col gap-0.5"
               style={{ color: 'var(--oc-text)' }}
             >
               {workspaceMode === 'design' && (

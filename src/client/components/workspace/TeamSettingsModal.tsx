@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { WorkspaceInvite, WorkspaceMember, WorkspaceRole } from '../../../shared/types.js';
 import * as api from '../../lib/api.js';
 import { ApiError } from '../../lib/api.js';
+import { OcSelect } from '../OcSelect.js';
 
 export function shouldShowTeamChrome(input: {
   isCloud: boolean;
@@ -266,8 +267,8 @@ export function TeamSettingsModal({
 
   return (
     <div
-      className="fixed inset-0 z-[80] flex items-center justify-center p-4"
-      style={{ background: 'rgba(10, 12, 16, 0.5)' }}
+      className="oc-backdrop fixed inset-0 z-[80] flex items-center justify-center backdrop-blur-[5px] p-4"
+      style={{ background: 'var(--oc-veil)' }}
       onClick={onClose}
     >
       <div
@@ -275,22 +276,31 @@ export function TeamSettingsModal({
         aria-modal="true"
         aria-label="Team Settings"
         data-testid="team-settings-modal"
-        className="w-full max-w-xl max-h-[84vh] rounded-2xl border shadow-2xl flex flex-col overflow-hidden"
+        className="oc-modal-surface w-full max-w-[540px] max-h-[84vh] rounded-[26px] flex flex-col overflow-hidden"
         style={{
-          background: 'var(--oc-bg)',
-          borderColor: 'var(--oc-border)',
+          background: 'var(--oc-surface)',
+          border: '1px solid var(--oc-border-strong)',
+          boxShadow: 'var(--oc-shadow-lg)',
           color: 'var(--oc-text)',
         }}
         onClick={(e) => e.stopPropagation()}
       >
         <div
-          className="flex items-center justify-between gap-3 px-5 py-3.5 border-b shrink-0"
+          className="flex items-center justify-between gap-3 px-6 py-4 border-b shrink-0"
           style={{ borderColor: 'var(--oc-border)' }}
         >
-          <div className="flex items-center gap-2 min-w-0">
-            <Users className="w-4 h-4 shrink-0" style={{ color: 'var(--oc-accent)' }} />
+          <div className="flex items-center gap-3 min-w-0">
+            <span
+              className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+              style={{
+                background: 'var(--oc-accent-soft)',
+                color: 'var(--oc-accent)',
+              }}
+            >
+              <Users className="w-4 h-4" />
+            </span>
             <div className="min-w-0">
-              <h2 className="text-[15px] font-semibold truncate">Team Settings</h2>
+              <h2 className="text-[17px] font-bold tracking-[-0.4px] truncate">Team Settings</h2>
               <p className="text-[12px] truncate" style={{ color: 'var(--oc-text-muted)' }}>
                 {workspaceName}
               </p>
@@ -301,19 +311,19 @@ export function TeamSettingsModal({
             data-testid="team-settings-close-btn"
             aria-label="Close Team Settings"
             onClick={onClose}
-            className="w-8 h-8 rounded-lg inline-flex items-center justify-center cursor-pointer"
+            className="oc-tactile w-8 h-8 rounded-full inline-flex items-center justify-center cursor-pointer hover:bg-[var(--oc-active)] transition-colors"
             style={{ color: 'var(--oc-text-muted)' }}
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-5">
+        <div className="flex-1 min-h-0 overflow-y-auto px-6 py-5 space-y-5">
           {errorMessage && (
             <div
               data-testid="team-settings-error"
               role="alert"
-              className="px-3 py-2 rounded-lg border text-[12px]"
+              className="px-3.5 py-2.5 rounded-xl border text-[12px]"
               style={{
                 background: 'var(--oc-danger-bg)',
                 borderColor: 'var(--oc-danger)',
@@ -326,7 +336,11 @@ export function TeamSettingsModal({
 
           {isOwner && (
             <section className="space-y-2">
-              <label htmlFor="team-settings-name-input" className="text-[12px] font-semibold block">
+              <label
+                htmlFor="team-settings-name-input"
+                className="text-[12px] font-semibold block"
+                style={{ color: 'var(--oc-text-muted)' }}
+              >
                 Team Name
               </label>
               <div className="flex items-center gap-2">
@@ -336,9 +350,9 @@ export function TeamSettingsModal({
                   type="text"
                   value={renameDraft}
                   onChange={(e) => setRenameDraft(e.target.value)}
-                  className="flex-1 h-8 px-2.5 rounded-lg border text-[12.5px] outline-none"
+                  className="flex-1 h-9 px-3 rounded-xl border text-[13px] outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]"
                   style={{
-                    background: 'var(--oc-surface)',
+                    background: 'var(--oc-surface-2)',
                     borderColor: 'var(--oc-border)',
                     color: 'var(--oc-text)',
                   }}
@@ -348,11 +362,10 @@ export function TeamSettingsModal({
                   data-testid="team-settings-rename-btn"
                   disabled={renaming || !renameDraft.trim() || renameDraft.trim() === workspaceName}
                   onClick={() => void handleRenameTeam()}
-                  className="h-8 px-3 rounded-lg border text-[12px] font-medium cursor-pointer disabled:opacity-50"
+                  className="oc-tactile h-9 px-4 rounded-full text-[12px] font-semibold cursor-pointer disabled:opacity-45 transition-colors"
                   style={{
-                    background: 'var(--oc-surface-2)',
-                    borderColor: 'var(--oc-border)',
-                    color: 'var(--oc-text)',
+                    background: 'var(--oc-brand)',
+                    color: '#ffffff',
                   }}
                 >
                   Save
@@ -364,38 +377,34 @@ export function TeamSettingsModal({
           {isOwner && (
             <section
               data-testid="team-settings-invite-section"
-              className="p-3.5 rounded-xl border space-y-2.5"
-              style={{ background: 'var(--oc-surface)', borderColor: 'var(--oc-border)' }}
+              className="p-4 rounded-2xl space-y-3"
+              style={{ background: 'var(--oc-surface-2)' }}
             >
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-2">
                   <Link2 className="w-3.5 h-3.5" style={{ color: 'var(--oc-accent)' }} />
                   <span className="text-[12.5px] font-semibold">Reusable Invite Link</span>
                 </div>
-                <select
-                  data-testid="team-invite-role-select"
-                  aria-label="Invite role"
+                <OcSelect
+                  testId="team-invite-role-select"
+                  ariaLabel="Invite role"
+                  variant="compact"
                   value={inviteRole}
-                  onChange={(e) => setInviteRole(e.target.value as 'editor' | 'viewer')}
-                  className="h-7 px-2 rounded-lg border text-[11.5px] outline-none"
-                  style={{
-                    background: 'var(--oc-bg)',
-                    borderColor: 'var(--oc-border)',
-                    color: 'var(--oc-text)',
-                  }}
-                >
-                  <option value="editor">Editor</option>
-                  <option value="viewer">Viewer</option>
-                </select>
+                  onChange={(val) => setInviteRole(val as 'editor' | 'viewer')}
+                  options={[
+                    { value: 'editor', label: 'Editor' },
+                    { value: 'viewer', label: 'Viewer' },
+                  ]}
+                />
               </div>
 
               {activeInvite ? (
                 <div className="flex items-center gap-2">
                   <code
                     data-testid="team-invite-url"
-                    className="flex-1 px-2.5 py-1.5 rounded-lg border text-[11.5px] font-mono truncate"
+                    className="flex-1 px-3 py-2 rounded-xl border text-[11.5px] oc-font-mono truncate"
                     style={{
-                      background: 'var(--oc-bg)',
+                      background: 'var(--oc-surface)',
                       borderColor: 'var(--oc-border)',
                       color: 'var(--oc-text-muted)',
                     }}
@@ -406,15 +415,15 @@ export function TeamSettingsModal({
                     type="button"
                     data-testid="team-invite-copy-btn"
                     onClick={() => void copyInviteUrl(activeInvite)}
-                    className="h-8 px-2.5 rounded-lg border text-[11.5px] font-medium inline-flex items-center gap-1 cursor-pointer"
+                    className="oc-tactile h-8 px-3 rounded-xl border text-[11.5px] font-medium inline-flex items-center gap-1.5 cursor-pointer hover:bg-[var(--oc-active)] transition-colors"
                     style={{
-                      background: 'var(--oc-surface-2)',
+                      background: 'var(--oc-surface)',
                       borderColor: 'var(--oc-border)',
                       color: 'var(--oc-text)',
                     }}
                   >
                     {copiedInviteId === activeInvite.id ? (
-                      <Check className="w-3.5 h-3.5" />
+                      <Check className="w-3.5 h-3.5" style={{ color: 'var(--oc-success)' }} />
                     ) : (
                       <Copy className="w-3.5 h-3.5" />
                     )}
@@ -425,9 +434,9 @@ export function TeamSettingsModal({
                     data-testid="team-invite-rotate-btn"
                     disabled={inviteBusy}
                     onClick={() => void handleCreateOrRotateInvite()}
-                    className="h-8 px-2.5 rounded-lg border text-[11.5px] font-medium inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    className="oc-tactile h-8 px-3 rounded-xl border text-[11.5px] font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 hover:bg-[var(--oc-active)] transition-colors"
                     style={{
-                      background: 'var(--oc-surface-2)',
+                      background: 'var(--oc-surface)',
                       borderColor: 'var(--oc-border)',
                       color: 'var(--oc-text)',
                     }}
@@ -442,8 +451,7 @@ export function TeamSettingsModal({
                   data-testid="team-invite-create-btn"
                   disabled={inviteBusy}
                   onClick={() => void handleCreateOrRotateInvite()}
-                  className="h-8 px-3 rounded-lg text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                  style={{ background: 'var(--oc-brand)', color: '#ffffff' }}
+                  className="oc-sky-cta h-8 px-3.5 rounded-full text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <Link2 className="w-3.5 h-3.5" />
                   <span>{inviteBusy ? 'Creating…' : 'Create & Copy Invite Link'}</span>
@@ -452,9 +460,11 @@ export function TeamSettingsModal({
             </section>
           )}
 
-          <section className="space-y-2">
+          <section className="space-y-2.5">
             <div className="flex items-center justify-between">
-              <h3 className="text-[12.5px] font-semibold">Members ({members.length})</h3>
+              <h3 className="text-[12px] font-semibold" style={{ color: 'var(--oc-text-muted)' }}>
+                Members ({members.length})
+              </h3>
               <span
                 className="text-[11px] inline-flex items-center gap-1"
                 style={{ color: 'var(--oc-text-subtle)' }}
@@ -470,8 +480,8 @@ export function TeamSettingsModal({
               </p>
             ) : (
               <div
-                className="rounded-xl border divide-y divide-[var(--oc-border)]"
-                style={{ background: 'var(--oc-surface)', borderColor: 'var(--oc-border)' }}
+                className="rounded-2xl divide-y divide-[var(--oc-border)]"
+                style={{ background: 'var(--oc-surface-2)' }}
               >
                 {members.map((member) => {
                   const isSelf = member.userId === currentUserId;
@@ -479,10 +489,10 @@ export function TeamSettingsModal({
                     <div
                       key={member.userId}
                       data-testid={`team-member-row-${member.userId}`}
-                      className="flex items-center justify-between gap-3 px-3.5 py-2.5"
+                      className="flex items-center justify-between gap-3 px-4 py-3"
                     >
                       <div className="min-w-0">
-                        <div className="text-[12.5px] font-medium truncate">
+                        <div className="text-[12.5px] font-semibold truncate">
                           {member.name || member.email}
                           {isSelf ? ' (you)' : ''}
                         </div>
@@ -493,30 +503,26 @@ export function TeamSettingsModal({
                           {member.email}
                         </div>
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex items-center gap-1.5 shrink-0">
                         {isOwner && !isSelf ? (
                           <>
-                            <select
-                              aria-label={`Role for ${member.name || member.email}`}
+                            <OcSelect
+                              ariaLabel={`Role for ${member.name || member.email}`}
+                              variant="compact"
                               value={member.role}
-                              onChange={(e) =>
-                                void handleRoleChange(member, e.target.value as 'editor' | 'viewer')
+                              onChange={(val) =>
+                                void handleRoleChange(member, val as 'editor' | 'viewer')
                               }
-                              className="h-7 px-2 rounded-lg border text-[11.5px] outline-none"
-                              style={{
-                                background: 'var(--oc-bg)',
-                                borderColor: 'var(--oc-border)',
-                                color: 'var(--oc-text)',
-                              }}
-                            >
-                              <option value="editor">editor</option>
-                              <option value="viewer">viewer</option>
-                            </select>
+                              options={[
+                                { value: 'editor', label: 'Editor' },
+                                { value: 'viewer', label: 'Viewer' },
+                              ]}
+                            />
                             <button
                               type="button"
                               aria-label={`Remove ${member.name || member.email}`}
                               onClick={() => void handleRemoveMember(member)}
-                              className="w-7 h-7 rounded-lg inline-flex items-center justify-center cursor-pointer"
+                              className="oc-tactile w-7 h-7 rounded-full inline-flex items-center justify-center cursor-pointer hover:bg-[var(--oc-danger-bg)] transition-colors"
                               style={{ color: 'var(--oc-danger)' }}
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -524,9 +530,9 @@ export function TeamSettingsModal({
                           </>
                         ) : (
                           <span
-                            className="px-2 py-0.5 rounded text-[11px] font-medium capitalize"
+                            className="px-2.5 py-0.5 rounded-full text-[11px] font-medium capitalize"
                             style={{
-                              background: 'var(--oc-surface-2)',
+                              background: 'var(--oc-surface)',
                               color: 'var(--oc-text-muted)',
                             }}
                           >
@@ -543,7 +549,7 @@ export function TeamSettingsModal({
         </div>
 
         <div
-          className="flex items-center justify-between gap-3 px-5 py-3 border-t shrink-0"
+          className="flex items-center justify-between gap-3 px-6 py-3.5 border-t shrink-0"
           style={{ borderColor: 'var(--oc-border)', background: 'var(--oc-surface)' }}
         >
           <button
@@ -551,10 +557,9 @@ export function TeamSettingsModal({
             data-testid="team-leave-btn"
             disabled={leavingOrDeleting}
             onClick={() => void handleLeaveTeam()}
-            className="h-8 px-3 rounded-lg border text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            className="oc-tactile h-8 px-3.5 rounded-full text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 hover:bg-[var(--oc-active)] transition-colors"
             style={{
               background: 'var(--oc-surface-2)',
-              borderColor: 'var(--oc-border)',
               color: 'var(--oc-text)',
             }}
           >
@@ -568,8 +573,11 @@ export function TeamSettingsModal({
                 <button
                   type="button"
                   onClick={() => setConfirmDelete(false)}
-                  className="h-8 px-2.5 rounded-lg border text-[12px] cursor-pointer"
-                  style={{ borderColor: 'var(--oc-border)', color: 'var(--oc-text-muted)' }}
+                  className="oc-tactile h-8 px-3 rounded-full text-[12px] font-medium cursor-pointer hover:bg-[var(--oc-active)] transition-colors"
+                  style={{
+                    background: 'var(--oc-surface-2)',
+                    color: 'var(--oc-text-muted)',
+                  }}
                 >
                   Cancel
                 </button>
@@ -578,7 +586,7 @@ export function TeamSettingsModal({
                   data-testid="team-delete-confirm-btn"
                   disabled={leavingOrDeleting}
                   onClick={() => void handleDeleteTeam()}
-                  className="h-8 px-3 rounded-lg text-[12px] font-semibold cursor-pointer disabled:opacity-50"
+                  className="oc-tactile h-8 px-3.5 rounded-full text-[12px] font-semibold cursor-pointer disabled:opacity-50"
                   style={{ background: 'var(--oc-danger)', color: '#ffffff' }}
                 >
                   Confirm Delete Team
@@ -589,9 +597,9 @@ export function TeamSettingsModal({
                 type="button"
                 data-testid="team-delete-btn"
                 onClick={() => setConfirmDelete(true)}
-                className="h-8 px-3 rounded-lg border text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                className="oc-tactile h-8 px-3.5 rounded-full text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer hover:opacity-90 transition-opacity"
                 style={{
-                  borderColor: 'var(--oc-danger)',
+                  background: 'var(--oc-danger-bg)',
                   color: 'var(--oc-danger)',
                 }}
               >

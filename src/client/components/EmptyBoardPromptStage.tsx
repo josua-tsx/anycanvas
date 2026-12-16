@@ -40,6 +40,7 @@ export interface EmptyBoardPromptStageProps {
   onRetryBoardLoad?: () => void;
   actorRole?: WorkspaceRole | null;
   cloudAuthEnabled?: boolean;
+  sidebarCollapsed?: boolean;
   onTokenCreated?: (plaintextToken: string) => void;
   onReconnectWs: () => void;
   onAddScreenManually: () => Promise<void>;
@@ -54,6 +55,7 @@ export function EmptyBoardPromptStage({
   onRetryBoardLoad,
   actorRole = 'owner',
   cloudAuthEnabled = false,
+  sidebarCollapsed = false,
   onTokenCreated,
   onReconnectWs,
   onAddScreenManually,
@@ -197,7 +199,7 @@ export function EmptyBoardPromptStage({
   return (
     <div
       data-testid="empty-board-prompt-stage"
-      className="fixed inset-0 lg:left-[264px] z-10 flex items-center justify-center p-6 pointer-events-none overflow-y-auto"
+      className={`fixed inset-0 ${sidebarCollapsed ? '' : 'lg:left-[264px]'} z-10 flex items-center justify-center p-6 pointer-events-none overflow-y-auto transition-[left] duration-200`}
     >
       <div className="w-[min(560px,100%)] text-center my-auto pb-10 pointer-events-auto">
         <AnimatedBoardSketch />

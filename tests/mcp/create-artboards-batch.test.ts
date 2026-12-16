@@ -289,4 +289,50 @@ describe('create_artboards batch (AC-2, AC-3)', () => {
       store.close();
     }
   });
+
+  it('accepts screens, flows, and tweakControls sent as JSON strings (Gemini clients)', async () => {
+    const store = new SqliteCanvasStore(':memory:');
+    const server = createCanvasMcpServer({ store });
+    const [cTrans, sTrans] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: 'gemini-like', version: '1.0.0' });
+    await Promise.all([server.connect(sTrans), client.connect(cTrans)]);
+
+    try {
+      const board = await store.createBoard({ name: 'Stringly Board' });
+      const tweak = {
+        label: 'Accent',
+        kind: 'color',
+        target: '--accent',
+        value: '#c2381c',
+      };
+      const created = parseJson<{ artboards: Array<{ id: string; title: string }> }>(
+        await client.callTool({
+          name: 'create_artboards',
+          arguments: {
+            boardId: board.id,
+            screens: [
+              { ref: 'a', title: 'A', html: '<main>A</main>' },
+              { ref: 'b', title: 'B', html: '<main>B</main>' },
+            ],
+            flows: [{ fromRef: 'a', toRef: 'b' }],
+          },
+        }),
+      );
+      expect(created.artboards.map((a) => a.title)).toEqual(['A', 'B']);
+      expect(await store.listFlows(board.id)).toHaveLength(1);
+
+      const patched = await client.callTool({
+        name: 'update_artboard',
+        arguments: { artboardId: created.artboards[0]!.id, tweakControls: [tweak] },
+      });
+      expect(patched.isError).not.toBe(true);
+      expect((await store.getArtboard(created.artboards[0]!.id))?.tweakControls[0]?.id).toBe(
+        'accent',
+      );
+    } finally {
+      await client.close();
+      await server.close();
+      store.close();
+    }
+  });
 });

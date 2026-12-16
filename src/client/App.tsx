@@ -1176,6 +1176,7 @@ export function App({
         <CanvasViewportOverlays
           activeBoard={activeBoard}
           readOnly={auth?.role === 'viewer'}
+          sidebarCollapsed={effectiveSidebarCollapsed}
           boardStage={boardStage.stage}
           cloudAuthEnabled={Boolean(runtimeConfig.auth?.required)}
           onTokenCreated={prefs.handleTokenCreated}
