@@ -341,7 +341,7 @@ const RESERVED_DATA_ATTR_PREFIX = 'data-open-canvas-';
 const CSS_VAR_FORBIDDEN_RE = /[;{}\r\n]/;
 const SLIDER_UNIT_RE = /^[a-zA-Z%]{1,8}$/;
 const SLIDER_NUMBER_RE = /^-?(?:\d+(?:\.\d+)?|\.\d+)$/;
-const TWEAK_CONTROL_SHAPE_HINT =
+export const TWEAK_CONTROL_SHAPE_HINT =
   'Expected { id, label, kind: "slider"|"color"|"select"|"toggle", target: { type: "css-var"|"data-attr", name }, value, defaultValue, ... }';
 
 function validateCssVarValue(value: unknown, fieldName: string): string {

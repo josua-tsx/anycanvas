@@ -415,6 +415,28 @@ describe('REST API CRUD, versioning, and linked DESIGN.md reads', () => {
     });
     expect(spoofedImg.status).toBe(400);
 
+    // REST POST /api/boards/:boardId/references ignores localPath and never reads disk files
+    const localFile = join(tempDir, 'rest-ignored.png');
+    writeFileSync(
+      localFile,
+      Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+        'base64',
+      ),
+    );
+    const localPathIgnored = await api<{ error: string }>(`/api/boards/${boardId}/references`, {
+      method: 'POST',
+      body: {
+        filename: 'rest-ignored.png',
+        localPath: localFile,
+      },
+    });
+    expect(localPathIgnored.status).toBe(400);
+    expect(
+      (await api<{ references: BoardReference[] }>(`/api/boards/${boardId}/references`)).data
+        .references,
+    ).toHaveLength(2);
+
     // Custom font upload (using bundled OFL woff2 fixture) + reject invalid font
     const woff2Buf = readFileSync(
       join(

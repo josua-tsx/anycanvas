@@ -18,15 +18,19 @@ import {
   parseJsonStringItem,
 } from './agent-input.js';
 import {
+  artboardEditSchema,
   buildArtboardWriteResponse,
   buildMcpVisionContext,
   errorResult,
+  flowInputSchema,
   INSPECT_SCREENSHOT_TIMEOUT_MS,
   okResult,
   projectArtboardSummary,
   type ResolvedCanvasMcpDeps,
   requireNonEmptyParam,
+  screenInputSchema,
   sourceSchema,
+  tweakControlInputSchema,
   viewportPresetSchema,
 } from './helpers.js';
 import { compareWithReference } from './reference-compare.js';
@@ -88,8 +92,8 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
       description: 'Create or clone artboards.',
       inputSchema: {
         boardId: z.string(),
-        screens: z.array(z.unknown()),
-        flows: z.array(z.unknown()).optional(),
+        screens: z.array(screenInputSchema),
+        flows: z.array(flowInputSchema).optional(),
         prototypeStartRef: z.string().optional(),
         decidedRef: z.string().optional(),
         includeScreenshot: z.boolean().optional(),
@@ -321,17 +325,9 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
         artboardId: z.string(),
         title: z.string().optional(),
         html: z.string().optional(),
-        edits: z
-          .array(
-            z.object({
-              oldText: z.string(),
-              newText: z.string(),
-              replaceAll: z.boolean().optional(),
-            }),
-          )
-          .optional(),
+        edits: z.array(artboardEditSchema).optional(),
         tokensCss: z.string().nullable().optional(),
-        tweakControls: z.array(z.unknown()).nullable().optional(),
+        tweakControls: z.array(tweakControlInputSchema).optional(),
         viewportPreset: viewportPresetSchema.optional(),
         width: z.number().optional(),
         height: z.number().optional(),

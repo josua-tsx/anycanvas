@@ -106,14 +106,15 @@ describe('MCP cloud capability gates and static fallback (AC-2)', () => {
     });
     expect(importInline.isError).not.toBe(true);
 
-    // 4. board_references upload_asset with localPath -> CLOUD_CAPABILITY_DISABLED, dataUrl succeeds
+    // 4. board_references upload_asset with localPath in cloud mode -> non-error upload link; dataUrl succeeds
     const uploadLocal = await client.callTool({
       name: 'board_references',
       arguments: { action: 'upload_asset', localPath: '/tmp/img.png' },
     });
-    expect(uploadLocal.isError).toBe(true);
-    expect(parseToolJson<{ code: string }>(uploadLocal).code).toBe('CLOUD_CAPABILITY_DISABLED');
-    expect(parseToolJson<{ error: string }>(uploadLocal).error).toContain('`dataUrl` instead');
+    expect(uploadLocal.isError).not.toBe(true);
+    const localLink = parseToolJson<{ uploadUrl: string; uploadCommand: string }>(uploadLocal);
+    expect(localLink.uploadUrl).toContain('/mcp/upload/');
+    expect(localLink.uploadCommand).toContain('--data-binary @FILE');
 
     const uploadDataUrl = await client.callTool({
       name: 'board_references',

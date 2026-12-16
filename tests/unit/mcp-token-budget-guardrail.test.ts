@@ -64,7 +64,7 @@ describe('MCP token-budget guardrail (AC-1, AC-10)', () => {
         JSON.stringify(toolsRes.tools).length +
         instructions.length +
         JSON.stringify(promptsRes.prompts).length;
-      expect(schemaOverheadChars).toBeLessThanOrEqual(8_000);
+      expect(schemaOverheadChars).toBeLessThanOrEqual(9_400);
 
       const skillMd = buildOpenCanvasSkillMd('http://127.0.0.1:4321/mcp');
       expect(skillMd.length).toBeLessThanOrEqual(2_800);
@@ -151,6 +151,94 @@ describe('MCP token-budget guardrail (AC-1, AC-10)', () => {
       expect(captureCount).toBe(1);
 
       expect(workflowResponseChars).toBeLessThanOrEqual(12_000);
+    } finally {
+      await client.close();
+      await server.close();
+      store.close();
+    }
+  });
+
+  it('exposes strict OpenAPI-safe JSON schemas across all 11 tools (AC-1)', async () => {
+    const store = new SqliteCanvasStore(':memory:');
+    const server = createCanvasMcpServer({ store });
+    const [cTrans, sTrans] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: 'schema-strictness', version: '1.0.0' });
+    await Promise.all([server.connect(sTrans), client.connect(cTrans)]);
+
+    function assertStrictSchema(node: unknown, path: string): void {
+      if (!node || typeof node !== 'object') return;
+      if (Array.isArray(node)) {
+        for (let idx = 0; idx < node.length; idx += 1) {
+          assertStrictSchema(node[idx], `${path}[${idx}]`);
+        }
+        return;
+      }
+      const obj = node as Record<string, unknown>;
+      expect(obj, `${path} must not contain propertyNames`).not.toHaveProperty('propertyNames');
+      if (
+        obj.additionalProperties &&
+        typeof obj.additionalProperties === 'object' &&
+        !Array.isArray(obj.additionalProperties) &&
+        Object.keys(obj.additionalProperties as Record<string, unknown>).length === 0
+      ) {
+        throw new Error(`${path}.additionalProperties must not be {}`);
+      }
+      if (
+        obj.items &&
+        typeof obj.items === 'object' &&
+        !Array.isArray(obj.items) &&
+        Object.keys(obj.items as Record<string, unknown>).length === 0
+      ) {
+        throw new Error(`${path}.items must not be {}`);
+      }
+      if (Array.isArray(obj.anyOf)) {
+        const hasArrayBranch = obj.anyOf.some(
+          (branch) =>
+            branch &&
+            typeof branch === 'object' &&
+            (branch as Record<string, unknown>).type === 'array',
+        );
+        expect(hasArrayBranch, `${path}.anyOf must not wrap an array`).toBe(false);
+      }
+      for (const [k, v] of Object.entries(obj)) {
+        assertStrictSchema(v, `${path}.${k}`);
+      }
+    }
+
+    try {
+      const { tools } = await client.listTools();
+      expect(tools).toHaveLength(11);
+      for (const tool of tools) {
+        assertStrictSchema(tool.inputSchema, tool.name);
+      }
+
+      const createArtboards = tools.find((t) => t.name === 'create_artboards');
+      const createProps = (
+        createArtboards?.inputSchema as {
+          properties?: {
+            screens?: { items?: { properties?: Record<string, unknown> } };
+            flows?: { items?: { properties?: Record<string, unknown> } };
+          };
+        }
+      )?.properties;
+      expect(createProps?.screens?.items?.properties).toHaveProperty('title');
+      expect(createProps?.screens?.items?.properties).toHaveProperty('html');
+      expect(createProps?.flows?.items?.properties).toHaveProperty('fromRef');
+      expect(createProps?.flows?.items?.properties).toHaveProperty('toRef');
+
+      const updateArtboard = tools.find((t) => t.name === 'update_artboard');
+      const updateProps = (
+        updateArtboard?.inputSchema as {
+          properties?: {
+            tweakControls?: { items?: { properties?: Record<string, unknown> } };
+            source?: { properties?: Record<string, unknown> };
+          };
+        }
+      )?.properties;
+      expect(updateProps?.tweakControls?.items?.properties).toHaveProperty('label');
+      expect(updateProps?.tweakControls?.items?.properties).toHaveProperty('target');
+      expect(updateProps?.source?.properties).toHaveProperty('agent');
+      expect(updateProps?.source?.properties).toHaveProperty('model');
     } finally {
       await client.close();
       await server.close();

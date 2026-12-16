@@ -55,16 +55,31 @@ describe('agent input normalization', () => {
     expect(normalizeAgentScreen('plain text')).toBe('plain text');
   });
 
-  it('records an upload-link handoff as a completed step, not a failure', async () => {
+  it('records isError results as errors even when uploadUrl is present, and non-error handoffs as ok (AC-8)', async () => {
     const tracker = new AgentActivityTracker();
     try {
       await tracker.track({ toolName: 'board_references' }, async () => ({
         isError: true,
-        content: [{ type: 'text', text: JSON.stringify({ code: 'X', uploadUrl: 'http://u' }) }],
+        content: [
+          { type: 'text', text: JSON.stringify({ code: 'CORRUPT_IMAGE', uploadUrl: 'http://u' }) },
+        ],
       }));
-      const snapshot = tracker.getSnapshot();
-      expect(snapshot.lastError).toBeNull();
-      expect(snapshot.recentEvents[0]).toMatchObject({ status: 'ok', summary: 'Sent upload link' });
+      const errSnapshot = tracker.getSnapshot();
+      expect(errSnapshot.lastError).toContain('CORRUPT_IMAGE');
+      expect(errSnapshot.recentEvents[0]).toMatchObject({
+        status: 'error',
+        summary: 'board_references error',
+      });
+
+      await tracker.track({ toolName: 'board_references' }, async () => ({
+        content: [{ type: 'text', text: JSON.stringify({ uploadUrl: 'http://u' }) }],
+      }));
+      const okSnapshot = tracker.getSnapshot();
+      expect(okSnapshot.lastError).toBeNull();
+      expect(okSnapshot.recentEvents[0]).toMatchObject({
+        status: 'ok',
+        summary: 'Completed board_references',
+      });
     } finally {
       tracker.dispose();
     }

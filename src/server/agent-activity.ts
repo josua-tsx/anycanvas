@@ -265,16 +265,7 @@ export class AgentActivityTracker {
               (item) => item?.type === 'text' && typeof item.text === 'string',
             )?.text
           : undefined;
-      if (errorText?.includes('"uploadUrl"')) {
-        // The agent was handed an upload link and continues with curl; not a failure.
-        state.lastError = null;
-        eventEntry.status = 'ok';
-        eventEntry.summary = 'Sent upload link';
-      } else if (
-        maybeToolResult &&
-        typeof maybeToolResult === 'object' &&
-        maybeToolResult.isError
-      ) {
+      if (maybeToolResult && typeof maybeToolResult === 'object' && maybeToolResult.isError) {
         hadError = true;
         state.lastError = errorText || 'MCP tool returned an error';
         eventEntry.status = 'error';

@@ -1,3 +1,4 @@
+import { basename } from 'node:path';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { auditArtboardStatic } from '../../shared/artboard-audit.js';
@@ -6,9 +7,15 @@ import { StoreError } from '../../shared/types.js';
 import type { StoredAsset } from '../asset-store.js';
 import { AssetError } from '../assets.js';
 import { buildHandoffBundle } from '../handoff.js';
-import { ingestBoardReference, splitAssetIntoGrid, uploadBinaryAsset } from '../quality-service.js';
-import { CapabilityDisabledError } from '../runtime-config.js';
-import { uploadLinkHint } from '../upload-link.js';
+import {
+  ingestBoardReference,
+  ingestRawBoardReference,
+  readValidatedBinaryFile,
+  splitAssetIntoGrid,
+  uploadBinaryAsset,
+} from '../quality-service.js';
+import { assertCapability, CapabilityDisabledError } from '../runtime-config.js';
+import { mintAssetUploadLink, mintReferenceUploadLink } from '../upload-link.js';
 import { createWorkspaceAssetQuotaContext } from '../workspace-quota.js';
 import {
   buildMcpVisionContext,
@@ -202,6 +209,15 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
     async (args) => {
       try {
         if (args.action === 'upload_asset') {
+          const hasLocalPath =
+            typeof args.localPath === 'string' && args.localPath.trim().length > 0;
+          const hasDataUrl = typeof args.dataUrl === 'string' && args.dataUrl.trim().length > 0;
+          if (
+            (!hasLocalPath && !hasDataUrl) ||
+            (hasLocalPath && !deps.runtimeConfig.capabilities.localFs)
+          ) {
+            return okResult(mintAssetUploadLink(deps, { grid: args.grid }));
+          }
           const quota = createWorkspaceAssetQuotaContext(
             deps.runtimeConfig,
             deps.authStore,
@@ -224,7 +240,10 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
             const needsLink =
               err instanceof CapabilityDisabledError ||
               (err instanceof AssetError && err.code === 'CORRUPT_IMAGE');
-            return errorResult(err, needsLink ? uploadLinkHint(deps) : undefined);
+            return errorResult(
+              err,
+              needsLink ? mintAssetUploadLink(deps, { grid: args.grid }) : undefined,
+            );
           }
           if (args.grid !== undefined) {
             const tiles = await splitAssetIntoGrid(assetStore, stored, args.grid, quota);
@@ -236,23 +255,75 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
         if (args.action === 'add') {
           const boardId = requireNonEmptyParam(args.boardId, 'boardId');
           await store.assertEntityInWorkspace('board', boardId, workspaceId);
-          const reference = await ingestBoardReference(
-            store,
-            assetStore,
-            screenshotRenderer,
-            boardId,
-            { dataUrl: args.dataUrl, filename: args.filename, role: args.role },
+          const hasLocalPath =
+            typeof args.localPath === 'string' && args.localPath.trim().length > 0;
+          const hasDataUrl = typeof args.dataUrl === 'string' && args.dataUrl.trim().length > 0;
+          if (
+            (!hasLocalPath && !hasDataUrl) ||
+            (hasLocalPath && !deps.runtimeConfig.capabilities.localFs)
+          ) {
+            const filename = requireNonEmptyParam(
+              args.filename?.trim() || (hasLocalPath ? basename(args.localPath!.trim()) : ''),
+              'filename',
+            );
+            return okResult(mintReferenceUploadLink(deps, { boardId, filename, role: args.role }));
+          }
+          const quota = createWorkspaceAssetQuotaContext(
             deps.runtimeConfig,
-            createWorkspaceAssetQuotaContext(
-              deps.runtimeConfig,
-              deps.authStore,
-              workspaceId,
-              deps.workspaceKind,
-              deps.workspacePlan,
-            ),
-            { visionContext: buildMcpVisionContext(deps), visionRateLimiter: deps.rateLimiter },
+            deps.authStore,
+            workspaceId,
+            deps.workspaceKind,
+            deps.workspacePlan,
           );
-          return okResult({ reference: projectReferenceSummary(reference) });
+          const visionOptions = {
+            visionContext: buildMcpVisionContext(deps),
+            visionRateLimiter: deps.rateLimiter,
+          };
+          if (hasLocalPath) {
+            assertCapability(
+              deps.runtimeConfig,
+              'localFs',
+              'Adding a board reference from localPath',
+              'Pass the file as a base64 `dataUrl` instead.',
+            );
+            const bytes = await readValidatedBinaryFile(args.localPath!);
+            const filename = args.filename?.trim() || basename(args.localPath!.trim());
+            const reference = await ingestRawBoardReference(
+              store,
+              assetStore,
+              screenshotRenderer,
+              boardId,
+              { bytes, filename, role: args.role },
+              deps.runtimeConfig,
+              quota,
+              visionOptions,
+            );
+            return okResult({ reference: projectReferenceSummary(reference) });
+          }
+          try {
+            const reference = await ingestBoardReference(
+              store,
+              assetStore,
+              screenshotRenderer,
+              boardId,
+              { dataUrl: args.dataUrl, filename: args.filename, role: args.role },
+              deps.runtimeConfig,
+              quota,
+              visionOptions,
+            );
+            return okResult({ reference: projectReferenceSummary(reference) });
+          } catch (err) {
+            const needsLink = err instanceof AssetError && err.code === 'CORRUPT_IMAGE';
+            const linkExtra =
+              needsLink && typeof args.filename === 'string' && args.filename.trim().length > 0
+                ? mintReferenceUploadLink(deps, {
+                    boardId,
+                    filename: args.filename.trim(),
+                    role: args.role,
+                  })
+                : undefined;
+            return errorResult(err, linkExtra);
+          }
         }
 
         if (args.action === 'list') {

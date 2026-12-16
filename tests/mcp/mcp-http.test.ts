@@ -18,7 +18,6 @@ import {
   type ArtboardVersion,
   type Comment,
   MAX_ARTBOARD_HTML_BYTES,
-  type TweakControl,
 } from '../../src/shared/types.js';
 
 function parseToolJson<T>(result: Awaited<ReturnType<Client['callTool']>>): T {
@@ -81,7 +80,7 @@ afterEach(async () => {
 });
 
 describe('MCP Streamable HTTP Gateway (/mcp)', () => {
-  it('exposes exactly 11 consolidated tools, flattened tweakControls schema, and <=8,000 char overhead (AC-1)', async () => {
+  it('exposes exactly 11 consolidated tools, flattened tweakControls schema, and <=9,400 char overhead (AC-1)', async () => {
     const toolsList = await client.listTools();
     const promptsList = await client.listPrompts();
     const instructions = client.getInstructions() ?? '';
@@ -101,7 +100,7 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
       JSON.stringify(toolsList.tools).length +
       instructions.length +
       JSON.stringify(promptsList.prompts).length;
-    expect(combinedChars).toBeLessThanOrEqual(8_000);
+    expect(combinedChars).toBeLessThanOrEqual(9_400);
   });
 
   it('returns lean metadata for boards, design_system, artboards, and export_handoff (AC-2, AC-9)', async () => {
@@ -865,24 +864,20 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
       }),
     );
 
-    const tweaks: TweakControl[] = [
+    const flatTweaks = [
       {
-        id: 'accent',
         label: 'Accent',
         kind: 'color',
-        target: { type: 'css-var', name: '--accent' },
-        value: '#10b981',
-        defaultValue: '#3b82f6',
+        target: '--accent',
+        value: '#3b82f6',
       },
       {
-        id: 'density',
         label: 'Density',
         kind: 'toggle',
-        target: { type: 'data-attr', name: 'data-density' },
+        target: 'data-density',
         onValue: 'compact',
         offValue: 'normal',
         value: 'normal',
-        defaultValue: 'normal',
       },
     ];
 
@@ -896,12 +891,41 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
               title: 'Pricing',
               html: '<main>Pricing</main>',
               tokensCss: ':root { --accent: #10b981; }',
-              tweakControls: tweaks,
             },
           ],
         },
       }),
     );
+    const tweakRes = await client.callTool({
+      name: 'update_artboard',
+      arguments: {
+        artboardId: a1.id,
+        tweakControls: flatTweaks,
+      },
+    });
+    expect(tweakRes.isError).not.toBe(true);
+    expect((await handle.store.getArtboard(a1.id))?.tweakControls).toHaveLength(2);
+
+    const { artboardSummary: a_clear } = parseToolJson<{ artboardSummary: { id: string } }>(
+      await client.callTool({
+        name: 'create_artboards',
+        arguments: {
+          boardId: board.id,
+          screens: [{ title: 'ClearTemp', html: '<main>Temp</main>' }],
+        },
+      }),
+    );
+    await client.callTool({
+      name: 'update_artboard',
+      arguments: { artboardId: a_clear.id, tweakControls: flatTweaks },
+    });
+    const clearedRes = await client.callTool({
+      name: 'update_artboard',
+      arguments: { artboardId: a_clear.id, tweakControls: [] },
+    });
+    expect(clearedRes.isError).not.toBe(true);
+    expect((await handle.store.getArtboard(a_clear.id))?.tweakControls).toEqual([]);
+    await client.callTool({ name: 'delete_artboard', arguments: { artboardId: a_clear.id } });
     const { artboardSummary: a2 } = parseToolJson<{ artboardSummary: { id: string } }>(
       await client.callTool({
         name: 'create_artboards',

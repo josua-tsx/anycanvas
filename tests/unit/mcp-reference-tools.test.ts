@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -76,7 +76,9 @@ describe('MCP reference tools: palette, grid tiles, side-by-side compare', () =>
     await Promise.all([server.connect(sTrans), client.connect(cTrans)]);
     return {
       client,
+      store,
       assetStore,
+      dir,
       async cleanup() {
         await client.close();
         await server.close();
@@ -157,6 +159,63 @@ describe('MCP reference tools: palette, grid tiles, side-by-side compare', () =>
       expect(
         compare.missingReferenceColors.some((c) => colorDistance(c.reference, '#bcdcff') < 6),
       ).toBe(true);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it('rejects corrupt images on board_references(add) and supports localPath in local mode (AC-6)', async () => {
+    const { client, store, dir, cleanup } = await setup();
+    try {
+      const { board } = parseJson<{ board: { id: string } }>(
+        await client.callTool({ name: 'boards', arguments: { action: 'create', name: 'Ref S2' } }),
+      );
+      const validPng = encodePng(twoBands(24, 24, [188, 220, 255]));
+      const truncatedPng = validPng.slice(0, validPng.length >> 1);
+
+      const corruptDataUrlRes = await client.callTool({
+        name: 'board_references',
+        arguments: {
+          action: 'add',
+          boardId: board.id,
+          filename: 'broken.png',
+          dataUrl: `data:image/png;base64,${Buffer.from(truncatedPng).toString('base64')}`,
+        },
+      });
+      expect(corruptDataUrlRes.isError).toBe(true);
+      expect(parseJson<{ code: string }>(corruptDataUrlRes).code).toBe('CORRUPT_IMAGE');
+      expect(await store.listBoardReferences(board.id)).toHaveLength(0);
+
+      const localFile = join(dir, 'hero-ref.png');
+      writeFileSync(localFile, validPng);
+      const localRes = await client.callTool({
+        name: 'board_references',
+        arguments: {
+          action: 'add',
+          boardId: board.id,
+          localPath: localFile,
+          role: 'inspiration',
+        },
+      });
+      expect(localRes.isError).not.toBe(true);
+      const { reference } = parseJson<{ reference: { filename: string; role: string } }>(localRes);
+      expect(reference.filename).toBe('hero-ref.png');
+      expect(reference.role).toBe('inspiration');
+      expect(await store.listBoardReferences(board.id)).toHaveLength(1);
+
+      const corruptFile = join(dir, 'corrupt.png');
+      writeFileSync(corruptFile, truncatedPng);
+      const corruptLocalRes = await client.callTool({
+        name: 'board_references',
+        arguments: {
+          action: 'add',
+          boardId: board.id,
+          localPath: corruptFile,
+        },
+      });
+      expect(corruptLocalRes.isError).toBe(true);
+      expect(parseJson<{ code: string }>(corruptLocalRes).code).toBe('CORRUPT_IMAGE');
+      expect(await store.listBoardReferences(board.id)).toHaveLength(1);
     } finally {
       await cleanup();
     }

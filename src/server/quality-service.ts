@@ -76,7 +76,7 @@ const IMAGE_MIME_MAP: Record<string, { ext: SupportedBinaryExt; mime: string }> 
   'image/gif': { ext: 'gif', mime: 'image/gif' },
 };
 
-async function readValidatedBinaryFile(filePath: string): Promise<Uint8Array> {
+export async function readValidatedBinaryFile(filePath: string): Promise<Uint8Array> {
   const trimmedPath = filePath.trim();
   if (trimmedPath.length === 0) {
     throw new AssetError('INVALID_ASSET', 'localPath must be a non-empty string');
@@ -644,24 +644,63 @@ export async function importTokensIntoBoard(
   };
 }
 
-export async function ingestBoardReference(
+export interface RawBoardReferenceInput {
+  bytes: Uint8Array;
+  filename: string;
+  role?: unknown;
+}
+
+export interface BoardReferenceVisionOptions {
+  visionContext?: VisionWorkspaceContext;
+  visionRateLimiter?: SlidingWindowRateLimiter;
+}
+
+async function storeDocBoardReference(
+  store: CanvasStore,
+  boardId: string,
+  filename: string,
+  role: BoardReferenceRole,
+  docMime: string,
+  textContent: string,
+  byteLength: number,
+): Promise<BoardReference> {
+  if (byteLength > MAX_BOARD_TEXT_BYTES) {
+    throw new StoreError(
+      'PAYLOAD_TOO_LARGE',
+      `Document reference exceeds ${MAX_BOARD_TEXT_BYTES} bytes`,
+    );
+  }
+  if (byteLength === 0) {
+    throw new StoreError('VALIDATION_ERROR', 'Document reference cannot be empty');
+  }
+  return store.createBoardReference({
+    boardId,
+    filename,
+    role,
+    kind: 'doc',
+    mimeType: docMime,
+    bytes: byteLength,
+    assetKey: null,
+    extractedText: textContent,
+    previewAssetKeys: [],
+    status: 'ready',
+  });
+}
+
+export async function ingestRawBoardReference(
   store: CanvasStore,
   assetStore: AssetStore,
   screenshotRenderer: ScreenshotRenderer,
   boardId: string,
-  input: { dataUrl?: unknown; text?: unknown; filename?: unknown; role?: unknown },
+  input: RawBoardReferenceInput,
   runtimeConfig?: ServerRuntimeConfig,
   quota?: WorkspaceAssetQuotaContext,
-  visionOptions?: {
-    visionContext?: VisionWorkspaceContext;
-    visionRateLimiter?: SlidingWindowRateLimiter;
-  },
+  visionOptions?: BoardReferenceVisionOptions,
 ): Promise<BoardReference> {
   const board = await store.getBoard(boardId);
   if (!board) {
     throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
   }
-
   if (typeof input.filename !== 'string' || input.filename.trim().length === 0) {
     throw new StoreError('VALIDATION_ERROR', 'filename must be a non-empty string');
   }
@@ -671,78 +710,36 @@ export async function ingestBoardReference(
 
   const docMime = DOC_MIME_MAP[ext];
   if (docMime) {
-    let textContent: string;
-    let byteLength: number;
-    if (typeof input.text === 'string') {
-      textContent = input.text;
-      byteLength = Buffer.byteLength(textContent, 'utf8');
-    } else if (typeof input.dataUrl === 'string') {
-      let decoded: ReturnType<typeof decodeBase64DataUrl>;
-      try {
-        decoded = decodeBase64DataUrl(input.dataUrl, { maxBytes: MAX_BOARD_TEXT_BYTES });
-      } catch (err) {
-        if (err instanceof AssetError && err.code === 'PAYLOAD_TOO_LARGE') {
-          throw new StoreError(
-            'PAYLOAD_TOO_LARGE',
-            `Document reference exceeds ${MAX_BOARD_TEXT_BYTES} bytes`,
-          );
-        }
-        throw err;
-      }
-      if (decoded.bytes.byteLength > MAX_BOARD_TEXT_BYTES) {
-        throw new StoreError(
-          'PAYLOAD_TOO_LARGE',
-          `Document reference exceeds ${MAX_BOARD_TEXT_BYTES} bytes`,
-        );
-      }
-      try {
-        textContent = new TextDecoder('utf-8', { fatal: true }).decode(decoded.bytes);
-      } catch {
-        throw new StoreError('VALIDATION_ERROR', `Document ${filename} is not valid UTF-8`);
-      }
-      byteLength = decoded.bytes.byteLength;
-    } else {
-      throw new StoreError(
-        'VALIDATION_ERROR',
-        'Document references require UTF-8 `text` or a base64 `dataUrl`',
-      );
-    }
-
-    if (byteLength > MAX_BOARD_TEXT_BYTES) {
+    if (input.bytes.byteLength > MAX_BOARD_TEXT_BYTES) {
       throw new StoreError(
         'PAYLOAD_TOO_LARGE',
         `Document reference exceeds ${MAX_BOARD_TEXT_BYTES} bytes`,
       );
     }
-    if (byteLength === 0) {
-      throw new StoreError('VALIDATION_ERROR', 'Document reference cannot be empty');
+    let textContent: string;
+    try {
+      textContent = new TextDecoder('utf-8', { fatal: true }).decode(input.bytes);
+    } catch {
+      throw new StoreError('VALIDATION_ERROR', `Document ${filename} is not valid UTF-8`);
     }
-
-    return store.createBoardReference({
+    return storeDocBoardReference(
+      store,
       boardId,
       filename,
       role,
-      kind: 'doc',
-      mimeType: docMime,
-      bytes: byteLength,
-      assetKey: null,
-      extractedText: textContent,
-      previewAssetKeys: [],
-      status: 'ready',
-    });
+      docMime,
+      textContent,
+      input.bytes.byteLength,
+    );
   }
-
-  if (typeof input.dataUrl !== 'string') {
-    throw new AssetError('INVALID_ASSET', 'Image and PDF references require a base64 `dataUrl`');
-  }
-  const decoded = decodeBase64DataUrl(input.dataUrl);
 
   const imageInfo = IMAGE_EXT_MAP[ext];
   if (imageInfo) {
-    validateBinaryMagicBytes(decoded.bytes, imageInfo.ext);
+    validateBinaryMagicBytes(input.bytes, imageInfo.ext);
+    assertImageDecodes(input.bytes, imageInfo.mime);
     const stored = await putWorkspaceAsset(
       assetStore,
-      decoded.bytes,
+      input.bytes,
       imageInfo.mime,
       imageInfo.ext,
       quota,
@@ -762,10 +759,10 @@ export async function ingestBoardReference(
   }
 
   if (ext === '.pdf') {
-    const extracted = await extractPdfText(decoded.bytes);
+    const extracted = await extractPdfText(input.bytes);
     const storedPdf = await putWorkspaceAsset(
       assetStore,
-      decoded.bytes,
+      input.bytes,
       'application/pdf',
       'pdf',
       quota,
@@ -791,7 +788,7 @@ export async function ingestBoardReference(
           statusNote = 'Headless Chromium unavailable; stored extracted PDF text only.';
         } else {
           const pageJpegs = await screenshotRenderer.renderPdfPages(
-            decoded.bytes,
+            input.bytes,
             MAX_PDF_PREVIEW_PAGES,
           );
           for (const jpegBytes of pageJpegs) {
@@ -832,6 +829,87 @@ export async function ingestBoardReference(
   throw new AssetError(
     'INVALID_ASSET',
     `Unsupported reference file type "${ext || filename}". Allowed: png, jpg, webp, gif, pdf, md, txt, css, json, svg.`,
+  );
+}
+
+export async function ingestBoardReference(
+  store: CanvasStore,
+  assetStore: AssetStore,
+  screenshotRenderer: ScreenshotRenderer,
+  boardId: string,
+  input: { dataUrl?: unknown; text?: unknown; filename?: unknown; role?: unknown },
+  runtimeConfig?: ServerRuntimeConfig,
+  quota?: WorkspaceAssetQuotaContext,
+  visionOptions?: BoardReferenceVisionOptions,
+): Promise<BoardReference> {
+  const board = await store.getBoard(boardId);
+  if (!board) {
+    throw new StoreError('NOT_FOUND', `Board not found: ${boardId}`);
+  }
+
+  if (typeof input.filename !== 'string' || input.filename.trim().length === 0) {
+    throw new StoreError('VALIDATION_ERROR', 'filename must be a non-empty string');
+  }
+  const filename = input.filename.trim();
+  const ext = extname(filename).toLowerCase();
+  const role = (typeof input.role === 'string' ? input.role : 'other') as BoardReferenceRole;
+
+  const docMime = DOC_MIME_MAP[ext];
+  if (docMime) {
+    if (typeof input.text === 'string') {
+      return storeDocBoardReference(
+        store,
+        boardId,
+        filename,
+        role,
+        docMime,
+        input.text,
+        Buffer.byteLength(input.text, 'utf8'),
+      );
+    }
+    if (typeof input.dataUrl === 'string') {
+      let decoded: ReturnType<typeof decodeBase64DataUrl>;
+      try {
+        decoded = decodeBase64DataUrl(input.dataUrl, { maxBytes: MAX_BOARD_TEXT_BYTES });
+      } catch (err) {
+        if (err instanceof AssetError && err.code === 'PAYLOAD_TOO_LARGE') {
+          throw new StoreError(
+            'PAYLOAD_TOO_LARGE',
+            `Document reference exceeds ${MAX_BOARD_TEXT_BYTES} bytes`,
+          );
+        }
+        throw err;
+      }
+      return ingestRawBoardReference(
+        store,
+        assetStore,
+        screenshotRenderer,
+        boardId,
+        { bytes: decoded.bytes, filename, role },
+        runtimeConfig,
+        quota,
+        visionOptions,
+      );
+    }
+    throw new StoreError(
+      'VALIDATION_ERROR',
+      'Document references require UTF-8 `text` or a base64 `dataUrl`',
+    );
+  }
+
+  if (typeof input.dataUrl !== 'string') {
+    throw new AssetError('INVALID_ASSET', 'Image and PDF references require a base64 `dataUrl`');
+  }
+  const decoded = decodeBase64DataUrl(input.dataUrl);
+  return ingestRawBoardReference(
+    store,
+    assetStore,
+    screenshotRenderer,
+    boardId,
+    { bytes: decoded.bytes, filename, role },
+    runtimeConfig,
+    quota,
+    visionOptions,
   );
 }
 

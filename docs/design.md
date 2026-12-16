@@ -238,3 +238,4 @@ For the concise cross-release overview, see [docs/features.md](features.md).
 - [Persistent Thumbnail Cache, Instant `/boards` Cards & Zoom-Out Raster LOD (Spec 2)](specs/canvas-thumbnail-cache-lod/spec.md) — `status: shipped`
 - [Workflow & UI Simplification](specs/workflow-ui-simplification/spec.md) — `status: shipped`
 - [Fast MCP & Curated Design Skills (Spec 2)](specs/fast-mcp-design-skills/spec.md) — `status: shipped`
+- [MCP Client Reliability & Lean Binary Uploads](specs/mcp-client-reliability/spec.md) — `status: shipped`
