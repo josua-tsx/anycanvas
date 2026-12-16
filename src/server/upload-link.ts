@@ -98,13 +98,20 @@ export function mountUploadLinkRoute(app: Hono, deps: ResolvedCanvasMcpDeps): vo
           scope.workspacePlan,
         );
         const bytes = new Uint8Array(await c.req.arrayBuffer());
-        const stored = await uploadRawImage(deps.assetStore, bytes, quota);
         const grid = c.req.query('grid');
-        if (grid !== undefined) {
+        const upload = async () => {
+          const stored = await uploadRawImage(deps.assetStore, bytes, quota);
+          if (grid === undefined) return stored;
           const tiles = await splitAssetIntoGrid(deps.assetStore, stored, Number(grid), quota);
-          return c.json({ ...stored, tiles: tiles.map((t) => t.url) }, 201);
-        }
-        return c.json(stored, 201);
+          return { ...stored, tiles: tiles.map((t) => t.url) };
+        };
+        const result = deps.agentActivity
+          ? await deps.agentActivity.track(
+              { toolName: 'board_references', workspaceId: scope.workspaceId },
+              upload,
+            )
+          : await upload();
+        return c.json(result, 201);
       } catch (err) {
         return handleError(c, err);
       }

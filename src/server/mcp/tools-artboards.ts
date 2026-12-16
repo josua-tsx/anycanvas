@@ -13,6 +13,11 @@ import { SqliteCanvasStore } from '../store/sqlite-canvas-store.js';
 import { validateArtboardStatus } from '../store/store-validators.js';
 import { resolveWorkspaceLimits } from '../workspace-quota.js';
 import {
+  normalizeAgentScreen,
+  normalizeAgentTweakControl,
+  parseJsonStringItem,
+} from './agent-input.js';
+import {
   buildArtboardWriteResponse,
   buildMcpVisionContext,
   errorResult,
@@ -116,9 +121,18 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
         }
 
         const resolvedScreens = [];
-        for (const rawScreen of screens) {
+        for (const item of screens) {
+          const rawScreen = normalizeAgentScreen(item);
           if (!rawScreen || typeof rawScreen !== 'object' || Array.isArray(rawScreen)) {
-            throw new StoreError('VALIDATION_ERROR', 'Each screens[] item must be an object.');
+            const got = Array.isArray(rawScreen)
+              ? 'array'
+              : rawScreen === null
+                ? 'null'
+                : typeof rawScreen;
+            throw new StoreError(
+              'VALIDATION_ERROR',
+              `Each screens[] item must be an object like { title, html } (got ${got}).`,
+            );
           }
           const screen = rawScreen as {
             ref?: string;
@@ -172,8 +186,9 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
 
           let resolvedHtml: string;
           let resolvedTokensCss = tokensCss;
-          let resolvedTweakControls =
-            tweakControls !== undefined ? (tweakControls as unknown as TweakControl[]) : undefined;
+          let resolvedTweakControls = Array.isArray(tweakControls)
+            ? (tweakControls.map(normalizeAgentTweakControl) as TweakControl[])
+            : (tweakControls as TweakControl[] | undefined);
           let resolvedWidth = width;
           let resolvedHeight = height;
           let resolvedViewportPreset = viewportPreset;
@@ -234,7 +249,8 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
         }
 
         const parsedFlows = Array.isArray(flows)
-          ? flows.map((raw) => {
+          ? flows.map((item) => {
+              const raw = parseJsonStringItem(item);
               if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
                 throw new StoreError('VALIDATION_ERROR', 'Each flows[] item must be an object.');
               }
@@ -355,7 +371,11 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
           ...(html !== undefined ? { html } : {}),
           ...(edits !== undefined ? { edits } : {}),
           ...(tweakControls !== undefined
-            ? { tweakControls: tweakControls as unknown as TweakControl[] | null }
+            ? {
+                tweakControls: (tweakControls?.map(normalizeAgentTweakControl) ?? null) as
+                  | TweakControl[]
+                  | null,
+              }
             : {}),
         });
         const isScreenshotFrame = artboard.source?.agent === 'screenshot';

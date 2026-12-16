@@ -301,7 +301,7 @@ describe('MCP design velocity & quality upgrades', () => {
             {
               title: 'Bad Tweaks',
               html: '<main><h1>Hi</h1></main>',
-              tweakControls: [{ kind: 'color', label: 'Accent' }],
+              tweakControls: [{ kind: 'color' }],
             },
           ],
         },
@@ -320,7 +320,7 @@ describe('MCP design velocity & quality upgrades', () => {
             {
               title: 'Bad Target',
               html: '<main><h1>Hi</h1></main>',
-              tweakControls: [{ id: 'a', label: 'Accent', kind: 'color', target: '--accent' }],
+              tweakControls: [{ id: 'a', label: 'Accent', kind: 'color', target: 42 }],
             },
           ],
         },

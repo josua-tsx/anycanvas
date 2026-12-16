@@ -259,11 +259,23 @@ export class AgentActivityTracker {
         isError?: boolean;
         content?: Array<{ type?: string; text?: string }>;
       } | null;
-      if (maybeToolResult && typeof maybeToolResult === 'object' && maybeToolResult.isError) {
+      const errorText =
+        maybeToolResult && typeof maybeToolResult === 'object' && maybeToolResult.isError
+          ? maybeToolResult.content?.find(
+              (item) => item?.type === 'text' && typeof item.text === 'string',
+            )?.text
+          : undefined;
+      if (errorText?.includes('"uploadUrl"')) {
+        // The agent was handed an upload link and continues with curl; not a failure.
+        state.lastError = null;
+        eventEntry.status = 'ok';
+        eventEntry.summary = 'Sent upload link';
+      } else if (
+        maybeToolResult &&
+        typeof maybeToolResult === 'object' &&
+        maybeToolResult.isError
+      ) {
         hadError = true;
-        const errorText = maybeToolResult.content?.find(
-          (item) => item?.type === 'text' && typeof item.text === 'string',
-        )?.text;
         state.lastError = errorText || 'MCP tool returned an error';
         eventEntry.status = 'error';
         eventEntry.summary = `${meta.toolName} error`;
