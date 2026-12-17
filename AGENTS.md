@@ -1,6 +1,7 @@
 # Open Canvas Agent Guide
 
-Architecture, FR/NFR specs, and invariants live in [docs/design.md](docs/design.md).
+Canonical product overview, audiences, 11-tool MCP surface, Design Skills, and Cloud tiers live in [docs/overview.md](docs/overview.md) — read before drafting product copy, marketing pages, or onboarding docs.
+Original v1 architecture, FR/NFR specs, and invariants live in [docs/design.md](docs/design.md).
 Living feature map lives in [docs/features.md](docs/features.md), and feature specs live in [docs/specs/](docs/specs/).
 UI/UX visual tokens, WCAG AA contrast rules, UX psychology principles, and anti-slop rules (including no decorative mini-dots) live in [docs/ui-ux-principles.md](docs/ui-ux-principles.md).
 Run `pnpm check` (or `pnpm check:local` for the sandbox-safe subset) before completing work. `pnpm lint` fails on formatting alone; `pnpm format` fixes those in place.

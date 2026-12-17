@@ -111,6 +111,41 @@ describe('MCP export_handoff scoping, assets & opt-in previews (AC-4, AC-5, AC-6
       expect(defaultPayload.artboards).toHaveLength(9);
       expect(defaultPayload.previews).toBeUndefined();
 
+      // 1b. includeHtml: false -> omits HTML and includes compact htmlFeatures counts
+      const metaArtboard = await store.createArtboard({
+        boardId: board.id,
+        title: 'Motion Screen',
+        html: '<style>@keyframes a{from{opacity:0}to{opacity:1}}</style><svg><rect/></svg><canvas></canvas><script>console.log(1)</script>',
+        sectionId: sec.id,
+        status: 'decided',
+      });
+      const compactRes = await client1.callTool({
+        name: 'export_handoff',
+        arguments: { boardId: board.id, artboardIds: [metaArtboard.id], includeHtml: false },
+      });
+      const compactPayload = parseJson<{
+        artboards: Array<{
+          id: string;
+          html?: string;
+          htmlBytes?: number;
+          htmlFeatures?: {
+            hasCanvas: boolean;
+            hasScript: boolean;
+            svgCount: number;
+            keyframeCount: number;
+          };
+        }>;
+      }>(compactRes);
+      expect(compactPayload.artboards).toHaveLength(1);
+      expect(compactPayload.artboards[0]?.html).toBeUndefined();
+      expect(compactPayload.artboards[0]?.htmlBytes).toBeGreaterThan(0);
+      expect(compactPayload.artboards[0]?.htmlFeatures).toEqual({
+        hasCanvas: true,
+        hasScript: true,
+        svgCount: 1,
+        keyframeCount: 1,
+      });
+
       // 2. includePreviews: true -> capped at 8 screens + warning for 9th
       const previewRes = await client1.callTool({
         name: 'export_handoff',

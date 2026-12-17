@@ -78,7 +78,7 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
           artboard: artboardPayload,
           ...(includeBoardTokens ? { boardTokensCss: board?.tokensCss ?? '' } : {}),
           ...(slice ?? {}),
-          versions,
+          ...(hasSlice ? { versionCount: versions.length } : { versions }),
         });
       } catch (err) {
         return errorResult(err);

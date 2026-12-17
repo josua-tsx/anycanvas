@@ -31,6 +31,15 @@ import {
 const DEFAULT_MAX_TEXT_CHARS = 4000;
 const DEFAULT_MAX_PDF_PAGES = 2;
 
+function summarizeHtmlFeatures(html: string) {
+  return {
+    hasCanvas: /<canvas[\s>]/i.test(html),
+    hasScript: /<script[\s>]/i.test(html),
+    svgCount: (html.match(/<svg[\s>]/gi) ?? []).length,
+    keyframeCount: (html.match(/@keyframes\b/gi) ?? []).length,
+  };
+}
+
 export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcpDeps): void {
   const { store, workspaceId, assetStore, screenshotRenderer, getBaseUrl } = deps;
 
@@ -545,6 +554,7 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
             : payload.artboards.map(({ html, ...rest }) => ({
                 ...rest,
                 htmlBytes: Buffer.byteLength(html, 'utf8'),
+                htmlFeatures: summarizeHtmlFeatures(html),
               })),
           resolvedComments: payload.resolvedComments,
           flows: payload.flows,

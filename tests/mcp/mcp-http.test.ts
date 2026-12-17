@@ -689,6 +689,8 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
       returnedLines: number;
       truncated: boolean;
       matchCount: number;
+      versionCount?: number;
+      versions?: ArtboardVersion[];
     }>(
       await client.callTool({
         name: 'get_artboard',
@@ -696,6 +698,8 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
       }),
     );
     expect(searchRes.artboard.html).toBeUndefined();
+    expect(searchRes.versions).toBeUndefined();
+    expect(searchRes.versionCount).toBe(1);
     expect(searchRes.totalLines).toBe(12);
     expect(searchRes.matchCount).toBe(1);
     expect(searchRes.returnedLines).toBe(7); // lines 5..11
@@ -708,12 +712,16 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
       totalLines: number;
       returnedLines: number;
       truncated: boolean;
+      versionCount?: number;
+      versions?: ArtboardVersion[];
     }>(
       await client.callTool({
         name: 'get_artboard',
         arguments: { artboardId: artboardSummary.id, startLine: 2, endLine: 4 },
       }),
     );
+    expect(rangeRes.versions).toBeUndefined();
+    expect(rangeRes.versionCount).toBe(1);
     expect(rangeRes.htmlSlice).toBe(
       '2: <div>Line 2</div>\n3: <div>Line 3</div>\n4: <div>Line 4</div>',
     );
