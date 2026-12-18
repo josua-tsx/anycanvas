@@ -24,7 +24,7 @@ describe('api client stale-server handling (Track 1 AC-7)', () => {
       name: 'ApiError',
       status: 404,
       code: 'STALE_SERVER',
-      message: 'Local server may be outdated — restart Open Canvas',
+      message: 'Local server may be outdated. Restart Open Canvas',
     });
 
     vi.stubGlobal(

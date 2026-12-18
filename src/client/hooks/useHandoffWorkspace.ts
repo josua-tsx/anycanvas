@@ -138,7 +138,7 @@ export function useHandoffWorkspace({
         await navigator.clipboard.writeText(resolved.scoped.prompt);
         showToast(resolved.scoped.toastText || 'Copied Implement prompt');
       } catch {
-        showToast('Copy failed — use Handoff ▾ to copy manually');
+        showToast('Copy failed. Use Handoff ▾ to copy manually');
       }
     },
     [resolveHandoffData, showToast],

@@ -416,7 +416,7 @@ export function CommentsPanel({
               >
                 <span className="truncate">
                   {artTitle}
-                  {comment.selector ? ` — ${comment.selector}` : ''}
+                  {comment.selector ? ` (${comment.selector})` : ''}
                 </span>
                 <span className="shrink-0 ml-2">{formatRelativeTime(comment.createdAt)}</span>
               </div>

@@ -985,7 +985,7 @@ export function PrototypePlayer({
               clickableAreaCount === 0
                 ? readOnly
                   ? 'No hotspots on this screen'
-                  : 'No hotspots wired — click to wire in Flow'
+                  : 'No hotspots wired. Click to wire in Flow'
                 : 'Toggle Hotspots (H)'
             }
             onClick={() => {

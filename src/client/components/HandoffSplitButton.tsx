@@ -417,7 +417,7 @@ export function HandoffSplitButton({
                 }}
               />
               <div className="text-[11px] px-0.5" style={{ color: 'var(--oc-text-muted)' }}>
-                Clipboard unavailable — press ⌘C / Ctrl+C to copy.
+                Clipboard unavailable. Press ⌘C / Ctrl+C to copy.
               </div>
             </div>
           )}

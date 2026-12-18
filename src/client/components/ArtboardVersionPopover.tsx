@@ -116,7 +116,7 @@ export function ArtboardVersionPopover({
           <div className="flex items-center gap-2 min-w-0">
             <History className="w-4 h-4 shrink-0" style={{ color: 'var(--oc-text-muted)' }} />
             <div className="min-w-0">
-              <h2 className="text-[13.5px] font-semibold truncate">Versions — {artboard.title}</h2>
+              <h2 className="text-[13.5px] font-semibold truncate">Versions: {artboard.title}</h2>
               <p className="text-[11px] truncate" style={{ color: 'var(--oc-text-subtle)' }}>
                 1-click revert to any saved snapshot
               </p>

@@ -478,8 +478,8 @@ export function WorkspaceBoardsView({
                 style={{ color: 'var(--oc-text-muted)' }}
               >
                 {isViewer
-                  ? `Viewer access — Open any board in ${workspaceName} to view designs and leave comments.`
-                  : `Shared workspace — Create, edit, and share boards in ${workspaceName}.`}
+                  ? `Viewer access: Open any board in ${workspaceName} to view designs and leave comments.`
+                  : `Shared workspace: Create, edit, and share boards in ${workspaceName}.`}
               </p>
             )}
           </div>

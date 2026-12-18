@@ -181,7 +181,7 @@ export function SharedCommentsDrawer({
             >
               <div className="flex items-center justify-between gap-2 text-[10.5px]">
                 <span className="font-semibold" style={{ color: 'var(--oc-accent)' }}>
-                  #{idx + 1} — {artboardTitles[comment.artboardId] ?? 'Screen'}
+                  #{idx + 1}: {artboardTitles[comment.artboardId] ?? 'Screen'}
                 </span>
                 <span className="truncate max-w-[120px]" style={{ color: 'var(--oc-text-muted)' }}>
                   {comment.authorName ?? 'Owner'}

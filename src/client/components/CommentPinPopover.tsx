@@ -352,7 +352,7 @@ export function CommentPinPopover({
         }}
       >
         {comment.wPct !== null && comment.hPct !== null
-          ? `region ${Math.round(comment.wPct)}%×${Math.round(comment.hPct)}% — ${comment.selector}`
+          ? `region ${Math.round(comment.wPct)}%×${Math.round(comment.hPct)}% (${comment.selector})`
           : comment.selector}
       </div>
     </div>

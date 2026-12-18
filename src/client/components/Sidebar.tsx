@@ -831,7 +831,7 @@ export function Sidebar({
               title={
                 agentActivity.lastError
                   ? `Agent error: ${agentActivity.lastError}`
-                  : 'Live MCP Agent Status — click to connect or inspect'
+                  : 'Live MCP Agent Status (click to connect or inspect)'
               }
               onClick={onToggleConnectAgent}
               className="oc-agent-pill px-4 inline-flex items-center justify-center gap-2 text-[13px] font-semibold cursor-pointer transition-colors"
