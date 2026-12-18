@@ -26,6 +26,7 @@ import {
   type PrototypeScreenTab,
   resolveDefaultPrototypeTab,
 } from '../lib/prototype-filter.js';
+import { computeSingleViewStageMetrics } from '../lib/single-view-layout.js';
 import { CanvasAtmosphere } from './CanvasAtmosphere.js';
 import { CloudEmblem } from './CloudEmblem.js';
 import { PrototypeWatchOverlay } from './PrototypeWatchOverlay.js';
@@ -460,6 +461,7 @@ export function PrototypePlayer({
       bridgeScript: buildIframeBridgeScript(currentArtboard.id, { initialMode: 'prototype' }),
       pauseAnimations: false,
       previewNavigationGuard: true,
+      scrollbarMode: 'thin',
     });
   }, [currentArtboard, board.tokensCss, boardFonts, vendorBaseUrl, assetBaseUrl, cloudCsp]);
 
@@ -470,12 +472,28 @@ export function PrototypePlayer({
 
   if (!currentArtboard) return null;
 
+  const stagePaddingX = sidebarOpen ? 296 : 48;
+  const stagePaddingY = 146;
   const fitScale = Math.min(
     1,
-    Math.max(0.2, (stageSize.width - (sidebarOpen ? 296 : 48)) / currentArtboard.width),
+    Math.max(0.2, (stageSize.width - stagePaddingX) / currentArtboard.width),
     Math.max(0.2, (stageSize.height - 168) / currentArtboard.height),
   );
+  const fullMetrics = computeSingleViewStageMetrics({
+    artboardWidth: currentArtboard.width,
+    artboardHeight: currentArtboard.height,
+    stageWidth: stageSize.width,
+    stageHeight: stageSize.height,
+    zoomMode: '100',
+    paddingX: stagePaddingX,
+    paddingY: stagePaddingY,
+  });
   const scale = zoomMode === 'fit' ? fitScale : 1;
+  const frameWidth = zoomMode === 'fit' ? currentArtboard.width * scale : fullMetrics.wrapperWidth;
+  const frameHeight =
+    zoomMode === 'fit' ? currentArtboard.height * scale : fullMetrics.wrapperHeight;
+  const iframeWidth = currentArtboard.width;
+  const iframeHeight = zoomMode === 'fit' ? currentArtboard.height : fullMetrics.iframeHeight;
   const isPinnedStart = board.prototypeStartArtboardId === currentArtboard.id;
   const displayIndex = stepperIndex >= 0 ? stepperIndex + 1 : 1;
   const displayTotal = stepperList.length;
@@ -830,9 +848,10 @@ export function PrototypePlayer({
       {/* Overflow-safe recessed stage */}
       <div
         ref={stageRef}
-        className={`relative z-10 flex-1 overflow-auto flex pt-[68px] pb-[78px] px-4 ${
-          sidebarOpen ? 'sm:pl-[276px] sm:pr-6' : 'sm:px-6'
-        }`}
+        data-testid="prototype-stage"
+        className={`relative z-10 flex-1 ${
+          zoomMode === '100' ? 'overflow-y-hidden overflow-x-auto' : 'overflow-auto'
+        } flex pt-[68px] pb-[78px] px-4 ${sidebarOpen ? 'sm:pl-[276px] sm:pr-6' : 'sm:px-6'}`}
       >
         <div
           key={`${currentArtboard.id}-${transitionKey}`}
@@ -840,8 +859,8 @@ export function PrototypePlayer({
           data-transition={activeTransition}
           className={`relative m-auto rounded-xl overflow-hidden border shadow-2xl shrink-0 ${transitionClass}`}
           style={{
-            width: currentArtboard.width * scale,
-            height: currentArtboard.height * scale,
+            width: frameWidth,
+            height: frameHeight,
             borderColor: 'var(--oc-border-strong)',
             boxShadow: 'var(--oc-shadow-lg)',
           }}
@@ -854,12 +873,14 @@ export function PrototypePlayer({
             sandbox="allow-scripts"
             srcDoc={srcdoc}
             style={{
-              width: currentArtboard.width,
-              height: currentArtboard.height,
-              transform: `scale(${scale})`,
+              width: iframeWidth,
+              height: iframeHeight,
+              transform: scale !== 1 ? `scale(${scale})` : undefined,
               transformOrigin: '0 0',
+              backgroundColor: 'transparent',
+              colorScheme: 'light',
             }}
-            className="block bg-white border-0"
+            className="block border-0"
           />
           {playerMode === 'watch' && (
             <PrototypeWatchOverlay
