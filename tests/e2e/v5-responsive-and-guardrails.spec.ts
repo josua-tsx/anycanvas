@@ -175,11 +175,13 @@ test('AC-7: Empty board launchpad stays visible and centered beside open Agent H
   await expect(drawer).toBeVisible();
   await expect(stage).toBeVisible();
 
-  const headingBox = await stage
-    .getByRole('heading', { name: 'Connect Agent to start designing' })
-    .boundingBox();
-  const drawerBox = await drawer.boundingBox();
-  expect(headingBox).not.toBeNull();
-  expect(drawerBox).not.toBeNull();
-  expect(headingBox!.x + headingBox!.width).toBeLessThanOrEqual(drawerBox!.x);
+  await expect(async () => {
+    const headingBox = await stage
+      .getByRole('heading', { name: 'Connect Agent to start designing' })
+      .boundingBox();
+    const drawerBox = await drawer.boundingBox();
+    expect(headingBox).not.toBeNull();
+    expect(drawerBox).not.toBeNull();
+    expect(headingBox!.x + headingBox!.width).toBeLessThanOrEqual(drawerBox!.x);
+  }).toPass();
 });

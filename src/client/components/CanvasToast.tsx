@@ -117,7 +117,7 @@ export function CanvasToast({ toast, centerX, onAction, onDismiss }: CanvasToast
         </div>
 
         {isTruncated && (
-          <div className="oc-top-toast-expanded px-3 pb-2.5 pt-0.5">
+          <div aria-hidden="true" className="oc-top-toast-expanded px-3 pb-2.5 pt-0.5">
             <p
               className="m-0 text-[12px] font-medium leading-[1.45] whitespace-normal break-words"
               style={{ color: 'var(--oc-text)' }}

@@ -71,7 +71,7 @@ test('syncs artboard:layout (0 HTTP), artboard:changed (1 getArtboard, 0 listArt
     html: '<main><h1>Hero v2</h1></main>',
     source: { agent: 'claude' },
   });
-  await expect(page.getByText('Updated "Updated Hero" via claude')).toBeVisible();
+  await expect(page.getByTestId('toast-text')).toContainText('Updated "Updated Hero" via claude');
   await expect(frame1).toContainText('Updated Hero');
   expect(apiRequests.filter((r) => !r.endsWith('/compiled-css'))).toEqual([
     `GET /api/artboards/${a1.id}`,

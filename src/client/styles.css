@@ -2783,6 +2783,7 @@ body.oc-comment-tool:not(.oc-space-pan):not(.oc-dragging) [data-testid="shared-c
 }
 
 .oc-agent-toast-morph .oc-agent-toast-expanded {
+  visibility: hidden;
   opacity: 0;
   transform: translate3d(0, -6px, 0) scale(0.98);
   filter: blur(4px);
@@ -2790,7 +2791,8 @@ body.oc-comment-tool:not(.oc-space-pan):not(.oc-dragging) [data-testid="shared-c
   transition:
     opacity 140ms ease-out,
     transform 180ms ease-out,
-    filter 160ms ease-out;
+    filter 160ms ease-out,
+    visibility 0s linear 180ms;
 }
 
 .oc-agent-toast-morph:hover,
@@ -2813,6 +2815,7 @@ body.oc-comment-tool:not(.oc-space-pan):not(.oc-dragging) [data-testid="shared-c
 
 .oc-agent-toast-morph:hover .oc-agent-toast-expanded,
 .oc-agent-toast-morph:focus-within .oc-agent-toast-expanded {
+  visibility: visible;
   opacity: 1;
   transform: translate3d(0, 0, 0) scale(1);
   filter: blur(0);
@@ -2820,7 +2823,8 @@ body.oc-comment-tool:not(.oc-space-pan):not(.oc-dragging) [data-testid="shared-c
   transition:
     opacity 260ms cubic-bezier(0.16, 1, 0.3, 1) 70ms,
     transform 340ms cubic-bezier(0.34, 1.2, 0.64, 1) 50ms,
-    filter 260ms ease-out 70ms;
+    filter 260ms ease-out 70ms,
+    visibility 0s linear 0s;
 }
 
 /* Smooth Details Disclosures (Agent Hub Technical Details & Setup Steps) */
@@ -2957,6 +2961,7 @@ body.oc-comment-tool:not(.oc-space-pan):not(.oc-dragging) [data-testid="shared-c
 }
 
 .oc-top-toast-morph .oc-top-toast-expanded {
+  visibility: hidden;
   opacity: 0;
   transform: translate3d(0, -6px, 0) scale(0.98);
   filter: blur(4px);
@@ -2964,7 +2969,8 @@ body.oc-comment-tool:not(.oc-space-pan):not(.oc-dragging) [data-testid="shared-c
   transition:
     opacity 140ms ease-out,
     transform 180ms ease-out,
-    filter 160ms ease-out;
+    filter 160ms ease-out,
+    visibility 0s linear 180ms;
 }
 
 .oc-top-toast-morph[data-truncated="true"]:hover,
@@ -2984,6 +2990,7 @@ body.oc-comment-tool:not(.oc-space-pan):not(.oc-dragging) [data-testid="shared-c
 
 .oc-top-toast-morph[data-truncated="true"]:hover .oc-top-toast-expanded,
 .oc-top-toast-morph[data-truncated="true"]:focus-within .oc-top-toast-expanded {
+  visibility: visible;
   opacity: 1;
   transform: translate3d(0, 0, 0) scale(1);
   filter: blur(0);
@@ -2991,7 +2998,8 @@ body.oc-comment-tool:not(.oc-space-pan):not(.oc-dragging) [data-testid="shared-c
   transition:
     opacity 260ms cubic-bezier(0.16, 1, 0.3, 1) 70ms,
     transform 340ms cubic-bezier(0.34, 1.2, 0.64, 1) 50ms,
-    filter 260ms ease-out 70ms;
+    filter 260ms ease-out 70ms,
+    visibility 0s linear 0s;
 }
 
 /* Share Popover Public Link Section Expand / Collapse Morph */
