@@ -2,7 +2,10 @@ export type UiThemePreference = 'dark' | 'light' | 'system';
 export type ResolvedUiTheme = 'dark' | 'light';
 export type UiTheme = UiThemePreference;
 
+export const CURRENT_PREFS_VERSION = 2;
+
 export interface UiPrefs {
+  prefsVersion: number;
   theme: UiThemePreference;
   sidebarCollapsed: boolean;
   showFlowArrows: boolean;
@@ -16,9 +19,10 @@ export interface UiPrefs {
 const UI_PREFS_STORAGE_KEY = 'open-canvas:ui-prefs';
 
 export const DEFAULT_UI_PREFS: UiPrefs = {
+  prefsVersion: CURRENT_PREFS_VERSION,
   theme: 'dark',
   sidebarCollapsed: false,
-  showFlowArrows: true,
+  showFlowArrows: false,
   prototypeSidebarOpen: true,
   cloudMotion: true,
   reduceMotion: false,
@@ -78,10 +82,13 @@ export function loadUiPrefs(): UiPrefs {
       parsed.theme === 'light' || parsed.theme === 'system' || parsed.theme === 'dark'
         ? parsed.theme
         : 'dark';
+    const isCurrentVersion =
+      typeof parsed.prefsVersion === 'number' && parsed.prefsVersion >= CURRENT_PREFS_VERSION;
     return {
+      prefsVersion: CURRENT_PREFS_VERSION,
       theme,
       sidebarCollapsed: parsed.sidebarCollapsed === true,
-      showFlowArrows: parsed.showFlowArrows !== false,
+      showFlowArrows: isCurrentVersion ? parsed.showFlowArrows === true : false,
       prototypeSidebarOpen: parsed.prototypeSidebarOpen !== false,
       cloudMotion: parsed.cloudMotion !== false,
       reduceMotion: parsed.reduceMotion === true,

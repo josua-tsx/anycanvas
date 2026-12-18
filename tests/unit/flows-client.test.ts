@@ -35,10 +35,10 @@ describe('iframe-bridge flow/prototype mode & ui-prefs (AC-1, AC-4, AC-5)', () =
     expect(script).toContain('0.65');
   });
 
-  it('defaults showFlowArrows and prototypeSidebarOpen to true in ui-prefs', () => {
-    expect(DEFAULT_UI_PREFS.showFlowArrows).toBe(true);
+  it('defaults showFlowArrows to false and prototypeSidebarOpen to true in ui-prefs', () => {
+    expect(DEFAULT_UI_PREFS.showFlowArrows).toBe(false);
     expect(DEFAULT_UI_PREFS.prototypeSidebarOpen).toBe(true);
-    expect(loadUiPrefs().showFlowArrows).toBe(true);
+    expect(loadUiPrefs().showFlowArrows).toBe(false);
     expect(loadUiPrefs().prototypeSidebarOpen).toBe(true);
   });
 });

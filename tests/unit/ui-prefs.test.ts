@@ -17,6 +17,8 @@ describe('ui-prefs theme resolution and legacy key cleanup', () => {
 
   it('falls back to DEFAULT_UI_PREFS in non-browser environments without retired tour/tip keys', () => {
     expect(loadUiPrefs()).toEqual(DEFAULT_UI_PREFS);
+    expect(DEFAULT_UI_PREFS.prefsVersion).toBe(2);
+    expect(DEFAULT_UI_PREFS.showFlowArrows).toBe(false);
     expect(DEFAULT_UI_PREFS.cloudMotion).toBe(true);
     expect(DEFAULT_UI_PREFS.reduceMotion).toBe(false);
     expect(DEFAULT_UI_PREFS.localDisplayName).toBe('');
@@ -25,7 +27,7 @@ describe('ui-prefs theme resolution and legacy key cleanup', () => {
     expect('dismissedModeTips' in DEFAULT_UI_PREFS).toBe(false);
   });
 
-  it('silently ignores legacy tour/first-visit/tip keys in localStorage while preserving active prefs', () => {
+  it('migrates legacy unversioned localStorage showFlowArrows: true to false once while preserving active prefs, and preserves showFlowArrows: true on prefsVersion >= 2', () => {
     const store = new Map<string, string>();
     const prevWindow = (globalThis as { window?: unknown }).window;
     (globalThis as { window?: unknown }).window = {
@@ -39,6 +41,7 @@ describe('ui-prefs theme resolution and legacy key cleanup', () => {
         'open-canvas:ui-prefs',
         JSON.stringify({
           theme: 'light',
+          showFlowArrows: true,
           hasSeenQuickTour: true,
           hasCompletedFirstVisit: true,
           dismissedModeTips: ['flow', 'prototype'],
@@ -52,11 +55,12 @@ describe('ui-prefs theme resolution and legacy key cleanup', () => {
           },
         }),
       );
-      const loaded = loadUiPrefs();
-      expect(loaded).toEqual({
+      const migrated = loadUiPrefs();
+      expect(migrated).toEqual({
+        prefsVersion: 2,
         theme: 'light',
         sidebarCollapsed: false,
-        showFlowArrows: true,
+        showFlowArrows: false,
         prototypeSidebarOpen: true,
         cloudMotion: false,
         reduceMotion: true,
@@ -66,6 +70,18 @@ describe('ui-prefs theme resolution and legacy key cleanup', () => {
           ws_1: ['b2'],
         },
       });
+
+      store.set(
+        'open-canvas:ui-prefs',
+        JSON.stringify({
+          prefsVersion: 2,
+          theme: 'dark',
+          showFlowArrows: true,
+        }),
+      );
+      const preserved = loadUiPrefs();
+      expect(preserved.prefsVersion).toBe(2);
+      expect(preserved.showFlowArrows).toBe(true);
     } finally {
       if (prevWindow === undefined) {
         delete (globalThis as { window?: unknown }).window;

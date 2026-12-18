@@ -109,6 +109,39 @@ describe('flow-geometry, start screen, history, prompt & handoff (AC-2, AC-3, AC
     expect(biForward.midY).not.toBeCloseTo(biReverse.midY);
   });
 
+  it('detours horizontally- and vertically-blocked chords around obstacle rects with finite coordinates', () => {
+    const a = { x: 0, y: 100, width: 390, height: 844 };
+    const b = { x: 460, y: 100, width: 390, height: 844 };
+    const c = { x: 920, y: 100, width: 390, height: 844 };
+
+    const horizDetour = computeFlowArrowGeometry(a, c, 0, 1, [b]);
+    expect(horizDetour.midY < b.y || horizDetour.midY > b.y + b.height).toBe(true);
+    expect(Number.isFinite(horizDetour.midX)).toBe(true);
+    expect(Number.isFinite(horizDetour.midY)).toBe(true);
+    expect(horizDetour.pathD).not.toContain('NaN');
+
+    const p0 = computeFlowArrowGeometry(a, c, 0, 2, [b]);
+    const p1 = computeFlowArrowGeometry(a, c, 1, 2, [b]);
+    expect(p0.midY).not.toBeCloseTo(p1.midY);
+
+    const top = { x: 100, y: 0, width: 390, height: 844 };
+    const mid = { x: 100, y: 920, width: 390, height: 844 };
+    const bot = { x: 100, y: 1840, width: 390, height: 844 };
+
+    const vertDetour = computeFlowArrowGeometry(top, bot, 0, 1, [mid]);
+    expect(vertDetour.midX < mid.x || vertDetour.midX > mid.x + mid.width).toBe(true);
+    expect(Number.isFinite(vertDetour.midX)).toBe(true);
+    expect(Number.isFinite(vertDetour.midY)).toBe(true);
+    expect(vertDetour.pathD).not.toContain('NaN');
+
+    // Overlapping source/target fallback produces finite coordinates
+    const overlap = computeFlowArrowGeometry(a, { x: 50, y: 120, width: 390, height: 844 }, 0, 1, [
+      b,
+    ]);
+    expect(Number.isFinite(overlap.midX)).toBe(true);
+    expect(overlap.pathD).not.toContain('NaN');
+  });
+
   it('resolves Start Screen deterministically: pinned -> selected -> natural entry -> first', () => {
     const a1 = makeArtboard('a1', 'Splash', 0, 0);
     const a2 = makeArtboard('a2', 'Home', 450, 0);
