@@ -240,3 +240,4 @@ For the concise cross-release overview, see [docs/features.md](features.md).
 - [Fast MCP & Curated Design Skills (Spec 2)](specs/fast-mcp-design-skills/spec.md) — `status: shipped`
 - [MCP Client Reliability & Lean Binary Uploads](specs/mcp-client-reliability/spec.md) — `status: shipped`
 - [Pre-Deploy Preview Guard, Single View Cleanup & Calm Agent Activity](specs/pre-deploy-preview-and-agent-activity/spec.md) — `status: ready`
+- [Canvas Clarity, Preview Polish & Dock Number Shortcuts](specs/canvas-preview-polish/spec.md) — `status: ready`
