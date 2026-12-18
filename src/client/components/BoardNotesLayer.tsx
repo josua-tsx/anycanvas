@@ -178,7 +178,7 @@ function NoteCard({
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}
           onDoubleClick={(e) => e.stopPropagation()}
-          className="oc-glass-pill absolute -top-[46px] left-0 h-[38px] px-2.5 rounded-full flex items-center gap-1.5 z-30 whitespace-nowrap"
+          className="oc-glass-pill oc-pop-in absolute -top-[46px] left-0 h-[38px] px-2.5 rounded-full flex items-center gap-1.5 z-30 whitespace-nowrap"
         >
           <div className="flex items-center gap-1.5 pr-1">
             {NOTE_SWATCHES.map((s) => (

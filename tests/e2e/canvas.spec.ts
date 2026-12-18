@@ -190,22 +190,24 @@ test('Live WS sync, offline Tailwind/Lucide sandboxed rendering, badges, auto-st
   await expect(page.getByTestId(`artboard-frame-${art2.id}`)).toBeVisible();
   expect(art2.x).toBe(art1.width + 64);
 
-  // Switch viewport preset via Single View (artboard headers stay uncluttered)
+  // Single View displays read-only dimensions without viewport-mutating buttons (AC-6)
   await page.getByTestId(`artboard-drag-handle-${art1.id}`).click();
   await page.getByRole('button', { name: 'Selection Single View' }).click();
   const singleViewModal = page.getByTestId('single-view-modal');
   await expect(singleViewModal).toBeVisible();
-  await singleViewModal.getByRole('button', { name: 'Mobile viewport for Hero Card' }).click();
+  await expect(singleViewModal.getByTestId('single-view-dimensions')).toContainText(
+    'Desktop 1280×800',
+  );
   await expect(
     singleViewModal.locator(`iframe[data-single-view-artboard-id="${art1.id}"]`),
-  ).toHaveCSS('width', '390px');
+  ).toHaveCSS('width', '1280px');
   await singleViewModal.getByTestId('single-view-back-btn').click();
   await expect(singleViewModal).toBeHidden();
 
-  await expect(iframe1).toHaveCSS('width', '390px');
-  const updatedArt1 = await server.store.getArtboard(art1.id);
-  expect(updatedArt1?.viewportPreset).toBe('mobile');
-  expect(updatedArt1?.width).toBe(390);
+  await expect(iframe1).toHaveCSS('width', '1280px');
+  const unchangedArt1 = await server.store.getArtboard(art1.id);
+  expect(unchangedArt1?.viewportPreset).toBe('desktop');
+  expect(unchangedArt1?.width).toBe(1280);
 
   // Per-artboard HTML download works via SelectionActionBar "⋯" menu
   const artDownloadPromise = page.waitForEvent('download');
@@ -243,9 +245,24 @@ test('Live WS sync, offline Tailwind/Lucide sandboxed rendering, badges, auto-st
   await page.getByTestId('dock-zoom-trigger').click();
   await page.getByRole('button', { name: 'Reset zoom' }).click();
   await expect(page.getByTestId('zoom-percent')).toHaveText('100%');
-  await page.mouse.move(viewportBox!.x + 1000, viewportBox!.y + 200);
+  await page.getByTestId('dock-zoom-trigger').click();
+  const zoomOutBtn = page.getByRole('button', { name: 'Zoom out' });
+  for (let i = 0; i < 6; i += 1) {
+    await zoomOutBtn.click();
+  }
+  await page.keyboard.press('Escape');
+  const fitBox = await frame1.boundingBox();
+  expect(fitBox).not.toBeNull();
+  const marqueeStartX = fitBox!.x + fitBox!.width * 0.5;
+  const marqueeStartY = Math.min(
+    viewportBox!.y + viewportBox!.height - 90,
+    fitBox!.y + fitBox!.height + 24,
+  );
+  await page.mouse.move(marqueeStartX, marqueeStartY);
   await page.mouse.down();
-  await page.mouse.move(viewportBox!.x + 400, viewportBox!.y + 420, { steps: 6 });
+  await page.mouse.move(marqueeStartX - 60, fitBox!.y + fitBox!.height * 0.5, {
+    steps: 6,
+  });
   await expect(page.getByTestId('marquee-selection-box')).toBeVisible();
   await page.mouse.up();
   await expect(frame1).toHaveAttribute('data-selected', 'true');

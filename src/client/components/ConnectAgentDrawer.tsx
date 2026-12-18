@@ -252,7 +252,7 @@ export function ConnectAgentDrawer({
                     Show {targetArtboardTitle}
                   </button>
                 )}
-                <details className="text-[11px]">
+                <details className="oc-disclosure-details text-[11px]">
                   <summary className="cursor-pointer" style={{ color: 'var(--oc-text-muted)' }}>
                     Technical details
                   </summary>
@@ -480,7 +480,7 @@ export function ConnectAgentDrawer({
                               </div>
                             )}
 
-                            <details className="text-[10.5px]">
+                            <details className="oc-disclosure-details text-[10.5px]">
                               <summary
                                 className="cursor-pointer select-none"
                                 style={{ color: 'var(--oc-text-subtle)' }}
@@ -518,7 +518,7 @@ export function ConnectAgentDrawer({
                   return (
                     <details
                       key={group.id}
-                      className="rounded-xl border p-2.5"
+                      className="oc-disclosure-details rounded-xl border p-2.5"
                       style={{ borderColor: 'var(--oc-border)' }}
                     >
                       <summary className="flex items-center justify-between text-[11.5px] font-semibold cursor-pointer">

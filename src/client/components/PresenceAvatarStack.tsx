@@ -20,7 +20,7 @@ export function PresenceAvatarStack({
     <div
       data-testid="presence-avatar-stack"
       role="group"
-      className="inline-flex items-center pl-1"
+      className="relative group/presence inline-flex items-center pl-1"
       aria-label="Teammates on this board"
     >
       {visible.map((user) => {
@@ -58,6 +58,31 @@ export function PresenceAvatarStack({
           +{overflow}
         </span>
       )}
+
+      <div
+        className="oc-glass-panel oc-menu-frosted pointer-events-none absolute top-10 left-0 w-56 rounded-2xl p-2.5 z-50 space-y-1.5 border opacity-0 translate-y-1 scale-95 transition-[opacity,transform] duration-200 group-hover/presence:opacity-100 group-hover/presence:translate-y-0 group-hover/presence:scale-100"
+        style={{ borderColor: 'var(--oc-border)', color: 'var(--oc-text)' }}
+      >
+        <div className="text-[10.5px] font-semibold" style={{ color: 'var(--oc-text-subtle)' }}>
+          {others.length} {others.length === 1 ? 'teammate' : 'teammates'} on board
+        </div>
+        <div className="space-y-1">
+          {others.slice(0, 6).map((user) => (
+            <div
+              key={user.userId}
+              className="flex items-center justify-between gap-2 text-[11.5px]"
+            >
+              <span className="font-medium truncate">{user.name}</span>
+              <span
+                className="text-[10.5px] capitalize shrink-0"
+                style={{ color: 'var(--oc-text-subtle)' }}
+              >
+                {user.role}
+              </span>
+            </div>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }

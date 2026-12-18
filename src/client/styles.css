@@ -2744,7 +2744,15 @@ body.oc-comment-tool:not(.oc-space-pan):not(.oc-dragging) [data-testid="shared-c
 
   .oc-agent-toast-morph,
   .oc-agent-toast-morph .oc-agent-toast-expanded,
-  .oc-agent-toast-spin {
+  .oc-agent-toast-spin,
+  .oc-top-toast-morph,
+  .oc-top-toast-morph .oc-top-toast-expanded,
+  .oc-disclosure-details,
+  .oc-disclosure-details::details-content,
+  .oc-draft-card-morph,
+  .oc-workspace-overlay-morph,
+  .oc-ws-more-morph,
+  .oc-ws-card-stagger {
     /* biome-ignore lint/complexity/noImportantStyles: reduced-motion accessibility override */
     animation: none !important;
     /* biome-ignore lint/complexity/noImportantStyles: reduced-motion accessibility override */
@@ -2828,4 +2836,180 @@ body.oc-comment-tool:not(.oc-space-pan):not(.oc-dragging) [data-testid="shared-c
     opacity 260ms cubic-bezier(0.16, 1, 0.3, 1) 70ms,
     transform 340ms cubic-bezier(0.34, 1.2, 0.64, 1) 50ms,
     filter 260ms ease-out 70ms;
+}
+
+/* Navisle-style Top-Center CanvasToast Morph (expands only when label truncates) */
+.oc-top-toast-morph {
+  interpolate-size: allow-keywords;
+  overflow: hidden;
+  max-width: min(380px, calc(100vw - 32px));
+  height: 40px;
+  border-radius: 20px;
+  transform-origin: top center;
+  will-change: height, box-shadow;
+  transition:
+    height 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 240ms ease;
+}
+
+@starting-style {
+  .oc-top-toast-morph {
+    opacity: 0;
+    transform: translateX(-50%) translateY(-6px) scale(0.95);
+  }
+}
+
+.oc-top-toast-morph .oc-top-toast-expanded {
+  display: none;
+  opacity: 0;
+  transform: translate3d(0, -4px, 0);
+  filter: blur(4px);
+  pointer-events: none;
+}
+
+.oc-top-toast-morph[data-truncated="true"] .oc-top-toast-expanded {
+  display: block;
+  transition:
+    opacity 130ms ease-out,
+    transform 160ms ease-out,
+    filter 140ms ease-out;
+}
+
+.oc-top-toast-morph[data-truncated="true"]:hover,
+.oc-top-toast-morph[data-truncated="true"]:focus-within {
+  height: auto;
+  border-radius: 20px;
+  box-shadow: var(--oc-shadow-lg);
+  transition:
+    height 380ms cubic-bezier(0.34, 1.2, 0.64, 1),
+    border-radius 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 280ms ease;
+}
+
+.oc-top-toast-morph[data-truncated="true"]:hover .oc-top-toast-expanded,
+.oc-top-toast-morph[data-truncated="true"]:focus-within .oc-top-toast-expanded {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  filter: blur(0);
+  pointer-events: auto;
+  transition:
+    opacity 240ms cubic-bezier(0.16, 1, 0.3, 1) 60ms,
+    transform 300ms cubic-bezier(0.34, 1.2, 0.64, 1) 45ms,
+    filter 240ms ease-out 60ms;
+}
+
+/* Smooth Details Disclosures (Agent Hub Technical Details & Setup Steps) */
+.oc-disclosure-details {
+  interpolate-size: allow-keywords;
+}
+
+.oc-disclosure-details::details-content {
+  overflow: hidden;
+  height: 0;
+  opacity: 0;
+  transform: translate3d(0, -3px, 0);
+  transition:
+    height 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    content-visibility 220ms allow-discrete,
+    opacity 140ms ease-out,
+    transform 160ms ease-out;
+}
+
+.oc-disclosure-details[open]::details-content {
+  height: auto;
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  transition:
+    height 280ms cubic-bezier(0.16, 1, 0.3, 1),
+    content-visibility 280ms allow-discrete,
+    opacity 220ms cubic-bezier(0.16, 1, 0.3, 1) 40ms,
+    transform 240ms cubic-bezier(0.16, 1, 0.3, 1) 40ms;
+}
+
+/* Live Agent Draft Frame Unfold */
+.oc-draft-card-morph {
+  transform-origin: top left;
+  opacity: 1;
+  transform: scale(1);
+  transition:
+    transform 240ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 180ms ease-out;
+}
+
+@starting-style {
+  .oc-draft-card-morph {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+/* Workspace Home Round-Trip Overlay Morph */
+.oc-workspace-overlay-morph {
+  opacity: 1;
+  transform: scale(1);
+  transition:
+    opacity 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 240ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@starting-style {
+  .oc-workspace-overlay-morph {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+}
+
+.oc-workspace-overlay-morph[data-state="closing"] {
+  opacity: 0;
+  transform: scale(0.988);
+  pointer-events: none;
+  transition:
+    opacity 130ms var(--oc-ease-exit),
+    transform 130ms var(--oc-ease-exit);
+}
+
+.oc-workspace-overlay-morph[data-cloud-opening="true"] {
+  transition: none;
+}
+
+/* Workspace Board Card Corner Menu Morph */
+.oc-ws-more-morph {
+  transform-origin: bottom right;
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@starting-style {
+  .oc-ws-more-morph {
+    opacity: 0;
+    transform: translate3d(4px, 4px, 0) scale(0.9);
+  }
+}
+
+.oc-ws-more-morph[data-state="closing"] {
+  opacity: 0;
+  transform: translate3d(3px, 3px, 0) scale(0.94);
+  pointer-events: none;
+  transition:
+    transform 130ms var(--oc-ease-exit),
+    opacity 120ms var(--oc-ease-exit);
+}
+
+@keyframes ocWsCardIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.oc-ws-card-stagger {
+  animation: ocWsCardIn 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }

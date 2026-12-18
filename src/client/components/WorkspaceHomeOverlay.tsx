@@ -2,6 +2,7 @@ import { Menu, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Board } from '../../shared/types.js';
+import { useAnimatedPresence } from '../hooks/useAnimatedPresence.js';
 import type { AuthState } from '../hooks/useAuth.js';
 import type { useWorkspaceHome } from '../hooks/useWorkspaceHome.js';
 import {
@@ -46,6 +47,8 @@ export function WorkspaceHomeOverlay({
 }: WorkspaceHomeOverlayProps) {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const overlayRef = useRef<HTMLDivElement | null>(null);
+  const skipExitRef = useRef(false);
+  const overlayPresence = useAnimatedPresence(workspaceHome.homeOpen, 140);
   const { openingOut, setOpeningOut } = workspaceHome;
 
   const isCloudUser =
@@ -63,6 +66,7 @@ export function WorkspaceHomeOverlay({
   // Cancel any lingering open-board cloud smoke when returning to Workspace Home
   useEffect(() => {
     if (workspaceHome.homeOpen) {
+      skipExitRef.current = false;
       cancelBoardCloudTransition();
       setOpeningOut(false);
     } else {
@@ -98,13 +102,14 @@ export function WorkspaceHomeOverlay({
     mobileNavOpen,
   ]);
 
-  if (!workspaceHome.homeOpen) {
+  if (!workspaceHome.homeOpen && (skipExitRef.current || !overlayPresence.mounted)) {
     return null;
   }
 
   const handleOpenBoard = (boardId: string, sourceRect?: DOMRect | null) => {
     const switched = onSelectBoard(boardId);
     const closeGallery = () => {
+      skipExitRef.current = true;
       setOpeningOut(false);
       if (switched === false) {
         workspaceHome.closeHome();
@@ -154,9 +159,11 @@ export function WorkspaceHomeOverlay({
     <div
       ref={overlayRef}
       data-testid="workspace-home-overlay"
+      data-state={workspaceHome.homeOpen ? 'open' : overlayPresence.state}
+      data-cloud-opening={openingOut ? 'true' : 'false'}
       role="region"
       aria-label="Workspace home"
-      className={`fixed inset-0 z-[72] flex flex-col md:flex-row overflow-hidden ${
+      className={`oc-workspace-overlay-morph fixed inset-0 z-[72] flex flex-col md:flex-row overflow-hidden ${
         openingOut ? 'pointer-events-none' : ''
       }`}
       style={{

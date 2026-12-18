@@ -261,7 +261,7 @@ export function AgentHubSetupSteps({
           )}
 
           <details
-            className="rounded-xl border p-2.5 text-[11.5px]"
+            className="oc-disclosure-details rounded-xl border p-2.5 text-[11.5px]"
             style={{ background: 'var(--oc-bg)', borderColor: 'var(--oc-border)' }}
           >
             <summary className="font-medium cursor-pointer">Advanced configuration</summary>
@@ -378,7 +378,7 @@ export function AgentHubSetupSteps({
           </button>
 
           <details
-            className="rounded-xl border p-2.5 text-[11.5px]"
+            className="oc-disclosure-details rounded-xl border p-2.5 text-[11.5px]"
             style={{ background: 'var(--oc-bg)', borderColor: 'var(--oc-border)' }}
           >
             <summary className="font-medium cursor-pointer">Optional agent instructions</summary>

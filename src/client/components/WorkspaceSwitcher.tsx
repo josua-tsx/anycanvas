@@ -196,7 +196,9 @@ export function WorkspaceSwitcher({
           )}
           <span className="truncate">{active.name}</span>
         </span>
-        <ChevronDown className="w-3 h-3 shrink-0 opacity-70" />
+        <ChevronDown
+          className={`w-3 h-3 shrink-0 opacity-70 transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
+        />
       </button>
 
       {menuPresence.mounted &&

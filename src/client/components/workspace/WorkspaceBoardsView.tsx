@@ -62,6 +62,71 @@ const SORT_LABELS: Record<GallerySort, string> = {
   'most-screens': 'Most screens',
 };
 
+function BoardOverflowMenu({
+  board,
+  menuOpen,
+  positionClass,
+  onToggle,
+  onRename,
+  onDelete,
+}: {
+  board: Board;
+  menuOpen: boolean;
+  positionClass: string;
+  onToggle: () => void;
+  onRename: () => void;
+  onDelete: () => void;
+}) {
+  const menuPresence = useAnimatedPresence(menuOpen, 140);
+
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        data-testid={`gallery-board-more-${board.id}`}
+        aria-label={`Options for ${board.name}`}
+        aria-expanded={menuOpen}
+        onClick={onToggle}
+        className="w-7 h-7 rounded-lg inline-flex items-center justify-center cursor-pointer hover:bg-[var(--oc-active)] transition-colors"
+        style={{ color: 'var(--oc-text-muted)' }}
+      >
+        <MoreHorizontal className="w-3.5 h-3.5" />
+      </button>
+      {menuPresence.mounted && (
+        <div
+          data-testid={`gallery-board-menu-${board.id}`}
+          data-state={menuPresence.state}
+          className={`oc-ws-more-morph oc-menu-frosted oc-menu-cascade absolute right-0 ${positionClass} w-40 rounded-xl p-1 z-30 shadow-lg border`}
+          style={{
+            background: 'var(--oc-surface)',
+            borderColor: 'var(--oc-border-strong)',
+          }}
+        >
+          <button
+            type="button"
+            data-testid={`gallery-rename-btn-${board.id}`}
+            onClick={onRename}
+            className="w-full h-8 px-2.5 rounded-lg text-left text-[12px] flex items-center gap-2 cursor-pointer hover:bg-[var(--oc-active)] transition-colors"
+          >
+            <Pencil className="w-3.5 h-3.5" />
+            <span>Rename</span>
+          </button>
+          <button
+            type="button"
+            data-testid={`gallery-delete-btn-${board.id}`}
+            onClick={onDelete}
+            className="w-full h-8 px-2.5 rounded-lg text-left text-[12px] flex items-center gap-2 cursor-pointer hover:bg-[var(--oc-active)] transition-colors"
+            style={{ color: 'var(--oc-danger)' }}
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>Delete board…</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function WorkspaceBoardsView({
   workspaceName,
   isTeam,
@@ -112,6 +177,7 @@ export function WorkspaceBoardsView({
   const retainedRename = useRetainedValue(renameTarget);
   const deletePresence = useAnimatedPresence(Boolean(deleteTarget), 165);
   const retainedDelete = useRetainedValue(deleteTarget);
+  const sortMenuPresence = useAnimatedPresence(sortMenuOpen, 140);
 
   // Subtle uncropped bottom-right procedural FBM cloud mist in gallery backdrop
   useEffect(() => {
@@ -442,13 +508,16 @@ export function WorkspaceBoardsView({
                   }}
                 >
                   All boards
-                  {filter === 'all' && (
-                    <span
-                      aria-hidden="true"
-                      className="absolute inset-x-0 -bottom-px h-[2px] rounded-full"
-                      style={{ background: 'var(--oc-accent)' }}
-                    />
-                  )}
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-x-0 -bottom-px h-[2px] rounded-full origin-left transition-[transform,opacity] duration-300"
+                    style={{
+                      background: 'var(--oc-accent)',
+                      transform: filter === 'all' ? 'scaleX(1)' : 'scaleX(0)',
+                      opacity: filter === 'all' ? 1 : 0,
+                      transitionTimingFunction: 'var(--oc-ease-spring)',
+                    }}
+                  />
                 </button>
                 <button
                   type="button"
@@ -472,13 +541,16 @@ export function WorkspaceBoardsView({
                   >
                     {starredCount}
                   </span>
-                  {filter === 'starred' && (
-                    <span
-                      aria-hidden="true"
-                      className="absolute inset-x-0 -bottom-px h-[2px] rounded-full"
-                      style={{ background: 'var(--oc-accent)' }}
-                    />
-                  )}
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-x-0 -bottom-px h-[2px] rounded-full origin-left transition-[transform,opacity] duration-300"
+                    style={{
+                      background: 'var(--oc-accent)',
+                      transform: filter === 'starred' ? 'scaleX(1)' : 'scaleX(0)',
+                      opacity: filter === 'starred' ? 1 : 0,
+                      transitionTimingFunction: 'var(--oc-ease-spring)',
+                    }}
+                  />
                 </button>
               </div>
 
@@ -497,10 +569,12 @@ export function WorkspaceBoardsView({
                     <ArrowDownUp className="w-3.5 h-3.5" />
                     <span>{SORT_LABELS[sort]}</span>
                   </button>
-                  {sortMenuOpen && (
+                  {sortMenuPresence.mounted && (
                     <div
                       data-testid="gallery-sort-menu"
-                      className="oc-pop-in absolute right-0 top-9 w-40 rounded-xl p-1 z-30 shadow-lg border"
+                      data-state={sortMenuPresence.state}
+                      data-origin="top-right"
+                      className="oc-glass-panel oc-popover-surface oc-menu-frosted oc-menu-cascade absolute right-0 top-9 w-40 rounded-xl p-1 z-30 shadow-lg border"
                       style={{
                         background: 'var(--oc-surface)',
                         borderColor: 'var(--oc-border-strong)',
@@ -532,23 +606,31 @@ export function WorkspaceBoardsView({
                 <div
                   role="group"
                   aria-label="Board layout"
-                  className="inline-flex items-center p-0.5 rounded-xl border"
+                  className="relative inline-flex items-center p-0.5 rounded-xl border"
                   style={{
                     background: 'var(--oc-bg)',
                     borderColor: 'var(--oc-border)',
                   }}
                 >
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-0.5 left-0.5 w-7 h-7 rounded-lg pointer-events-none transition-transform duration-250"
+                    style={{
+                      background: 'var(--oc-surface)',
+                      boxShadow: 'var(--oc-seg-active-shadow)',
+                      transform: viewMode === 'list' ? 'translateX(28px)' : 'translateX(0px)',
+                      transitionTimingFunction: 'var(--oc-ease-spring)',
+                    }}
+                  />
                   <button
                     type="button"
                     data-testid="gallery-view-grid"
                     aria-pressed={viewMode === 'grid'}
                     aria-label="Grid view"
                     onClick={() => onChangeViewMode('grid')}
-                    className="w-7 h-7 rounded-lg inline-flex items-center justify-center cursor-pointer transition-colors"
+                    className="relative z-10 w-7 h-7 rounded-lg inline-flex items-center justify-center cursor-pointer transition-colors"
                     style={{
-                      background: viewMode === 'grid' ? 'var(--oc-surface)' : 'transparent',
                       color: viewMode === 'grid' ? 'var(--oc-text)' : 'var(--oc-text-muted)',
-                      boxShadow: viewMode === 'grid' ? 'var(--oc-seg-active-shadow)' : 'none',
                     }}
                   >
                     <LayoutGrid className="w-3.5 h-3.5" />
@@ -559,11 +641,9 @@ export function WorkspaceBoardsView({
                     aria-pressed={viewMode === 'list'}
                     aria-label="List view"
                     onClick={() => onChangeViewMode('list')}
-                    className="w-7 h-7 rounded-lg inline-flex items-center justify-center cursor-pointer transition-colors"
+                    className="relative z-10 w-7 h-7 rounded-lg inline-flex items-center justify-center cursor-pointer transition-colors"
                     style={{
-                      background: viewMode === 'list' ? 'var(--oc-surface)' : 'transparent',
                       color: viewMode === 'list' ? 'var(--oc-text)' : 'var(--oc-text-muted)',
-                      boxShadow: viewMode === 'list' ? 'var(--oc-seg-active-shadow)' : 'none',
                     }}
                   >
                     <List className="w-3.5 h-3.5" />
@@ -742,8 +822,9 @@ export function WorkspaceBoardsView({
                     onPointerLeave={() =>
                       setHoveredBoardId((prev) => (prev === board.id ? null : prev))
                     }
-                    className="group relative rounded-2xl border overflow-hidden flex flex-col transition-[transform,box-shadow,border-color] duration-200 hover:-translate-y-0.5"
+                    className="oc-ws-card-stagger group relative rounded-2xl border overflow-hidden flex flex-col transition-[transform,box-shadow,border-color] duration-200 hover:-translate-y-0.5"
                     style={{
+                      animationDelay: `${Math.min(index, 8) * 18}ms`,
                       background: 'var(--oc-surface)',
                       borderColor: isActive ? 'var(--oc-sky-blue)' : 'var(--oc-border)',
                       boxShadow: isActive
@@ -808,58 +889,23 @@ export function WorkspaceBoardsView({
                         className="absolute bottom-2.5 right-2.5 z-10"
                         onPointerDown={(e) => e.stopPropagation()}
                       >
-                        <div className="relative">
-                          <button
-                            type="button"
-                            data-testid={`gallery-board-more-${board.id}`}
-                            aria-label={`Options for ${board.name}`}
-                            aria-expanded={menuOpen}
-                            onClick={() => setOpenBoardMenuId(menuOpen ? null : board.id)}
-                            className="w-7 h-7 rounded-lg inline-flex items-center justify-center cursor-pointer hover:bg-[var(--oc-active)]"
-                            style={{ color: 'var(--oc-text-muted)' }}
-                          >
-                            <MoreHorizontal className="w-3.5 h-3.5" />
-                          </button>
-                          {menuOpen && (
-                            <div
-                              data-testid={`gallery-board-menu-${board.id}`}
-                              className="oc-pop-in absolute right-0 bottom-8 w-40 rounded-xl p-1 z-30 shadow-lg border"
-                              style={{
-                                background: 'var(--oc-surface)',
-                                borderColor: 'var(--oc-border-strong)',
-                              }}
-                            >
-                              <button
-                                type="button"
-                                data-testid={`gallery-rename-btn-${board.id}`}
-                                onClick={() => {
-                                  setOpenBoardMenuId(null);
-                                  setRenameTarget(board);
-                                  setRenameValue(board.name);
-                                  setDialogError(null);
-                                }}
-                                className="w-full h-8 px-2.5 rounded-lg text-left text-[12px] flex items-center gap-2 cursor-pointer hover:bg-[var(--oc-active)]"
-                              >
-                                <Pencil className="w-3.5 h-3.5" />
-                                <span>Rename</span>
-                              </button>
-                              <button
-                                type="button"
-                                data-testid={`gallery-delete-btn-${board.id}`}
-                                onClick={() => {
-                                  setOpenBoardMenuId(null);
-                                  setDeleteTarget(board);
-                                  setDialogError(null);
-                                }}
-                                className="w-full h-8 px-2.5 rounded-lg text-left text-[12px] flex items-center gap-2 cursor-pointer hover:bg-[var(--oc-active)]"
-                                style={{ color: 'var(--oc-danger)' }}
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                                <span>Delete board…</span>
-                              </button>
-                            </div>
-                          )}
-                        </div>
+                        <BoardOverflowMenu
+                          board={board}
+                          menuOpen={menuOpen}
+                          positionClass="bottom-8"
+                          onToggle={() => setOpenBoardMenuId(menuOpen ? null : board.id)}
+                          onRename={() => {
+                            setOpenBoardMenuId(null);
+                            setRenameTarget(board);
+                            setRenameValue(board.name);
+                            setDialogError(null);
+                          }}
+                          onDelete={() => {
+                            setOpenBoardMenuId(null);
+                            setDeleteTarget(board);
+                            setDialogError(null);
+                          }}
+                        />
                       </div>
                     )}
                   </article>
@@ -927,58 +973,23 @@ export function WorkspaceBoardsView({
                       onPointerDown={(e) => e.stopPropagation()}
                     >
                       {!isViewer && (
-                        <div className="relative">
-                          <button
-                            type="button"
-                            data-testid={`gallery-board-more-${board.id}`}
-                            aria-label={`Options for ${board.name}`}
-                            aria-expanded={menuOpen}
-                            onClick={() => setOpenBoardMenuId(menuOpen ? null : board.id)}
-                            className="w-7 h-7 rounded-lg inline-flex items-center justify-center cursor-pointer hover:bg-[var(--oc-active)]"
-                            style={{ color: 'var(--oc-text-muted)' }}
-                          >
-                            <MoreHorizontal className="w-3.5 h-3.5" />
-                          </button>
-                          {menuOpen && (
-                            <div
-                              data-testid={`gallery-board-menu-${board.id}`}
-                              className="oc-pop-in absolute right-0 top-8 w-40 rounded-xl p-1 z-30 shadow-lg border"
-                              style={{
-                                background: 'var(--oc-surface)',
-                                borderColor: 'var(--oc-border-strong)',
-                              }}
-                            >
-                              <button
-                                type="button"
-                                data-testid={`gallery-rename-btn-${board.id}`}
-                                onClick={() => {
-                                  setOpenBoardMenuId(null);
-                                  setRenameTarget(board);
-                                  setRenameValue(board.name);
-                                  setDialogError(null);
-                                }}
-                                className="w-full h-8 px-2.5 rounded-lg text-left text-[12px] flex items-center gap-2 cursor-pointer hover:bg-[var(--oc-active)]"
-                              >
-                                <Pencil className="w-3.5 h-3.5" />
-                                <span>Rename</span>
-                              </button>
-                              <button
-                                type="button"
-                                data-testid={`gallery-delete-btn-${board.id}`}
-                                onClick={() => {
-                                  setOpenBoardMenuId(null);
-                                  setDeleteTarget(board);
-                                  setDialogError(null);
-                                }}
-                                className="w-full h-8 px-2.5 rounded-lg text-left text-[12px] flex items-center gap-2 cursor-pointer hover:bg-[var(--oc-active)]"
-                                style={{ color: 'var(--oc-danger)' }}
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                                <span>Delete board…</span>
-                              </button>
-                            </div>
-                          )}
-                        </div>
+                        <BoardOverflowMenu
+                          board={board}
+                          menuOpen={menuOpen}
+                          positionClass="top-8"
+                          onToggle={() => setOpenBoardMenuId(menuOpen ? null : board.id)}
+                          onRename={() => {
+                            setOpenBoardMenuId(null);
+                            setRenameTarget(board);
+                            setRenameValue(board.name);
+                            setDialogError(null);
+                          }}
+                          onDelete={() => {
+                            setOpenBoardMenuId(null);
+                            setDeleteTarget(board);
+                            setDialogError(null);
+                          }}
+                        />
                       )}
                       <button
                         type="button"
