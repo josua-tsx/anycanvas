@@ -1020,11 +1020,18 @@ export function App({
   const invZoom = 1 / Math.max(liveCam.zoom, 0.1);
   const sidebarOffset = effectiveSidebarCollapsed ? 12 : 272;
   const effectiveDrawerWidth = workspaceMode === 'design' ? rightDrawerWidth : 0;
-  const toastCenterX =
+  const canvasMidX =
     workspaceMode === 'prototype'
       ? viewportSize.width / 2
       : sidebarOffset +
         Math.max(240, viewportSize.width - sidebarOffset - effectiveDrawerWidth) / 2;
+  const toastCenterX =
+    workspaceMode === 'design' && viewportSize.width >= 640
+      ? Math.min(
+          canvasMidX,
+          Math.max(sidebarOffset + 140, viewportSize.width - effectiveDrawerWidth - 496),
+        )
+      : canvasMidX;
   return (
     <div
       className="h-screen w-screen overflow-hidden relative"
