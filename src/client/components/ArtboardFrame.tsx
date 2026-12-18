@@ -549,7 +549,7 @@ export const ArtboardFrame = memo(function ArtboardFrame({
                 width: `${artboard.width}px`,
                 height: `${artboard.height}px`,
                 backgroundColor: 'transparent',
-                colorScheme: 'light',
+                colorScheme: 'dark',
               }}
               className={`block border-0 ${useShield ? 'pointer-events-none' : ''}`}
             />

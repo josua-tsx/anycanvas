@@ -5,15 +5,6 @@ import { DEFAULT_SECTION_HEIGHT, DEFAULT_SECTION_WIDTH } from '../../shared/type
 import type { CommandPaletteAction } from '../components/CommandPalette.js';
 import { buildCommandPaletteActions, type RightDrawerKind } from '../lib/canvas-menus.js';
 import { computeFlowArrowGeometry } from '../lib/flow-geometry.js';
-import type { ToolMode } from '../lib/iframe-bridge.js';
-
-export function resolveEffectiveShowFlowArrows(
-  pinned: boolean,
-  toolMode: ToolMode,
-  rightDrawer: RightDrawerKind,
-): boolean {
-  return pinned || toolMode === 'flow' || rightDrawer === 'flows';
-}
 
 export interface UseCommandPaletteActionsOptions {
   artboards: Artboard[];

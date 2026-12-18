@@ -320,7 +320,7 @@ export function CompareModal({
                       transform: `scale(${scale})`,
                       transformOrigin: 'top left',
                       backgroundColor: 'transparent',
-                      colorScheme: 'light',
+                      colorScheme: 'dark',
                     }}
                     className="block border-0"
                   />

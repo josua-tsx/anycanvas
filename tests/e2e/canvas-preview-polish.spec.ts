@@ -1,6 +1,13 @@
 import { expect, test } from '@playwright/test';
-import type { CanvasServerHandle } from '../../src/server/server.js';
-import { blockExternalNetwork, startTestCanvasServer, suppressQuickTour } from './helpers.js';
+import { PNG } from 'pngjs';
+import { type CanvasServerHandle, startCanvasServer } from '../../src/server/server.js';
+import { CLOUD_TEST_OAUTH_ENV, createCloudTestSession } from '../helpers/cloud-auth.js';
+import {
+  blockExternalNetwork,
+  startTestCanvasServer,
+  suppressQuickTour,
+  trackPageErrors,
+} from './helpers.js';
 
 let server: CanvasServerHandle;
 let cleanup: () => Promise<void>;
@@ -20,6 +27,7 @@ test.afterEach(async () => {
 test('AC-1 & AC-2: Flow arrows default hidden, auto-reveal in F/6/Flows/Edit-flow, detour around middle artboard', async ({
   page,
 }) => {
+  const pageErrors = trackPageErrors(page);
   const board = await server.store.createBoard({ name: 'Flow Clarity' });
   const a1 = await server.store.createArtboard({
     boardId: board.id,
@@ -109,11 +117,60 @@ test('AC-1 & AC-2: Flow arrows default hidden, auto-reveal in F/6/Flows/Edit-flo
   await page.getByTestId('dock-zoom-trigger').click();
   await page.getByTestId('toggle-flow-arrows-btn').click();
   await expect(page.getByTestId('flow-arrows-layer')).toBeVisible();
+  // Unpin so we can test 6 (Flow) and dual-layer z-index promotion cleanly
+  await page.getByTestId('toggle-flow-arrows-btn').click();
+  await expect(page.getByTestId('flow-arrows-layer')).toHaveCount(0);
+
+  // Close zoom popover and click empty canvas to clear artboard/flow selection so connector is idle (back layer)
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await page.getByTestId('canvas-viewport').click({ position: { x: 350, y: 450 } });
+  await page.keyboard.press('Shift+1');
+  await expect(page.getByTestId('flow-arrow-popover')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Selection Single View' })).toHaveCount(0);
+
+  // Press 6 -> enters Flow mode, idle connector sits in back layer (z=5) behind artboard (z=10)
+  await page.keyboard.press('6');
+  await expect(page.getByTestId('flow-arrows-back-layer')).toBeVisible();
+  await expect(
+    page.getByTestId('flow-arrows-back-layer').getByTestId(`flow-arrow-${flow.id}`),
+  ).toBeVisible();
+  const backZ = await page
+    .getByTestId('flow-arrows-back-layer')
+    .evaluate((el) => Number(getComputedStyle(el).zIndex));
+  const artZ = await page
+    .getByTestId(`artboard-frame-${a2.id}`)
+    .evaluate((el) => Number(getComputedStyle(el).zIndex));
+  const frontZ = await page
+    .getByTestId('flow-arrows-layer')
+    .evaluate((el) => Number(getComputedStyle(el).zIndex));
+  expect(backZ).toBeLessThan(artZ);
+  expect(frontZ).toBeGreaterThan(artZ);
+
+  // Clicking connector promotes it to front layer (z=25); pressing v returns to Select & hides
+  const idleCircle = page
+    .getByTestId('flow-arrows-back-layer')
+    .getByTestId(`flow-arrow-${flow.id}`)
+    .locator('circle');
+  await expect
+    .poll(async () => {
+      const b = await idleCircle.boundingBox();
+      return Boolean(b && b.y >= 0 && b.y < 900 && b.x >= 0 && b.x < 1440);
+    })
+    .toBe(true);
+  await idleCircle.click({ force: true });
+  await expect(
+    page.getByTestId('flow-arrows-layer').getByTestId(`flow-arrow-${flow.id}`),
+  ).toBeVisible();
+  await page.keyboard.press('v');
+  await expect(page.getByTestId('flow-arrows-layer')).toHaveCount(0);
+  pageErrors.assertNoErrors();
 });
 
 test('AC-3 & AC-4: Hidden canvas scrollbars, zero white-bleed on dark screens, transparent/dark-body ground probe, and hover outline', async ({
   page,
 }) => {
+  const pageErrors = trackPageErrors(page);
   const board = await server.store.createBoard({ name: 'Surface Probe' });
   const darkBody = await server.store.createArtboard({
     boardId: board.id,
@@ -180,19 +237,93 @@ test('AC-3 & AC-4: Hidden canvas scrollbars, zero white-bleed on dark screens, t
   await expect(page.getByTestId(`artboard-hover-ring-${transparentBody.id}`)).toBeVisible();
   await page.mouse.move(10, 10);
   await expect(page.getByTestId(`artboard-hover-ring-${transparentBody.id}`)).toHaveCount(0);
+
+  // Soft elevation shadow at rest
+  const frameShadow = await page
+    .getByTestId(`artboard-frame-${darkBody.id}`)
+    .locator('.rounded-xl.overflow-hidden')
+    .first()
+    .evaluate((el) => getComputedStyle(el).boxShadow);
+  expect(frameShadow).not.toBe('none');
+
+  // Transparent-body artboard renders white ground on Dark studio canvas
+  const transparentPng = PNG.sync.read(
+    await page.locator(`iframe[data-artboard-id="${transparentBody.id}"]`).screenshot(),
+  );
+  const tOffset =
+    (Math.floor(transparentPng.height / 2) * transparentPng.width +
+      Math.floor(transparentPng.width / 2)) *
+    4;
+  expect(transparentPng.data[tOffset]).toBeGreaterThanOrEqual(245);
+  expect(transparentPng.data[tOffset + 1]).toBeGreaterThanOrEqual(245);
+  expect(transparentPng.data[tOffset + 2]).toBeGreaterThanOrEqual(245);
+
+  // Interact (5) scrolls darkBody cleanly while keeping scrollbar hidden and scrolled ground dark
+  await page.keyboard.press('5');
+  const scrolledY = await darkFrameLoc.locator('html').evaluate(() => {
+    window.scrollTo(0, 1000);
+    return window.scrollY;
+  });
+  expect(scrolledY).toBeGreaterThan(900);
+  const scrolledDarkPng = PNG.sync.read(await darkIframe.screenshot());
+  const dOffset =
+    (Math.floor(scrolledDarkPng.height / 2) * scrolledDarkPng.width +
+      Math.floor(scrolledDarkPng.width / 2)) *
+    4;
+  expect(scrolledDarkPng.data[dOffset]).toBeLessThan(30);
+  expect(scrolledDarkPng.data[dOffset + 1]).toBeLessThan(30);
+  expect(scrolledDarkPng.data[dOffset + 2]).toBeLessThan(30);
+  let maxEdgeBright = 0;
+  for (let x = 15; x < scrolledDarkPng.width - 15; x++) {
+    for (const y of [0, 1, scrolledDarkPng.height - 2, scrolledDarkPng.height - 1]) {
+      const o = (y * scrolledDarkPng.width + x) * 4;
+      maxEdgeBright = Math.max(
+        maxEdgeBright,
+        scrolledDarkPng.data[o] ?? 0,
+        scrolledDarkPng.data[o + 1] ?? 0,
+        scrolledDarkPng.data[o + 2] ?? 0,
+      );
+    }
+  }
+  expect(maxEdgeBright).toBeLessThan(50);
+  await page.keyboard.press('1');
+
+  // Compare Mode uses thin scrollbar
+  await page.getByTestId(`artboard-drag-handle-${darkBody.id}`).click();
+  await page.getByTestId(`artboard-drag-handle-${darkHtml.id}`).click({ modifiers: ['Shift'] });
+  await page.getByRole('button', { name: 'Compare' }).click();
+  await expect(page.getByTestId('compare-modal')).toBeVisible();
+  const compareSb = await page
+    .frameLocator(`iframe[data-compare-artboard-id="${darkBody.id}"]`)
+    .locator('html')
+    .evaluate((el) => getComputedStyle(el).scrollbarWidth);
+  expect(compareSb).toBe('thin');
+  await page.getByRole('button', { name: 'Close Compare Mode' }).click();
+  await expect(page.getByTestId('compare-modal')).toHaveCount(0);
+
+  // Downloaded export.html keeps default browser scrollbars untouched
+  const exportRes = await page.request.get(
+    `${server.url}/api/artboards/${darkBody.id}/export.html`,
+  );
+  expect(exportRes.status()).toBe(200);
+  expect(await exportRes.text()).not.toContain('data-open-canvas-layer="scrollbar-control"');
+  pageErrors.assertNoErrors();
 });
 
 test('AC-5, AC-6 & AC-7: Single View single-scroll, sticky header, Live mode Responsive/Fixed, and iframe Escape/arrow stepping', async ({
   page,
 }) => {
+  const pageErrors = trackPageErrors(page);
   const board = await server.store.createBoard({ name: 'Preview Polish' });
   const desktop = await server.store.createArtboard({
     boardId: board.id,
     title: 'Landing Page',
     html: `
-      <header id="sticky-nav" style="position:fixed;top:0;left:0;right:0;height:56px;background:#111;color:#fff;z-index:10;">Nav</header>
-      <main style="height:2600px;background:#18181b;color:#fff;">Hero</main>
-      <section id="section-bottom" style="height:400px;background:#27272a;color:#fff;">Footer</section>
+      <div style="min-height:100%">
+        <header id="sticky-nav" style="position:sticky;top:0;height:56px;background:#111;color:#fff;z-index:10;">Nav</header>
+        <main style="height:2600px;background:#18181b;color:#fff;">Hero</main>
+        <section id="section-bottom" style="height:400px;background:#27272a;color:#fff;">Footer</section>
+      </div>
     `,
     x: 0,
     y: 0,
@@ -209,6 +340,16 @@ test('AC-5, AC-6 & AC-7: Single View single-scroll, sticky header, Live mode Res
     width: 390,
     height: 844,
     viewportPreset: 'mobile',
+  });
+  const wideDesktop = await server.store.createArtboard({
+    boardId: board.id,
+    title: 'Wide Desktop',
+    html: '<main style="width:1440px;height:600px;padding:24px;">Wide 1440</main>',
+    x: 1820,
+    y: 0,
+    width: 1440,
+    height: 900,
+    viewportPreset: 'desktop',
   });
 
   await page.setViewportSize({ width: 1280, height: 720 });
@@ -252,10 +393,21 @@ test('AC-5, AC-6 & AC-7: Single View single-scroll, sticky header, Live mode Res
     .evaluate((el) => el.getBoundingClientRect().top);
   expect(navTop).toBeGreaterThanOrEqual(-1);
   expect(navTop).toBeLessThanOrEqual(4);
+  const svSbWidth = await svIframe
+    .locator('html')
+    .evaluate((el) => getComputedStyle(el).scrollbarWidth);
+  expect(svSbWidth).toBe('thin');
 
   // Switch to Live: Desktop defaults to Responsive (100vw x 100vh) with zero reload
   await modal.getByTestId('single-view-mode-live').click();
-  await expect(modal.getByTestId('single-view-live-pill')).toBeVisible();
+  const livePill = modal.getByTestId('single-view-live-pill');
+  await expect(livePill).toBeVisible();
+  const restOpacity = await livePill.evaluate((el) => Number(getComputedStyle(el).opacity));
+  expect(restOpacity).toBeLessThan(0.5);
+  await livePill.hover();
+  await expect
+    .poll(() => livePill.evaluate((el) => Number(getComputedStyle(el).opacity)))
+    .toBeGreaterThanOrEqual(0.9);
   const liveIframeBox = await page
     .locator(`iframe[data-single-view-artboard-id="${desktop.id}"]`)
     .boundingBox();
@@ -268,7 +420,7 @@ test('AC-5, AC-6 & AC-7: Single View single-scroll, sticky header, Live mode Res
       .evaluate(() => (window as unknown as { __ocSentinel?: string }).__ocSentinel),
   ).toBe('alive');
 
-  // Toggle Fixed -> 1280px; step to Mobile -> resets to Fixed 390px centered
+  // Toggle Fixed -> 1280px; step to Mobile -> resets to centered Fixed 390px
   await modal.getByTestId('single-view-live-width-toggle').click();
   await expect(modal.getByTestId('single-view-live-width-toggle')).toContainText('Fixed 1280px');
   await modal.getByRole('button', { name: 'Next artboard' }).click();
@@ -278,24 +430,110 @@ test('AC-5, AC-6 & AC-7: Single View single-scroll, sticky header, Live mode Res
     .locator(`iframe[data-single-view-artboard-id="${mobile.id}"]`)
     .boundingBox();
   expect(Math.round(mobileBox!.width)).toBe(390);
+  expect(Math.abs(mobileBox!.x - (1280 - 390) / 2)).toBeLessThanOrEqual(2);
 
-  // Focus inside iframe -> Escape exits Live back to framed Single View
+  // Focus inside iframe -> ArrowRight steps to wideDesktop & resets to Responsive, ArrowLeft returns, ArrowRight returns to wideDesktop
   await page
     .frameLocator(`iframe[data-single-view-artboard-id="${mobile.id}"]`)
+    .locator('main')
+    .click();
+  await page.keyboard.press('ArrowRight');
+  await expect(
+    page.locator(`iframe[data-single-view-artboard-id="${wideDesktop.id}"]`),
+  ).toBeVisible();
+  await expect(modal.getByTestId('single-view-live-width-toggle')).toContainText('Responsive');
+  await page
+    .frameLocator(`iframe[data-single-view-artboard-id="${wideDesktop.id}"]`)
+    .locator('main')
+    .waitFor();
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.locator(`iframe[data-single-view-artboard-id="${mobile.id}"]`)).toBeVisible();
+  await page
+    .frameLocator(`iframe[data-single-view-artboard-id="${mobile.id}"]`)
+    .locator('main')
+    .waitFor();
+  await page.keyboard.press('ArrowRight');
+  await expect(
+    page.locator(`iframe[data-single-view-artboard-id="${wideDesktop.id}"]`),
+  ).toBeVisible();
+
+  // Wide 1440px artboard in Fixed mode on 1280px viewport scrolls horizontally without clipping
+  await modal.getByTestId('single-view-live-width-toggle').click();
+  await expect(modal.getByTestId('single-view-live-width-toggle')).toContainText('Fixed 1440px');
+  const wideOverflow = await stage.evaluate((el) => ({
+    sw: el.scrollWidth,
+    cw: el.clientWidth,
+    ox: getComputedStyle(el).overflowX,
+  }));
+  expect(wideOverflow.ox).toBe('auto');
+  expect(wideOverflow.sw).toBeGreaterThan(wideOverflow.cw);
+  const wideBox = await page
+    .locator(`iframe[data-single-view-artboard-id="${wideDesktop.id}"]`)
+    .boundingBox();
+  expect(Math.round(wideBox!.width)).toBe(1440);
+  expect(wideBox!.x).toBeGreaterThanOrEqual(-1);
+
+  // Exit Live -> switch to Fit -> re-enter Live -> iframe-focused Escape returns to Fit with ResizeObserver intact
+  await modal.getByTestId('single-view-exit-live-btn').click();
+  await modal.getByTestId('single-view-mode-fit').click();
+  await modal.getByTestId('single-view-mode-live').click();
+  await page
+    .frameLocator(`iframe[data-single-view-artboard-id="${wideDesktop.id}"]`)
     .locator('main')
     .click();
   await page.keyboard.press('Escape');
   await expect(modal.getByTestId('single-view-live-pill')).toHaveCount(0);
   await expect(modal.getByTestId('single-view-top-bar')).toBeVisible();
 
+  const beforeResizeBox = await page
+    .locator(`iframe[data-single-view-artboard-id="${wideDesktop.id}"]`)
+    .boundingBox();
+  await page.setViewportSize({ width: 920, height: 560 });
+  await expect
+    .poll(async () => {
+      const b = await page
+        .locator(`iframe[data-single-view-artboard-id="${wideDesktop.id}"]`)
+        .boundingBox();
+      return b?.width ?? 9999;
+    })
+    .toBeLessThan(beforeResizeBox!.width);
+
   // Second Escape closes Single View back to canvas
   await page.keyboard.press('Escape');
   await expect(modal).toHaveCount(0);
+
+  // AC-5: Prototype Player 100% mode single-scroll clamping + thin scrollbar
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.getByTestId('mode-prototype-btn').click();
+  await expect(page.getByTestId('prototype-player')).toBeVisible();
+  await page.getByTestId('proto-zoom-toggle-btn').click();
+  await expect(page.getByTestId('proto-zoom-toggle-btn')).toContainText('100%');
+  const protoOverflow = await page.getByTestId('prototype-stage').evaluate((el) => ({
+    sh: el.scrollHeight,
+    ch: el.clientHeight,
+  }));
+  expect(protoOverflow.sh).toBeLessThanOrEqual(protoOverflow.ch);
+  const protoFrame = page.locator('[data-testid="prototype-stage"] iframe');
+  const protoSbWidth = await protoFrame
+    .contentFrame()
+    .locator('html')
+    .evaluate((el) => getComputedStyle(el).scrollbarWidth);
+  expect(protoSbWidth).toBe('thin');
+  const protoScrollY = await protoFrame
+    .contentFrame()
+    .locator('html')
+    .evaluate(() => {
+      window.scrollTo(0, 600);
+      return window.scrollY;
+    });
+  expect(protoScrollY).toBeGreaterThan(0);
+  pageErrors.assertNoErrors();
 });
 
 test('AC-8 & AC-9: Dock 1-7 number shortcuts, upright 7 badge, dual-kbd tooltips, ShortcutsModal, and guards', async ({
   page,
 }) => {
+  const pageErrors = trackPageErrors(page);
   const board = await server.store.createBoard({ name: 'Dock Shortcuts' });
   const a1 = await server.store.createArtboard({
     boardId: board.id,
@@ -320,29 +558,62 @@ test('AC-8 & AC-9: Dock 1-7 number shortcuts, upright 7 badge, dual-kbd tooltips
   await page.keyboard.press('2');
   await expect(page.getByTestId('dock-tool-hand')).toHaveAttribute('data-active', 'true');
 
-  // Press 7 opens radial add while keeping digit 7 upright; pressing 1 closes it and selects Select
+  // Press 7 opens radial add while keeping digit 7 upright; second 7 closes; 7 then Escape closes; 1 closes and selects Select
   await page.keyboard.press('7');
   await expect(page.getByTestId('radial-add-desktop')).toBeVisible();
   const digit7Transform = await page
     .getByTestId('dock-digit-7')
     .evaluate((el) => getComputedStyle(el).transform);
   expect(digit7Transform).toBe('none');
+  await page.keyboard.press('7');
+  await expect(page.getByTestId('radial-add-desktop')).toHaveCount(0);
+  await page.keyboard.press('7');
+  await expect(page.getByTestId('radial-add-desktop')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('radial-add-desktop')).toHaveCount(0);
+  await page.keyboard.press('7');
+  await expect(page.getByTestId('radial-add-desktop')).toBeVisible();
   await page.keyboard.press('1');
   await expect(page.getByTestId('radial-add-desktop')).toHaveCount(0);
   await expect(page.getByTestId('dock-tool-select')).toHaveAttribute('data-active', 'true');
 
-  // Hover tooltip shows dual <kbd> chips
+  // Hover tooltips show dual/single <kbd> chips without bullet separators
   await page.getByTestId('dock-tool-flow').hover();
   const tip = page.getByTestId('dock-tooltip-flow');
   await expect(tip).toBeVisible();
   await expect(tip.locator('kbd')).toHaveCount(2);
+  expect(await tip.textContent()).not.toContain('•');
 
-  // ShortcutsModal lists 1-7 bindings
+  await page.getByTestId('dock-radial-add-btn').hover();
+  const addTip = page.getByTestId('dock-tooltip-radial-add');
+  await expect(addTip).toBeVisible();
+  await expect(addTip.locator('kbd')).toHaveText('7');
+  expect(await addTip.textContent()).not.toContain('•');
+
+  // Guard: modifier Shift+1 does not switch tool away from Hand
+  await page.keyboard.press('2');
+  await expect(page.getByTestId('dock-tool-hand')).toHaveAttribute('data-active', 'true');
+  await page.keyboard.press('Shift+1');
+  await expect(page.getByTestId('dock-tool-hand')).toHaveAttribute('data-active', 'true');
+
+  // ShortcutsModal lists 1-7 bindings & modal blocks number shortcuts
   await page.keyboard.press('Shift+?');
   await expect(page.getByTestId('shortcuts-modal')).toBeVisible();
   await expect(page.getByTestId('shortcuts-modal')).toContainText('1 / V');
   await expect(page.getByTestId('shortcuts-modal')).toContainText('Add Screen');
+  await page.keyboard.press('6');
   await page.keyboard.press('Escape');
+  await expect(page.getByTestId('shortcuts-modal')).toHaveCount(0);
+  await expect(page.getByTestId('dock-tool-hand')).toHaveAttribute('data-active', 'true');
+  await page.keyboard.press('1');
+
+  // Guard: Prototype mode ignores 1-7 shortcuts
+  await page.getByTestId('mode-prototype-btn').click();
+  await expect(page.getByTestId('prototype-player')).toBeVisible();
+  await page.keyboard.press('6');
+  await expect(page.getByTestId('prototype-player')).toBeVisible();
+  await page.getByTestId('mode-design-btn').click();
+  await expect(page.getByTestId('canvas-bottom-dock')).toBeVisible();
 
   // Guard: typing digits inside an editable input (inline title rename) does not switch tool
   await page.getByTestId(`artboard-drag-handle-${a1.id}`).getByText('Home').dblclick();
@@ -352,4 +623,155 @@ test('AC-8 & AC-9: Dock 1-7 number shortcuts, upright 7 badge, dual-kbd tooltips
   await page.keyboard.type('6');
   await expect(page.getByTestId('dock-tool-select')).toHaveAttribute('data-active', 'true');
   await page.keyboard.press('Escape');
+
+  // Compact / phone viewport hides dock corner digits
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const d of ['1', '2', '3', '4', '5', '6', '7']) {
+    await expect(page.getByTestId(`dock-digit-${d}`)).toHaveCount(0);
+  }
+  pageErrors.assertNoErrors();
+});
+
+test('AC-1 & AC-9: Shared Board hides flow arrows by default and read-only viewer keeps fixed 1/2/3/5 shortcuts', async ({
+  page,
+}) => {
+  await cleanup();
+  const pageErrors = trackPageErrors(page);
+  const { mkdtempSync, rmSync } = await import('node:fs');
+  const { createServer } = await import('node:net');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'oc-polish-cloud-e2e-'));
+  const port = await new Promise<number>((resolve, reject) => {
+    const s = createServer();
+    s.listen(0, '127.0.0.1', () => {
+      const addr = s.address();
+      const p = typeof addr === 'object' && addr ? addr.port : 0;
+      s.close(() => resolve(p));
+    });
+    s.on('error', reject);
+  });
+
+  const cloudServer = await startCanvasServer({
+    port,
+    host: '127.0.0.1',
+    dbPath: join(dir, 'cloud.sqlite'),
+    assetsDir: join(dir, 'assets'),
+    env: {
+      OPEN_CANVAS_MODE: 'cloud',
+      OPEN_CANVAS_PUBLIC_URL: `http://127.0.0.1:${port}`,
+      ...CLOUD_TEST_OAUTH_ENV,
+    },
+  });
+  cleanup = async () => {
+    await cloudServer.close();
+    rmSync(dir, { recursive: true, force: true });
+  };
+
+  await blockExternalNetwork(page, cloudServer.url);
+  const owner = createCloudTestSession(cloudServer.authStore!, {
+    providerUserId: 'gh-polish-owner',
+    email: 'polish-owner@example.com',
+    name: 'Polish Owner',
+  });
+  const viewer = createCloudTestSession(cloudServer.authStore!, {
+    providerUserId: 'gh-polish-viewer',
+    email: 'polish-viewer@example.com',
+    name: 'Polish Viewer',
+  });
+  cloudServer.authStore!.reconcileOwnerWorkspacePlans(
+    owner.user.id,
+    new Set(['polish-owner@example.com']),
+  );
+  const team = cloudServer.authStore!.createTeamWorkspace({
+    userId: owner.user.id,
+    sessionId: owner.sessionId,
+    name: 'Polish Team',
+    maxTeams: 5,
+  });
+  cloudServer.authStore!.addWorkspaceMember({
+    workspaceId: team.workspace.id,
+    userId: viewer.user.id,
+    role: 'viewer',
+  });
+  const viewerSession = cloudServer.authStore!.createSession({
+    userId: viewer.user.id,
+    workspaceId: team.workspace.id,
+  });
+
+  const board = await cloudServer.store.createBoard({
+    name: 'Shared & ReadOnly Board',
+    workspaceId: team.workspace.id,
+  });
+  const a1 = await cloudServer.store.createArtboard({
+    boardId: board.id,
+    title: 'First',
+    html: '<main><button id="go">Go</button></main>',
+    x: 0,
+    y: 0,
+  });
+  const a2 = await cloudServer.store.createArtboard({
+    boardId: board.id,
+    title: 'Second',
+    html: '<main>Second</main>',
+    x: 500,
+    y: 0,
+  });
+  await cloudServer.store.createFlow({
+    boardId: board.id,
+    fromArtboardId: a1.id,
+    toArtboardId: a2.id,
+    triggerSelector: '#go',
+  });
+  const share = await cloudServer.store.upsertBoardShare(board.id, {
+    enabled: true,
+    defaultMode: 'canvas',
+    allowComments: false,
+  });
+
+  // 1. Shared Board View (/s/:token) hides flow arrows by default
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(`${cloudServer.url}/s/${share.token}`);
+  await expect(page.getByText('Shared & ReadOnly Board')).toBeVisible();
+  await expect(page.getByTestId('flow-arrows-layer')).toHaveCount(0);
+  await expect(page.getByTestId('flow-arrows-back-layer')).toHaveCount(0);
+
+  // 2. Read-only viewer session: 4/6/7 are hidden & no-ops; 1/2/3/5 retain fixed tool bindings
+  await page.context().addCookies([
+    {
+      name: 'oc_session',
+      value: viewerSession.token,
+      domain: '127.0.0.1',
+      path: '/',
+    },
+  ]);
+  await page.goto(`${cloudServer.url}/boards/${board.id}`);
+  await expect(page.getByTestId('canvas-bottom-dock')).toBeVisible();
+  await expect(page.getByTestId('dock-tool-edit')).toHaveCount(0);
+  await expect(page.getByTestId('dock-tool-flow')).toHaveCount(0);
+  await expect(page.getByTestId('dock-radial-add-btn')).toHaveCount(0);
+  for (const d of ['1', '2', '3', '5']) {
+    await expect(page.getByTestId(`dock-digit-${d}`)).toBeVisible();
+  }
+  for (const d of ['4', '6', '7']) {
+    await expect(page.getByTestId(`dock-digit-${d}`)).toHaveCount(0);
+  }
+
+  // Pressing 4, 6, 7 are no-ops
+  for (const key of ['4', '6', '7']) {
+    await page.keyboard.press(key);
+    await expect(page.getByTestId('dock-tool-select')).toHaveAttribute('data-active', 'true');
+  }
+  await expect(page.getByTestId('radial-add-desktop')).toHaveCount(0);
+
+  // Pressing 2, 3, 5, 1 activate Hand, Comment, Interact, Select
+  await page.keyboard.press('2');
+  await expect(page.getByTestId('dock-tool-hand')).toHaveAttribute('data-active', 'true');
+  await page.keyboard.press('3');
+  await expect(page.getByTestId('dock-tool-comment')).toHaveAttribute('data-active', 'true');
+  await page.keyboard.press('5');
+  await expect(page.getByTestId('dock-tool-interact')).toHaveAttribute('data-active', 'true');
+  await page.keyboard.press('1');
+  await expect(page.getByTestId('dock-tool-select')).toHaveAttribute('data-active', 'true');
+  pageErrors.assertNoErrors();
 });

@@ -4,6 +4,7 @@ import {
   type MouseEvent,
   type PointerEvent,
   type RefObject,
+  useEffect,
   useState,
 } from 'react';
 import { auditArtboardStatic } from '../../shared/artboard-audit.js';
@@ -246,6 +247,11 @@ export function CanvasStage({
   onSelectFlow,
 }: CanvasStageProps) {
   const [hoveredFlowId, setHoveredFlowId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!showFlowArrows) {
+      setHoveredFlowId(null);
+    }
+  }, [showFlowArrows]);
   return (
     <main
       ref={canvasViewportRef}

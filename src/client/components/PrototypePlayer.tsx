@@ -878,7 +878,7 @@ export function PrototypePlayer({
               transform: scale !== 1 ? `scale(${scale})` : undefined,
               transformOrigin: '0 0',
               backgroundColor: 'transparent',
-              colorScheme: 'light',
+              colorScheme: 'dark',
             }}
             className="block border-0"
           />

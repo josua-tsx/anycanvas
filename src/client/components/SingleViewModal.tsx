@@ -370,7 +370,7 @@ export function SingleViewModal({
                     width: '100%',
                     height: '100%',
                     backgroundColor: 'transparent',
-                    colorScheme: 'light',
+                    colorScheme: 'dark',
                   }
                 : {
                     width: `${metrics.iframeWidth}px`,
@@ -378,7 +378,7 @@ export function SingleViewModal({
                     transform: `scale(${metrics.scale})`,
                     transformOrigin: 'top left',
                     backgroundColor: 'transparent',
-                    colorScheme: 'light',
+                    colorScheme: 'dark',
                   }
             }
             className="block border-0"
