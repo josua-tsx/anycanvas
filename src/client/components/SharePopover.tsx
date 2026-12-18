@@ -41,6 +41,8 @@ export function SharePopover({
   const [copied, setCopied] = useState(false);
   const [optimisticEnabled, setOptimisticEnabled] = useState<boolean | null>(null);
   const [optimisticAllowComments, setOptimisticAllowComments] = useState<boolean | null>(null);
+  const detailsOpen = optimisticEnabled !== null ? optimisticEnabled : Boolean(share?.enabled);
+  const detailsPresence = useAnimatedPresence(detailsOpen && Boolean(share?.token), 240);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -177,9 +179,9 @@ export function SharePopover({
         >
           <div className="flex items-center justify-between">
             <span className="text-[13px] font-semibold">Share Board</span>
-            {share?.enabled && (
+            {(optimisticEnabled ?? share?.enabled) && (
               <span
-                className="text-[10.5px] font-medium px-2 py-0.5 rounded-full"
+                className="oc-pop-in text-[10.5px] font-medium px-2 py-0.5 rounded-full"
                 style={{ background: 'var(--oc-accent-soft)', color: 'var(--oc-accent)' }}
               >
                 Public link active
@@ -210,8 +212,8 @@ export function SharePopover({
               Loading share settings...
             </p>
           ) : (
-            <div className="space-y-3">
-              <label className="flex items-center justify-between gap-2 cursor-pointer">
+            <div>
+              <label className="flex items-center justify-between gap-3 cursor-pointer select-none py-0.5">
                 <span className="text-[12px] font-medium">Public link enabled</span>
                 <input
                   type="checkbox"
@@ -219,115 +221,128 @@ export function SharePopover({
                   checked={optimisticEnabled ?? share?.enabled ?? false}
                   disabled={saving}
                   onChange={(e) => void handleUpdate({ enabled: e.target.checked })}
-                  className="accent-[var(--oc-accent)] w-4 h-4 cursor-pointer"
+                  className="oc-switch focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oc-brand)]"
                 />
               </label>
 
-              {share?.enabled && (
-                <>
-                  <div className="space-y-1.5">
-                    <div
-                      className="text-[11px] font-medium"
-                      style={{ color: 'var(--oc-text-muted)' }}
-                    >
-                      Default view
+              {detailsPresence.mounted && share && (
+                <div data-state={detailsPresence.state} className="oc-share-details-morph">
+                  <div className="pt-3 space-y-3">
+                    <div className="space-y-1.5">
+                      <div
+                        className="text-[11px] font-medium"
+                        style={{ color: 'var(--oc-text-muted)' }}
+                      >
+                        Default view
+                      </div>
+                      <div
+                        className="relative grid grid-cols-2 p-1 rounded-xl"
+                        style={{
+                          background: 'var(--oc-seg-track)',
+                          border: '1px solid var(--oc-border)',
+                        }}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-lg pointer-events-none transition-transform duration-250"
+                          style={{
+                            background: 'var(--oc-seg-active-bg)',
+                            boxShadow: 'var(--oc-seg-active-shadow)',
+                            transform:
+                              share.defaultMode === 'prototype'
+                                ? 'translateX(100%)'
+                                : 'translateX(0%)',
+                            transitionTimingFunction: 'var(--oc-ease-spring)',
+                          }}
+                        />
+                        {(['canvas', 'prototype'] as const).map((mode) => {
+                          const active = share.defaultMode === mode;
+                          return (
+                            <button
+                              key={mode}
+                              type="button"
+                              data-testid={`share-mode-${mode}`}
+                              disabled={saving}
+                              onClick={() => void handleUpdate({ defaultMode: mode })}
+                              className="relative z-10 h-7 rounded-lg text-[11.5px] font-semibold capitalize cursor-pointer transition-colors"
+                              style={{
+                                color: active ? 'var(--oc-text)' : 'var(--oc-text-muted)',
+                              }}
+                            >
+                              {mode}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
-                    <div
-                      className="grid grid-cols-2 gap-1 p-1 rounded-xl"
-                      style={{
-                        background: 'var(--oc-seg-track)',
-                        border: '1px solid var(--oc-border)',
-                      }}
-                    >
-                      {(['canvas', 'prototype'] as const).map((mode) => {
-                        const active = share.defaultMode === mode;
-                        return (
-                          <button
-                            key={mode}
-                            type="button"
-                            data-testid={`share-mode-${mode}`}
-                            disabled={saving}
-                            onClick={() => void handleUpdate({ defaultMode: mode })}
-                            className="h-7 rounded-lg text-[11.5px] font-semibold capitalize cursor-pointer transition-all"
-                            style={{
-                              background: active ? 'var(--oc-seg-active-bg)' : 'transparent',
-                              boxShadow: active ? 'var(--oc-seg-active-shadow)' : 'none',
-                              color: active ? 'var(--oc-text)' : 'var(--oc-text-muted)',
-                            }}
-                          >
-                            {mode}
-                          </button>
-                        );
-                      })}
+
+                    <label className="flex items-center justify-between gap-3 cursor-pointer select-none py-0.5">
+                      <span className="text-[12px] font-medium">Allow stakeholder comments</span>
+                      <input
+                        type="checkbox"
+                        data-testid="share-comments-toggle"
+                        checked={optimisticAllowComments ?? share.allowComments}
+                        disabled={saving}
+                        onChange={(e) => void handleUpdate({ allowComments: e.target.checked })}
+                        className="oc-switch focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oc-brand)]"
+                      />
+                    </label>
+
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        readOnly
+                        data-testid="share-url-input"
+                        value={shareUrl}
+                        onClick={(e) => (e.target as HTMLInputElement).select()}
+                        className="flex-1 min-w-0 h-8 px-2.5 rounded-xl text-[11px] font-mono outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-[var(--oc-brand)]"
+                        style={{
+                          background: 'var(--oc-surface-2)',
+                          border: '1px solid var(--oc-border)',
+                          color: 'var(--oc-text)',
+                        }}
+                      />
+                      <button
+                        type="button"
+                        data-testid="share-copy-url-btn"
+                        onClick={() => void handleCopy()}
+                        className="h-8 px-2.5 rounded-xl text-[11.5px] font-medium inline-flex items-center gap-1 cursor-pointer shrink-0 transition-colors hover:bg-[var(--oc-active)]"
+                        style={{
+                          background: 'var(--oc-surface-2)',
+                          border: '1px solid var(--oc-border)',
+                          color: 'var(--oc-text)',
+                        }}
+                      >
+                        {copied ? (
+                          <Check className="w-3.5 h-3.5" style={{ color: 'var(--oc-success)' }} />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                        <span>{copied ? 'Copied' : 'Copy'}</span>
+                      </button>
                     </div>
-                  </div>
 
-                  <label className="flex items-center justify-between gap-2 cursor-pointer">
-                    <span className="text-[12px] font-medium">Allow stakeholder comments</span>
-                    <input
-                      type="checkbox"
-                      data-testid="share-comments-toggle"
-                      checked={optimisticAllowComments ?? share.allowComments}
-                      disabled={saving}
-                      onChange={(e) => void handleUpdate({ allowComments: e.target.checked })}
-                      className="accent-[var(--oc-accent)] w-4 h-4 cursor-pointer"
-                    />
-                  </label>
-
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      type="text"
-                      readOnly
-                      data-testid="share-url-input"
-                      value={shareUrl}
-                      onClick={(e) => (e.target as HTMLInputElement).select()}
-                      className="flex-1 min-w-0 h-8 px-2.5 rounded-xl text-[11px] font-mono outline-none"
-                      style={{
-                        background: 'var(--oc-surface-2)',
-                        border: '1px solid var(--oc-border)',
-                        color: 'var(--oc-text)',
-                      }}
-                    />
                     <button
                       type="button"
-                      data-testid="share-copy-url-btn"
-                      onClick={() => void handleCopy()}
-                      className="h-8 px-2.5 rounded-xl text-[11.5px] font-medium inline-flex items-center gap-1 cursor-pointer shrink-0"
+                      data-testid="share-rotate-btn"
+                      disabled={saving}
+                      onClick={() => void handleRotate()}
+                      className="w-full h-8 px-2.5 rounded-xl text-[11.5px] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors hover:bg-[var(--oc-active)]"
                       style={{
                         background: 'var(--oc-surface-2)',
                         border: '1px solid var(--oc-border)',
-                        color: 'var(--oc-text)',
+                        color: 'var(--oc-text-muted)',
                       }}
                     >
-                      {copied ? (
-                        <Check className="w-3.5 h-3.5" />
-                      ) : (
-                        <Copy className="w-3.5 h-3.5" />
-                      )}
-                      <span>{copied ? 'Copied' : 'Copy'}</span>
+                      <RefreshCw className="w-3 h-3" />
+                      <span>Rotate Link</span>
                     </button>
                   </div>
-
-                  <button
-                    type="button"
-                    data-testid="share-rotate-btn"
-                    disabled={saving}
-                    onClick={() => void handleRotate()}
-                    className="w-full h-8 px-2.5 rounded-xl text-[11.5px] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-                    style={{
-                      background: 'var(--oc-surface-2)',
-                      border: '1px solid var(--oc-border)',
-                      color: 'var(--oc-text-muted)',
-                    }}
-                  >
-                    <RefreshCw className="w-3 h-3" />
-                    <span>Rotate Link</span>
-                  </button>
-                </>
+                </div>
               )}
 
               {error && (
-                <p className="text-[11px]" style={{ color: 'var(--oc-danger)' }}>
+                <p className="mt-3 text-[11px]" style={{ color: 'var(--oc-danger)' }}>
                   {error}
                 </p>
               )}

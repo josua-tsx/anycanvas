@@ -713,7 +713,8 @@ body,
   height: 18px;
   border-radius: 50%;
   background: #ffffff;
-  transition: transform var(--oc-dur-fast) var(--oc-ease-v5);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.25);
+  transition: transform 240ms var(--oc-ease-spring);
 }
 
 .oc-switch:checked::before {
@@ -2750,6 +2751,7 @@ body.oc-comment-tool:not(.oc-space-pan):not(.oc-dragging) [data-testid="shared-c
   .oc-disclosure-details,
   .oc-disclosure-details::details-content,
   .oc-draft-card-morph,
+  .oc-share-details-morph,
   .oc-workspace-overlay-morph,
   .oc-ws-more-morph,
   .oc-ws-card-stagger {
@@ -3012,4 +3014,41 @@ body.oc-comment-tool:not(.oc-space-pan):not(.oc-dragging) [data-testid="shared-c
 
 .oc-ws-card-stagger {
   animation: ocWsCardIn 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Share Popover Public Link Section Expand / Collapse Morph */
+.oc-share-details-morph {
+  interpolate-size: allow-keywords;
+  overflow: hidden;
+  height: auto;
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  filter: blur(0);
+  transition:
+    height 380ms cubic-bezier(0.34, 1.18, 0.64, 1),
+    opacity 240ms cubic-bezier(0.16, 1, 0.3, 1) 45ms,
+    transform 300ms cubic-bezier(0.16, 1, 0.3, 1) 45ms,
+    filter 220ms ease-out 45ms;
+}
+
+@starting-style {
+  .oc-share-details-morph {
+    height: 0;
+    opacity: 0;
+    transform: translate3d(0, -6px, 0);
+    filter: blur(4px);
+  }
+}
+
+.oc-share-details-morph[data-state="closing"] {
+  height: 0;
+  opacity: 0;
+  transform: translate3d(0, -4px, 0);
+  filter: blur(3px);
+  pointer-events: none;
+  transition:
+    height 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 140ms var(--oc-ease-exit),
+    transform 160ms var(--oc-ease-exit),
+    filter 140ms ease-out;
 }
