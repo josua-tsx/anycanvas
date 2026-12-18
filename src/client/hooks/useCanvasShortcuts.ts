@@ -22,6 +22,17 @@ const TOOL_BY_KEY: Record<string, ToolMode> = {
   f: 'flow',
 };
 
+export const DOCK_TOOL_BY_DIGIT: Record<string, ToolMode> = {
+  '1': 'select',
+  '2': 'hand',
+  '3': 'comment',
+  '4': 'edit',
+  '5': 'interact',
+  '6': 'flow',
+};
+
+export const ADD_SCREEN_DIGIT = '7';
+
 export function isEditableKeyboardTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) {
     return false;
@@ -42,6 +53,9 @@ export interface UseCanvasShortcutsOptions {
   toolModeRef: MutableRefObject<ToolMode>;
   isModalOpen: boolean;
   workspaceMode?: 'design' | 'prototype';
+  readOnly?: boolean;
+  hasActiveBoard?: boolean;
+  onToggleRadialAdd?: () => void;
   hasActiveFloatingMenu?: () => boolean;
   onCloseActiveFloatingMenu?: () => void;
   onOpenCodeTab?: (artboardId: string) => void;
@@ -83,6 +97,9 @@ export function useCanvasShortcuts(options: UseCanvasShortcutsOptions): void {
     toolModeRef,
     isModalOpen,
     workspaceMode = 'design',
+    readOnly = false,
+    hasActiveBoard = true,
+    onToggleRadialAdd,
     hasActiveFloatingMenu,
     onCloseActiveFloatingMenu,
     onOpenCodeTab,
@@ -261,8 +278,33 @@ export function useCanvasShortcuts(options: UseCanvasShortcutsOptions): void {
           return;
         }
         if (!e.shiftKey) {
+          const digitMode = DOCK_TOOL_BY_DIGIT[e.key];
+          if (digitMode) {
+            if (readOnly && (digitMode === 'edit' || digitMode === 'flow')) {
+              return;
+            }
+            onCloseActiveFloatingMenu?.();
+            syncCommentToolCursor(digitMode === 'comment');
+            setToolMode(digitMode);
+            setInlineEditWarning(null);
+            return;
+          }
+          if (e.key === ADD_SCREEN_DIGIT) {
+            if (hasActiveBoard && !readOnly) {
+              e.preventDefault();
+              onToggleRadialAdd?.();
+            }
+            return;
+          }
           const nextMode = TOOL_BY_KEY[e.key.toLowerCase()];
           if (nextMode) {
+            if (
+              readOnly &&
+              (nextMode === 'edit' || nextMode === 'flow' || nextMode === 'artboard')
+            ) {
+              return;
+            }
+            onCloseActiveFloatingMenu?.();
             syncCommentToolCursor(nextMode === 'comment');
             setToolMode(nextMode);
             setInlineEditWarning(null);
@@ -336,6 +378,8 @@ export function useCanvasShortcuts(options: UseCanvasShortcutsOptions): void {
     handleCopyBoardLink,
     isModalOpen,
     workspaceMode,
+    readOnly,
+    hasActiveBoard,
     performRedo,
     performUndo,
     requestDeleteArtboards,

@@ -27,12 +27,12 @@ import type { ActiveFloatingMenu } from '../lib/canvas-menus.js';
 import type { ToolMode } from '../lib/iframe-bridge.js';
 
 const DOCK_TOOL_ITEMS = [
-  { id: 'select', label: 'Select', shortcut: 'V', icon: MousePointer2 },
-  { id: 'hand', label: 'Hand', shortcut: 'H', icon: Hand },
-  { id: 'comment', label: 'Comment', shortcut: 'C', icon: MessageSquare },
-  { id: 'edit', label: 'Note', shortcut: 'N', icon: StickyNote },
-  { id: 'interact', label: 'Interact', shortcut: 'I', icon: MousePointerClick },
-  { id: 'flow', label: 'Flow', shortcut: 'F', icon: GitBranch },
+  { id: 'select', label: 'Select', digit: '1', shortcut: 'V', icon: MousePointer2 },
+  { id: 'hand', label: 'Hand', digit: '2', shortcut: 'H', icon: Hand },
+  { id: 'comment', label: 'Comment', digit: '3', shortcut: 'C', icon: MessageSquare },
+  { id: 'edit', label: 'Note', digit: '4', shortcut: 'N', icon: StickyNote },
+  { id: 'interact', label: 'Interact', digit: '5', shortcut: 'I', icon: MousePointerClick },
+  { id: 'flow', label: 'Flow', digit: '6', shortcut: 'F', icon: GitBranch },
 ] as const;
 
 const RADIAL_ADD_ITEMS: ReadonlyArray<{
@@ -218,6 +218,19 @@ export function CanvasDock({
                   }}
                 >
                   <Icon className={isPhone ? 'w-4 h-4' : isCompact ? 'w-3.5 h-3.5' : 'w-4 h-4'} />
+                  {!isPhone && !isCompact && (
+                    <span
+                      data-testid={`dock-digit-${item.digit}`}
+                      aria-hidden="true"
+                      className="pointer-events-none absolute bottom-[3px] right-[5px] text-[9px] oc-font-mono tabular-nums leading-none"
+                      style={{
+                        color: isActive ? '#ffffff' : 'var(--oc-text-subtle)',
+                        opacity: isActive ? 0.85 : 0.72,
+                      }}
+                    >
+                      {item.digit}
+                    </span>
+                  )}
                 </button>
                 {hoveredTip?.id === item.id && (
                   <div
@@ -226,6 +239,9 @@ export function CanvasDock({
                     className="oc-dock-tooltip oc-pop-in pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-2.5 px-2.5 py-1 rounded-full whitespace-nowrap flex items-center gap-1.5 text-[11px] font-medium z-50"
                   >
                     <span>{item.label}</span>
+                    <kbd className="oc-font-mono text-[10px] px-1.5 py-0.2 rounded-full">
+                      {item.digit}
+                    </kbd>
                     <kbd className="oc-font-mono text-[10px] px-1.5 py-0.2 rounded-full">
                       {item.shortcut}
                     </kbd>
@@ -253,25 +269,46 @@ export function CanvasDock({
                 onMouseLeave={() =>
                   setHoveredTip((prev) => (prev?.id === 'radial-add' ? null : prev))
                 }
-                className="inline-flex items-center justify-center rounded-full cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed transition-transform duration-200 mx-1.5"
+                onFocus={() => setHoveredTip({ id: 'radial-add', label: 'Add Screen' })}
+                onBlur={() => setHoveredTip((prev) => (prev?.id === 'radial-add' ? null : prev))}
+                className="relative inline-flex items-center justify-center rounded-full cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed transition-colors mx-1.5"
                 style={{
                   width: `${btnSizePx}px`,
                   height: `${btnSizePx}px`,
                   background: radialOpen ? 'var(--oc-brand)' : 'var(--oc-active)',
                   color: radialOpen ? '#ffffff' : 'var(--oc-text)',
-                  transform: radialOpen ? 'rotate(45deg)' : 'rotate(0deg)',
-                  transitionTimingFunction: 'var(--oc-ease-spring)',
                 }}
               >
-                <Plus className={isPhone ? 'w-4 h-4' : isCompact ? 'w-3.5 h-3.5' : 'w-4 h-4'} />
+                <Plus
+                  className={`${isPhone ? 'w-4 h-4' : isCompact ? 'w-3.5 h-3.5' : 'w-4 h-4'} transition-transform duration-200`}
+                  style={{
+                    transform: radialOpen ? 'rotate(45deg)' : 'rotate(0deg)',
+                    transitionTimingFunction: 'var(--oc-ease-spring)',
+                  }}
+                />
+                {!isPhone && !isCompact && (
+                  <span
+                    data-testid="dock-digit-7"
+                    aria-hidden="true"
+                    className="pointer-events-none absolute bottom-[3px] right-[5px] text-[9px] oc-font-mono tabular-nums leading-none"
+                    style={{
+                      color: radialOpen ? '#ffffff' : 'var(--oc-text-subtle)',
+                      opacity: radialOpen ? 0.85 : 0.72,
+                    }}
+                  >
+                    7
+                  </span>
+                )}
               </button>
 
               {hoveredTip?.id === 'radial-add' && !radialOpen && (
                 <div
                   role="tooltip"
-                  className="oc-dock-tooltip oc-pop-in pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-2.5 px-2.5 py-1 rounded-full whitespace-nowrap text-[11px] font-medium z-50"
+                  data-testid="dock-tooltip-radial-add"
+                  className="oc-dock-tooltip oc-pop-in pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-2.5 px-2.5 py-1 rounded-full whitespace-nowrap flex items-center gap-1.5 text-[11px] font-medium z-50"
                 >
-                  Add Screen
+                  <span>Add Screen</span>
+                  <kbd className="oc-font-mono text-[10px] px-1.5 py-0.2 rounded-full">7</kbd>
                 </div>
               )}
 

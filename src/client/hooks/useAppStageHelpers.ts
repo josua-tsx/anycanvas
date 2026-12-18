@@ -102,6 +102,25 @@ export function useAppCommandPaletteActions({
 /**
  * Computes screen-space anchor coordinates for the currently selected flow popover.
  */
+export function useSelectedFlowAnchor(
+  flows: readonly Flow[],
+  selectedFlowId: string | null,
+  displayedArtboards: readonly Artboard[],
+  camera: { panX: number; panY: number; zoom: number },
+  canvasViewportRef: RefObject<HTMLElement | null>,
+): { selectedFlow: Flow | null; selectedFlowAnchor: { x: number; y: number } | null } {
+  const selectedFlow = useMemo(
+    () => (selectedFlowId ? (flows.find((f) => f.id === selectedFlowId) ?? null) : null),
+    [flows, selectedFlowId],
+  );
+  const selectedFlowAnchor = useMemo(
+    () =>
+      computeSelectedFlowAnchor(selectedFlow, displayedArtboards, camera, canvasViewportRef, flows),
+    [selectedFlow, displayedArtboards, camera, canvasViewportRef, flows],
+  );
+  return { selectedFlow, selectedFlowAnchor };
+}
+
 export function computeSelectedFlowAnchor(
   selectedFlow: Flow | null,
   displayedArtboards: readonly Artboard[],

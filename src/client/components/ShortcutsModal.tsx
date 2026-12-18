@@ -11,13 +11,14 @@ const GROUPS = [
   {
     title: 'Tools',
     items: [
-      ['Select', 'V'],
-      ['Hand', 'H'],
+      ['Select', '1 / V'],
+      ['Hand', '2 / H'],
+      ['Comment', '3 / C'],
+      ['Note', '4 / N'],
+      ['Interact', '5 / I'],
+      ['Flow', '6 / F'],
+      ['Add Screen', '7'],
       ['Draw artboard', 'A'],
-      ['Comment', 'C'],
-      ['Note', 'N'],
-      ['Interact', 'I'],
-      ['Flow', 'F'],
     ],
   },
   {

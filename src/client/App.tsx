@@ -25,10 +25,10 @@ import { PrototypePlayer } from './components/PrototypePlayer.js';
 import { Sidebar } from './components/Sidebar.js';
 import {
   buildCenterSectionRect,
-  computeSelectedFlowAnchor,
   getViewportCenterWorld,
   handleCanvasImageDrop,
   useAppCommandPaletteActions,
+  useSelectedFlowAnchor,
 } from './hooks/useAppStageHelpers.js';
 import type { AuthState } from './hooks/useAuth.js';
 import { useBoardActions } from './hooks/useBoardActions.js';
@@ -229,6 +229,7 @@ export function App({
     toggleSidebar,
     togglePrototypeSidebar,
     toggleFlowArrows,
+    toggleRadialAdd,
     activeFloatingMenu,
     setActiveFloatingMenu,
     activeFloatingMenuRef,
@@ -707,6 +708,9 @@ export function App({
     toolModeRef,
     isModalOpen: Boolean(hasModalOpen || confirmDelete),
     workspaceMode,
+    readOnly: auth?.role === 'viewer',
+    hasActiveBoard: Boolean(activeBoard),
+    onToggleRadialAdd: toggleRadialAdd,
     hasActiveFloatingMenu: () => activeFloatingMenuRef.current !== 'none',
     onCloseActiveFloatingMenu: () => setActiveFloatingMenu('none'),
     onOpenCodeTab: (artboardId) => {
@@ -921,7 +925,7 @@ export function App({
   });
 
   const handleOpenSingleView = useCallback(
-    (target: Artboard) => setSingleViewArtboardId(target.id),
+    (t: Artboard) => setSingleViewArtboardId(t.id),
     [setSingleViewArtboardId],
   );
 
@@ -1003,14 +1007,12 @@ export function App({
     toggleFlowArrows,
     openShortcuts: () => setShowShortcutsModal(true),
   });
-  const selectedFlow = useMemo(
-    () => (selectedFlowId ? (flows.find((f) => f.id === selectedFlowId) ?? null) : null),
-    [flows, selectedFlowId],
-  );
-  const selectedFlowAnchor = useMemo(
-    () =>
-      computeSelectedFlowAnchor(selectedFlow, displayedArtboards, camera, canvasViewportRef, flows),
-    [selectedFlow, displayedArtboards, camera, canvasViewportRef, flows],
+  const { selectedFlow, selectedFlowAnchor } = useSelectedFlowAnchor(
+    flows,
+    selectedFlowId,
+    displayedArtboards,
+    camera,
+    canvasViewportRef,
   );
   const vendorBaseUrl = window.location.origin;
   safeInsetsRef.current = {
