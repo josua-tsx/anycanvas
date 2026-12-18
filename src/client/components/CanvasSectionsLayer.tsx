@@ -73,6 +73,7 @@ export function CanvasSectionsLayer({
               top: `${section.y}px`,
               width: `${section.width}px`,
               height: `${section.height}px`,
+              zIndex: 0,
               borderColor: isSelected ? 'var(--oc-sky-blue)' : 'var(--oc-section-border)',
               background: 'var(--oc-section-tint)',
               boxShadow: isSelected ? 'var(--oc-section-halo)' : 'none',

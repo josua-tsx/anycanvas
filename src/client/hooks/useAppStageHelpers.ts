@@ -5,6 +5,15 @@ import { DEFAULT_SECTION_HEIGHT, DEFAULT_SECTION_WIDTH } from '../../shared/type
 import type { CommandPaletteAction } from '../components/CommandPalette.js';
 import { buildCommandPaletteActions, type RightDrawerKind } from '../lib/canvas-menus.js';
 import { computeFlowArrowGeometry } from '../lib/flow-geometry.js';
+import type { ToolMode } from '../lib/iframe-bridge.js';
+
+export function resolveEffectiveShowFlowArrows(
+  pinned: boolean,
+  toolMode: ToolMode,
+  rightDrawer: RightDrawerKind,
+): boolean {
+  return pinned || toolMode === 'flow' || rightDrawer === 'flows';
+}
 
 export interface UseCommandPaletteActionsOptions {
   artboards: Artboard[];
@@ -98,6 +107,7 @@ export function computeSelectedFlowAnchor(
   displayedArtboards: readonly Artboard[],
   camera: { panX: number; panY: number; zoom: number },
   canvasViewportRef: RefObject<HTMLElement | null>,
+  flows: readonly Flow[] = [],
 ): { x: number; y: number } | null {
   if (!selectedFlow) {
     return null;
@@ -107,7 +117,32 @@ export function computeSelectedFlowAnchor(
   if (!fromArt || !toArt) {
     return null;
   }
-  const geom = computeFlowArrowGeometry(fromArt, toArt);
+  const pairKey =
+    selectedFlow.fromArtboardId < selectedFlow.toArtboardId
+      ? `${selectedFlow.fromArtboardId}::${selectedFlow.toArtboardId}`
+      : `${selectedFlow.toArtboardId}::${selectedFlow.fromArtboardId}`;
+  const group = flows.filter((f) => {
+    const k =
+      f.fromArtboardId < f.toArtboardId
+        ? `${f.fromArtboardId}::${f.toArtboardId}`
+        : `${f.toArtboardId}::${f.fromArtboardId}`;
+    return k === pairKey;
+  });
+  const parallelIndex = Math.max(
+    0,
+    group.findIndex((f) => f.id === selectedFlow.id),
+  );
+  const parallelCount = Math.max(1, group.length);
+  const obstacleRects = displayedArtboards.filter(
+    (a) => a.id !== selectedFlow.fromArtboardId && a.id !== selectedFlow.toArtboardId,
+  );
+  const geom = computeFlowArrowGeometry(
+    fromArt,
+    toArt,
+    parallelIndex,
+    parallelCount,
+    obstacleRects,
+  );
   const rect = canvasViewportRef.current?.getBoundingClientRect();
   return {
     x: (rect?.left ?? 0) + geom.midX * camera.zoom + camera.panX,

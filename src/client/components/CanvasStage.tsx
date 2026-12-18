@@ -1,4 +1,11 @@
-import type { CSSProperties, DragEvent, MouseEvent, PointerEvent, RefObject } from 'react';
+import {
+  type CSSProperties,
+  type DragEvent,
+  type MouseEvent,
+  type PointerEvent,
+  type RefObject,
+  useState,
+} from 'react';
 import { auditArtboardStatic } from '../../shared/artboard-audit.js';
 import type {
   Artboard,
@@ -238,6 +245,7 @@ export function CanvasStage({
   onStartResizeNote,
   onSelectFlow,
 }: CanvasStageProps) {
+  const [hoveredFlowId, setHoveredFlowId] = useState<string | null>(null);
   return (
     <main
       ref={canvasViewportRef}
@@ -402,6 +410,7 @@ export function CanvasStage({
           />
 
           <FlowArrowsLayer
+            layer="back"
             artboards={displayedArtboards}
             flows={flows}
             selectedArtboardIds={selectedArtboardIds}
@@ -409,6 +418,22 @@ export function CanvasStage({
             flowSelectorStatusById={flowSelectorStatusById}
             toolMode={toolMode}
             visible={showFlowArrows}
+            hoveredFlowId={hoveredFlowId}
+            onHoverFlowChange={setHoveredFlowId}
+            onSelectFlow={onSelectFlow}
+          />
+
+          <FlowArrowsLayer
+            layer="front"
+            artboards={displayedArtboards}
+            flows={flows}
+            selectedArtboardIds={selectedArtboardIds}
+            selectedFlowId={selectedFlowId}
+            flowSelectorStatusById={flowSelectorStatusById}
+            toolMode={toolMode}
+            visible={showFlowArrows}
+            hoveredFlowId={hoveredFlowId}
+            onHoverFlowChange={setHoveredFlowId}
             onSelectFlow={onSelectFlow}
           />
 

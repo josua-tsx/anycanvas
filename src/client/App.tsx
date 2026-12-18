@@ -1008,8 +1008,9 @@ export function App({
     [flows, selectedFlowId],
   );
   const selectedFlowAnchor = useMemo(
-    () => computeSelectedFlowAnchor(selectedFlow, displayedArtboards, camera, canvasViewportRef),
-    [selectedFlow, displayedArtboards, camera, canvasViewportRef],
+    () =>
+      computeSelectedFlowAnchor(selectedFlow, displayedArtboards, camera, canvasViewportRef, flows),
+    [selectedFlow, displayedArtboards, camera, canvasViewportRef, flows],
   );
   const vendorBaseUrl = window.location.origin;
   safeInsetsRef.current = {
@@ -1108,7 +1109,7 @@ export function App({
         flows={flows}
         selectedFlowId={selectedFlowId}
         flowSelectorStatusById={flowSelectorStatusById}
-        showFlowArrows={uiPrefs.showFlowArrows}
+        showFlowArrows={uiPrefs.showFlowArrows || toolMode === 'flow' || rightDrawer === 'flows'}
         onPointerDown={handleCanvasPointerDown}
         onContextMenu={handleCanvasContextMenu}
         onDropImage={(e) => handleCanvasImageDrop(e, cameraRef.current, createScreenshotArtboard)}
@@ -1520,7 +1521,6 @@ export function App({
             setWorkspaceMode('design');
             setToolMode('flow');
             setSelectedArtboardIds([artId]);
-            setUiPrefs((prev) => (prev.showFlowArrows ? prev : { ...prev, showFlowArrows: true }));
             const target = artboards.find((a) => a.id === artId);
             if (target)
               void focusWorldPoint(target.x + target.width / 2, target.y + target.height / 2, 1.0, {

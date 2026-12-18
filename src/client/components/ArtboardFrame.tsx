@@ -283,6 +283,7 @@ export const ArtboardFrame = memo(function ArtboardFrame({
       style={{
         transform: `translate3d(${artboard.x}px, ${artboard.y}px, 0)`,
         width: `${artboard.width}px`,
+        zIndex: 10,
       }}
       className="oc-artboard-wrap absolute top-0 left-0 overflow-visible"
     >
