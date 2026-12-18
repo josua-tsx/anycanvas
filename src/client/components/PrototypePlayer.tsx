@@ -84,6 +84,7 @@ export function PrototypePlayer({
   const [activeTransition, setActiveTransition] = useState<FlowTransition>('instant');
   const [transitionKey, setTransitionKey] = useState(0);
   const [selectorStatusByFlowId, setSelectorStatusByFlowId] = useState<Record<string, boolean>>({});
+  const [playerContainer, setPlayerContainer] = useState<HTMLDivElement | null>(null);
   const initialSidebarOpenRef = useRef(sidebarOpen);
   const sidebarToggledRef = useRef(false);
   if (sidebarOpen !== initialSidebarOpenRef.current) {
@@ -493,6 +494,7 @@ export function PrototypePlayer({
 
   return (
     <div
+      ref={setPlayerContainer}
       data-testid="prototype-player"
       className="canvas-grid-bg fixed inset-0 z-30 flex overflow-hidden"
       style={{ color: 'var(--oc-text)' }}
@@ -867,6 +869,8 @@ export function PrototypePlayer({
               scale={scale}
               iframeRef={iframeRef}
               reduceMotion={reduceMotion}
+              sidebarOpen={sidebarOpen}
+              portalContainer={playerContainer}
               onNavigateStep={(step) => {
                 setHistoryStack((prev) => [...prev, currentArtboard.id]);
                 setActiveTransition(step.transition);
