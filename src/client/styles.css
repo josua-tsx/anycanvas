@@ -2189,16 +2189,16 @@ body.oc-comment-tool:not(.oc-space-pan):not(.oc-dragging) [data-testid="shared-c
     transform 90ms var(--oc-ease-exit) 0ms;
 }
 
-/* Stitch-inspired Pin-to-Popover Comment Expansion */
+/* Pin-to-Popover Comment Expansion */
 .oc-comment-expand {
   transform-origin: left 22px;
   opacity: 1;
   transform: translate3d(0, 0, 0) scale(1);
-  clip-path: inset(-36px round 56px);
+  clip-path: inset(0 round 22px);
   transition:
-    clip-path 260ms var(--oc-spring-smooth),
-    transform 250ms var(--oc-spring-snappy),
-    opacity 170ms var(--oc-ease-out);
+    clip-path 320ms var(--oc-spring-smooth),
+    transform 300ms var(--oc-spring-smooth),
+    opacity 160ms var(--oc-ease-out);
   will-change: transform, opacity, clip-path;
 }
 
@@ -2209,30 +2209,30 @@ body.oc-comment-tool:not(.oc-space-pan):not(.oc-dragging) [data-testid="shared-c
 @starting-style {
   .oc-comment-expand {
     opacity: 0;
-    transform: translate3d(-6px, 0, 0) scale(0.92);
-    clip-path: inset(0 68% 36% 0 round 20px);
+    transform: translate3d(-10px, -2px, 0) scale(0.9);
+    clip-path: inset(0 78% 58% 0 round 22px);
   }
   .oc-comment-expand[data-side="left"] {
     opacity: 0;
-    transform: translate3d(6px, 0, 0) scale(0.92);
-    clip-path: inset(0 0 36% 68% round 20px);
+    transform: translate3d(10px, -2px, 0) scale(0.9);
+    clip-path: inset(0 0 58% 78% round 22px);
   }
 }
 
 .oc-comment-expand[data-state="closing"] {
   opacity: 0;
-  transform: translate3d(-4px, 0, 0) scale(0.94);
-  clip-path: inset(0 62% 32% 0 round 20px);
+  transform: translate3d(-8px, -2px, 0) scale(0.92);
+  clip-path: inset(0 76% 54% 0 round 22px);
   pointer-events: none;
   transition:
-    clip-path 145ms var(--oc-ease-exit),
-    transform 140ms var(--oc-ease-exit),
-    opacity 130ms var(--oc-ease-exit);
+    clip-path 150ms var(--oc-ease-exit),
+    transform 145ms var(--oc-ease-exit),
+    opacity 125ms var(--oc-ease-exit);
 }
 
 .oc-comment-expand[data-side="left"][data-state="closing"] {
-  transform: translate3d(4px, 0, 0) scale(0.94);
-  clip-path: inset(0 0 32% 62% round 20px);
+  transform: translate3d(8px, -2px, 0) scale(0.92);
+  clip-path: inset(0 0 54% 76% round 22px);
 }
 
 @media (min-width: 640px) {

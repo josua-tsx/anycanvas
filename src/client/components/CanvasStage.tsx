@@ -121,6 +121,8 @@ export interface CanvasStageProps {
   onOpenHistory?: (artboardId: string) => void;
   onRevertPrevious: (artboard: Artboard) => void;
   onSelectPin: (comment: Comment) => void;
+  onHoverPinStart?: (comment: Comment) => void;
+  onHoverPinEnd?: () => void;
   onFlowHeaderClick: (artboard: Artboard) => void;
   onFlowTargetPick: (artboardId: string) => void;
   onFlowPortPointerDown: (
@@ -221,6 +223,8 @@ export function CanvasStage({
   onOpenHistory,
   onRevertPrevious,
   onSelectPin,
+  onHoverPinStart,
+  onHoverPinEnd,
   onFlowHeaderClick,
   onFlowTargetPick,
   onFlowPortPointerDown,
@@ -361,6 +365,8 @@ export function CanvasStage({
                 onOpenHistory={onOpenHistory}
                 onRevertPrevious={onRevertPrevious}
                 onSelectPin={onSelectPin}
+                onHoverPinStart={onHoverPinStart}
+                onHoverPinEnd={onHoverPinEnd}
                 onFlowHeaderClick={onFlowHeaderClick}
                 onFlowTargetPick={onFlowTargetPick}
                 onFlowPortPointerDown={onFlowPortPointerDown}

@@ -100,6 +100,8 @@ export interface ArtboardFrameProps {
   onOpenHistory?: (artboardId: string) => void;
   onRevertPrevious: (artboard: Artboard) => void;
   onSelectPin?: (comment: Comment) => void;
+  onHoverPinStart?: (comment: Comment) => void;
+  onHoverPinEnd?: () => void;
   onFlowHeaderClick?: (artboard: Artboard) => void;
   onFlowTargetPick?: (toArtboardId: string) => void;
   onFlowPortPointerDown?: (
@@ -157,6 +159,8 @@ export const ArtboardFrame = memo(function ArtboardFrame({
   onOpenHistory,
   onRevertPrevious,
   onSelectPin,
+  onHoverPinStart,
+  onHoverPinEnd,
   onFlowHeaderClick,
   onFlowTargetPick,
   onFlowPortPointerDown,
@@ -807,8 +811,10 @@ export const ArtboardFrame = memo(function ArtboardFrame({
                       type="button"
                       data-testid={`comment-pin-${comment.id}`}
                       data-resolved-by={resolvedBy}
-                      title={comment.body}
+                      aria-label={`Comment pin ${idx + 1}: ${comment.body}`}
                       onPointerDown={(e) => e.stopPropagation()}
+                      onMouseEnter={() => onHoverPinStart?.(comment)}
+                      onMouseLeave={() => onHoverPinEnd?.()}
                       onClick={() => onSelectPin?.(comment)}
                       className={`pointer-events-auto absolute -translate-x-1/2 -translate-y-full inline-flex items-center justify-center cursor-pointer transition-transform ${
                         isHighlighted ? 'scale-110' : 'hover:scale-105'
@@ -824,11 +830,6 @@ export const ArtboardFrame = memo(function ArtboardFrame({
                         viewBox="0 0 44 38"
                         fill="none"
                         aria-hidden="true"
-                        style={{
-                          filter: isHighlighted
-                            ? 'drop-shadow(0 8px 16px rgba(3, 105, 161, 0.32))'
-                            : 'drop-shadow(0 5px 12px rgba(15, 23, 42, 0.16))',
-                        }}
                       >
                         <path
                           d="M14.5 27.5h17a8.5 8.5 0 0 0 1.4-16.88A10.5 10.5 0 0 0 12.7 11.4 7.8 7.8 0 0 0 14.5 27.5Z"

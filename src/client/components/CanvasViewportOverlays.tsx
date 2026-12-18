@@ -90,6 +90,8 @@ export interface CanvasViewportOverlaysProps {
   onSubmitInlineComment: (input: { body: string; tag: CommentTag | null }) => Promise<void>;
   onCancelPendingComment: () => void;
   onClosePinPopover: () => void;
+  onPopoverMouseEnter?: () => void;
+  onPopoverMouseLeave?: () => void;
   onCopySingleCommentPrompt: (comment: Comment) => Promise<void>;
   actorRole?: WorkspaceRole | null;
   actorUserId?: string | null;
@@ -146,6 +148,8 @@ export function CanvasViewportOverlays({
   onSubmitInlineComment,
   onCancelPendingComment,
   onClosePinPopover,
+  onPopoverMouseEnter,
+  onPopoverMouseLeave,
   onCopySingleCommentPrompt,
   actorRole = null,
   actorUserId = null,
@@ -284,6 +288,8 @@ export function CanvasViewportOverlays({
               onClosePinPopover();
             }}
             onClose={onClosePinPopover}
+            onPopoverMouseEnter={onPopoverMouseEnter}
+            onPopoverMouseLeave={onPopoverMouseLeave}
             actorRole={actorRole}
             actorUserId={actorUserId}
           />
