@@ -168,6 +168,7 @@ export const ArtboardFrame = memo(function ArtboardFrame({
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(artboard.title);
   const [failedThumbUrl, setFailedThumbUrl] = useState<string | null>(null);
+  const [isHovered, setIsHovered] = useState(false);
   const committingTitleRef = useRef(false);
   const promoteDownRef = useRef<{ x: number; y: number } | null>(null);
   const lastSrcdocRef = useRef('');
@@ -212,6 +213,7 @@ export const ArtboardFrame = memo(function ArtboardFrame({
       pauseAnimations: true,
       precompiledTailwindCss,
       previewNavigationGuard: true,
+      scrollbarMode: 'hidden',
     });
     lastSrcdocRef.current = next;
     return next;
@@ -481,66 +483,78 @@ export const ArtboardFrame = memo(function ArtboardFrame({
 
       <div
         className="relative"
+        onPointerEnter={() => setIsHovered(true)}
+        onPointerLeave={() => setIsHovered(false)}
         style={{ width: `${artboard.width}px`, height: `${artboard.height}px` }}
       >
-        {isVirtualized ? (
-          <div
-            data-testid={`artboard-placeholder-${artboard.id}`}
-            onPointerDown={(e) => {
-              if (e.button === 0) {
-                promoteDownRef.current = { x: e.clientX, y: e.clientY };
-              }
-            }}
-            onPointerUp={(e) => {
-              const down = promoteDownRef.current;
-              promoteDownRef.current = null;
-              if (
-                down &&
-                e.button === 0 &&
-                Math.hypot(e.clientX - down.x, e.clientY - down.y) <= 6
-              ) {
-                onPromoteArtboard?.(artboard.id);
-              }
-            }}
-            className="rounded-xl overflow-hidden flex flex-col items-center justify-center text-xs gap-1"
-            style={{
-              width: `${artboard.width}px`,
-              height: `${artboard.height}px`,
-              background: 'var(--oc-surface)',
-              color: 'var(--oc-text-muted)',
-            }}
-          >
-            {resolvedThumbUrl && !thumbError ? (
-              <img
-                data-testid={`artboard-thumbnail-${artboard.id}`}
-                src={resolvedThumbUrl}
-                alt={artboard.title}
-                loading="lazy"
-                decoding="async"
-                draggable={false}
-                onError={() => setFailedThumbUrl(resolvedThumbUrl)}
-                className="w-full h-full object-cover object-top block bg-white select-none pointer-events-none"
-              />
-            ) : (
-              <>
-                <span className="font-medium" style={{ color: 'var(--oc-text)' }}>
-                  {artboard.title}
-                </span>
-                <span>Off-screen artboard (virtualized)</span>
-              </>
-            )}
-          </div>
-        ) : (
-          <iframe
-            ref={(el) => registerIframe(artboard.id, el)}
-            title={artboard.title}
-            data-artboard-id={artboard.id}
-            sandbox="allow-scripts"
-            srcDoc={srcdoc}
-            style={{ width: `${artboard.width}px`, height: `${artboard.height}px` }}
-            className={`block bg-white border-0 rounded-xl ${useShield ? 'pointer-events-none' : ''}`}
-          />
-        )}
+        <div
+          className="w-full h-full rounded-xl overflow-hidden"
+          style={{ boxShadow: 'var(--oc-artboard-shadow)' }}
+        >
+          {isVirtualized ? (
+            <div
+              data-testid={`artboard-placeholder-${artboard.id}`}
+              onPointerDown={(e) => {
+                if (e.button === 0) {
+                  promoteDownRef.current = { x: e.clientX, y: e.clientY };
+                }
+              }}
+              onPointerUp={(e) => {
+                const down = promoteDownRef.current;
+                promoteDownRef.current = null;
+                if (
+                  down &&
+                  e.button === 0 &&
+                  Math.hypot(e.clientX - down.x, e.clientY - down.y) <= 6
+                ) {
+                  onPromoteArtboard?.(artboard.id);
+                }
+              }}
+              className="flex flex-col items-center justify-center text-xs gap-1"
+              style={{
+                width: `${artboard.width}px`,
+                height: `${artboard.height}px`,
+                background: 'var(--oc-surface)',
+                color: 'var(--oc-text-muted)',
+              }}
+            >
+              {resolvedThumbUrl && !thumbError ? (
+                <img
+                  data-testid={`artboard-thumbnail-${artboard.id}`}
+                  src={resolvedThumbUrl}
+                  alt={artboard.title}
+                  loading="lazy"
+                  decoding="async"
+                  draggable={false}
+                  onError={() => setFailedThumbUrl(resolvedThumbUrl)}
+                  className="w-full h-full object-cover object-top block select-none pointer-events-none"
+                />
+              ) : (
+                <>
+                  <span className="font-medium" style={{ color: 'var(--oc-text)' }}>
+                    {artboard.title}
+                  </span>
+                  <span>Off-screen artboard (virtualized)</span>
+                </>
+              )}
+            </div>
+          ) : (
+            <iframe
+              ref={(el) => registerIframe(artboard.id, el)}
+              title={artboard.title}
+              data-artboard-id={artboard.id}
+              sandbox="allow-scripts"
+              srcDoc={srcdoc}
+              style={{
+                width: `${artboard.width}px`,
+                height: `${artboard.height}px`,
+                backgroundColor: 'transparent',
+                colorScheme: 'light',
+              }}
+              className={`block border-0 ${useShield ? 'pointer-events-none' : ''}`}
+            />
+          )}
+        </div>
 
         {isFlowPickingTarget && (
           <div
@@ -699,6 +713,21 @@ export const ArtboardFrame = memo(function ArtboardFrame({
         {editCursorTarget && (
           <AgentCursorOverlay target={editCursorTarget} motionMode={cursorMotionMode} zoom={zoom} />
         )}
+
+        {isHovered &&
+          !isSelected &&
+          !isSelectedForCompare &&
+          !isMcpHighlighted &&
+          !isAgentWorking &&
+          !isInteracting && (
+            <div
+              data-testid={`artboard-hover-ring-${artboard.id}`}
+              className="pointer-events-none absolute inset-0 rounded-xl"
+              style={{
+                boxShadow: `0 0 0 ${Math.max(1.5, Math.round(1.5 * invScale * 10) / 10)}px var(--oc-artboard-hover-ring)`,
+              }}
+            />
+          )}
 
         {(isSelected || isSelectedForCompare || isMcpHighlighted || isAgentWorking) && (
           <div
