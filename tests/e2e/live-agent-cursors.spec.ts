@@ -145,3 +145,106 @@ test('shows edit/build cursors during in-flight MCP calls, clears immediately on
   resolveReduced();
   await reducedPromise;
 });
+
+test('AC-8 & AC-9: Bottom-right AgentActivityToast holds waiting state >3.5s, swaps in place, morphs on hover, suppresses duplicate top-center toast, fades after 4s, and handles errors by event.id', async ({
+  page,
+}) => {
+  const board = await server.store.createBoard({ name: 'Toast Lifecycle Board' });
+  const a1 = await server.store.createArtboard({
+    boardId: board.id,
+    title: 'Home — Landing with a very descriptive screen name for hover morph',
+    html: '<main><h1>Home</h1></main>',
+    x: 0,
+    y: 0,
+  });
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(`${server.url}/boards/${board.id}`);
+  await expect(page.getByTestId(`artboard-frame-${a1.id}`)).toBeVisible();
+
+  // 1. Read call -> enters 45s waiting hold ("Waiting for screens…") and stays calm past 3.5s
+  await server.agentActivity.track(
+    { toolName: 'boards', action: 'get', boardId: board.id, agentName: 'Antigravity' },
+    async () => ({ ok: true }),
+  );
+  const toast = page.getByTestId('agent-activity-toast');
+  await expect(toast).toBeVisible();
+  await expect(toast).toHaveAttribute('data-toast-state', 'waiting');
+  await expect(toast).toContainText('Waiting for screens…');
+  await expect(toast).not.toContainText('Antigravity');
+  await expect(toast).not.toContainText('·');
+
+  await page.waitForTimeout(3800);
+  await expect(toast).toBeVisible();
+  await expect(toast).toHaveAttribute('data-toast-state', 'waiting');
+
+  // 2. Write call -> updates in place, no duplicate top-center canvas-toast, hover morph expands width
+  let resolveUpdate!: () => void;
+  const updatePromise = server.agentActivity.track(
+    {
+      toolName: 'update_artboard',
+      boardId: board.id,
+      artboardId: a1.id,
+      screenTitles: [a1.title],
+      agentName: 'Antigravity',
+    },
+    () =>
+      new Promise<void>((resolve) => {
+        resolveUpdate = resolve;
+      }),
+  );
+  await expect(toast).toHaveAttribute('data-toast-state', 'active');
+  await expect(toast).toContainText(`Updating ${a1.title}`);
+  resolveUpdate();
+  await updatePromise;
+
+  await expect(toast).toHaveAttribute('data-toast-state', 'done');
+  await expect(toast).toContainText(`Updated ${a1.title}`);
+  await expect(page.getByTestId('canvas-toast')).toHaveCount(0);
+
+  const restingBox = await toast.boundingBox();
+  expect(restingBox).not.toBeNull();
+  expect(restingBox!.width).toBeLessThanOrEqual(262);
+  await toast.hover();
+  await page.waitForTimeout(400);
+  const expandedBox = await toast.boundingBox();
+  expect(expandedBox).not.toBeNull();
+  expect(expandedBox!.width).toBeGreaterThan(restingBox!.width);
+
+  // Auto-fades ~4s after completion
+  await expect(toast).toBeHidden({ timeout: 6000 });
+
+  // 3. Error persists until dismissed by event.id, and a retry error resurfaces
+  await server.agentActivity.track(
+    {
+      toolName: 'update_artboard',
+      boardId: board.id,
+      artboardId: a1.id,
+      screenTitles: [a1.title],
+    },
+    async () => ({
+      isError: true,
+      content: [{ type: 'text', text: JSON.stringify({ error: 'HTML validation failed' }) }],
+    }),
+  );
+  await expect(toast).toBeVisible();
+  await expect(toast).toHaveAttribute('data-toast-state', 'error');
+  await expect(toast).toContainText('HTML validation failed');
+  await page.getByTestId('agent-activity-toast-dismiss').click();
+  await expect(toast).toHaveCount(0);
+
+  await server.agentActivity.track(
+    {
+      toolName: 'update_artboard',
+      boardId: board.id,
+      artboardId: a1.id,
+      screenTitles: [a1.title],
+    },
+    async () => ({
+      isError: true,
+      content: [{ type: 'text', text: JSON.stringify({ error: 'Retry validation failed' }) }],
+    }),
+  );
+  await expect(toast).toBeVisible();
+  await expect(toast).toContainText('Retry validation failed');
+});

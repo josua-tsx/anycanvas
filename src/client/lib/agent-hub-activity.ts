@@ -7,6 +7,14 @@ export interface AgentSessionGroup {
   events: AgentActivityEvent[];
 }
 
+export interface FormatAgentActionOpts {
+  action?: string | null;
+  screenTitles?: string[];
+  totalScreens?: number | null;
+  screenTitle?: string | null;
+  phase?: 'running' | 'waiting' | 'ok' | 'error';
+}
+
 const TOOL_LABELS: Record<string, string> = {
   boards: 'Updated boards',
   get_artboard: 'Inspected screen',
@@ -22,17 +30,171 @@ const TOOL_LABELS: Record<string, string> = {
 };
 
 /**
- * Converts a raw MCP tool name into a plain-language activity label.
+ * Converts a raw MCP tool name + optional action/screen metadata into a plain-language label.
  */
-export function formatAgentActionLabel(toolName: string, summary?: string): string {
-  const mapped = TOOL_LABELS[toolName];
-  if (mapped) {
-    return mapped;
+export function formatAgentActionLabel(
+  toolName: string,
+  summary?: string,
+  opts?: FormatAgentActionOpts,
+): string {
+  const phase = opts?.phase;
+  if (
+    !opts ||
+    (!phase && !opts.action && !opts.screenTitles && !opts.totalScreens && !opts.screenTitle)
+  ) {
+    const mapped = TOOL_LABELS[toolName];
+    if (mapped) {
+      return mapped;
+    }
+    if (summary && summary.trim().length > 0) {
+      return summary.trim();
+    }
+    return toolName;
   }
+
+  const effectivePhase = phase === 'waiting' ? 'running' : (phase ?? 'ok');
+  const action = opts.action ?? null;
+  const firstTitle = opts.screenTitle?.trim() || opts.screenTitles?.[0]?.trim() || '';
+  const count = opts.totalScreens ?? opts.screenTitles?.length ?? 0;
+
+  if (toolName === 'boards') {
+    if (action === 'get' || action === 'list') {
+      return effectivePhase === 'running'
+        ? 'Checking your board'
+        : effectivePhase === 'error'
+          ? 'Couldn’t check your board'
+          : 'Checked your board';
+    }
+    if (action === 'create') {
+      return effectivePhase === 'running'
+        ? 'Creating board'
+        : effectivePhase === 'error'
+          ? 'Couldn’t create board'
+          : 'Created board';
+    }
+    return effectivePhase === 'running'
+      ? 'Updating board'
+      : effectivePhase === 'error'
+        ? 'Couldn’t update board'
+        : 'Updated board';
+  }
+
+  if (toolName === 'design_system') {
+    if (action === 'get' || action === 'list_skills') {
+      return effectivePhase === 'running'
+        ? 'Reading design system'
+        : effectivePhase === 'error'
+          ? 'Couldn’t read design system'
+          : 'Read design system';
+    }
+    return effectivePhase === 'running'
+      ? 'Updating design system'
+      : effectivePhase === 'error'
+        ? 'Couldn’t update design system'
+        : 'Updated design system';
+  }
+
+  if (toolName === 'get_artboard') {
+    const subject = firstTitle || 'screen';
+    return effectivePhase === 'running'
+      ? `Reading ${subject}`
+      : effectivePhase === 'error'
+        ? `Couldn’t read ${subject}`
+        : `Read ${subject}`;
+  }
+
+  if (toolName === 'create_artboards') {
+    const label = count === 1 ? '1 screen' : count > 1 ? `${count} screens` : 'screens';
+    return effectivePhase === 'running'
+      ? `Creating ${label}`
+      : effectivePhase === 'error'
+        ? `Couldn’t create ${label}`
+        : `Created ${label}`;
+  }
+
+  if (toolName === 'update_artboard') {
+    const subject = firstTitle || 'screen';
+    return effectivePhase === 'running'
+      ? `Updating ${subject}`
+      : effectivePhase === 'error'
+        ? `Couldn’t update ${subject}`
+        : `Updated ${subject}`;
+  }
+
+  if (toolName === 'delete_artboard') {
+    const subject = firstTitle || 'screen';
+    return effectivePhase === 'running'
+      ? `Deleting ${subject}`
+      : effectivePhase === 'error'
+        ? `Couldn’t delete ${subject}`
+        : `Deleted ${subject}`;
+  }
+
+  if (toolName === 'inspect_artboard') {
+    return effectivePhase === 'running'
+      ? 'Checking screen quality'
+      : effectivePhase === 'error'
+        ? 'Couldn’t check screen quality'
+        : 'Checked screen quality';
+  }
+
+  if (toolName === 'board_feedback') {
+    if (action === 'get') {
+      return effectivePhase === 'running'
+        ? 'Reading comments'
+        : effectivePhase === 'error'
+          ? 'Couldn’t read comments'
+          : 'Read comments';
+    }
+    return effectivePhase === 'running'
+      ? 'Resolving comment'
+      : effectivePhase === 'error'
+        ? 'Couldn’t resolve comment'
+        : 'Resolved comment';
+  }
+
+  if (toolName === 'board_references') {
+    if (action === 'list' || action === 'get') {
+      return effectivePhase === 'running'
+        ? 'Checking references'
+        : effectivePhase === 'error'
+          ? 'Couldn’t check references'
+          : 'Checked references';
+    }
+    return effectivePhase === 'running'
+      ? 'Updating references'
+      : effectivePhase === 'error'
+        ? 'Couldn’t update references'
+        : 'Updated references';
+  }
+
+  if (toolName === 'manage_flows') {
+    if (action === 'list') {
+      return effectivePhase === 'running'
+        ? 'Reading prototype flows'
+        : effectivePhase === 'error'
+          ? 'Couldn’t read prototype flows'
+          : 'Read prototype flows';
+    }
+    return effectivePhase === 'running'
+      ? 'Updating prototype flows'
+      : effectivePhase === 'error'
+        ? 'Couldn’t update prototype flows'
+        : 'Updated prototype flows';
+  }
+
+  if (toolName === 'export_handoff') {
+    return effectivePhase === 'running'
+      ? 'Exporting handoff'
+      : effectivePhase === 'error'
+        ? 'Couldn’t export handoff'
+        : 'Exported handoff';
+  }
+
   if (summary && summary.trim().length > 0) {
     return summary.trim();
   }
-  return toolName;
+  return TOOL_LABELS[toolName] ?? toolName;
 }
 
 /**
@@ -42,13 +204,23 @@ export function parseAgentErrorText(rawError: string | null | undefined): string
   if (!rawError) {
     return 'Unknown agent error';
   }
-  const trimmed = rawError.trim();
-  if (!trimmed) {
+  let cleaned = rawError.trim();
+  if (!cleaned) {
     return 'Unknown agent error';
   }
-  if (trimmed.startsWith('{')) {
+  cleaned = cleaned.replace(/^MCP error\s*-?\d+\s*:\s*/i, '').trim();
+  if (!cleaned) {
+    return 'Unknown agent error';
+  }
+  const jsonStart = cleaned.indexOf('{');
+  const candidate = cleaned.startsWith('{')
+    ? cleaned
+    : jsonStart > 0 && cleaned.endsWith('}')
+      ? cleaned.slice(jsonStart)
+      : null;
+  if (candidate) {
     try {
-      const parsed = JSON.parse(trimmed) as { error?: unknown; message?: unknown };
+      const parsed = JSON.parse(candidate) as { error?: unknown; message?: unknown };
       if (typeof parsed.error === 'string' && parsed.error.trim().length > 0) {
         return parsed.error.trim();
       }
@@ -56,10 +228,10 @@ export function parseAgentErrorText(rawError: string | null | undefined): string
         return parsed.message.trim();
       }
     } catch {
-      // Fall through to raw trimmed error string.
+      // Fall through to cleaned error string.
     }
   }
-  return trimmed;
+  return cleaned;
 }
 
 /**

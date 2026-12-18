@@ -1327,4 +1327,107 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
     });
     expect(refRes.status).toBe(201);
   });
+
+  it('populates action, screenTitles, totalScreens, and resolved boardId in /api/agent-activity (AC-8)', async () => {
+    const bRes = await fetch(`${handle.url}/api/boards`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: handle.url },
+      body: JSON.stringify({ name: 'Activity Metadata Board' }),
+    });
+    const { board } = (await bRes.json()) as { board: { id: string } };
+
+    // 1. Read call sets waitingUntil and action='get'
+    await client.callTool({
+      name: 'boards',
+      arguments: { action: 'get', boardId: board.id },
+    });
+    const { activity: afterRead } = (await (
+      await fetch(`${handle.url}/api/agent-activity`)
+    ).json()) as {
+      activity: {
+        waitingUntil?: string | null;
+        recentEvents: Array<{
+          toolName: string;
+          action?: string | null;
+          boardId: string | null;
+          screenTitles?: string[];
+          totalScreens?: number | null;
+          summary: string;
+        }>;
+      };
+    };
+    expect(typeof afterRead.waitingUntil).toBe('string');
+    expect(afterRead.recentEvents[0]?.toolName).toBe('boards');
+    expect(afterRead.recentEvents[0]?.action).toBe('get');
+    expect(afterRead.recentEvents[0]?.boardId).toBe(board.id);
+
+    // 2. create_artboards clears waitingUntil and records screenTitles + totalScreens
+    const createRes = parseToolJson<{ artboards: Array<{ id: string }> }>(
+      await client.callTool({
+        name: 'create_artboards',
+        arguments: {
+          boardId: board.id,
+          screens: [
+            { title: 'Home — Landing', html: '<main><h1>Home</h1></main>' },
+            { title: 'Pricing', html: '<main><h1>Pricing</h1></main>' },
+          ],
+        },
+      }),
+    );
+    const createdId = createRes.artboards[0]!.id;
+
+    // 3. get_artboard without boardId resolves boardId and screenTitles from store
+    await client.callTool({
+      name: 'get_artboard',
+      arguments: { artboardId: createdId, includeHtml: false },
+    });
+
+    const { activity: afterGetArtboard } = (await (
+      await fetch(`${handle.url}/api/agent-activity`)
+    ).json()) as {
+      activity: {
+        waitingUntil?: string | null;
+        recentEvents: Array<{
+          toolName: string;
+          boardId: string | null;
+          artboardId: string | null;
+          screenTitles?: string[];
+          totalScreens?: number | null;
+        }>;
+      };
+    };
+    expect(typeof afterGetArtboard.waitingUntil).toBe('string');
+    expect(afterGetArtboard.recentEvents[0]?.toolName).toBe('get_artboard');
+    expect(afterGetArtboard.recentEvents[0]?.boardId).toBe(board.id);
+    expect(afterGetArtboard.recentEvents[0]?.screenTitles).toEqual(['Home — Landing']);
+
+    const createEv = afterGetArtboard.recentEvents.find((e) => e.toolName === 'create_artboards');
+    expect(createEv?.totalScreens).toBe(2);
+    expect(createEv?.screenTitles).toEqual(['Home — Landing', 'Pricing']);
+
+    // 4. update_artboard without boardId resolves boardId and clears waitingUntil
+    await client.callTool({
+      name: 'update_artboard',
+      arguments: {
+        artboardId: createdId,
+        html: '<main><h1>Updated Home</h1></main>',
+      },
+    });
+    const { activity: afterUpdate } = (await (
+      await fetch(`${handle.url}/api/agent-activity`)
+    ).json()) as {
+      activity: {
+        waitingUntil?: string | null;
+        recentEvents: Array<{
+          toolName: string;
+          boardId: string | null;
+          screenTitles?: string[];
+        }>;
+      };
+    };
+    expect(afterUpdate.waitingUntil).toBeNull();
+    expect(afterUpdate.recentEvents[0]?.toolName).toBe('update_artboard');
+    expect(afterUpdate.recentEvents[0]?.boardId).toBe(board.id);
+    expect(afterUpdate.recentEvents[0]?.screenTitles).toEqual(['Home — Landing']);
+  });
 });

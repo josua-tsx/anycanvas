@@ -85,8 +85,10 @@ test('AC-3 & AC-5: load-error screen recovers cleanly on Retry without ghost art
   await expect(page.getByTestId(`artboard-frame-${art.id}`)).toBeVisible();
 });
 
-test('AC-4: 3-Up Fit fits 3 screens without horizontal overflow', async ({ page }) => {
-  const board = await server.store.createBoard({ name: '3-Up Fit Board' });
+test('AC-4: Single View Fit renders without horizontal overflow and without 3-Up controls', async ({
+  page,
+}) => {
+  const board = await server.store.createBoard({ name: 'Single View Fit Board' });
   const a1 = await server.store.createArtboard({
     boardId: board.id,
     title: 'Screen One Very Long Title That Truncates',
@@ -94,24 +96,6 @@ test('AC-4: 3-Up Fit fits 3 screens without horizontal overflow', async ({ page 
     width: 1280,
     height: 800,
     x: 0,
-    y: 0,
-  });
-  await server.store.createArtboard({
-    boardId: board.id,
-    title: 'Screen Two',
-    html: '<main><h1>Two</h1></main>',
-    width: 1280,
-    height: 800,
-    x: 1400,
-    y: 0,
-  });
-  await server.store.createArtboard({
-    boardId: board.id,
-    title: 'Screen Three',
-    html: '<main><h1>Three</h1></main>',
-    width: 1280,
-    height: 800,
-    x: 2800,
     y: 0,
   });
 
@@ -125,7 +109,8 @@ test('AC-4: 3-Up Fit fits 3 screens without horizontal overflow', async ({ page 
   const modal = page.getByTestId('single-view-modal');
   await expect(modal).toBeVisible();
 
-  await modal.getByTestId('single-view-mode-three-up').click();
+  await expect(modal.getByTestId('single-view-mode-three-up')).toHaveCount(0);
+  await expect(modal.getByTestId('single-view-dimensions')).toHaveText('Desktop 1280×800');
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
   );

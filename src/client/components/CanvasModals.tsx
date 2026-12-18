@@ -1,10 +1,4 @@
-import type {
-  Artboard,
-  Board,
-  BoardFont,
-  PromotedSystemPreview,
-  ViewportPreset,
-} from '../../shared/types.js';
+import type { Artboard, Board, BoardFont, PromotedSystemPreview } from '../../shared/types.js';
 import { useAnimatedPresence, useRetainedValue } from '../hooks/useAnimatedPresence.js';
 import { CommandPalette, type CommandPaletteAction } from './CommandPalette.js';
 import { CompareModal } from './CompareModal.js';
@@ -34,7 +28,6 @@ export interface CanvasModalsProps {
   showCompareModal: boolean;
   compareArtboardIds: string[];
   singleViewArtboardId: string | null;
-  singleViewInitialMode?: 'single' | 'three-up';
   contextMenu: { x: number; y: number; entries: ContextMenuEntry[] } | null;
   confirmDelete: ConfirmDeleteTarget | null;
   showCommandPalette: boolean;
@@ -44,7 +37,6 @@ export interface CanvasModalsProps {
   onToggleCompareDecided: (artboard: Artboard) => Promise<void>;
   onCloseCompare: () => void;
   onSelectSingleView: (artboardId: string) => void;
-  onChangeViewport: (artboardId: string, preset: ViewportPreset) => Promise<void>;
   onExportPng: (artboard: Artboard) => void;
   onCloseSingleView: () => void;
   onCloseContextMenu: () => void;
@@ -69,7 +61,6 @@ export function CanvasModals({
   showCompareModal,
   compareArtboardIds,
   singleViewArtboardId,
-  singleViewInitialMode,
   contextMenu,
   confirmDelete,
   showCommandPalette,
@@ -79,7 +70,6 @@ export function CanvasModals({
   onToggleCompareDecided,
   onCloseCompare,
   onSelectSingleView,
-  onChangeViewport,
   onExportPng,
   onCloseSingleView,
   onCloseContextMenu,
@@ -132,9 +122,7 @@ export function CanvasModals({
           vendorBaseUrl={vendorBaseUrl}
           assetBaseUrl={assetBaseUrl}
           cloudCsp={cloudCsp}
-          initialViewMode={singleViewInitialMode}
           onSelectArtboard={onSelectSingleView}
-          onChangeViewport={onChangeViewport}
           onExportPng={onExportPng}
           onClose={onCloseSingleView}
         />

@@ -155,3 +155,31 @@ test('AC-7: Phone (390x844 and 320x640) renders with zero horizontal overflow an
     await expect(modal).toHaveCount(0);
   }
 });
+
+test('AC-7: Empty board launchpad stays visible and centered beside open Agent Hub drawer', async ({
+  page,
+}) => {
+  await suppressQuickTour(page);
+  const board = await server.store.createBoard({ name: 'Empty Launchpad Board' });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(`${server.url}/boards/${board.id}`);
+
+  const stage = page.getByTestId('empty-board-prompt-stage');
+  await expect(stage).toBeVisible();
+  await expect(
+    stage.getByRole('heading', { name: 'Connect Agent to start designing' }),
+  ).toBeVisible();
+
+  await page.getByTestId('agent-status-pill').click();
+  const drawer = page.getByTestId('connect-agent-drawer');
+  await expect(drawer).toBeVisible();
+  await expect(stage).toBeVisible();
+
+  const headingBox = await stage
+    .getByRole('heading', { name: 'Connect Agent to start designing' })
+    .boundingBox();
+  const drawerBox = await drawer.boundingBox();
+  expect(headingBox).not.toBeNull();
+  expect(drawerBox).not.toBeNull();
+  expect(headingBox!.x + headingBox!.width).toBeLessThanOrEqual(drawerBox!.x);
+});

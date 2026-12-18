@@ -21,7 +21,7 @@ describe('iframe-bridge flow/prototype mode & ui-prefs (AC-1, AC-4, AC-5)', () =
     expect(protoScript).toContain('oc:flow-dead-click');
     expect(protoScript).toContain('oc:prototype-shortcut');
     expect(protoScript).toContain("document.addEventListener('submit'");
-    expect(protoScript).toContain("protoTarget.closest('a[href]')");
+    expect(protoScript).toContain("protoTarget.closest('a[href], area[href]')");
   });
 
   it('expands Flow trigger detection to semantic controls, compact cards, and Shift+Click whole-screen fallback (Spec B: AC-3)', () => {

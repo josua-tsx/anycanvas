@@ -237,3 +237,80 @@ test('Spec A AC-2/AC-6: reduced-motion and post-persistence medallion stability'
   expect(promptAfter).not.toBeNull();
   expect(Math.abs(promptAfter!.y - promptBefore!.y)).toBeLessThanOrEqual(2);
 });
+
+test('AC-9 & AC-10: Agent Hub empty state, collapsed Technical details, right-drawer clearance, and Single View/Prototype toast click-through', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const board = await server.store.createBoard({ name: 'Agent Hub & Clearance' });
+  const a1 = await server.store.createArtboard({
+    boardId: board.id,
+    title: 'Checkout',
+    html: '<main><h1>Checkout</h1></main>',
+    x: 0,
+    y: 0,
+  });
+
+  await page.goto(`${server.url}/boards/${board.id}`);
+  await expect(page.getByTestId(`artboard-frame-${a1.id}`)).toBeVisible();
+
+  // 1. Empty Agent Hub shows "No agent updates yet"
+  await page.getByTestId('agent-status-pill').click();
+  const drawer = page.getByTestId('connect-agent-drawer');
+  await expect(drawer).toBeVisible();
+  await drawer.getByTestId('agent-hub-tab-activity').click();
+  await expect(drawer.getByTestId('agent-hub-empty-activity')).toContainText(
+    'No agent updates yet',
+  );
+  await drawer.getByRole('button', { name: 'Close Agent Hub' }).click();
+
+  // 2. Right-drawer clearance: open Inspect drawer, trigger toast, verify toast clears drawer
+  await page.getByTestId(`outline-artboard-${a1.id}`).click();
+  await page.getByTestId('selection-inspect-btn').click();
+  await server.agentActivity.track(
+    {
+      toolName: 'update_artboard',
+      boardId: board.id,
+      artboardId: a1.id,
+      screenTitles: ['Checkout'],
+      agentName: 'Antigravity',
+    },
+    async () => ({ ok: true }),
+  );
+  const toast = page.getByTestId('agent-activity-toast');
+  await expect(toast).toBeVisible();
+  const toastBox = await toast.boundingBox();
+  expect(toastBox).not.toBeNull();
+  expect(toastBox!.x + toastBox!.width).toBeLessThanOrEqual(1280 - 340);
+
+  // 3. Click-through from Single View closes Single View, opens Agent Hub to Activity, hides toast
+  await page.getByTestId('selection-view-btn').click();
+  await expect(page.getByTestId('single-view-modal')).toBeVisible();
+  await toast.getByTestId('agent-activity-toast-btn').click();
+  await expect(page.getByTestId('single-view-modal')).toHaveCount(0);
+  await expect(drawer).toBeVisible();
+  await expect(toast).toHaveCount(0);
+  await expect(drawer).toContainText('Antigravity connected');
+  await expect(drawer).toContainText('Updated Checkout');
+  // Technical details collapsed by default
+  const techDetails = drawer.locator('details', { hasText: 'Technical details' }).first();
+  await expect(techDetails).not.toHaveAttribute('open', '');
+  await drawer.getByRole('button', { name: 'Close Agent Hub' }).click();
+
+  // 4. Click-through from Prototype mode exits Prototype and opens Agent Hub
+  await page.getByTestId('mode-prototype-btn').click();
+  await expect(page.getByTestId('prototype-player')).toBeVisible();
+  await server.agentActivity.track(
+    {
+      toolName: 'boards',
+      action: 'get',
+      boardId: board.id,
+      agentName: 'Antigravity',
+    },
+    async () => ({ ok: true }),
+  );
+  await expect(toast).toBeVisible();
+  await toast.getByTestId('agent-activity-toast-btn').click();
+  await expect(page.getByTestId('prototype-player')).toHaveCount(0);
+  await expect(drawer).toBeVisible();
+});

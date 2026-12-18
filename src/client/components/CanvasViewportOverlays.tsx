@@ -51,6 +51,7 @@ export interface CanvasViewportOverlaysProps {
   suppressFlowHint?: boolean;
   hintCenterX?: number;
   rightDrawer: string | null;
+  rightDrawerWidth?: number;
   inlineEditWarning: string | null;
   selectionActionScreenPos: { centerX: number; topY: number } | null;
   selectedDisplayedArtboards: Artboard[];
@@ -111,7 +112,8 @@ export function CanvasViewportOverlays({
   toolMode = 'select',
   suppressFlowHint = false,
   hintCenterX,
-  rightDrawer,
+  rightDrawer: _rightDrawer,
+  rightDrawerWidth = 0,
   inlineEditWarning,
   selectionActionScreenPos,
   selectedDisplayedArtboards,
@@ -327,9 +329,7 @@ export function CanvasViewportOverlays({
         </div>
       )}
 
-      {(boardStage === 'loading' ||
-        boardStage === 'load-error' ||
-        (boardStage === 'empty' && !rightDrawer)) && (
+      {(boardStage === 'loading' || boardStage === 'load-error' || boardStage === 'empty') && (
         <EmptyBoardPromptStage
           key={activeBoard?.id ?? 'no-board'}
           mode={boardStage}
@@ -340,6 +340,7 @@ export function CanvasViewportOverlays({
           actorRole={actorRole}
           cloudAuthEnabled={cloudAuthEnabled}
           sidebarCollapsed={sidebarCollapsed}
+          rightDrawerWidth={rightDrawerWidth}
           onTokenCreated={onTokenCreated}
           onReconnectWs={onReconnectWs}
           onAddScreenManually={onAddScreenManually}

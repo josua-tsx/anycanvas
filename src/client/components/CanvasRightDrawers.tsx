@@ -94,6 +94,7 @@ export interface CanvasRightDrawersProps {
   onStartRePickFlow: (flow: Flow) => void;
   onShowArtboard?: (artboardId: string) => void;
   onVerifiedActivity?: (snapshot: AgentActivitySnapshot) => void;
+  agentHubRequestedTab?: { tab: 'activity' | 'setup'; nonce: number } | null;
   setBoards: Dispatch<SetStateAction<Board[]>>;
   setArtboards: Dispatch<SetStateAction<Artboard[]>>;
   setComments: Dispatch<SetStateAction<Comment[]>>;
@@ -145,6 +146,7 @@ export function CanvasRightDrawers({
   onStartRePickFlow,
   onShowArtboard,
   onVerifiedActivity,
+  agentHubRequestedTab = null,
   setBoards,
   setArtboards,
   setComments,
@@ -511,6 +513,7 @@ export function CanvasRightDrawers({
           serverOrigin={vendorBaseUrl}
           artboards={artboards}
           agentActivity={agentActivity}
+          requestedTab={agentHubRequestedTab}
           cloudAuthEnabled={cloudAuthEnabled}
           createdBearerToken={createdBearerToken}
           onOpenAccessTokens={onOpenAccessTokens}

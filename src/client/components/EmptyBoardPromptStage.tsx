@@ -1,5 +1,5 @@
 import { Check, Copy, KeyRound, Plus, RefreshCw, Terminal, WifiOff } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { type CSSProperties, useMemo, useRef, useState } from 'react';
 import type { Board, WorkspaceRole } from '../../shared/types.js';
 import { buildAgentConfigs } from '../lib/agent-snippets.js';
 import * as api from '../lib/api.js';
@@ -41,6 +41,7 @@ export interface EmptyBoardPromptStageProps {
   actorRole?: WorkspaceRole | null;
   cloudAuthEnabled?: boolean;
   sidebarCollapsed?: boolean;
+  rightDrawerWidth?: number;
   onTokenCreated?: (plaintextToken: string) => void;
   onReconnectWs: () => void;
   onAddScreenManually: () => Promise<void>;
@@ -56,6 +57,7 @@ export function EmptyBoardPromptStage({
   actorRole = 'owner',
   cloudAuthEnabled = false,
   sidebarCollapsed = false,
+  rightDrawerWidth = 0,
   onTokenCreated,
   onReconnectWs,
   onAddScreenManually,
@@ -199,7 +201,8 @@ export function EmptyBoardPromptStage({
   return (
     <div
       data-testid="empty-board-prompt-stage"
-      className={`fixed inset-0 ${sidebarCollapsed ? '' : 'lg:left-[264px]'} z-10 flex items-center justify-center p-6 pointer-events-none overflow-y-auto transition-[left] duration-200`}
+      style={{ '--oc-drawer-w': `${rightDrawerWidth}px` } as CSSProperties}
+      className={`fixed inset-0 ${sidebarCollapsed ? '' : 'lg:left-[264px]'} sm:right-[var(--oc-drawer-w)] z-10 flex items-center justify-center p-6 pointer-events-none overflow-y-auto transition-[left,right] duration-200`}
     >
       <div className="w-[min(560px,100%)] text-center my-auto pb-10 pointer-events-auto">
         <AnimatedBoardSketch />

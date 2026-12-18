@@ -28,6 +28,7 @@ export interface BuildArtboardSrcdocOptions {
   bridgeScript?: string;
   pauseAnimations?: boolean;
   precompiledTailwindCss?: string;
+  previewNavigationGuard?: boolean;
 }
 
 export interface RenderArtboardDocumentOptions {
@@ -41,6 +42,7 @@ export interface RenderArtboardDocumentOptions {
   bridgeScript?: string;
   pauseAnimations?: boolean;
   precompiledTailwindCss?: string;
+  previewNavigationGuard?: boolean;
 }
 
 export const ANIMATION_PAUSE_CSS =
@@ -148,6 +150,47 @@ export const ANIMATION_PAUSE_SCRIPT = `(function() {
   }
   window.addEventListener('load', function() {
     if (paused) syncDomAnimations(true);
+  });
+})();`;
+
+/**
+ * Lightweight bubble-phase guard injected into interactive preview iframes so unwired links and
+ * form submissions never navigate an opaque-origin srcdoc iframe to a blank white page, while
+ * preserving valid `#id` smooth-scrolls and custom `e.preventDefault()` handlers.
+ */
+export const PREVIEW_NAVIGATION_GUARD_SCRIPT = `(function() {
+  if (typeof document === 'undefined' || window.__ocPreviewNavGuardInstalled) return;
+  window.__ocPreviewNavGuardInstalled = true;
+  function resolveHashTarget(rawHref) {
+    if (!rawHref || rawHref.charAt(0) !== '#' || rawHref.length <= 1) return null;
+    var rawId = rawHref.slice(1);
+    var id = rawId;
+    try {
+      id = decodeURIComponent(rawId);
+    } catch (_err) {}
+    if (!id) return null;
+    var byId = document.getElementById(id);
+    if (byId) return byId;
+    var byName = document.getElementsByName(id);
+    return byName && byName.length > 0 ? byName[0] : null;
+  }
+  document.addEventListener('click', function(e) {
+    if (e.defaultPrevented) return;
+    var raw = e.target;
+    var el = raw instanceof Element ? raw : (raw && raw.parentElement ? raw.parentElement : null);
+    if (!el || !el.closest) return;
+    var link = el.closest('a[href], area[href]');
+    if (!link) return;
+    e.preventDefault();
+    var href = (link.getAttribute('href') || '').trim();
+    var target = resolveHashTarget(href);
+    if (target && typeof target.scrollIntoView === 'function') {
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  });
+  document.addEventListener('submit', function(e) {
+    if (e.defaultPrevented) return;
+    e.preventDefault();
   });
 })();`;
 
@@ -399,6 +442,7 @@ export function renderArtboardDocument(options: RenderArtboardDocumentOptions): 
     bridgeScript,
     pauseAnimations,
     precompiledTailwindCss,
+    previewNavigationGuard,
   } = options;
   return buildArtboardSrcdoc({
     artboardId: artboard.id,
@@ -413,6 +457,7 @@ export function renderArtboardDocument(options: RenderArtboardDocumentOptions): 
     bridgeScript,
     pauseAnimations,
     precompiledTailwindCss,
+    previewNavigationGuard,
   });
 }
 
@@ -546,12 +591,15 @@ export function buildArtboardSrcdoc(options: BuildArtboardSrcdocOptions): string
   const bridgeTag = options.bridgeScript
     ? `\n  <script data-open-canvas-artboard="${escapeAttr(options.artboardId)}">\n${escapeInlineScript(options.bridgeScript)}\n  </script>`
     : '';
+  const previewNavGuardTag = options.previewNavigationGuard
+    ? `\n  <script data-open-canvas-layer="preview-nav-guard">\n${escapeInlineScript(PREVIEW_NAVIGATION_GUARD_SCRIPT)}\n  </script>`
+    : '';
   const cspMetaTag = options.cloudCsp ? buildCloudCspMeta(baseUrl, assetBaseUrl) : '';
 
   return `<!DOCTYPE html>
 <html${htmlAttrs}>
 <head>
-  <meta charset="UTF-8" />${cspMetaTag}${bridgeTag}
+  <meta charset="UTF-8" />${cspMetaTag}${bridgeTag}${previewNavGuardTag}
   ${headMetaAndLinks.join('\n  ')}${buildGoogleFontLinkTags(googleFontUrls)}${tailwindTag}${lucideScriptTag}
   <style data-open-canvas-layer="base">
 @layer oc-board;

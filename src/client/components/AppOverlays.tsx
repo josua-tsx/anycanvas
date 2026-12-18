@@ -6,7 +6,6 @@ import type {
   BoardFont,
   BoardReference,
   PublicRuntimeConfig,
-  ViewportPreset,
 } from '../../shared/types.js';
 import { isThumbnailWarmingEligible } from '../hooks/useArtboardThumbnails.js';
 import type { AuthState } from '../hooks/useAuth.js';
@@ -16,6 +15,7 @@ import type { useWorkspaceHome } from '../hooks/useWorkspaceHome.js';
 import * as api from '../lib/api.js';
 import type { UiPrefs, UiThemePreference } from '../lib/ui-prefs.js';
 import { AccessRecoveryScreen } from './AccessRecoveryScreen.js';
+import { AgentActivityToast } from './AgentActivityToast.js';
 import { ArtboardVersionPopover } from './ArtboardVersionPopover.js';
 import { CanvasModals, type CanvasModalsProps } from './CanvasModals.js';
 import { CanvasToast, type ToastState } from './CanvasToast.js';
@@ -41,7 +41,6 @@ export interface AppOverlaysProps {
   showCompareModal: boolean;
   compareArtboardIds: string[];
   singleViewArtboardId: string | null;
-  singleViewInitialMode: CanvasModalsProps['singleViewInitialMode'];
   contextMenu: CanvasModalsProps['contextMenu'];
   confirmDelete: CanvasModalsProps['confirmDelete'];
   showCommandPalette: boolean;
@@ -52,7 +51,6 @@ export interface AppOverlaysProps {
   setArtboards: Dispatch<SetStateAction<Artboard[]>>;
   setShowCompareModal: Dispatch<SetStateAction<boolean>>;
   setSingleViewArtboardId: Dispatch<SetStateAction<string | null>>;
-  handleChangeViewport: (artboardId: string, preset: ViewportPreset) => Promise<void>;
   exportArtboardPng: (artboard: Artboard, copyToClipboard: boolean) => Promise<void>;
   setContextMenu: Dispatch<SetStateAction<CanvasModalsProps['contextMenu']>>;
   setConfirmDelete: Dispatch<SetStateAction<CanvasModalsProps['confirmDelete']>>;
@@ -75,6 +73,9 @@ export interface AppOverlaysProps {
   onSelectTheme: (theme: UiThemePreference) => void;
   auth?: AuthState;
   agentActivity: AgentActivitySnapshot;
+  rightDrawer: string | null;
+  rightDrawerWidth: number;
+  onOpenAgentHub: () => void;
   designSystemPanel?: ReturnType<typeof useDesignSystemPanel>;
   workspaceHome?: ReturnType<typeof useWorkspaceHome>;
   boards?: Board[];
@@ -87,7 +88,7 @@ export interface AppOverlaysProps {
 }
 
 export function AppOverlays({
-  workspaceMode: _workspaceMode,
+  workspaceMode,
   toolMode: _toolMode,
   uiPrefs,
   setUiPrefs: _setUiPrefs,
@@ -102,7 +103,6 @@ export function AppOverlays({
   showCompareModal,
   compareArtboardIds,
   singleViewArtboardId,
-  singleViewInitialMode,
   contextMenu,
   confirmDelete,
   showCommandPalette,
@@ -113,7 +113,6 @@ export function AppOverlays({
   setArtboards,
   setShowCompareModal,
   setSingleViewArtboardId,
-  handleChangeViewport,
   exportArtboardPng,
   setContextMenu,
   setConfirmDelete,
@@ -136,6 +135,9 @@ export function AppOverlays({
   onSelectTheme,
   auth,
   agentActivity,
+  rightDrawer,
+  rightDrawerWidth,
+  onOpenAgentHub,
   designSystemPanel,
   workspaceHome,
   boards = [],
@@ -168,7 +170,6 @@ export function AppOverlays({
         showCompareModal={showCompareModal}
         compareArtboardIds={compareArtboardIds}
         singleViewArtboardId={singleViewArtboardId}
-        singleViewInitialMode={singleViewInitialMode}
         contextMenu={contextMenu}
         confirmDelete={confirmDelete}
         showCommandPalette={showCommandPalette}
@@ -190,7 +191,6 @@ export function AppOverlays({
         }}
         onCloseCompare={() => setShowCompareModal(false)}
         onSelectSingleView={setSingleViewArtboardId}
-        onChangeViewport={handleChangeViewport}
         onExportPng={(art) => void exportArtboardPng(art, false)}
         onCloseSingleView={() => setSingleViewArtboardId(null)}
         onCloseContextMenu={() => setContextMenu(null)}
@@ -282,6 +282,16 @@ export function AppOverlays({
           onDismiss={() => setToastMessage(null)}
         />
       )}
+
+      <AgentActivityToast
+        workspaceMode={workspaceMode}
+        activeBoardId={activeBoardId}
+        artboards={artboards}
+        agentActivity={agentActivity}
+        rightDrawer={rightDrawer}
+        rightDrawerWidth={rightDrawerWidth}
+        onOpenAgentHub={onOpenAgentHub}
+      />
 
       <PreferencesModal
         open={prefs.preferencesOpen}

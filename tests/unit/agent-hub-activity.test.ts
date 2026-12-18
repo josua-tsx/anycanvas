@@ -31,10 +31,63 @@ describe('agent-hub-activity', () => {
     expect(formatAgentActionLabel('custom_unknown_tool')).toBe('custom_unknown_tool');
   });
 
+  it('formats action-aware and phase-aware labels with screen titles and counts (AC-8)', () => {
+    expect(formatAgentActionLabel('boards', undefined, { action: 'get', phase: 'running' })).toBe(
+      'Checking your board',
+    );
+    expect(formatAgentActionLabel('boards', undefined, { action: 'get', phase: 'ok' })).toBe(
+      'Checked your board',
+    );
+    expect(
+      formatAgentActionLabel('design_system', undefined, { action: 'get', phase: 'running' }),
+    ).toBe('Reading design system');
+    expect(
+      formatAgentActionLabel('create_artboards', undefined, {
+        totalScreens: 2,
+        screenTitles: ['Home — Landing', 'Pricing'],
+        phase: 'running',
+      }),
+    ).toBe('Creating 2 screens');
+    expect(
+      formatAgentActionLabel('create_artboards', undefined, {
+        totalScreens: 2,
+        screenTitles: ['Home — Landing', 'Pricing'],
+        phase: 'ok',
+      }),
+    ).toBe('Created 2 screens');
+    expect(
+      formatAgentActionLabel('update_artboard', undefined, {
+        screenTitle: 'Home — Landing',
+        phase: 'running',
+      }),
+    ).toBe('Updating Home — Landing');
+    expect(
+      formatAgentActionLabel('update_artboard', undefined, {
+        screenTitle: 'Home — Landing',
+        phase: 'ok',
+      }),
+    ).toBe('Updated Home — Landing');
+    expect(
+      formatAgentActionLabel('update_artboard', undefined, {
+        screenTitle: 'Home — Landing',
+        phase: 'error',
+      }),
+    ).toBe('Couldn’t update Home — Landing');
+    expect(formatAgentActionLabel('inspect_artboard', undefined, { phase: 'running' })).toBe(
+      'Checking screen quality',
+    );
+  });
+
   it('parses JSON or plain-text agent errors cleanly', () => {
     expect(
       parseAgentErrorText(JSON.stringify({ error: 'Artboard not found', code: 'NOT_FOUND' })),
     ).toBe('Artboard not found');
+    expect(
+      parseAgentErrorText(
+        'MCP error -32602: {"error":"Title is required","code":"VALIDATION_ERROR"}',
+      ),
+    ).toBe('Title is required');
+    expect(parseAgentErrorText('MCP error -32603: Unexpected failure')).toBe('Unexpected failure');
     expect(parseAgentErrorText('  Connection timed out  ')).toBe('Connection timed out');
     expect(parseAgentErrorText(null)).toBe('Unknown agent error');
   });

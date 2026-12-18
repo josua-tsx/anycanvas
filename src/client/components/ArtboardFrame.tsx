@@ -207,6 +207,7 @@ export const ArtboardFrame = memo(function ArtboardFrame({
       bridgeScript: buildIframeBridgeScript(artboard.id),
       pauseAnimations: true,
       precompiledTailwindCss,
+      previewNavigationGuard: true,
     });
     lastSrcdocRef.current = next;
     return next;

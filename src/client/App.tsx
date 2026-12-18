@@ -147,6 +147,11 @@ export function App({
   const [_historyLoading, setHistoryLoading] = useState(false);
 
   const [selectedArtboardIds, setSelectedArtboardIds] = useState<string[]>([]);
+  const [agentHubRequestedTab, setAgentHubRequestedTab] = useState<{
+    tab: 'activity' | 'setup';
+    nonce: number;
+  } | null>(null);
+
   const {
     compareIds,
     setCompareIds,
@@ -156,7 +161,6 @@ export function App({
     openCompare,
     singleViewArtboardId,
     setSingleViewArtboardId,
-    singleViewInitialMode,
     showCommandPalette,
     setShowCommandPalette,
     showShortcutsModal,
@@ -611,7 +615,6 @@ export function App({
     handleCreateBoard,
     handleRenameBoard,
     handleRequestDeleteBoard,
-    handleChangeViewport,
     handlePreviewTweaks,
     handleRevertPrevious,
   } = useBoardActions({
@@ -973,6 +976,15 @@ export function App({
     setBoards,
     readOnly: auth?.role === 'viewer',
   });
+  const openAgentHubToActivity = useCallback(() => {
+    closeOverlayModals();
+    if (designSystemPanel.open) {
+      designSystemPanel.closePanel();
+    }
+    setWorkspaceMode('design');
+    setAgentHubRequestedTab((prev) => ({ tab: 'activity', nonce: (prev?.nonce ?? 0) + 1 }));
+    guardedSetRightDrawer('connect-agent');
+  }, [closeOverlayModals, designSystemPanel, guardedSetRightDrawer]);
   const commandPaletteActions = useAppCommandPaletteActions({
     artboards,
     boards,
@@ -1190,6 +1202,7 @@ export function App({
           suppressFlowHint={false}
           hintCenterX={toastCenterX}
           rightDrawer={rightDrawer}
+          rightDrawerWidth={rightDrawerWidth}
           inlineEditWarning={inlineEditWarning}
           selectionActionScreenPos={selectionActionScreenPos}
           selectedDisplayedArtboards={selectedDisplayedArtboards}
@@ -1465,6 +1478,7 @@ export function App({
           fitArtboards([target], true);
         }}
         onVerifiedActivity={setAgentActivity}
+        agentHubRequestedTab={agentHubRequestedTab}
         setBoards={setBoards}
         setArtboards={setArtboards}
         setComments={setComments}
@@ -1519,7 +1533,6 @@ export function App({
         showCompareModal={showCompareModal}
         compareArtboardIds={compareArtboardIds}
         singleViewArtboardId={singleViewArtboardId}
-        singleViewInitialMode={singleViewInitialMode}
         contextMenu={contextMenu}
         confirmDelete={confirmDelete}
         showCommandPalette={showCommandPalette}
@@ -1530,7 +1543,6 @@ export function App({
         setArtboards={setArtboards}
         setShowCompareModal={setShowCompareModal}
         setSingleViewArtboardId={setSingleViewArtboardId}
-        handleChangeViewport={handleChangeViewport}
         exportArtboardPng={exportArtboardPng}
         setContextMenu={setContextMenu}
         setConfirmDelete={setConfirmDelete}
@@ -1553,6 +1565,9 @@ export function App({
         onSelectTheme={setThemePreference}
         auth={auth}
         agentActivity={agentActivity}
+        rightDrawer={rightDrawer}
+        rightDrawerWidth={rightDrawerWidth}
+        onOpenAgentHub={openAgentHubToActivity}
         designSystemPanel={designSystemPanel}
         workspaceHome={workspaceHome}
         boards={boards}

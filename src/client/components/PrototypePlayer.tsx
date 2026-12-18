@@ -458,6 +458,7 @@ export function PrototypePlayer({
       cloudCsp,
       bridgeScript: buildIframeBridgeScript(currentArtboard.id, { initialMode: 'prototype' }),
       pauseAnimations: false,
+      previewNavigationGuard: true,
     });
   }, [currentArtboard, board.tokensCss, boardFonts, vendorBaseUrl, assetBaseUrl, cloudCsp]);
 
