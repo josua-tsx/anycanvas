@@ -47,11 +47,9 @@
   --oc-shadow-lg: 0 18px 48px rgba(0, 0, 0, 0.5), inset 0 0 0 1px var(--oc-line);
   --oc-specular: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 
-  /* Atmosphere, dot grid, Cloud Crest & C10 / Preview / Demo tokens (C15 Twilight) */
+  /* Atmosphere, Cloud Crest & C10 / Preview / Demo tokens (C15 Twilight) */
   --oc-sky-clouds: url("./assets/sky-clouds.jpg");
   --oc-canvas-gradient: none;
-  --oc-grid: rgba(218, 227, 255, 0.09);
-  --oc-dot-grid: radial-gradient(circle, var(--oc-grid) 1px, transparent 1.2px);
   --oc-mist-shade: 15, 17, 22;
   --oc-mist-light: 52, 57, 67;
   --oc-crest-photo-opacity: 0.42;
@@ -100,7 +98,6 @@
   --oc-preview-day: #edf1f6;
   --oc-preview-night: #252a35;
   --oc-preview-panel: #414959;
-  --oc-preview-dots: rgba(132, 146, 170, 0.29);
 
   /* O02/O03 Fieldnotes Demo & Fan tokens */
   --oc-demo-paper: #f9f7ef;
@@ -201,10 +198,8 @@
   --oc-shadow-lg: 0 14px 36px rgba(28, 53, 82, 0.11), inset 0 0 0 1px var(--oc-line);
   --oc-specular: inset 0 1px 0 rgba(255, 255, 255, 0.96);
 
-  /* Atmosphere, dot grid, Cloud Crest & Tree tokens (C14 Daylight) */
+  /* Atmosphere, Cloud Crest & Tree tokens (C14 Daylight) */
   --oc-canvas-gradient: none;
-  --oc-grid: rgba(38, 68, 100, 0.125);
-  --oc-dot-grid: radial-gradient(circle, var(--oc-grid) 1px, transparent 1.2px);
   --oc-mist-light: 255, 255, 255;
   --oc-mist-shade: 173, 181, 194;
   --oc-crest-photo-opacity: 0.36;
@@ -301,14 +296,6 @@ body,
 .canvas-grid-bg {
   background-color: var(--oc-canvas-bg);
   background-image: var(--oc-canvas-gradient);
-}
-
-.oc-dots-layer {
-  position: absolute;
-  inset: 0;
-  background-image: var(--oc-dot-grid);
-  background-size: 24px 24px;
-  pointer-events: none;
 }
 
 /* Open Canvas v5 Procedural Dual-Bank Cloud Mist (C14 Daylight / C15 Twilight) */
@@ -620,9 +607,7 @@ body,
   width: 100%;
   display: block;
   height: 67px;
-  background:
-    radial-gradient(circle, var(--oc-preview-dots) 1px, transparent 1px) center / 10px 10px,
-    var(--oc-preview-day);
+  background: var(--oc-preview-day);
   border-radius: 10px;
   position: relative;
   overflow: hidden;
@@ -713,7 +698,8 @@ body,
   height: 18px;
   border-radius: 50%;
   background: #ffffff;
-  transition: transform var(--oc-dur-fast) var(--oc-ease-v5);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.25);
+  transition: transform 240ms var(--oc-ease-spring);
 }
 
 .oc-switch:checked::before {
@@ -2203,16 +2189,16 @@ body.oc-comment-tool:not(.oc-space-pan):not(.oc-dragging) [data-testid="shared-c
     transform 90ms var(--oc-ease-exit) 0ms;
 }
 
-/* Stitch-inspired Pin-to-Popover Comment Expansion */
+/* Pin-to-Popover Comment Expansion */
 .oc-comment-expand {
   transform-origin: left 22px;
   opacity: 1;
   transform: translate3d(0, 0, 0) scale(1);
-  clip-path: inset(-36px round 56px);
+  clip-path: inset(0 round 22px);
   transition:
-    clip-path 260ms var(--oc-spring-smooth),
-    transform 250ms var(--oc-spring-snappy),
-    opacity 170ms var(--oc-ease-out);
+    clip-path 320ms var(--oc-spring-smooth),
+    transform 300ms var(--oc-spring-smooth),
+    opacity 160ms var(--oc-ease-out);
   will-change: transform, opacity, clip-path;
 }
 
@@ -2223,30 +2209,30 @@ body.oc-comment-tool:not(.oc-space-pan):not(.oc-dragging) [data-testid="shared-c
 @starting-style {
   .oc-comment-expand {
     opacity: 0;
-    transform: translate3d(-6px, 0, 0) scale(0.92);
-    clip-path: inset(0 68% 36% 0 round 20px);
+    transform: translate3d(-10px, -2px, 0) scale(0.9);
+    clip-path: inset(0 78% 58% 0 round 22px);
   }
   .oc-comment-expand[data-side="left"] {
     opacity: 0;
-    transform: translate3d(6px, 0, 0) scale(0.92);
-    clip-path: inset(0 0 36% 68% round 20px);
+    transform: translate3d(10px, -2px, 0) scale(0.9);
+    clip-path: inset(0 0 58% 78% round 22px);
   }
 }
 
 .oc-comment-expand[data-state="closing"] {
   opacity: 0;
-  transform: translate3d(-4px, 0, 0) scale(0.94);
-  clip-path: inset(0 62% 32% 0 round 20px);
+  transform: translate3d(-8px, -2px, 0) scale(0.92);
+  clip-path: inset(0 76% 54% 0 round 22px);
   pointer-events: none;
   transition:
-    clip-path 145ms var(--oc-ease-exit),
-    transform 140ms var(--oc-ease-exit),
-    opacity 130ms var(--oc-ease-exit);
+    clip-path 150ms var(--oc-ease-exit),
+    transform 145ms var(--oc-ease-exit),
+    opacity 125ms var(--oc-ease-exit);
 }
 
 .oc-comment-expand[data-side="left"][data-state="closing"] {
-  transform: translate3d(4px, 0, 0) scale(0.94);
-  clip-path: inset(0 0 32% 62% round 20px);
+  transform: translate3d(8px, -2px, 0) scale(0.92);
+  clip-path: inset(0 0 54% 76% round 22px);
 }
 
 @media (min-width: 640px) {
@@ -2381,8 +2367,6 @@ body.oc-comment-tool:not(.oc-space-pan):not(.oc-dragging) [data-testid="shared-c
   bottom: -16px;
   border-radius: 16px 0 0 0;
   background-color: var(--oc-canvas-bg);
-  background-image: var(--oc-dot-grid);
-  background-size: 16px 16px;
   border: 1px solid var(--oc-border);
   box-shadow: var(--oc-shadow-lg);
   overflow: hidden;
@@ -2741,4 +2725,316 @@ body.oc-comment-tool:not(.oc-space-pan):not(.oc-dragging) [data-testid="shared-c
     /* biome-ignore lint/complexity/noImportantStyles: reduced-motion accessibility override */
     clip-path: none !important;
   }
+
+  .oc-agent-toast-morph,
+  .oc-agent-toast-morph .oc-agent-toast-expanded,
+  .oc-agent-toast-spin,
+  .oc-top-toast-morph,
+  .oc-top-toast-morph .oc-top-toast-expanded,
+  .oc-disclosure-details,
+  .oc-disclosure-details::details-content,
+  .oc-draft-card-morph,
+  .oc-share-details-morph,
+  .oc-workspace-overlay-morph,
+  .oc-ws-more-morph,
+  .oc-ws-card-stagger {
+    /* biome-ignore lint/complexity/noImportantStyles: reduced-motion accessibility override */
+    animation: none !important;
+    /* biome-ignore lint/complexity/noImportantStyles: reduced-motion accessibility override */
+    transition: none !important;
+    /* biome-ignore lint/complexity/noImportantStyles: reduced-motion accessibility override */
+    filter: none !important;
+  }
+}
+
+@keyframes oc-agent-toast-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.oc-agent-toast-spin {
+  animation: oc-agent-toast-spin 1.6s linear infinite;
+}
+
+.oc-agent-toast-morph {
+  interpolate-size: allow-keywords;
+  overflow: hidden;
+  width: fit-content;
+  min-width: 180px;
+  max-width: 260px;
+  height: 40px;
+  border-radius: 20px;
+  transform-origin: bottom right;
+  will-change: width, height, box-shadow;
+  transition:
+    width 300ms cubic-bezier(0.22, 1, 0.36, 1),
+    max-width 300ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 300ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 260ms ease,
+    right 200ms ease;
+}
+
+.oc-agent-toast-morph .oc-agent-toast-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.oc-agent-toast-morph .oc-agent-toast-expanded {
+  visibility: hidden;
+  opacity: 0;
+  transform: translate3d(0, -6px, 0) scale(0.98);
+  filter: blur(4px);
+  pointer-events: none;
+  transition:
+    opacity 140ms ease-out,
+    transform 180ms ease-out,
+    filter 160ms ease-out,
+    visibility 0s linear 180ms;
+}
+
+.oc-agent-toast-morph:hover,
+.oc-agent-toast-morph:focus-within {
+  width: min(376px, calc(100vw - 32px));
+  max-width: min(376px, calc(100vw - 32px));
+  height: auto;
+  border-radius: 20px;
+  box-shadow:
+    0 20px 44px rgba(15, 23, 42, 0.18),
+    0 0 0 1px var(--oc-border-strong);
+  transition:
+    width 440ms cubic-bezier(0.34, 1.24, 0.64, 1),
+    max-width 440ms cubic-bezier(0.34, 1.24, 0.64, 1),
+    height 440ms cubic-bezier(0.34, 1.24, 0.64, 1),
+    border-radius 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 320ms ease,
+    right 200ms ease;
+}
+
+.oc-agent-toast-morph:hover .oc-agent-toast-expanded,
+.oc-agent-toast-morph:focus-within .oc-agent-toast-expanded {
+  visibility: visible;
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  filter: blur(0);
+  pointer-events: auto;
+  transition:
+    opacity 260ms cubic-bezier(0.16, 1, 0.3, 1) 70ms,
+    transform 340ms cubic-bezier(0.34, 1.2, 0.64, 1) 50ms,
+    filter 260ms ease-out 70ms,
+    visibility 0s linear 0s;
+}
+
+/* Smooth Details Disclosures (Agent Hub Technical Details & Setup Steps) */
+.oc-disclosure-details {
+  interpolate-size: allow-keywords;
+}
+
+.oc-disclosure-details::details-content {
+  overflow: hidden;
+  height: 0;
+  opacity: 0;
+  transform: translate3d(0, -3px, 0);
+  transition:
+    height 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    content-visibility 220ms allow-discrete,
+    opacity 140ms ease-out,
+    transform 160ms ease-out;
+}
+
+.oc-disclosure-details[open]::details-content {
+  height: auto;
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  transition:
+    height 280ms cubic-bezier(0.16, 1, 0.3, 1),
+    content-visibility 280ms allow-discrete,
+    opacity 220ms cubic-bezier(0.16, 1, 0.3, 1) 40ms,
+    transform 240ms cubic-bezier(0.16, 1, 0.3, 1) 40ms;
+}
+
+/* Live Agent Draft Frame Unfold */
+.oc-draft-card-morph {
+  transform-origin: top left;
+  opacity: 1;
+  transform: scale(1);
+  transition:
+    transform 240ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 180ms ease-out;
+}
+
+@starting-style {
+  .oc-draft-card-morph {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+/* Workspace Home Round-Trip Overlay Morph */
+.oc-workspace-overlay-morph {
+  opacity: 1;
+  transform: scale(1);
+  transition:
+    opacity 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 240ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@starting-style {
+  .oc-workspace-overlay-morph {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+}
+
+.oc-workspace-overlay-morph[data-state="closing"] {
+  opacity: 0;
+  transform: scale(0.988);
+  pointer-events: none;
+  transition:
+    opacity 130ms var(--oc-ease-exit),
+    transform 130ms var(--oc-ease-exit);
+}
+
+.oc-workspace-overlay-morph[data-cloud-opening="true"] {
+  transition: none;
+}
+
+/* Workspace Board Card Corner Menu Morph */
+.oc-ws-more-morph {
+  transform-origin: bottom right;
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@starting-style {
+  .oc-ws-more-morph {
+    opacity: 0;
+    transform: translate3d(4px, 4px, 0) scale(0.9);
+  }
+}
+
+.oc-ws-more-morph[data-state="closing"] {
+  opacity: 0;
+  transform: translate3d(3px, 3px, 0) scale(0.94);
+  pointer-events: none;
+  transition:
+    transform 130ms var(--oc-ease-exit),
+    opacity 120ms var(--oc-ease-exit);
+}
+
+@keyframes ocWsCardIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.oc-ws-card-stagger {
+  animation: ocWsCardIn 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Navisle-style Top-Center CanvasToast Morph (compact at rest, expands only if truncated) */
+.oc-top-toast-morph {
+  interpolate-size: allow-keywords;
+  overflow: hidden;
+  width: fit-content;
+  max-width: min(260px, calc(100vw - 32px));
+  height: 40px;
+  border-radius: 20px;
+  transform-origin: top center;
+  will-change: width, height, box-shadow;
+  transition:
+    width 300ms cubic-bezier(0.22, 1, 0.36, 1),
+    max-width 300ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 300ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 260ms ease;
+}
+
+.oc-top-toast-morph .oc-top-toast-expanded {
+  visibility: hidden;
+  opacity: 0;
+  transform: translate3d(0, -6px, 0) scale(0.98);
+  filter: blur(4px);
+  pointer-events: none;
+  transition:
+    opacity 140ms ease-out,
+    transform 180ms ease-out,
+    filter 160ms ease-out,
+    visibility 0s linear 180ms;
+}
+
+.oc-top-toast-morph[data-truncated="true"]:hover,
+.oc-top-toast-morph[data-truncated="true"]:focus-within {
+  width: min(376px, calc(100vw - 32px));
+  max-width: min(376px, calc(100vw - 32px));
+  height: auto;
+  border-radius: 20px;
+  box-shadow: var(--oc-shadow-lg);
+  transition:
+    width 440ms cubic-bezier(0.34, 1.24, 0.64, 1),
+    max-width 440ms cubic-bezier(0.34, 1.24, 0.64, 1),
+    height 440ms cubic-bezier(0.34, 1.24, 0.64, 1),
+    border-radius 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 320ms ease;
+}
+
+.oc-top-toast-morph[data-truncated="true"]:hover .oc-top-toast-expanded,
+.oc-top-toast-morph[data-truncated="true"]:focus-within .oc-top-toast-expanded {
+  visibility: visible;
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  filter: blur(0);
+  pointer-events: auto;
+  transition:
+    opacity 260ms cubic-bezier(0.16, 1, 0.3, 1) 70ms,
+    transform 340ms cubic-bezier(0.34, 1.2, 0.64, 1) 50ms,
+    filter 260ms ease-out 70ms,
+    visibility 0s linear 0s;
+}
+
+/* Share Popover Public Link Section Expand / Collapse Morph */
+.oc-share-details-morph {
+  interpolate-size: allow-keywords;
+  overflow: hidden;
+  height: auto;
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  filter: blur(0);
+  transition:
+    height 380ms cubic-bezier(0.34, 1.18, 0.64, 1),
+    opacity 240ms cubic-bezier(0.16, 1, 0.3, 1) 45ms,
+    transform 300ms cubic-bezier(0.16, 1, 0.3, 1) 45ms,
+    filter 220ms ease-out 45ms;
+}
+
+@starting-style {
+  .oc-share-details-morph {
+    height: 0;
+    opacity: 0;
+    transform: translate3d(0, -6px, 0);
+    filter: blur(4px);
+  }
+}
+
+.oc-share-details-morph[data-state="closing"] {
+  height: 0;
+  opacity: 0;
+  transform: translate3d(0, -4px, 0);
+  filter: blur(3px);
+  pointer-events: none;
+  transition:
+    height 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 140ms var(--oc-ease-exit),
+    transform 160ms var(--oc-ease-exit),
+    filter 140ms ease-out;
 }

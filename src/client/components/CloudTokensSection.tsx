@@ -200,7 +200,7 @@ export function CloudTokensSection({
           }}
         >
           <div className="text-[11px] font-semibold" style={{ color: 'var(--oc-accent)' }}>
-            Copy your token now — it will not be shown again
+            Copy your token now; it will not be shown again
           </div>
           <div className="flex items-center gap-1.5">
             <code
@@ -241,7 +241,7 @@ export function CloudTokensSection({
               <div className="min-w-0">
                 <div className="font-medium truncate">{t.label}</div>
                 <div className="oc-font-mono text-[10px]" style={{ color: 'var(--oc-text-muted)' }}>
-                  {t.createdByName ? `${t.createdByName} · ` : ''}
+                  {t.createdByName ? `${t.createdByName}, ` : ''}
                   {t.prefix}...
                 </div>
               </div>

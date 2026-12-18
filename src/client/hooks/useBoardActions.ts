@@ -803,34 +803,6 @@ export function useBoardActions(options: UseBoardActionsOptions) {
     [boards],
   );
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: artboardsRef and setArtboards are stable
-  const handleChangeViewport = useCallback(
-    async (artboardId: string, preset: ViewportPreset) => {
-      const existing = artboardsRef.current.find((a) => a.id === artboardId);
-      markLocalMutation(artboardId);
-      const updated = await api.updateArtboardLayout(artboardId, { viewportPreset: preset });
-      setArtboards((prev) => prev.map((a) => (a.id === artboardId ? updated : a)));
-      if (existing) {
-        recordHistory({
-          type: 'resize',
-          label: `Viewport ${preset} on ${updated.title}`,
-          artboardId,
-          before: {
-            width: existing.width,
-            height: existing.height,
-            viewportPreset: existing.viewportPreset,
-          },
-          after: {
-            width: updated.width,
-            height: updated.height,
-            viewportPreset: updated.viewportPreset,
-          },
-        });
-      }
-    },
-    [markLocalMutation, recordHistory],
-  );
-
   // biome-ignore lint/correctness/useExhaustiveDependencies: setCompareIds is a stable state setter
   const handleToggleCompare = useCallback((artboardId: string) => {
     setCompareIds((prev) => {
@@ -940,7 +912,6 @@ export function useBoardActions(options: UseBoardActionsOptions) {
     handleCreateBoard,
     handleRenameBoard,
     handleRequestDeleteBoard,
-    handleChangeViewport,
     handleToggleCompare,
     handleOpenHistory,
     handlePreviewTweaks,

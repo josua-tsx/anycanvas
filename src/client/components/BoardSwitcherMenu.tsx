@@ -1,4 +1,13 @@
-import { Check, ChevronDown, ClipboardCopy, Pencil, Plus, Trash2, X } from 'lucide-react';
+import {
+  Check,
+  ChevronDown,
+  ClipboardCopy,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Board } from '../../shared/types.js';
@@ -380,13 +389,11 @@ export function BoardSwitcherMenu({
             >
               {activeBoard ? activeBoard.name : 'Untitled board'}
             </span>
-            <span
-              className="text-[18px] leading-none shrink-0"
+            <MoreHorizontal
+              className="w-4 h-4 shrink-0"
               style={{ color: 'var(--oc-text-subtle)' }}
               aria-hidden="true"
-            >
-              ···
-            </span>
+            />
           </>
         ) : crestMode ? (
           <span className="min-w-0 flex flex-col gap-0.5">

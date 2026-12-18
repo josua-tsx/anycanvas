@@ -8,14 +8,8 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { renderArtboardDocument } from '../../shared/html-runtime.js';
-import {
-  type Artboard,
-  type BoardFont,
-  VIEWPORT_WIDTHS,
-  type ViewportPreset,
-} from '../../shared/types.js';
+import type { Artboard, BoardFont, ViewportPreset } from '../../shared/types.js';
 import { isEditableKeyboardTarget } from '../hooks/useCanvasShortcuts.js';
-import { computeThreeUpFitScale, computeThreeUpPaneWidth } from '../lib/single-view-layout.js';
 import { CanvasAtmosphere } from './CanvasAtmosphere.js';
 
 export interface SingleViewModalProps {
@@ -26,18 +20,16 @@ export interface SingleViewModalProps {
   vendorBaseUrl: string;
   assetBaseUrl: string | null;
   cloudCsp: boolean;
-  initialViewMode?: 'single' | 'three-up';
   onSelectArtboard: (id: string) => void;
-  onChangeViewport: (artboardId: string, preset: ViewportPreset) => void;
   onExportPng?: (artboard: Artboard) => void;
   onClose: () => void;
 }
 
-const PRESETS: Array<{ id: ViewportPreset; label: string; shortLabel: string }> = [
-  { id: 'desktop', label: 'Desktop', shortLabel: 'Desk' },
-  { id: 'tablet', label: 'Tablet', shortLabel: 'Tab' },
-  { id: 'mobile', label: 'Mobile', shortLabel: 'Mob' },
-];
+const PRESET_LABELS: Record<ViewportPreset, string> = {
+  desktop: 'Desktop',
+  tablet: 'Tablet',
+  mobile: 'Mobile',
+};
 
 export function SingleViewModal({
   artboards,
@@ -47,13 +39,10 @@ export function SingleViewModal({
   vendorBaseUrl,
   assetBaseUrl,
   cloudCsp,
-  initialViewMode = 'single',
   onSelectArtboard,
-  onChangeViewport,
   onExportPng,
   onClose,
 }: SingleViewModalProps) {
-  const [viewMode, setViewMode] = useState<'single' | 'three-up'>(initialViewMode);
   const [zoomMode, setZoomMode] = useState<'fit' | '100'>('fit');
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [stageSize, setStageSize] = useState({ width: 1200, height: 800 });
@@ -80,10 +69,6 @@ export function SingleViewModal({
   const handleClose = useCallback(() => {
     onClose();
   }, [onClose]);
-
-  useEffect(() => {
-    setViewMode(initialViewMode);
-  }, [initialViewMode]);
 
   useEffect(() => {
     if (!exportMenuOpen) {
@@ -155,6 +140,7 @@ export function SingleViewModal({
       vendorBaseUrl,
       assetBaseUrl,
       cloudCsp,
+      previewNavigationGuard: true,
     });
   }, [artboard, boardTokensCss, boardFonts, vendorBaseUrl, assetBaseUrl, cloudCsp]);
 
@@ -168,12 +154,7 @@ export function SingleViewModal({
     Math.max(0.2, (stageSize.height - 56) / artboard.height),
   );
   const scale = zoomMode === 'fit' ? fitScale : 1;
-  const threeUpFitScale = computeThreeUpFitScale({
-    stageWidth: stageSize.width,
-    stageHeight: stageSize.height,
-    artboardHeight: artboard.height,
-  });
-  const threeUpScale = zoomMode === 'fit' ? threeUpFitScale : 1;
+  const presetLabel = PRESET_LABELS[artboard.viewportPreset] ?? 'Desktop';
 
   return (
     <div
@@ -183,7 +164,7 @@ export function SingleViewModal({
     >
       <CanvasAtmosphere fullBleedBottomCloud />
 
-      {/* 3 floating glass top pills (SV01-SV04): Back + Title | Single/3-Up/Live | Export menu */}
+      {/* 2 floating glass top pills: Back + Title | Export menu */}
       <header
         data-testid="single-view-top-bar"
         className="relative z-20 flex-none px-3 sm:px-4 pt-3 pb-1 flex flex-wrap items-center justify-between gap-2 select-none"
@@ -211,41 +192,7 @@ export function SingleViewModal({
           </h2>
         </div>
 
-        {/* Pill 2: Single | 3-Up | Live */}
-        <div
-          className="oc-glass-pill flex items-center rounded-full p-0.5 h-9 sm:h-10 shrink-0"
-          role="group"
-          aria-label="Single view mode"
-        >
-          <button
-            type="button"
-            data-testid="single-view-mode-single"
-            onClick={() => setViewMode('single')}
-            className="h-8 px-2.5 sm:px-3 text-[12px] font-medium rounded-full cursor-pointer whitespace-nowrap transition-all"
-            style={
-              viewMode === 'single'
-                ? { background: 'var(--oc-brand)', color: '#ffffff', fontWeight: 600 }
-                : { color: 'var(--oc-text-muted)' }
-            }
-          >
-            Single
-          </button>
-          <button
-            type="button"
-            data-testid="single-view-mode-three-up"
-            onClick={() => setViewMode('three-up')}
-            className="h-8 px-2.5 sm:px-3 text-[12px] font-medium rounded-full cursor-pointer whitespace-nowrap transition-all"
-            style={
-              viewMode === 'three-up'
-                ? { background: 'var(--oc-brand)', color: '#ffffff', fontWeight: 600 }
-                : { color: 'var(--oc-text-muted)' }
-            }
-          >
-            3-Up
-          </button>
-        </div>
-
-        {/* Pill 3: Single Export menu */}
+        {/* Pill 2: Single Export menu */}
         <div ref={exportMenuRef} className="relative shrink-0">
           <button
             type="button"
@@ -302,88 +249,32 @@ export function SingleViewModal({
 
       {/* Overflow-safe stage */}
       <div ref={stageRef} className="relative z-10 flex-1 overflow-auto flex p-4 sm:p-6">
-        {viewMode === 'single' ? (
-          <div
-            className="m-auto shrink-0"
+        <div
+          className="m-auto shrink-0"
+          style={{
+            width: `${Math.round(artboard.width * scale)}px`,
+            height: `${Math.round(artboard.height * scale)}px`,
+            position: 'relative',
+          }}
+        >
+          <iframe
+            title={`Single View ${artboard.title}`}
+            data-single-view-artboard-id={artboard.id}
+            sandbox="allow-scripts"
+            srcDoc={srcdoc}
             style={{
-              width: `${Math.round(artboard.width * scale)}px`,
-              height: `${Math.round(artboard.height * scale)}px`,
-              position: 'relative',
+              width: `${artboard.width}px`,
+              height: `${artboard.height}px`,
+              transform: `scale(${scale})`,
+              transformOrigin: 'top left',
+              boxShadow: '0 10px 26px rgba(15, 23, 42, 0.14), 0 0 0 1px var(--oc-border-strong)',
             }}
-          >
-            <iframe
-              title={`Single View ${artboard.title}`}
-              data-single-view-artboard-id={artboard.id}
-              sandbox="allow-scripts"
-              srcDoc={srcdoc}
-              style={{
-                width: `${artboard.width}px`,
-                height: `${artboard.height}px`,
-                transform: `scale(${scale})`,
-                transformOrigin: 'top left',
-                boxShadow: '0 10px 26px rgba(15, 23, 42, 0.14), 0 0 0 1px var(--oc-border-strong)',
-              }}
-              className="block bg-white border-0 rounded-xl"
-            />
-          </div>
-        ) : (
-          <div
-            data-testid="single-view-three-up"
-            className="m-auto flex items-start gap-6 min-w-max shrink-0"
-          >
-            {PRESETS.map((preset) => {
-              const presetWidth = VIEWPORT_WIDTHS[preset.id];
-              const scaledWidth =
-                zoomMode === 'fit'
-                  ? computeThreeUpPaneWidth(presetWidth, threeUpScale)
-                  : Math.round(presetWidth * threeUpScale);
-              const scaledHeight = Math.floor(artboard.height * threeUpScale);
-              return (
-                <div
-                  key={preset.id}
-                  data-testid={`three-up-pane-${preset.id}`}
-                  className="flex flex-col gap-2 shrink-0"
-                >
-                  <div
-                    className="text-[11px] font-mono flex items-center justify-between px-1 min-w-0"
-                    style={{ color: 'var(--oc-text-muted)', maxWidth: `${scaledWidth}px` }}
-                  >
-                    <span className="truncate">
-                      {preset.label} · {presetWidth}px
-                    </span>
-                  </div>
-                  <div
-                    style={{
-                      width: `${scaledWidth}px`,
-                      height: `${scaledHeight}px`,
-                      position: 'relative',
-                    }}
-                  >
-                    <iframe
-                      title={`Single View ${artboard.title} ${preset.label}`}
-                      data-single-view-artboard-id={artboard.id}
-                      data-three-up-viewport={preset.id}
-                      sandbox="allow-scripts"
-                      srcDoc={srcdoc}
-                      style={{
-                        width: `${presetWidth}px`,
-                        height: `${artboard.height}px`,
-                        transform: `scale(${threeUpScale})`,
-                        transformOrigin: 'top left',
-                        boxShadow:
-                          '0 10px 26px rgba(15, 23, 42, 0.14), 0 0 0 1px var(--oc-border-strong)',
-                      }}
-                      className="block bg-white border-0 rounded-xl"
-                    />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
+            className="block bg-white border-0 rounded-xl"
+          />
+        </div>
       </div>
 
-      {/* Bottom dock: screen pager | Desktop/Tablet/Mobile (hidden in 3-Up) | Fit/100% */}
+      {/* Bottom dock: screen pager | read-only dimensions | Fit/100% */}
       <footer
         data-testid="single-view-bottom-dock"
         className="relative z-20 flex-none px-3 sm:px-4 pb-3 pt-1 flex items-center justify-center select-none"
@@ -421,33 +312,14 @@ export function SingleViewModal({
             </button>
           </div>
 
-          {viewMode === 'single' && (
-            <>
-              <span className="w-px h-4 shrink-0" style={{ background: 'var(--oc-border)' }} />
-              <div className="flex items-center gap-0.5 shrink-0">
-                {PRESETS.map((preset) => {
-                  const activePreset = artboard.viewportPreset;
-                  return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      aria-label={`${preset.label} viewport for ${artboard.title}`}
-                      onClick={() => onChangeViewport(artboard.id, preset.id)}
-                      className="h-7 px-2 sm:px-2.5 text-[11.5px] font-medium rounded-full cursor-pointer whitespace-nowrap transition-all"
-                      style={
-                        activePreset === preset.id
-                          ? { background: 'var(--oc-brand)', color: '#ffffff', fontWeight: 600 }
-                          : { color: 'var(--oc-text-muted)' }
-                      }
-                    >
-                      <span className="hidden sm:inline">{preset.label}</span>
-                      <span className="sm:hidden">{preset.shortLabel}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </>
-          )}
+          <span className="w-px h-4 shrink-0" style={{ background: 'var(--oc-border)' }} />
+          <span
+            data-testid="single-view-dimensions"
+            className="text-[11px] oc-font-mono tabular-nums px-2 whitespace-nowrap shrink-0"
+            style={{ color: 'var(--oc-text-muted)' }}
+          >
+            {presetLabel} {artboard.width}×{artboard.height}
+          </span>
 
           <span className="w-px h-4 shrink-0" style={{ background: 'var(--oc-border)' }} />
           <div className="flex items-center gap-0.5 oc-font-mono text-[11px] shrink-0">

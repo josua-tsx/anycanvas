@@ -344,6 +344,9 @@ export interface AgentActivityEvent {
   id: string;
   sessionId: string | null;
   toolName: string;
+  action?: string | null;
+  screenTitles?: string[];
+  totalScreens?: number | null;
   agentName: string | null;
   boardId: string | null;
   artboardId: string | null;
@@ -364,6 +367,7 @@ export interface AgentActivitySnapshot {
   artboardId: string | null;
   lastActiveAt: string | null;
   lastError: string | null;
+  waitingUntil?: string | null;
   recentEvents: AgentActivityEvent[];
 }
 

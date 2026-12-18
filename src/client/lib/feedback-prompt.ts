@@ -87,7 +87,7 @@ export function buildImplementPrompt({
 
   const refCount = responsiveReferences.length;
   const refToastSuffix =
-    refCount > 0 ? ` · ${refCount} ${refCount === 1 ? 'responsive ref' : 'responsive refs'}` : '';
+    refCount > 0 ? `, ${refCount} ${refCount === 1 ? 'responsive ref' : 'responsive refs'}` : '';
   const refScopeSuffix =
     refCount > 0 ? `, ${refCount} responsive ${refCount === 1 ? 'reference' : 'references'}` : '';
 
@@ -100,30 +100,30 @@ export function buildImplementPrompt({
   const count = targetArtboards.length;
   if (mode === 'selection') {
     scopeKind = 'selection';
-    toastText = `Copied Implement Prompt · ${count} selected ${count === 1 ? 'screen' : 'screens'}${refToastSuffix}`;
+    toastText = `Copied Implement Prompt: ${count} selected ${count === 1 ? 'screen' : 'screens'}${refToastSuffix}`;
     scopeSummary = `${count} selected ${count === 1 ? 'screen' : 'screens'}${refScopeSuffix}`;
     const idsList = targetArtboards.map((a) => `"${a.id}"`).join(', ');
     exportHint = `\`export_handoff({ boardId: "${board.id}", artboardIds: [${idsList}], includePreviews: true })\``;
   } else if (mode === 'section' && section) {
     scopeKind = 'section';
     if (!resolved.scope.fallbackToDrafts) {
-      toastText = `Copied Implement Prompt · ${section.title} (${count} Decided)${refToastSuffix}`;
+      toastText = `Copied Implement Prompt: ${section.title} (${count} Decided)${refToastSuffix}`;
       scopeSummary = `Section "${section.title}" (${count} Decided${refScopeSuffix})`;
     } else {
-      toastText = `Copied Implement Prompt · ${section.title} (${count} ${count === 1 ? 'draft' : 'drafts'} · none Decided)${refToastSuffix}`;
-      scopeSummary = `Section "${section.title}" (${count} ${count === 1 ? 'draft' : 'drafts'} · none Decided${refScopeSuffix})`;
+      toastText = `Copied Implement Prompt: ${section.title} (${count} ${count === 1 ? 'draft' : 'drafts'}, none Decided)${refToastSuffix}`;
+      scopeSummary = `Section "${section.title}" (${count} ${count === 1 ? 'draft' : 'drafts'}, none Decided${refScopeSuffix})`;
       fallbackNotice = `Note: No screens in section "${section.title}" are marked Decided yet; falling back to all ${count} ${count === 1 ? 'draft' : 'drafts'} in this section.`;
     }
     exportHint = `\`export_handoff({ boardId: "${board.id}", artboardIds: [${targetArtboards.map((a) => `"${a.id}"`).join(', ')}], includePreviews: true })\``;
   } else {
     if (!resolved.scope.fallbackToDrafts) {
       scopeKind = 'board-decided';
-      toastText = `Copied Implement Prompt · ${board.name} (${count} Decided)${refToastSuffix}`;
+      toastText = `Copied Implement Prompt: ${board.name} (${count} Decided)${refToastSuffix}`;
       scopeSummary = `Board Decided screens (${count} Decided${refScopeSuffix})`;
     } else {
       scopeKind = 'board-drafts-fallback';
-      toastText = `Copied Implement Prompt · ${board.name} (${count} ${count === 1 ? 'draft' : 'drafts'} · none Decided)${refToastSuffix}`;
-      scopeSummary = `All board drafts (${count} ${count === 1 ? 'draft' : 'drafts'} · none Decided${refScopeSuffix})`;
+      toastText = `Copied Implement Prompt: ${board.name} (${count} ${count === 1 ? 'draft' : 'drafts'}, none Decided)${refToastSuffix}`;
+      scopeSummary = `All board drafts (${count} ${count === 1 ? 'draft' : 'drafts'}, none Decided${refScopeSuffix})`;
       fallbackNotice = `Note: No screens are marked Decided yet; falling back to all ${count} ${count === 1 ? 'draft' : 'drafts'} on this board.`;
     }
     exportHint = `\`export_handoff({ boardId: "${board.id}", includePreviews: true })\``;
@@ -184,7 +184,7 @@ function formatCommentLocation(comment: Comment): string {
   if (comment.selector) {
     parts.push(comment.selector);
   }
-  return parts.join(' · ') || 'canvas point';
+  return parts.join(', ') || 'canvas point';
 }
 
 /**
@@ -252,7 +252,7 @@ export function buildFeedbackPrompt({
   if (pendingBriefs.length > 0) {
     lines.push('', `Pending briefs (${pendingBriefs.length}):`);
     for (const brief of pendingBriefs) {
-      lines.push(`- [${brief.intent} · ${brief.fidelity}] ${brief.prompt} [briefId: ${brief.id}]`);
+      lines.push(`- [${brief.intent}, ${brief.fidelity}] ${brief.prompt} [briefId: ${brief.id}]`);
     }
   }
 

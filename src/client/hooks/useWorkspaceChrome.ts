@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ActiveFloatingMenu, RightDrawerKind } from '../lib/canvas-menus.js';
 import {
   applyThemeToDocument,
@@ -103,7 +103,7 @@ export function useWorkspaceChrome({ workspaceMode, rightDrawer }: UseWorkspaceC
     saveUiPrefs(uiPrefs);
   }, [uiPrefs, resolvedTheme]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (workspaceMode !== 'design' || rightDrawer === null) {
       setRightDrawerWidth(0);
       return;

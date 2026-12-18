@@ -46,7 +46,7 @@ export function AgentCursorOverlay({ target, motionMode, zoom }: AgentCursorOver
           }}
         >
           {target.agentName} {target.kind === 'create' ? 'created' : 'editing'} (
-          {target.labels.join(' · ')})
+          {target.labels.join(', ')})
         </div>
       </div>
     );
@@ -102,7 +102,7 @@ export function AgentCursorOverlay({ target, motionMode, zoom }: AgentCursorOver
                 className="px-2 py-0.5 rounded-full text-[11px] font-semibold text-white shadow-sm whitespace-nowrap"
                 style={{ background: pos.accent }}
               >
-                {label} · {target.agentName}
+                {label} ({target.agentName})
               </span>
             </div>
           </div>

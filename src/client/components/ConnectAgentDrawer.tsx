@@ -12,6 +12,7 @@ export interface ConnectAgentDrawerProps {
   serverOrigin: string;
   artboards?: Artboard[];
   agentActivity: AgentActivitySnapshot;
+  requestedTab?: { tab: 'activity' | 'setup'; nonce: number } | null;
   cloudAuthEnabled?: boolean;
   createdBearerToken?: string | null;
   onOpenAccessTokens?: () => void;
@@ -37,6 +38,7 @@ export function ConnectAgentDrawer({
   serverOrigin,
   artboards = [],
   agentActivity,
+  requestedTab = null,
   cloudAuthEnabled = false,
   createdBearerToken = null,
   onOpenAccessTokens,
@@ -45,16 +47,24 @@ export function ConnectAgentDrawer({
   onClose,
   workspaceRole = null,
 }: ConnectAgentDrawerProps) {
-  const [hubTab, setHubTab] = useState<HubTab>(() =>
-    agentActivity.status === 'idle' && agentActivity.recentEvents.length === 0
-      ? 'setup'
-      : 'activity',
+  const [hubTab, setHubTab] = useState<HubTab>(
+    () =>
+      requestedTab?.tab ??
+      (agentActivity.status === 'idle' && agentActivity.recentEvents.length === 0
+        ? 'setup'
+        : 'activity'),
   );
-  const [dismissedError, setDismissedError] = useState<string | null>(null);
+  const [dismissedErrorKey, setDismissedErrorKey] = useState<string | null>(null);
   const [copiedError, setCopiedError] = useState(false);
   const [fallbackErrorText, setFallbackErrorText] = useState<string | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+
+  useEffect(() => {
+    if (requestedTab) {
+      setHubTab(requestedTab.tab);
+    }
+  }, [requestedTab]);
 
   const handleClose = () => {
     onCloseRef.current();
@@ -80,10 +90,18 @@ export function ConnectAgentDrawer({
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, []);
 
-  const artboardTitleById = useMemo(() => {
+  const artboardById = useMemo(() => {
+    const map = new Map<string, Artboard>();
+    for (const a of artboards) {
+      map.set(a.id, a);
+    }
+    return map;
+  }, [artboards]);
+
+  const artboardIdByTitle = useMemo(() => {
     const map = new Map<string, string>();
     for (const a of artboards) {
-      map.set(a.id, a.title);
+      map.set(a.title, a.id);
     }
     return map;
   }, [artboards]);
@@ -93,19 +111,22 @@ export function ConnectAgentDrawer({
     [agentActivity.recentEvents],
   );
 
-  const hasActiveError =
-    Boolean(agentActivity.lastError) && agentActivity.lastError !== dismissedError;
-  const isWorking = agentActivity.activeCount > 0;
+  const latestEvent = agentActivity.recentEvents[0] ?? null;
+  const latestErrorEvent = agentActivity.recentEvents.find((e) => e.status === 'error') ?? null;
+  const activeErrorKey = latestErrorEvent?.id ?? agentActivity.lastError ?? null;
+  const hasActiveError = Boolean(agentActivity.lastError) && activeErrorKey !== dismissedErrorKey;
+  const waitingUntilMs = agentActivity.waitingUntil ? Date.parse(agentActivity.waitingUntil) : NaN;
+  const isWaiting = Number.isFinite(waitingUntilMs) && waitingUntilMs > Date.now();
+  const isWorking = agentActivity.activeCount > 0 || isWaiting;
   const isConnected =
     agentActivity.status !== 'idle' ||
     agentActivity.sessionCount > 0 ||
     agentActivity.recentEvents.length > 0;
 
-  const targetArtboardId =
-    agentActivity.artboardId ??
-    agentActivity.recentEvents.find((e) => e.status === 'error' && e.artboardId)?.artboardId ??
-    null;
-  const targetArtboardTitle = targetArtboardId ? artboardTitleById.get(targetArtboardId) : null;
+  const targetArtboardId = agentActivity.artboardId ?? latestErrorEvent?.artboardId ?? null;
+  const targetArtboardTitle = targetArtboardId
+    ? (artboardById.get(targetArtboardId)?.title ?? null)
+    : null;
 
   const statusBadge = hasActiveError
     ? { label: 'Update failed', bg: 'var(--oc-danger-bg)', color: 'var(--oc-danger)' }
@@ -209,17 +230,10 @@ export function ConnectAgentDrawer({
           >
             <div className="flex items-center justify-between gap-2">
               <span className="text-[13px] font-bold tracking-[-0.01em] truncate">
-                {isConnected ? agentActivity.agentName || 'MCP Agent' : 'No agent'}
+                {isConnected
+                  ? `${agentActivity.agentName || 'Agent'} connected`
+                  : 'No agent connected'}
               </span>
-              {isConnected && (
-                <span
-                  className="oc-font-mono text-[10.5px] shrink-0"
-                  style={{ color: 'var(--oc-text-subtle)' }}
-                >
-                  {agentActivity.sessionCount}{' '}
-                  {agentActivity.sessionCount === 1 ? 'session' : 'sessions'}
-                </span>
-              )}
             </div>
 
             {hasActiveError && agentActivity.lastError ? (
@@ -238,7 +252,7 @@ export function ConnectAgentDrawer({
                     Show {targetArtboardTitle}
                   </button>
                 )}
-                <details className="text-[11px]">
+                <details className="oc-disclosure-details text-[11px]">
                   <summary className="cursor-pointer" style={{ color: 'var(--oc-text-muted)' }}>
                     Technical details
                   </summary>
@@ -273,7 +287,7 @@ export function ConnectAgentDrawer({
                   <button
                     type="button"
                     data-testid="agent-hub-dismiss-error-btn"
-                    onClick={() => setDismissedError(agentActivity.lastError)}
+                    onClick={() => setDismissedErrorKey(activeErrorKey)}
                     className="h-7 px-2.5 rounded-lg text-[11px] font-medium cursor-pointer"
                     style={{ color: 'var(--oc-text-muted)' }}
                   >
@@ -299,9 +313,20 @@ export function ConnectAgentDrawer({
             ) : isWorking ? (
               <div className="space-y-1.5 text-[12px]" style={{ color: 'var(--oc-text-muted)' }}>
                 <div>
-                  {agentActivity.toolName
-                    ? formatAgentActionLabel(agentActivity.toolName)
-                    : 'Running MCP tool'}
+                  {agentActivity.activeCount > 0 &&
+                  (latestEvent?.toolName ?? agentActivity.toolName)
+                    ? formatAgentActionLabel(
+                        latestEvent?.toolName ?? agentActivity.toolName!,
+                        latestEvent?.summary,
+                        {
+                          action: latestEvent?.action,
+                          screenTitles: latestEvent?.screenTitles,
+                          totalScreens: latestEvent?.totalScreens,
+                          screenTitle: targetArtboardTitle,
+                          phase: 'running',
+                        },
+                      )
+                    : 'Waiting for screens…'}
                 </div>
                 {targetArtboardId && targetArtboardTitle && onShowArtboard && (
                   <button
@@ -353,13 +378,14 @@ export function ConnectAgentDrawer({
 
             {sessionGroups.length === 0 ? (
               <div
+                data-testid="agent-hub-empty-activity"
                 className="rounded-2xl border p-4 text-center space-y-1.5"
                 style={{ background: 'var(--oc-bg)', borderColor: 'var(--oc-border)' }}
               >
                 <Activity className="w-4 h-4 mx-auto" style={{ color: 'var(--oc-text-subtle)' }} />
-                <div className="text-[12px] font-semibold">No recent MCP activity</div>
+                <div className="text-[12px] font-semibold">No agent updates yet</div>
                 <div className="text-[11.5px]" style={{ color: 'var(--oc-text-muted)' }}>
-                  When an agent reads or changes this board, you’ll see what happened here.
+                  When an agent reads or changes this board, you’ll see plain-English updates here.
                 </div>
               </div>
             ) : (
@@ -369,18 +395,40 @@ export function ConnectAgentDrawer({
                     <div className="space-y-1.5 pt-1">
                       {group.events.map((ev) => {
                         const screenTitle = ev.artboardId
-                          ? artboardTitleById.get(ev.artboardId)
+                          ? (artboardById.get(ev.artboardId)?.title ?? null)
                           : null;
+                        const phase =
+                          ev.status === 'running'
+                            ? 'running'
+                            : ev.status === 'error'
+                              ? 'error'
+                              : 'ok';
+                        const primaryLabel = formatAgentActionLabel(ev.toolName, ev.summary, {
+                          action: ev.action,
+                          screenTitles: ev.screenTitles,
+                          totalScreens: ev.totalScreens,
+                          screenTitle,
+                          phase,
+                        });
+                        const chips = (ev.screenTitles ?? [])
+                          .map((title) => ({
+                            title,
+                            id:
+                              (ev.artboardId && screenTitle === title ? ev.artboardId : null) ??
+                              artboardIdByTitle.get(title) ??
+                              null,
+                          }))
+                          .filter((c) => c.title.length > 0);
                         return (
-                          <details
+                          <div
                             key={ev.id}
-                            className="rounded-xl border px-3 py-2 text-[11.5px]"
+                            className="rounded-xl border px-3 py-2 text-[11.5px] space-y-1.5"
                             style={{
                               background: 'var(--oc-bg)',
                               borderColor: 'var(--oc-border)',
                             }}
                           >
-                            <summary className="flex items-center justify-between gap-2 cursor-pointer list-none">
+                            <div className="flex items-center justify-between gap-2">
                               <span
                                 className="font-medium truncate"
                                 style={{
@@ -388,7 +436,7 @@ export function ConnectAgentDrawer({
                                     ev.status === 'error' ? 'var(--oc-danger)' : 'var(--oc-text)',
                                 }}
                               >
-                                {formatAgentActionLabel(ev.toolName, ev.summary)}
+                                {primaryLabel}
                               </span>
                               <span
                                 className="oc-font-mono text-[10px] shrink-0"
@@ -396,27 +444,58 @@ export function ConnectAgentDrawer({
                               >
                                 {formatRelativeTime(ev.finishedAt ?? ev.startedAt)}
                               </span>
-                            </summary>
-                            <div
-                              className="mt-2 pt-2 space-y-1 text-[10.5px]"
-                              style={{ borderTop: '1px solid var(--oc-border)' }}
-                            >
-                              <div className="font-mono" style={{ color: 'var(--oc-accent)' }}>
-                                {ev.toolName}
-                              </div>
-                              <div style={{ color: 'var(--oc-text-muted)' }}>{ev.summary}</div>
-                              {ev.artboardId && screenTitle && onShowArtboard && (
-                                <button
-                                  type="button"
-                                  onClick={() => onShowArtboard(ev.artboardId!)}
-                                  className="font-medium cursor-pointer underline"
-                                  style={{ color: 'var(--oc-accent)' }}
-                                >
-                                  Show {screenTitle}
-                                </button>
-                              )}
                             </div>
-                          </details>
+
+                            {chips.length > 0 && (
+                              <div className="flex flex-wrap gap-1">
+                                {chips.map((chip) =>
+                                  chip.id && onShowArtboard ? (
+                                    <button
+                                      key={chip.id}
+                                      type="button"
+                                      onClick={() => onShowArtboard(chip.id!)}
+                                      className="px-2 py-0.5 rounded-full text-[10.5px] font-medium cursor-pointer transition-colors"
+                                      style={{
+                                        background: 'var(--oc-surface)',
+                                        border: '1px solid var(--oc-border)',
+                                        color: 'var(--oc-accent)',
+                                      }}
+                                    >
+                                      {chip.title}
+                                    </button>
+                                  ) : (
+                                    <span
+                                      key={chip.title}
+                                      className="px-2 py-0.5 rounded-full text-[10.5px]"
+                                      style={{
+                                        background: 'var(--oc-surface)',
+                                        border: '1px solid var(--oc-border)',
+                                        color: 'var(--oc-text-muted)',
+                                      }}
+                                    >
+                                      {chip.title}
+                                    </span>
+                                  ),
+                                )}
+                              </div>
+                            )}
+
+                            <details className="oc-disclosure-details text-[10.5px]">
+                              <summary
+                                className="cursor-pointer select-none"
+                                style={{ color: 'var(--oc-text-subtle)' }}
+                              >
+                                Technical details
+                              </summary>
+                              <div
+                                className="mt-1.5 pt-1.5 space-y-1 font-mono"
+                                style={{ borderTop: '1px solid var(--oc-border)' }}
+                              >
+                                <div style={{ color: 'var(--oc-accent)' }}>{ev.toolName}</div>
+                                <div style={{ color: 'var(--oc-text-muted)' }}>{ev.summary}</div>
+                              </div>
+                            </details>
+                          </div>
                         );
                       })}
                     </div>
@@ -439,7 +518,7 @@ export function ConnectAgentDrawer({
                   return (
                     <details
                       key={group.id}
-                      className="rounded-xl border p-2.5"
+                      className="oc-disclosure-details rounded-xl border p-2.5"
                       style={{ borderColor: 'var(--oc-border)' }}
                     >
                       <summary className="flex items-center justify-between text-[11.5px] font-semibold cursor-pointer">

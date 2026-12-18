@@ -400,3 +400,57 @@ test('Board-wide All Comments panel navigates to pin popover and supports Resolv
     })
     .toBe(0);
 });
+
+test('Comment pin opens on hover without shadow, closes on unhover, and persists on click', async ({
+  page,
+}) => {
+  const board = await server.store.createBoard({ name: 'Pin Hover Board' });
+  const artboard = await server.store.createArtboard({
+    boardId: board.id,
+    title: 'Billing Invoices',
+    html: '<main class="p-8"><button id="pay-btn" type="button">Pay Now</button></main>',
+  });
+
+  const comment = await server.store.createComment({
+    artboardId: artboard.id,
+    selector: '#pay-btn',
+    elementSnippet: 'Pay Now',
+    xPct: 24,
+    yPct: 18,
+    body: 'Check button alignment',
+  });
+
+  await page.goto(server.url);
+  const pin = page.getByTestId(`comment-pin-${comment.id}`);
+  await expect(pin).toBeVisible();
+
+  // Hover opens the comment popover without shadows around the popover or pin
+  await pin.hover();
+  const popover = page.getByTestId('comment-pin-popover');
+  await expect(popover).toBeVisible();
+  await expect(popover).toContainText('Check button alignment');
+
+  const popoverBoxShadow = await popover.evaluate((el) => getComputedStyle(el).boxShadow);
+  expect(popoverBoxShadow).toBe('none');
+  const pinFilter = await pin.locator('svg').evaluate((el) => getComputedStyle(el).filter);
+  expect(pinFilter).toBe('none');
+
+  // Moving into the popover keeps it open, and moving away closes it
+  await popover.hover();
+  await page.waitForTimeout(220);
+  await expect(popover).toBeVisible();
+
+  await page.mouse.move(10, 10);
+  await expect(popover).toBeHidden();
+
+  // Clicking the pin persists the popover even after moving the pointer away
+  await pin.click();
+  await expect(popover).toBeVisible();
+  await page.mouse.move(10, 10);
+  await page.waitForTimeout(260);
+  await expect(popover).toBeVisible();
+
+  // Explicit close dismisses the persisted popover
+  await popover.getByRole('button', { name: 'Close comment popover' }).click();
+  await expect(popover).toBeHidden();
+});

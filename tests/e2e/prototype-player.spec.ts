@@ -305,3 +305,83 @@ test('AC-5 & AC-6: P2 Hotspots (0) actionable popover -> Wire elements in Flow (
   await expect(page.getByTestId('prototype-player')).toHaveCount(0);
   await expect(page.getByTestId(`artboard-start-badge-${a3.id}`)).toBeVisible();
 });
+
+test('AC-2 & AC-3: Prototype mode navigates wired <a> flow triggers and smooth-scrolls unwired #id anchors', async ({
+  page,
+}) => {
+  const bRes = await fetch(`${server.url}/api/boards`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: server.url },
+    body: JSON.stringify({ name: 'Proto Anchor & Wired Link Board' }),
+  });
+  const { board } = (await bRes.json()) as { board: Board };
+
+  const a1Res = await fetch(`${server.url}/api/boards/${board.id}/artboards`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: server.url },
+    body: JSON.stringify({
+      title: 'Start',
+      x: 0,
+      y: 0,
+      width: 390,
+      height: 800,
+      viewportPreset: 'mobile',
+      html: `
+        <div style="padding:24px">
+          <a href="/next" id="wired-link">Go Next</a>
+          <a href="#details" id="anchor-link">Jump to Details</a>
+          <div style="height:1200px">Spacer</div>
+          <section id="details"><h2>Details</h2></section>
+        </div>
+      `,
+    }),
+  });
+  const { artboard: a1 } = (await a1Res.json()) as { artboard: Artboard };
+
+  const a2Res = await fetch(`${server.url}/api/boards/${board.id}/artboards`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: server.url },
+    body: JSON.stringify({
+      title: 'Next',
+      x: 460,
+      y: 0,
+      width: 390,
+      height: 800,
+      viewportPreset: 'mobile',
+      html: '<div style="padding:24px"><h1>Next Screen</h1></div>',
+    }),
+  });
+  const { artboard: a2 } = (await a2Res.json()) as { artboard: Artboard };
+
+  await fetch(`${server.url}/api/boards/${board.id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Origin: server.url },
+    body: JSON.stringify({ prototypeStartArtboardId: a1.id }),
+  });
+
+  await fetch(`${server.url}/api/boards/${board.id}/flows`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: server.url },
+    body: JSON.stringify({
+      fromArtboardId: a1.id,
+      toArtboardId: a2.id,
+      triggerSelector: '#wired-link',
+      triggerLabel: 'Go Next',
+    }),
+  });
+
+  await page.goto(`${server.url}/boards/${board.id}`);
+  await page.getByTestId('mode-prototype-btn').click();
+  await expect(page.getByTestId('prototype-player')).toBeVisible();
+
+  const protoFrame = page.frameLocator('[data-testid="prototype-iframe"]');
+  await protoFrame.locator('#anchor-link').click();
+  await expect
+    .poll(() =>
+      protoFrame.locator('html').evaluate((el) => el.ownerDocument.defaultView?.scrollY ?? 0),
+    )
+    .toBeGreaterThan(200);
+
+  await protoFrame.locator('#wired-link').click();
+  await expect(page.getByTestId('prototype-iframe')).toHaveAttribute('data-artboard-id', a2.id);
+});

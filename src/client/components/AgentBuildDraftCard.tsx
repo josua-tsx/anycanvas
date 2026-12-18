@@ -41,7 +41,7 @@ export function AgentBuildDraftCard({ draft, motionMode }: AgentBuildDraftCardPr
       data-testid="agent-build-draft-card"
       data-event-id={draft.eventId}
       data-motion-mode={motionMode}
-      className="pointer-events-none absolute rounded-xl border-2 border-dashed backdrop-blur-md flex flex-col justify-between p-5 select-none"
+      className="oc-draft-card-morph pointer-events-none absolute rounded-xl border-2 border-dashed backdrop-blur-md flex flex-col justify-between p-5 select-none"
       style={{
         left: `${draft.x}px`,
         top: `${draft.y}px`,

@@ -1043,6 +1043,7 @@ describe('REST API CRUD, versioning, and linked DESIGN.md reads', () => {
     const exportHtml = await exportRes.text();
     expect(exportHtml).toContain('data-open-canvas-layer="artboard-tweak-defaults"');
     expect(exportHtml).toContain('data-density="compact"');
+    expect(exportHtml).not.toContain('data-open-canvas-layer="preview-nav-guard"');
 
     // handoff.zip manifest.json includes tweakControls
     const zipRes = await fetch(`${handle.url}/api/boards/${board.id}/handoff.zip`);

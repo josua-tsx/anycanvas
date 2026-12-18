@@ -218,6 +218,7 @@ export function CompareModal({
               vendorBaseUrl,
               assetBaseUrl,
               cloudCsp,
+              previewNavigationGuard: true,
             });
             return (
               <div

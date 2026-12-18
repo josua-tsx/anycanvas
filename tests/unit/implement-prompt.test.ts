@@ -87,7 +87,7 @@ describe('buildImplementPrompt precedence & formatting (AC-7)', () => {
 
     expect(res.scopeKind).toBe('selection');
     expect(res.targetArtboards.map((a) => a.id)).toEqual(['a1', 'b3']);
-    expect(res.toastText).toBe('Copied Implement Prompt · 2 selected screens');
+    expect(res.toastText).toBe('Copied Implement Prompt: 2 selected screens');
     expect(res.prompt).toContain(
       'export_handoff({ boardId: "board-1", artboardIds: ["a1", "b3"], includePreviews: true })',
     );
@@ -106,7 +106,7 @@ describe('buildImplementPrompt precedence & formatting (AC-7)', () => {
 
     expect(res.scopeKind).toBe('section');
     expect(res.targetArtboards.map((a) => a.id)).toEqual(['b1', 'b2']);
-    expect(res.toastText).toBe('Copied Implement Prompt · Spec B (2 Decided)');
+    expect(res.toastText).toBe('Copied Implement Prompt: Spec B (2 Decided)');
     expect(res.prompt).toContain('Section: Spec B (sec-b)');
     expect(res.prompt).toContain(
       'export_handoff({ boardId: "board-1", artboardIds: ["b1", "b2"], includePreviews: true })',
@@ -124,7 +124,7 @@ describe('buildImplementPrompt precedence & formatting (AC-7)', () => {
 
     expect(res.scopeKind).toBe('section');
     expect(res.targetArtboards.map((a) => a.id)).toEqual(['b3']);
-    expect(res.toastText).toBe('Copied Implement Prompt · Spec B (1 draft · none Decided)');
+    expect(res.toastText).toBe('Copied Implement Prompt: Spec B (1 draft, none Decided)');
     expect(res.prompt).toContain('none Decided');
     expect(res.prompt).toContain('falling back to all 1 draft in this section');
   });
@@ -138,7 +138,7 @@ describe('buildImplementPrompt precedence & formatting (AC-7)', () => {
 
     expect(res.scopeKind).toBe('board-decided');
     expect(res.targetArtboards.map((a) => a.id)).toEqual(['a1', 'b1', 'b2']);
-    expect(res.toastText).toBe('Copied Implement Prompt · Product Suite (3 Decided)');
+    expect(res.toastText).toBe('Copied Implement Prompt: Product Suite (3 Decided)');
     expect(res.prompt).toContain('export_handoff({ boardId: "board-1", includePreviews: true })');
   });
 
@@ -152,7 +152,7 @@ describe('buildImplementPrompt precedence & formatting (AC-7)', () => {
 
     expect(res.scopeKind).toBe('board-drafts-fallback');
     expect(res.targetArtboards).toHaveLength(4);
-    expect(res.toastText).toBe('Copied Implement Prompt · Product Suite (4 drafts · none Decided)');
+    expect(res.toastText).toBe('Copied Implement Prompt: Product Suite (4 drafts, none Decided)');
     expect(res.prompt).toContain('No screens are marked Decided yet');
   });
 
@@ -218,7 +218,7 @@ describe('buildImplementPrompt precedence & formatting (AC-7)', () => {
     expect(withRef.targetArtboards.map((a) => a.id)).toEqual(['e01']);
     expect(withRef.responsiveReferences.map((a) => a.id)).toEqual(['t01']);
     expect(withRef.toastText).toBe(
-      'Copied Implement Prompt · Product Suite (1 Decided) · 1 responsive ref',
+      'Copied Implement Prompt: Product Suite (1 Decided), 1 responsive ref',
     );
 
     // Empty board & empty section return isEmpty: true with empty prompt

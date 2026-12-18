@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AgentActivityTracker } from '../../src/server/agent-activity.js';
+import { AGENT_WAIT_CONTINUITY_MS, AgentActivityTracker } from '../../src/server/agent-activity.js';
 
 describe('AgentActivityTracker', () => {
   beforeEach(() => {
@@ -104,5 +104,67 @@ describe('AgentActivityTracker', () => {
     expect(tracker.getSnapshot().status).toBe('idle');
     expect(tracker.getSnapshot().sessionCount).toBe(0);
     tracker.dispose();
+  });
+
+  it('holds waitingUntil for 45s after read/discovery calls, clears on write/next call/session close, and stores plain-English summaries', async () => {
+    expect(AGENT_WAIT_CONTINUITY_MS).toBe(45_000);
+    const tracker = new AgentActivityTracker();
+    try {
+      tracker.registerSession('s1', 'Antigravity');
+
+      // Read/discovery call sets waitingUntil = now + 45s on completion
+      await tracker.track({ toolName: 'boards', action: 'get', boardId: 'b1' }, async () => ({
+        ok: true,
+      }));
+      const afterRead = tracker.getSnapshot();
+      expect(afterRead.waitingUntil).toBe('2026-01-01T00:00:45.000Z');
+      expect(afterRead.recentEvents[0]?.action).toBe('get');
+      expect(afterRead.recentEvents[0]?.summary).not.toContain('design_system');
+      expect(afterRead.recentEvents[0]?.summary).not.toContain('boards');
+
+      // Survives past 3.5s burst grace window
+      vi.advanceTimersByTime(20_000);
+      expect(tracker.getSnapshot().waitingUntil).toBe('2026-01-01T00:00:45.000Z');
+
+      // Expires cleanly after 45s
+      vi.advanceTimersByTime(25_000);
+      expect(tracker.getSnapshot().waitingUntil).toBeNull();
+
+      // Write call clears waitingUntil immediately on completion and stores screenTitles/totalScreens
+      await tracker.track(
+        { toolName: 'design_system', action: 'get', boardId: 'b1' },
+        async () => ({ ok: true }),
+      );
+      expect(tracker.getSnapshot().waitingUntil).not.toBeNull();
+
+      await tracker.track(
+        {
+          toolName: 'create_artboards',
+          boardId: 'b1',
+          screenTitles: ['Home — Landing', 'Pricing'],
+          totalScreens: 2,
+        },
+        async () => {
+          expect(tracker.getSnapshot().waitingUntil).toBeNull();
+          return { ok: true };
+        },
+      );
+      const afterWrite = tracker.getSnapshot();
+      expect(afterWrite.waitingUntil).toBeNull();
+      expect(afterWrite.recentEvents[0]?.screenTitles).toEqual(['Home — Landing', 'Pricing']);
+      expect(afterWrite.recentEvents[0]?.totalScreens).toBe(2);
+      expect(afterWrite.recentEvents[0]?.summary).not.toContain('create_artboards');
+
+      // Closing last session clears waitingUntil
+      await tracker.track(
+        { toolName: 'get_artboard', boardId: 'b1', artboardId: 'a1' },
+        async () => ({ ok: true }),
+      );
+      expect(tracker.getSnapshot().waitingUntil).not.toBeNull();
+      tracker.unregisterSession('s1');
+      expect(tracker.getSnapshot().waitingUntil).toBeNull();
+    } finally {
+      tracker.dispose();
+    }
   });
 });

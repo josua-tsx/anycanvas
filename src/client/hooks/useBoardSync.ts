@@ -148,6 +148,7 @@ export function useBoardSync(options: UseBoardSyncOptions) {
   const presenceSendRef = useRef<(payload: unknown) => void>(() => {});
   const wsReconnectRef = useRef<() => void>(() => {});
   const editingArtboardIdRef = useRef<string | null>(null);
+  const agentActivityRef = useRef<AgentActivitySnapshot>(INITIAL_AGENT_ACTIVITY);
   const workspaceKindRef = useRef(workspaceKind);
   const workspaceRoleRef = useRef(workspaceRole);
   workspaceKindRef.current = workspaceKind;
@@ -360,6 +361,7 @@ export function useBoardSync(options: UseBoardSyncOptions) {
   const loadAgentActivity = useCallback(async () => {
     try {
       const next = await api.getAgentActivity();
+      agentActivityRef.current = next;
       setAgentActivity(next);
     } catch {
       // Ignore transient polling failure on startup/reconnect.
@@ -501,6 +503,7 @@ export function useBoardSync(options: UseBoardSyncOptions) {
           return;
         }
         if (message.type === 'agent:activity') {
+          agentActivityRef.current = message.activity;
           setAgentActivity(message.activity);
           return;
         }
@@ -637,7 +640,24 @@ export function useBoardSync(options: UseBoardSyncOptions) {
                   setMcpHighlightedArtboardId((curr) => (curr === mergedForToast.id ? null : curr));
                   mcpHighlightTimerRef.current = null;
                 }, 2200);
-                if (artboardsRef.current.length > 0) {
+                const nowMs = Date.now();
+                const hasRecentMcpWrite = agentActivityRef.current.recentEvents.some((ev) => {
+                  if (ev.status === 'error') {
+                    return false;
+                  }
+                  const matchesTarget =
+                    (ev.toolName === 'create_artboards' && ev.boardId === event.boardId) ||
+                    (ev.toolName === 'update_artboard' && ev.artboardId === event.entityId);
+                  if (!matchesTarget) {
+                    return false;
+                  }
+                  if (ev.status === 'running') {
+                    return true;
+                  }
+                  const finishedMs = Date.parse(ev.finishedAt ?? ev.startedAt);
+                  return Number.isFinite(finishedMs) && nowMs - finishedMs <= 5_000;
+                });
+                if (artboardsRef.current.length > 0 && !hasRecentMcpWrite) {
                   const agentTag = mergedForToast.source.agent
                     ? ` via ${mergedForToast.source.agent}`
                     : '';

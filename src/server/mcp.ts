@@ -4,6 +4,7 @@ import type { Hono } from 'hono';
 import { normalizeAgentClientName } from '../shared/agent-name.js';
 import { OPEN_CANVAS_MCP_INSTRUCTIONS } from '../shared/mcp-instructions.js';
 import { authenticateMcpRequest } from './auth-middleware.js';
+import { normalizeAgentScreen } from './mcp/agent-input.js';
 import { type CanvasMcpDeps, resolveMcpDeps } from './mcp/helpers.js';
 import { registerMcpPrompts } from './mcp/prompts.js';
 import { registerArtboardTools } from './mcp/tools-artboards.js';
@@ -33,23 +34,106 @@ function instrumentMcpToolRegistration(
   ) => {
     return origRegisterTool(name, config, (async (...cbArgs: unknown[]) => {
       const toolInput = (cbArgs[0] && typeof cbArgs[0] === 'object' ? cbArgs[0] : {}) as {
+        action?: unknown;
         boardId?: unknown;
         artboardId?: unknown;
+        flowId?: unknown;
+        referenceId?: unknown;
+        title?: unknown;
         source?: { agent?: unknown };
-        screens?: Array<{ source?: { agent?: unknown } }>;
+        screens?: unknown[];
       };
-      const screenAgent = toolInput.screens?.[0]?.source?.agent;
+      const firstRawScreen = Array.isArray(toolInput.screens) ? toolInput.screens[0] : undefined;
+      const firstScreenObj =
+        firstRawScreen && typeof firstRawScreen === 'object'
+          ? (firstRawScreen as { source?: { agent?: unknown } })
+          : undefined;
+      const screenAgent = firstScreenObj?.source?.agent;
       const sourceAgent =
         typeof toolInput.source?.agent === 'string'
           ? normalizeAgentClientName(toolInput.source.agent)
           : typeof screenAgent === 'string'
             ? normalizeAgentClientName(screenAgent)
             : null;
-      const boardId = typeof toolInput.boardId === 'string' ? toolInput.boardId : null;
+      const action = typeof toolInput.action === 'string' ? toolInput.action : null;
+      let boardId = typeof toolInput.boardId === 'string' ? toolInput.boardId : null;
       const artboardId = typeof toolInput.artboardId === 'string' ? toolInput.artboardId : null;
+      const flowId = typeof toolInput.flowId === 'string' ? toolInput.flowId : null;
+      const referenceId = typeof toolInput.referenceId === 'string' ? toolInput.referenceId : null;
+
+      let screenTitles: string[] | undefined;
+      let totalScreens: number | null = null;
+      if (name === 'create_artboards' && Array.isArray(toolInput.screens)) {
+        totalScreens = toolInput.screens.length;
+        const titles: string[] = [];
+        for (const item of toolInput.screens) {
+          if (titles.length >= 5) break;
+          const normalized = normalizeAgentScreen(item);
+          if (
+            normalized &&
+            typeof normalized === 'object' &&
+            typeof (normalized as { title?: unknown }).title === 'string'
+          ) {
+            const trimmed = (normalized as { title: string }).title.trim();
+            if (trimmed.length > 0) {
+              titles.push(trimmed);
+            }
+          }
+        }
+        if (titles.length > 0) {
+          screenTitles = titles;
+        }
+      } else if (
+        name === 'update_artboard' &&
+        typeof toolInput.title === 'string' &&
+        toolInput.title.trim().length > 0
+      ) {
+        screenTitles = [toolInput.title.trim()];
+      }
+
+      if (!boardId) {
+        if (artboardId) {
+          try {
+            await deps.store.assertEntityInWorkspace('artboard', artboardId, deps.workspaceId);
+            const artboard = await deps.store.getArtboard(artboardId);
+            if (artboard) {
+              boardId = artboard.boardId;
+              if (!screenTitles && artboard.title.trim().length > 0) {
+                screenTitles = [artboard.title.trim()];
+              }
+            }
+          } catch {
+            /* leave boardId/screenTitle null; tool callback will validate and return errorResult */
+          }
+        } else if (flowId) {
+          try {
+            await deps.store.assertEntityInWorkspace('flow', flowId, deps.workspaceId);
+            const flow = await deps.store.getFlow(flowId);
+            if (flow) {
+              boardId = flow.boardId;
+            }
+          } catch {
+            /* leave boardId null; tool callback will validate and return errorResult */
+          }
+        } else if (referenceId) {
+          try {
+            await deps.store.assertEntityInWorkspace('reference', referenceId, deps.workspaceId);
+            const ref = await deps.store.getBoardReference(referenceId);
+            if (ref) {
+              boardId = ref.boardId;
+            }
+          } catch {
+            /* leave boardId null; tool callback will validate and return errorResult */
+          }
+        }
+      }
+
       return tracker.track(
         {
           toolName: name,
+          action,
+          screenTitles,
+          totalScreens,
           sessionId: deps.requestSessionId,
           agentName: sourceAgent ?? deps.requestClientName,
           boardId,

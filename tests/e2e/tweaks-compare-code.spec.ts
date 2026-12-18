@@ -259,11 +259,11 @@ test('AC-1 & AC-2: Custom tweakControls group/dedupe, live <50ms preview without
   await expect(frame.locator('html')).toHaveAttribute('data-theme', 'light');
 });
 
-test('AC-5: Single View 3-Up renders Desktop/Tablet/Mobile simultaneously with tweaks and arrow navigation', async ({
+test('AC-5: Single View renders with tweaks, read-only dimensions, Fit/100%, and arrow navigation', async ({
   page,
 }) => {
   const board = await server.store.createBoard({
-    name: 'Single View 3-Up Board',
+    name: 'Single View Board',
     tokensCss: ':root { --surface: rgb(15, 23, 42); }',
   });
 
@@ -293,6 +293,8 @@ test('AC-5: Single View 3-Up renders Desktop/Tablet/Mobile simultaneously with t
   const art2 = await server.store.createArtboard({
     boardId: board.id,
     title: 'Checkout Flow',
+    viewportPreset: 'mobile',
+    width: 390,
     html: '<main id="screen-2">Checkout Screen</main>',
   });
 
@@ -305,36 +307,30 @@ test('AC-5: Single View 3-Up renders Desktop/Tablet/Mobile simultaneously with t
 
   const modal = page.getByTestId('single-view-modal');
   await expect(modal).toBeVisible();
-  await modal.getByTestId('single-view-mode-three-up').click();
+  await expect(modal.getByTestId('single-view-mode-three-up')).toHaveCount(0);
+  await expect(modal.getByTestId('single-view-dimensions')).toHaveText('Desktop 1280×800');
 
-  const threeUp = modal.getByTestId('single-view-three-up');
-  await expect(threeUp).toBeVisible();
-
-  const desktopFrame = threeUp.locator('iframe[data-three-up-viewport="desktop"]');
-  const tabletFrame = threeUp.locator('iframe[data-three-up-viewport="tablet"]');
-  const mobileFrame = threeUp.locator('iframe[data-three-up-viewport="mobile"]');
-
-  await expect(desktopFrame).toHaveCSS('width', '1280px');
-  await expect(tabletFrame).toHaveCSS('width', '768px');
-  await expect(mobileFrame).toHaveCSS('width', '390px');
-
+  const frame1 = modal.locator(`iframe[data-single-view-artboard-id="${art1.id}"]`);
+  await expect(frame1).toHaveCSS('width', '1280px');
   await expect(
-    threeUp.frameLocator('iframe[data-three-up-viewport="desktop"]').locator('html'),
+    modal.frameLocator(`iframe[data-single-view-artboard-id="${art1.id}"]`).locator('html'),
   ).toHaveAttribute('data-theme', 'dark');
   await expect(
-    threeUp.frameLocator('iframe[data-three-up-viewport="mobile"]').locator('#screen-1'),
+    modal.frameLocator(`iframe[data-single-view-artboard-id="${art1.id}"]`).locator('#screen-1'),
   ).toHaveCSS('background-color', 'rgb(15, 23, 42)');
 
-  // Toggle 100% / Fit scaling
+  // Toggle 100% / Fit scaling without mutating artboard width
   await modal.getByRole('button', { name: '100%' }).click();
-  await expect(desktopFrame).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 0, 0)');
+  await expect(frame1).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 0, 0)');
+  await expect(frame1).toHaveCSS('width', '1280px');
   await modal.getByRole('button', { name: 'Fit' }).click();
 
-  // ArrowRight / ArrowLeft stepping preserves 3-Up mode across artboards
+  // ArrowRight / ArrowLeft stepping across artboards
   await page.keyboard.press('ArrowRight');
   await expect(modal.getByRole('heading', { name: art2.title })).toBeVisible();
+  await expect(modal.getByTestId('single-view-dimensions')).toHaveText('Mobile 390×800');
   await expect(
-    threeUp.frameLocator('iframe[data-three-up-viewport="tablet"]').locator('#screen-2'),
+    modal.frameLocator(`iframe[data-single-view-artboard-id="${art2.id}"]`).locator('#screen-2'),
   ).toBeVisible();
 
   await page.keyboard.press('ArrowLeft');

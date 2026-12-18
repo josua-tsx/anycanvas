@@ -84,6 +84,7 @@ export function PrototypePlayer({
   const [activeTransition, setActiveTransition] = useState<FlowTransition>('instant');
   const [transitionKey, setTransitionKey] = useState(0);
   const [selectorStatusByFlowId, setSelectorStatusByFlowId] = useState<Record<string, boolean>>({});
+  const [playerContainer, setPlayerContainer] = useState<HTMLDivElement | null>(null);
   const initialSidebarOpenRef = useRef(sidebarOpen);
   const sidebarToggledRef = useRef(false);
   if (sidebarOpen !== initialSidebarOpenRef.current) {
@@ -458,6 +459,7 @@ export function PrototypePlayer({
       cloudCsp,
       bridgeScript: buildIframeBridgeScript(currentArtboard.id, { initialMode: 'prototype' }),
       pauseAnimations: false,
+      previewNavigationGuard: true,
     });
   }, [currentArtboard, board.tokensCss, boardFonts, vendorBaseUrl, assetBaseUrl, cloudCsp]);
 
@@ -492,6 +494,7 @@ export function PrototypePlayer({
 
   return (
     <div
+      ref={setPlayerContainer}
       data-testid="prototype-player"
       className="canvas-grid-bg fixed inset-0 z-30 flex overflow-hidden"
       style={{ color: 'var(--oc-text)' }}
@@ -866,6 +869,8 @@ export function PrototypePlayer({
               scale={scale}
               iframeRef={iframeRef}
               reduceMotion={reduceMotion}
+              sidebarOpen={sidebarOpen}
+              portalContainer={playerContainer}
               onNavigateStep={(step) => {
                 setHistoryStack((prev) => [...prev, currentArtboard.id]);
                 setActiveTransition(step.transition);
@@ -980,7 +985,7 @@ export function PrototypePlayer({
               clickableAreaCount === 0
                 ? readOnly
                   ? 'No hotspots on this screen'
-                  : 'No hotspots wired — click to wire in Flow'
+                  : 'No hotspots wired. Click to wire in Flow'
                 : 'Toggle Hotspots (H)'
             }
             onClick={() => {

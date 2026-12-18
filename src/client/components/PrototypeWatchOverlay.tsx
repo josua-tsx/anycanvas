@@ -1,5 +1,6 @@
 import { MousePointer2, Pause, Play, RotateCcw } from 'lucide-react';
 import { type MutableRefObject, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { Artboard, Flow } from '../../shared/types.js';
 import { postToIframe } from '../lib/iframe-bridge.js';
 import {
@@ -15,6 +16,8 @@ export interface PrototypeWatchOverlayProps {
   scale: number;
   iframeRef: MutableRefObject<HTMLIFrameElement | null>;
   reduceMotion: boolean;
+  sidebarOpen?: boolean;
+  portalContainer?: HTMLElement | null;
   onNavigateStep: (step: WatchItineraryStep) => void;
   onRestartOrigin: (originId: string) => void;
   onExitWatch: () => void;
@@ -29,10 +32,15 @@ export function PrototypeWatchOverlay({
   scale,
   iframeRef,
   reduceMotion,
+  sidebarOpen = false,
+  portalContainer = null,
   onNavigateStep,
   onRestartOrigin,
   onExitWatch,
 }: PrototypeWatchOverlayProps) {
+  const dockCenterClass = sidebarOpen
+    ? 'left-1/2 -translate-x-1/2 sm:left-[calc(50%+124px)] sm:max-w-[calc(100vw-280px)]'
+    : 'left-1/2 -translate-x-1/2';
   const [watchMode, setWatchMode] = useState<WatchItineraryMode>('all-paths');
   const [paused, setPaused] = useState(false);
   const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(1);
@@ -188,14 +196,20 @@ export function PrototypeWatchOverlay({
     setReplayNonce((n) => n + 1);
   };
 
+  const renderFloatingHud = (node: React.ReactNode) =>
+    portalContainer ? createPortal(node, portalContainer) : node;
+
   if (itinerary.isEmpty) {
-    return (
+    return renderFloatingHud(
       <div
         data-testid="proto-watch-empty"
-        className="fixed bottom-[72px] left-1/2 -translate-x-1/2 z-50 oc-glass-panel rounded-2xl px-4 py-3 flex items-center gap-3 max-w-[calc(100vw-2rem)]"
+        className={`fixed bottom-[74px] ${dockCenterClass} z-50 oc-glass-pill rounded-full pl-4 pr-1.5 py-1.5 flex items-center gap-3 max-w-[calc(100vw-2rem)]`}
         style={{ color: 'var(--oc-text)' }}
       >
-        <span className="text-[12px]" style={{ color: 'var(--oc-text-muted)' }}>
+        <span
+          className="text-[12px] whitespace-nowrap truncate"
+          style={{ color: 'var(--oc-text-muted)' }}
+        >
           {itinerary.emptyReason ?? 'No outgoing prototype flows from this screen.'}
         </span>
         <button
@@ -206,12 +220,105 @@ export function PrototypeWatchOverlay({
         >
           Back to Play
         </button>
-      </div>
+      </div>,
     );
   }
 
   const total = itinerary.steps.length;
   const displayStep = Math.min(stepIndex + 1, total);
+
+  const controlsBar = (
+    <div
+      data-testid="proto-watch-controls"
+      className={`fixed bottom-[74px] ${dockCenterClass} z-50 oc-glass-pill px-2 py-1 rounded-full flex flex-wrap items-center justify-center gap-1.5 max-w-[calc(100vw-1.5rem)] select-none`}
+      style={{ color: 'var(--oc-text)' }}
+    >
+      <div className="flex items-center gap-0.5">
+        <button
+          type="button"
+          data-testid="proto-watch-all-paths"
+          onClick={() => handleChangeMode('all-paths')}
+          className="h-7 px-2.5 rounded-full text-[11.5px] font-medium cursor-pointer whitespace-nowrap"
+          style={
+            watchMode === 'all-paths'
+              ? { background: 'var(--oc-brand)', color: '#ffffff', fontWeight: 600 }
+              : { color: 'var(--oc-text-muted)' }
+          }
+        >
+          All paths
+        </button>
+        <button
+          type="button"
+          data-testid="proto-watch-this-path"
+          onClick={() => handleChangeMode('this-path')}
+          className="h-7 px-2.5 rounded-full text-[11.5px] font-medium cursor-pointer whitespace-nowrap"
+          style={
+            watchMode === 'this-path'
+              ? { background: 'var(--oc-brand)', color: '#ffffff', fontWeight: 600 }
+              : { color: 'var(--oc-text-muted)' }
+          }
+        >
+          This path
+        </button>
+      </div>
+
+      <span className="w-px h-4 shrink-0" style={{ background: 'var(--oc-border)' }} />
+
+      <button
+        type="button"
+        data-testid="proto-watch-pause-btn"
+        onClick={() => setPaused((p) => !p)}
+        disabled={completed}
+        className="h-7 px-2.5 rounded-full text-[11.5px] font-medium inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+        style={{ background: 'var(--oc-surface-2)', color: 'var(--oc-text)' }}
+      >
+        {paused ? <Play className="w-3 h-3" /> : <Pause className="w-3 h-3" />}
+        <span>{paused ? 'Resume' : 'Pause'}</span>
+      </button>
+
+      <span
+        data-testid="proto-watch-progress"
+        className="oc-font-mono text-[11px] tabular-nums px-1.5"
+        style={{ color: 'var(--oc-text)' }}
+      >
+        {displayStep} / {total}
+      </span>
+
+      <div className="flex items-center gap-0.5 oc-font-mono text-[11px]">
+        {SPEEDS.map((s) => (
+          <button
+            key={s}
+            type="button"
+            data-testid={`proto-watch-speed-${s}`}
+            onClick={() => setSpeed(s)}
+            className="h-6 px-1.5 rounded-full cursor-pointer"
+            style={
+              speed === s
+                ? {
+                    background: 'var(--oc-active-row-bg)',
+                    color: 'var(--oc-text)',
+                    fontWeight: 600,
+                  }
+                : { color: 'var(--oc-text-muted)' }
+            }
+          >
+            {s}×
+          </button>
+        ))}
+      </div>
+
+      <button
+        type="button"
+        data-testid="proto-watch-replay-btn"
+        onClick={handleReplay}
+        className="h-7 px-2.5 rounded-full text-[11.5px] font-medium inline-flex items-center gap-1 cursor-pointer"
+        style={{ background: 'var(--oc-surface-2)', color: 'var(--oc-text)' }}
+      >
+        <RotateCcw className="w-3 h-3" />
+        <span>Replay</span>
+      </button>
+    </div>
+  );
 
   return (
     <>
@@ -253,97 +360,7 @@ export function PrototypeWatchOverlay({
         </div>
       )}
 
-      {/* Floating Watch controls bar (zero recording chrome) */}
-      <div
-        data-testid="proto-watch-controls"
-        className="fixed bottom-[72px] left-1/2 -translate-x-1/2 z-50 oc-glass-pill px-2 py-1 rounded-full flex flex-wrap items-center justify-center gap-1.5 max-w-[calc(100vw-1.5rem)] select-none"
-        style={{ color: 'var(--oc-text)' }}
-      >
-        <div className="flex items-center gap-0.5">
-          <button
-            type="button"
-            data-testid="proto-watch-all-paths"
-            onClick={() => handleChangeMode('all-paths')}
-            className="h-7 px-2.5 rounded-full text-[11.5px] font-medium cursor-pointer whitespace-nowrap"
-            style={
-              watchMode === 'all-paths'
-                ? { background: 'var(--oc-brand)', color: '#ffffff', fontWeight: 600 }
-                : { color: 'var(--oc-text-muted)' }
-            }
-          >
-            All paths
-          </button>
-          <button
-            type="button"
-            data-testid="proto-watch-this-path"
-            onClick={() => handleChangeMode('this-path')}
-            className="h-7 px-2.5 rounded-full text-[11.5px] font-medium cursor-pointer whitespace-nowrap"
-            style={
-              watchMode === 'this-path'
-                ? { background: 'var(--oc-brand)', color: '#ffffff', fontWeight: 600 }
-                : { color: 'var(--oc-text-muted)' }
-            }
-          >
-            This path
-          </button>
-        </div>
-
-        <span className="w-px h-4 shrink-0" style={{ background: 'var(--oc-border)' }} />
-
-        <button
-          type="button"
-          data-testid="proto-watch-pause-btn"
-          onClick={() => setPaused((p) => !p)}
-          disabled={completed}
-          className="h-7 px-2.5 rounded-full text-[11.5px] font-medium inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
-          style={{ background: 'var(--oc-surface-2)', color: 'var(--oc-text)' }}
-        >
-          {paused ? <Play className="w-3 h-3" /> : <Pause className="w-3 h-3" />}
-          <span>{paused ? 'Resume' : 'Pause'}</span>
-        </button>
-
-        <span
-          data-testid="proto-watch-progress"
-          className="oc-font-mono text-[11px] tabular-nums px-1.5"
-          style={{ color: 'var(--oc-text)' }}
-        >
-          {displayStep} / {total}
-        </span>
-
-        <div className="flex items-center gap-0.5 oc-font-mono text-[11px]">
-          {SPEEDS.map((s) => (
-            <button
-              key={s}
-              type="button"
-              data-testid={`proto-watch-speed-${s}`}
-              onClick={() => setSpeed(s)}
-              className="h-6 px-1.5 rounded-full cursor-pointer"
-              style={
-                speed === s
-                  ? {
-                      background: 'var(--oc-active-row-bg)',
-                      color: 'var(--oc-text)',
-                      fontWeight: 600,
-                    }
-                  : { color: 'var(--oc-text-muted)' }
-              }
-            >
-              {s}×
-            </button>
-          ))}
-        </div>
-
-        <button
-          type="button"
-          data-testid="proto-watch-replay-btn"
-          onClick={handleReplay}
-          className="h-7 px-2.5 rounded-full text-[11.5px] font-medium inline-flex items-center gap-1 cursor-pointer"
-          style={{ background: 'var(--oc-surface-2)', color: 'var(--oc-text)' }}
-        >
-          <RotateCcw className="w-3 h-3" />
-          <span>Replay</span>
-        </button>
-      </div>
+      {renderFloatingHud(controlsBar)}
     </>
   );
 }

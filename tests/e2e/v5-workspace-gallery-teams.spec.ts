@@ -342,6 +342,7 @@ test('Spec 4 team journeys: W01-W05, M01-M04, R01-R03, R07-R08, and duplicate-co
     await expect(bob.getByTestId('gallery-new-board-btn')).toHaveCount(0);
 
     await bob.locator('[data-testid^="gallery-open-board-"]').first().click();
+    await expect(bob.getByTestId('workspace-home-overlay')).toHaveCount(0);
     await expect(bob.getByTestId('dock-radial-add-btn')).toHaveCount(0);
     await bob.getByTestId('board-switcher-button').click();
     await expect(bob.getByTestId('board-switcher-menu').getByLabel('New board name')).toHaveCount(

@@ -210,7 +210,26 @@ export function buildFlowBridgeClickBranch(): string {
           });
           return;
         }
-        if (protoTarget.closest && protoTarget.closest('a[href]')) {
+        var hashAnchor = protoTarget.closest ? protoTarget.closest('a[href^="#"], area[href^="#"]') : null;
+        if (hashAnchor) {
+          var rawHref = (hashAnchor.getAttribute('href') || '').trim();
+          if (rawHref.length > 1) {
+            var rawHashId = rawHref.slice(1);
+            var decodedHashId = rawHashId;
+            try {
+              decodedHashId = decodeURIComponent(rawHashId);
+            } catch (_err) {}
+            if (
+              decodedHashId &&
+              (document.getElementById(decodedHashId) ||
+                (document.getElementsByName(decodedHashId) &&
+                  document.getElementsByName(decodedHashId).length > 0))
+            ) {
+              return;
+            }
+          }
+        }
+        if (protoTarget.closest && protoTarget.closest('a[href], area[href]')) {
           e.preventDefault();
         }
         post({

@@ -137,7 +137,7 @@ export function useFlowWiring({
           prototypeStartArtboardId: nextStart ? artboardId : null,
         });
         if (!updated || !('prototypeStartArtboardId' in updated)) {
-          showToast('Local server may be outdated — restart Open Canvas');
+          showToast('Local server may be outdated. Restart Open Canvas');
           return;
         }
         setBoards((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
@@ -481,7 +481,7 @@ export function useFlowWiring({
   );
 
   const handleFlowNonInteractiveClick = useCallback(() => {
-    showToast('Click any button, link, or card to wire — or ⇧ Shift + Click for whole-screen link');
+    showToast('Click any button, link, or card to wire, or ⇧ Shift + Click for whole-screen link');
   }, [showToast]);
 
   const handleFlowScreenPicked = useCallback(

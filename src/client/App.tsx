@@ -47,6 +47,7 @@ import {
 import { useCanvasShortcuts } from './hooks/useCanvasShortcuts.js';
 import { useCanvasToast } from './hooks/useCanvasToast.js';
 import { useBoardVirtualizationAndCss } from './hooks/useCanvasVirtualization.js';
+import { useCommentPinHover } from './hooks/useCommentPinHover.js';
 import { useContextMenus } from './hooks/useContextMenus.js';
 import { useDesignSystemPanel } from './hooks/useDesignSystemPanel.js';
 import { useFlowWiring } from './hooks/useFlowWiring.js';
@@ -127,7 +128,8 @@ export function App({
   const [pinPositionsByArtboard, setPinPositionsByArtboard] = useState<
     Record<string, ResolvedPinPosition[]>
   >({});
-  const [activePinCommentId, setActivePinCommentId] = useState<string | null>(null);
+  const pinHover = useCommentPinHover();
+  const effectivePinCommentId = pendingCommentPick ? null : pinHover.effectiveCommentId;
   const [highlightedCommentId, setHighlightedCommentId] = useState<string | null>(null);
   const [inlineEditWarning, setInlineEditWarning] = useState<string | null>(null);
   const { toastMessage, setToastMessage, showToast } = useCanvasToast();
@@ -147,6 +149,11 @@ export function App({
   const [_historyLoading, setHistoryLoading] = useState(false);
 
   const [selectedArtboardIds, setSelectedArtboardIds] = useState<string[]>([]);
+  const [agentHubRequestedTab, setAgentHubRequestedTab] = useState<{
+    tab: 'activity' | 'setup';
+    nonce: number;
+  } | null>(null);
+
   const {
     compareIds,
     setCompareIds,
@@ -156,7 +163,6 @@ export function App({
     openCompare,
     singleViewArtboardId,
     setSingleViewArtboardId,
-    singleViewInitialMode,
     showCommandPalette,
     setShowCommandPalette,
     showShortcutsModal,
@@ -464,7 +470,7 @@ export function App({
       setHistoryArtboardId(null);
       resetInspectDrawerOnBoardChange();
       setPendingCommentPick(null);
-      setActivePinCommentId(null);
+      pinHover.clearAllPins();
       setHighlightedCommentId(null);
       setPinPositionsByArtboard({});
       setSelectedTextNoteId(null);
@@ -583,7 +589,7 @@ export function App({
   // biome-ignore lint/correctness/useExhaustiveDependencies: refs and React state setters are stable across renders
   const handleClearOverlays = useCallback(() => {
     setContextMenu(null);
-    setActivePinCommentId(null);
+    pinHover.clearAllPins();
     setSelectedFlowId(null);
     setSelectedSectionId(null);
     if (flowWiringStateRef.current.kind !== 'idle') {
@@ -611,7 +617,6 @@ export function App({
     handleCreateBoard,
     handleRenameBoard,
     handleRequestDeleteBoard,
-    handleChangeViewport,
     handlePreviewTweaks,
     handleRevertPrevious,
   } = useBoardActions({
@@ -735,7 +740,7 @@ export function App({
       setContextMenu(null);
       setSelectedFlowId(null);
     },
-    setActivePinCommentId,
+    setActivePinCommentId: pinHover.clearAllPins,
     setHighlightedCommentId,
     setSelectedArtboardIds,
     onDeleteSelectedNote: () => {
@@ -895,7 +900,7 @@ export function App({
     pinPositionsByArtboard,
     pinPositionsRef,
     pendingCommentPick,
-    activePinCommentId,
+    activePinCommentId: effectivePinCommentId,
     animateCameraTo,
     loadVersions,
     recordHistory,
@@ -905,7 +910,7 @@ export function App({
     setBoards,
     setComments,
     setPendingCommentPick,
-    setActivePinCommentId,
+    setActivePinCommentId: pinHover.setPinnedCommentId,
     setHighlightedCommentId,
     setSelectedArtboardIds,
     setTweakArtboardId: guardedSetTweakArtboardId,
@@ -973,6 +978,15 @@ export function App({
     setBoards,
     readOnly: auth?.role === 'viewer',
   });
+  const openAgentHubToActivity = useCallback(() => {
+    closeOverlayModals();
+    if (designSystemPanel.open) {
+      designSystemPanel.closePanel();
+    }
+    setWorkspaceMode('design');
+    setAgentHubRequestedTab((prev) => ({ tab: 'activity', nonce: (prev?.nonce ?? 0) + 1 }));
+    guardedSetRightDrawer('connect-agent');
+  }, [closeOverlayModals, designSystemPanel, guardedSetRightDrawer]);
   const commandPaletteActions = useAppCommandPaletteActions({
     artboards,
     boards,
@@ -1008,11 +1022,18 @@ export function App({
   const invZoom = 1 / Math.max(liveCam.zoom, 0.1);
   const sidebarOffset = effectiveSidebarCollapsed ? 12 : 272;
   const effectiveDrawerWidth = workspaceMode === 'design' ? rightDrawerWidth : 0;
-  const toastCenterX =
+  const canvasMidX =
     workspaceMode === 'prototype'
       ? viewportSize.width / 2
       : sidebarOffset +
         Math.max(240, viewportSize.width - sidebarOffset - effectiveDrawerWidth) / 2;
+  const toastCenterX =
+    workspaceMode === 'design' && viewportSize.width >= 640
+      ? Math.min(
+          canvasMidX,
+          Math.max(sidebarOffset + 140, viewportSize.width - effectiveDrawerWidth - 496),
+        )
+      : canvasMidX;
   return (
     <div
       className="h-screen w-screen overflow-hidden relative"
@@ -1077,7 +1098,7 @@ export function App({
         openCommentsByArtboard={openCommentsByArtboard}
         pinPositionsByArtboard={pinPositionsByArtboard}
         pendingCommentPick={pendingCommentPick}
-        activePinCommentId={activePinCommentId}
+        activePinCommentId={effectivePinCommentId}
         highlightedCommentId={highlightedCommentId}
         runtimeErrors={runtimeErrors}
         notes={notes}
@@ -1117,6 +1138,8 @@ export function App({
         onOpenHistory={(artboardId) => setVersionPopoverArtboardId(artboardId)}
         onRevertPrevious={handleRevertPrevious}
         onSelectPin={handleSelectPin}
+        onHoverPinStart={pinHover.handlePinHoverStart}
+        onHoverPinEnd={pinHover.handlePinHoverEnd}
         onFlowHeaderClick={(target) => void handleFlowHeaderClick(target)}
         onFlowTargetPick={(toId) => void handleFlowTargetPick(toId)}
         onFlowPortPointerDown={handleFlowPortPointerDown}
@@ -1190,6 +1213,7 @@ export function App({
           suppressFlowHint={false}
           hintCenterX={toastCenterX}
           rightDrawer={rightDrawer}
+          rightDrawerWidth={rightDrawerWidth}
           inlineEditWarning={inlineEditWarning}
           selectionActionScreenPos={selectionActionScreenPos}
           selectedDisplayedArtboards={selectedDisplayedArtboards}
@@ -1235,7 +1259,9 @@ export function App({
           onSetComments={setComments}
           onSubmitInlineComment={handleSubmitInlineComment}
           onCancelPendingComment={() => setPendingCommentPick(null)}
-          onClosePinPopover={() => setActivePinCommentId(null)}
+          onClosePinPopover={pinHover.clearAllPins}
+          onPopoverMouseEnter={pinHover.handlePopoverHoverStart}
+          onPopoverMouseLeave={pinHover.handlePinHoverEnd}
           onCopySingleCommentPrompt={handleCopySingleCommentPrompt}
           actorRole={auth?.role ?? null}
           actorUserId={auth?.user?.id ?? null}
@@ -1422,7 +1448,7 @@ export function App({
         comments={comments}
         commentsRef={commentsRef}
         artboardTitles={artboardTitles}
-        activeCommentId={activePinCommentId ?? highlightedCommentId}
+        activeCommentId={pinHover.pinnedCommentId ?? highlightedCommentId}
         vendorBaseUrl={vendorBaseUrl}
         cloudAuthEnabled={auth?.required === true}
         createdBearerToken={prefs.createdBearerToken}
@@ -1465,6 +1491,7 @@ export function App({
           fitArtboards([target], true);
         }}
         onVerifiedActivity={setAgentActivity}
+        agentHubRequestedTab={agentHubRequestedTab}
         setBoards={setBoards}
         setArtboards={setArtboards}
         setComments={setComments}
@@ -1519,7 +1546,6 @@ export function App({
         showCompareModal={showCompareModal}
         compareArtboardIds={compareArtboardIds}
         singleViewArtboardId={singleViewArtboardId}
-        singleViewInitialMode={singleViewInitialMode}
         contextMenu={contextMenu}
         confirmDelete={confirmDelete}
         showCommandPalette={showCommandPalette}
@@ -1530,7 +1556,6 @@ export function App({
         setArtboards={setArtboards}
         setShowCompareModal={setShowCompareModal}
         setSingleViewArtboardId={setSingleViewArtboardId}
-        handleChangeViewport={handleChangeViewport}
         exportArtboardPng={exportArtboardPng}
         setContextMenu={setContextMenu}
         setConfirmDelete={setConfirmDelete}
@@ -1553,6 +1578,9 @@ export function App({
         onSelectTheme={setThemePreference}
         auth={auth}
         agentActivity={agentActivity}
+        rightDrawer={rightDrawer}
+        rightDrawerWidth={rightDrawerWidth}
+        onOpenAgentHub={openAgentHubToActivity}
         designSystemPanel={designSystemPanel}
         workspaceHome={workspaceHome}
         boards={boards}

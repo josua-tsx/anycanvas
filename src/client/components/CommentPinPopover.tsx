@@ -19,6 +19,8 @@ export interface CommentPinPopoverProps {
   onCopyPrompt: (comment: Comment) => void | Promise<void>;
   onDelete: (commentId: string) => void | Promise<void>;
   onClose: () => void;
+  onPopoverMouseEnter?: () => void;
+  onPopoverMouseLeave?: () => void;
   presenceState?: PresenceState;
   readOnly?: boolean;
   actorRole?: WorkspaceRole | null;
@@ -54,6 +56,8 @@ export function CommentPinPopover({
   onCopyPrompt,
   onDelete,
   onClose,
+  onPopoverMouseEnter,
+  onPopoverMouseLeave,
   presenceState = 'open',
   readOnly = false,
   actorRole = null,
@@ -109,7 +113,6 @@ export function CommentPinPopover({
           top: `${top}px`,
           background: 'var(--oc-surface)',
           border: '1px solid var(--oc-border-strong)',
-          boxShadow: 'var(--oc-shadow-lg)',
           color: 'var(--oc-text)',
         }}
         className="oc-comment-expand fixed z-40 w-[308px] rounded-[22px] p-3.5 flex flex-col gap-2.5 select-text"
@@ -198,7 +201,7 @@ export function CommentPinPopover({
         <div className="flex items-center justify-between gap-2">
           <span className="font-mono text-[10px]" style={{ color: 'var(--oc-text-subtle)' }}>
             {hasRegion
-              ? `${Math.round(pendingPick.wPct!)}% × ${Math.round(pendingPick.hPct!)}% · ⌘↵`
+              ? `${Math.round(pendingPick.wPct!)}% × ${Math.round(pendingPick.hPct!)}% (⌘↵)`
               : '⌘↵ to post'}
           </span>
           <button
@@ -224,12 +227,17 @@ export function CommentPinPopover({
       data-state={presenceState}
       data-side={side}
       onPointerDown={(e) => e.stopPropagation()}
+      onMouseEnter={() => {
+        if (presenceState !== 'closing') {
+          onPopoverMouseEnter?.();
+        }
+      }}
+      onMouseLeave={onPopoverMouseLeave}
       style={{
         left: `${left}px`,
         top: `${top}px`,
         background: 'var(--oc-surface)',
         border: '1px solid var(--oc-border-strong)',
-        boxShadow: 'var(--oc-shadow-lg)',
         color: 'var(--oc-text)',
       }}
       className="oc-comment-expand fixed z-40 w-[308px] rounded-[22px] p-3.5 space-y-2.5 select-text"
@@ -352,7 +360,7 @@ export function CommentPinPopover({
         }}
       >
         {comment.wPct !== null && comment.hPct !== null
-          ? `region ${Math.round(comment.wPct)}%×${Math.round(comment.hPct)}% · ${comment.selector}`
+          ? `region ${Math.round(comment.wPct)}%×${Math.round(comment.hPct)}% (${comment.selector})`
           : comment.selector}
       </div>
     </div>

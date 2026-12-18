@@ -13,6 +13,7 @@ import { useAnimatedPresence, useRetainedValue } from '../hooks/useAnimatedPrese
 import { computeVisibleBounds } from '../hooks/useAppStageHelpers.js';
 import { type CameraSafeInsets, useCamera } from '../hooks/useCamera.js';
 import { useCanvasVirtualization } from '../hooks/useCanvasVirtualization.js';
+import { useCommentPinHover } from '../hooks/useCommentPinHover.js';
 import { useCompiledArtboardCss } from '../hooks/useCompiledArtboardCss.js';
 import { useSharedBoard } from '../hooks/useSharedBoard.js';
 import { VIRTUALIZATION_OVERSCAN_PX } from '../lib/canvas-virtualization.js';
@@ -59,7 +60,15 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
   const [commentMode, setCommentMode] = useState(false);
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [pendingPick, setPendingPick] = useState<PendingCommentPick | null>(null);
-  const [activeCommentId, setActiveCommentId] = useState<string | null>(null);
+  const {
+    setPinnedCommentId: setActiveCommentId,
+    effectiveCommentId: rawEffectiveCommentId,
+    handlePinHoverStart,
+    handlePinHoverEnd,
+    handlePopoverHoverStart,
+    clearAllPins,
+  } = useCommentPinHover();
+  const effectiveCommentId = pendingPick ? null : rawEffectiveCommentId;
   const [pinPositionsByArtboard, setPinPositionsByArtboard] = useState<
     Record<string, ResolvedPinPosition[]>
   >({});
@@ -132,10 +141,10 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
           hPct: c.hPct,
           index: idx + 1,
         })),
-        highlightedCommentId: activeCommentId,
+        highlightedCommentId: effectiveCommentId,
       });
     }
-  }, [commentMode, allowComments, openCommentsByArtboard, activeCommentId]);
+  }, [commentMode, allowComments, openCommentsByArtboard, effectiveCommentId]);
 
   const registerIframe = useCallback((artboardId: string, el: HTMLIFrameElement | null) => {
     if (el) {
@@ -203,19 +212,19 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
   }, []);
 
   useEffect(() => {
-    if (!activeCommentId) return;
+    if (!effectiveCommentId) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setActiveCommentId(null);
+        clearAllPins();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeCommentId]);
+  }, [clearAllPins, effectiveCommentId]);
 
   const activeGuestComment = useMemo(
-    () => (activeCommentId ? (comments.find((c) => c.id === activeCommentId) ?? null) : null),
-    [activeCommentId, comments],
+    () => (effectiveCommentId ? (comments.find((c) => c.id === effectiveCommentId) ?? null) : null),
+    [effectiveCommentId, comments],
   );
 
   const visibleBounds = useMemo(
@@ -287,7 +296,7 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
         });
       }
     },
-    [artboards, focusWorldPoint, pinPositionsByArtboard],
+    [artboards, focusWorldPoint, pinPositionsByArtboard, setActiveCommentId],
   );
 
   const activeGuestPopoverCoords = useMemo(() => {
@@ -624,7 +633,7 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
                 openComments={openCommentsByArtboard[artboard.id] ?? EMPTY_COMMENTS}
                 pinPositions={pinPositionsByArtboard[artboard.id] ?? EMPTY_PINS}
                 pendingCommentPick={pendingPick?.artboardId === artboard.id ? pendingPick : null}
-                activePinCommentId={activeCommentId}
+                activePinCommentId={effectiveCommentId}
                 registerIframe={registerIframe}
                 onStartDrag={NOOP}
                 onStartResize={NOOP}
@@ -634,6 +643,8 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
                 onOpenAudit={NOOP}
                 onRevertPrevious={NOOP}
                 onSelectPin={handleSelectPin}
+                onHoverPinStart={handlePinHoverStart}
+                onHoverPinEnd={handlePinHoverEnd}
               />
             ))}
             <FlowArrowsLayer
@@ -661,7 +672,9 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
           onResolve={NOOP}
           onCopyPrompt={NOOP}
           onDelete={NOOP}
-          onClose={() => setActiveCommentId(null)}
+          onClose={clearAllPins}
+          onPopoverMouseEnter={handlePopoverHoverStart}
+          onPopoverMouseLeave={handlePinHoverEnd}
         />
       )}
 

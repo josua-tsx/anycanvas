@@ -437,7 +437,7 @@ export function PreferencesModal({
                 <h3 className="text-[14px] font-semibold m-0">Personal access tokens</h3>
                 <p className="text-[12px] mt-1 mb-0" style={{ color: 'var(--oc-text-muted)' }}>
                   {resolvedWorkspaceName
-                    ? `${resolvedWorkspaceName} · Set up agents in Agent Hub.`
+                    ? `${resolvedWorkspaceName}: Set up agents in Agent Hub.`
                     : 'Set up agents in Agent Hub.'}
                 </p>
               </div>

@@ -68,7 +68,7 @@ describe('agent input normalization', () => {
       expect(errSnapshot.lastError).toContain('CORRUPT_IMAGE');
       expect(errSnapshot.recentEvents[0]).toMatchObject({
         status: 'error',
-        summary: 'board_references error',
+        summary: 'Couldn’t update references',
       });
 
       await tracker.track({ toolName: 'board_references' }, async () => ({
@@ -78,7 +78,7 @@ describe('agent input normalization', () => {
       expect(okSnapshot.lastError).toBeNull();
       expect(okSnapshot.recentEvents[0]).toMatchObject({
         status: 'ok',
-        summary: 'Completed board_references',
+        summary: 'Updated references',
       });
     } finally {
       tracker.dispose();

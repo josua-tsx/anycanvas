@@ -178,7 +178,7 @@ function NoteCard({
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}
           onDoubleClick={(e) => e.stopPropagation()}
-          className="oc-glass-pill absolute -top-[46px] left-0 h-[38px] px-2.5 rounded-full flex items-center gap-1.5 z-30 whitespace-nowrap"
+          className="oc-glass-pill oc-pop-in absolute -top-[46px] left-0 h-[38px] px-2.5 rounded-full flex items-center gap-1.5 z-30 whitespace-nowrap"
         >
           <div className="flex items-center gap-1.5 pr-1">
             {NOTE_SWATCHES.map((s) => (
@@ -281,7 +281,7 @@ function NoteCard({
         className="flex items-center justify-between gap-2 text-[9.5px] oc-font-mono font-semibold uppercase tracking-[0.06em] shrink-0"
         style={{ color: 'var(--oc-text-subtle)' }}
       >
-        <span>Note · SQLite</span>
+        <span>Note</span>
         <span>{swatch.label}</span>
       </div>
 

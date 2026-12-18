@@ -747,7 +747,7 @@ export function TweakPanel({
           >
             <div className="font-semibold">
               Review board changes ({Object.keys(dirtyCssVars).length} token
-              {Object.keys(dirtyCssVars).length === 1 ? '' : 's'} · {artboards.length} screen
+              {Object.keys(dirtyCssVars).length === 1 ? '' : 's'} across {artboards.length} screen
               {artboards.length === 1 ? '' : 's'})
             </div>
             <ul className="space-y-1 max-h-28 overflow-y-auto oc-font-mono text-[10.5px]">

@@ -51,6 +51,7 @@ export interface CanvasViewportOverlaysProps {
   suppressFlowHint?: boolean;
   hintCenterX?: number;
   rightDrawer: string | null;
+  rightDrawerWidth?: number;
   inlineEditWarning: string | null;
   selectionActionScreenPos: { centerX: number; topY: number } | null;
   selectedDisplayedArtboards: Artboard[];
@@ -89,6 +90,8 @@ export interface CanvasViewportOverlaysProps {
   onSubmitInlineComment: (input: { body: string; tag: CommentTag | null }) => Promise<void>;
   onCancelPendingComment: () => void;
   onClosePinPopover: () => void;
+  onPopoverMouseEnter?: () => void;
+  onPopoverMouseLeave?: () => void;
   onCopySingleCommentPrompt: (comment: Comment) => Promise<void>;
   actorRole?: WorkspaceRole | null;
   actorUserId?: string | null;
@@ -111,7 +114,8 @@ export function CanvasViewportOverlays({
   toolMode = 'select',
   suppressFlowHint = false,
   hintCenterX,
-  rightDrawer,
+  rightDrawer: _rightDrawer,
+  rightDrawerWidth = 0,
   inlineEditWarning,
   selectionActionScreenPos,
   selectedDisplayedArtboards,
@@ -144,6 +148,8 @@ export function CanvasViewportOverlays({
   onSubmitInlineComment,
   onCancelPendingComment,
   onClosePinPopover,
+  onPopoverMouseEnter,
+  onPopoverMouseLeave,
   onCopySingleCommentPrompt,
   actorRole = null,
   actorUserId = null,
@@ -282,6 +288,8 @@ export function CanvasViewportOverlays({
               onClosePinPopover();
             }}
             onClose={onClosePinPopover}
+            onPopoverMouseEnter={onPopoverMouseEnter}
+            onPopoverMouseLeave={onPopoverMouseLeave}
             actorRole={actorRole}
             actorUserId={actorUserId}
           />
@@ -317,19 +325,17 @@ export function CanvasViewportOverlays({
         >
           <span>
             {flowWiringKind === 'dragging-port'
-              ? 'Drop on destination screen to connect · Esc to cancel'
+              ? 'Drop on destination screen to connect (Esc to cancel)'
               : flowWiringKind === 'picking-target'
-                ? 'Click destination screen to connect · Esc to cancel'
+                ? 'Click destination screen to connect (Esc to cancel)'
                 : flowWiringKind === 'repicking-trigger'
-                  ? 'Click a button or screen header on source to re-pick · Esc to cancel'
-                  : 'Drag a + port or click a button to wire a flow · Esc to exit'}
+                  ? 'Click a button or screen header on source to re-pick (Esc to cancel)'
+                  : 'Drag a + port or click a button to wire a flow (Esc to exit)'}
           </span>
         </div>
       )}
 
-      {(boardStage === 'loading' ||
-        boardStage === 'load-error' ||
-        (boardStage === 'empty' && !rightDrawer)) && (
+      {(boardStage === 'loading' || boardStage === 'load-error' || boardStage === 'empty') && (
         <EmptyBoardPromptStage
           key={activeBoard?.id ?? 'no-board'}
           mode={boardStage}
@@ -340,6 +346,7 @@ export function CanvasViewportOverlays({
           actorRole={actorRole}
           cloudAuthEnabled={cloudAuthEnabled}
           sidebarCollapsed={sidebarCollapsed}
+          rightDrawerWidth={rightDrawerWidth}
           onTokenCreated={onTokenCreated}
           onReconnectWs={onReconnectWs}
           onAddScreenManually={onAddScreenManually}

@@ -420,4 +420,33 @@ describe(':root CSS token parsing, cascade resolution, and serialization (FR-9)'
     expect(srcdoc).toContain("form-action 'none'");
     expect(srcdoc).toContain("frame-src 'none'");
   });
+
+  it('injects preview-nav-guard script only when previewNavigationGuard is true (AC-1, AC-2, AC-4)', () => {
+    const defaultSrcdoc = buildArtboardSrcdoc({
+      artboardId: 'art-default-nav',
+      html: '<a href="/pricing">Pricing</a><a href="#features">Features</a>',
+      vendorBaseUrl: 'http://127.0.0.1:4321',
+    });
+    expect(defaultSrcdoc).not.toContain('data-open-canvas-layer="preview-nav-guard"');
+
+    const disabledSrcdoc = buildArtboardSrcdoc({
+      artboardId: 'art-disabled-nav',
+      html: '<a href="/pricing">Pricing</a>',
+      vendorBaseUrl: 'http://127.0.0.1:4321',
+      previewNavigationGuard: false,
+    });
+    expect(disabledSrcdoc).not.toContain('data-open-canvas-layer="preview-nav-guard"');
+
+    const guardedSrcdoc = buildArtboardSrcdoc({
+      artboardId: 'art-guarded-nav',
+      html: '<a href="/pricing">Pricing</a><a href="#features">Features</a>',
+      vendorBaseUrl: 'http://127.0.0.1:4321',
+      previewNavigationGuard: true,
+    });
+    expect(guardedSrcdoc).toContain('data-open-canvas-layer="preview-nav-guard"');
+    expect(guardedSrcdoc).not.toContain('data-open-canvas-artboard=');
+    expect(guardedSrcdoc).toContain('a[href], area[href]');
+    expect(guardedSrcdoc).toContain('scrollIntoView');
+    expect(guardedSrcdoc).toContain("addEventListener('submit'");
+  });
 });
