@@ -183,7 +183,7 @@ export function ArtboardVersionPopover({
                     </div>
                     <div className="text-[11px]" style={{ color: 'var(--oc-text-subtle)' }}>
                       {formatVersionTime(version.createdAt)}
-                      {version.source?.agent ? ` · ${version.source.agent}` : ''}
+                      {version.source?.agent ? ` (${version.source.agent})` : ''}
                     </div>
                   </div>
 

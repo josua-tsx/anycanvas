@@ -241,7 +241,7 @@ export function CloudTokensSection({
               <div className="min-w-0">
                 <div className="font-medium truncate">{t.label}</div>
                 <div className="oc-font-mono text-[10px]" style={{ color: 'var(--oc-text-muted)' }}>
-                  {t.createdByName ? `${t.createdByName} · ` : ''}
+                  {t.createdByName ? `${t.createdByName} — ` : ''}
                   {t.prefix}...
                 </div>
               </div>

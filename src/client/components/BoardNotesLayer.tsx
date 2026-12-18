@@ -281,7 +281,7 @@ function NoteCard({
         className="flex items-center justify-between gap-2 text-[9.5px] oc-font-mono font-semibold uppercase tracking-[0.06em] shrink-0"
         style={{ color: 'var(--oc-text-subtle)' }}
       >
-        <span>Note · SQLite</span>
+        <span>Note</span>
         <span>{swatch.label}</span>
       </div>
 

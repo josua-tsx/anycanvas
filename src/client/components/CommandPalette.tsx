@@ -153,7 +153,7 @@ export function CommandPalette({ actions, presenceState = 'open', onClose }: Com
                     <div className="truncate font-medium">{item.label}</div>
                     <div className="text-[10px] truncate" style={{ color: 'var(--oc-mute)' }}>
                       {item.group}
-                      {item.hint ? ` · ${item.hint}` : ''}
+                      {item.hint ? ` (${item.hint})` : ''}
                     </div>
                   </div>
                 </div>

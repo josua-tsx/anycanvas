@@ -232,7 +232,7 @@ export function WorkspaceSwitcher({
               const isCurrent = workspace.id === active.id;
               const meta =
                 workspace.kind === 'team'
-                  ? `${workspace.role} · ${workspace.memberCount} ${workspace.memberCount === 1 ? 'member' : 'members'}`
+                  ? `${workspace.role}, ${workspace.memberCount} ${workspace.memberCount === 1 ? 'member' : 'members'}`
                   : 'Personal';
               return (
                 <button

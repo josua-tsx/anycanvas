@@ -319,12 +319,12 @@ export function CanvasViewportOverlays({
         >
           <span>
             {flowWiringKind === 'dragging-port'
-              ? 'Drop on destination screen to connect · Esc to cancel'
+              ? 'Drop on destination screen to connect — Esc to cancel'
               : flowWiringKind === 'picking-target'
-                ? 'Click destination screen to connect · Esc to cancel'
+                ? 'Click destination screen to connect — Esc to cancel'
                 : flowWiringKind === 'repicking-trigger'
-                  ? 'Click a button or screen header on source to re-pick · Esc to cancel'
-                  : 'Drag a + port or click a button to wire a flow · Esc to exit'}
+                  ? 'Click a button or screen header on source to re-pick — Esc to cancel'
+                  : 'Drag a + port or click a button to wire a flow — Esc to exit'}
           </span>
         </div>
       )}

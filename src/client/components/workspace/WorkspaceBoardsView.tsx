@@ -478,8 +478,8 @@ export function WorkspaceBoardsView({
                 style={{ color: 'var(--oc-text-muted)' }}
               >
                 {isViewer
-                  ? `Viewer access · Open any board in ${workspaceName} to view designs and leave comments.`
-                  : `Shared workspace · Create, edit, and share boards in ${workspaceName}.`}
+                  ? `Viewer access — Open any board in ${workspaceName} to view designs and leave comments.`
+                  : `Shared workspace — Create, edit, and share boards in ${workspaceName}.`}
               </p>
             )}
           </div>
@@ -855,8 +855,8 @@ export function WorkspaceBoardsView({
                           {board.name}
                         </div>
                         <div className="text-[12px]" style={{ color: 'var(--oc-text-muted)' }}>
-                          {count === 0 ? 'Empty' : `${count} ${count === 1 ? 'screen' : 'screens'}`}{' '}
-                          · {formatRelativeBoardTime(board.updatedAt)}
+                          {count === 0 ? 'Empty' : `${count} ${count === 1 ? 'screen' : 'screens'}`}
+                          , {formatRelativeBoardTime(board.updatedAt)}
                         </div>
                       </div>
                     </button>

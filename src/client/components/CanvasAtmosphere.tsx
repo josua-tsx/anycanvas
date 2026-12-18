@@ -38,8 +38,7 @@ function readDocumentAtmosphereState() {
 
 /**
  * Open Canvas v5 Procedural Dual-Bank Cloud Mist Atmosphere (C14 Daylight / C15 Twilight):
- * 1. Subtle 24px dot grid layer
- * 2. Top-right and bottom-left procedural 3-layer FBM cloud banks with wind drift & cursor parting
+ * Top-right and bottom-left procedural 3-layer FBM cloud banks with wind drift & cursor parting.
  */
 export function CanvasAtmosphere({
   rightOffset = 0,
@@ -134,9 +133,6 @@ export function CanvasAtmosphere({
 
   return (
     <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0 overflow-hidden">
-      {/* 24px dot grid behind procedural cloud banks */}
-      <div className="oc-dots-layer" />
-
       {/* Top-right procedural cloud mist */}
       <canvas
         ref={topRef}

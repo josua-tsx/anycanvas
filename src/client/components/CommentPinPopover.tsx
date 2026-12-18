@@ -198,7 +198,7 @@ export function CommentPinPopover({
         <div className="flex items-center justify-between gap-2">
           <span className="font-mono text-[10px]" style={{ color: 'var(--oc-text-subtle)' }}>
             {hasRegion
-              ? `${Math.round(pendingPick.wPct!)}% × ${Math.round(pendingPick.hPct!)}% · ⌘↵`
+              ? `${Math.round(pendingPick.wPct!)}% × ${Math.round(pendingPick.hPct!)}% (⌘↵)`
               : '⌘↵ to post'}
           </span>
           <button
@@ -352,7 +352,7 @@ export function CommentPinPopover({
         }}
       >
         {comment.wPct !== null && comment.hPct !== null
-          ? `region ${Math.round(comment.wPct)}%×${Math.round(comment.hPct)}% · ${comment.selector}`
+          ? `region ${Math.round(comment.wPct)}%×${Math.round(comment.hPct)}% — ${comment.selector}`
           : comment.selector}
       </div>
     </div>

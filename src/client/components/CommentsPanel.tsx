@@ -332,7 +332,7 @@ export function CommentsPanel({
                         border: '1px solid var(--oc-border)',
                       }}
                     >
-                      {comment.authorName} · Member
+                      {comment.authorName} (Member)
                     </span>
                   )}
                   {comment.authorType === 'stakeholder' && comment.authorName && (
@@ -345,7 +345,7 @@ export function CommentsPanel({
                         border: '1px solid var(--oc-border)',
                       }}
                     >
-                      {comment.authorName} · Stakeholder
+                      {comment.authorName} (Stakeholder)
                     </span>
                   )}
                   {comment.tag && (
@@ -416,7 +416,7 @@ export function CommentsPanel({
               >
                 <span className="truncate">
                   {artTitle}
-                  {comment.selector ? ` · ${comment.selector}` : ''}
+                  {comment.selector ? ` — ${comment.selector}` : ''}
                 </span>
                 <span className="shrink-0 ml-2">{formatRelativeTime(comment.createdAt)}</span>
               </div>

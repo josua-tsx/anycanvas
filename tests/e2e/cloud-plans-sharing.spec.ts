@@ -263,7 +263,7 @@ test('Guest Share CTA, Owner AccountMenu Free badge + SharePopover, unauthentica
   // 3. Owner sees the stakeholder comment live in CommentsPanel
   await ownerPage.getByRole('button', { name: /Comments/i }).click();
   await expect(ownerPage.getByTestId('comment-stakeholder-badge')).toContainText(
-    'Sarah PM · Stakeholder',
+    'Sarah PM (Stakeholder)',
   );
 
   // 4. Owner rotates link -> old share URL shows Share link unavailable

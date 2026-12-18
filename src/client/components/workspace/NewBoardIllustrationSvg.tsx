@@ -16,13 +16,7 @@ export function NewBoardIllustrationSvg({ className = '' }: { className?: string
         aria-hidden="true"
         className="w-[180px] h-[96px] block"
       >
-        <defs>
-          <pattern id="oc-newboard-dots" width="10" height="10" patternUnits="userSpaceOnUse">
-            <circle cx="5" cy="5" r="0.9" fill="var(--oc-border-strong)" opacity="0.55" />
-          </pattern>
-        </defs>
-
-        {/* Canvas dot-grid backdrop */}
+        {/* Canvas backdrop */}
         <rect
           x="10"
           y="6"
@@ -33,7 +27,6 @@ export function NewBoardIllustrationSvg({ className = '' }: { className?: string
           stroke="var(--oc-border)"
           strokeWidth="1"
         />
-        <rect x="14" y="10" width="152" height="76" rx="9" fill="url(#oc-newboard-dots)" />
 
         {/* Left artboard frame with corner handles */}
         <g className="oc-newboard-frame">

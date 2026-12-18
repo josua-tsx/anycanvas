@@ -47,11 +47,9 @@
   --oc-shadow-lg: 0 18px 48px rgba(0, 0, 0, 0.5), inset 0 0 0 1px var(--oc-line);
   --oc-specular: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 
-  /* Atmosphere, dot grid, Cloud Crest & C10 / Preview / Demo tokens (C15 Twilight) */
+  /* Atmosphere, Cloud Crest & C10 / Preview / Demo tokens (C15 Twilight) */
   --oc-sky-clouds: url("./assets/sky-clouds.jpg");
   --oc-canvas-gradient: none;
-  --oc-grid: rgba(218, 227, 255, 0.09);
-  --oc-dot-grid: radial-gradient(circle, var(--oc-grid) 1px, transparent 1.2px);
   --oc-mist-shade: 15, 17, 22;
   --oc-mist-light: 52, 57, 67;
   --oc-crest-photo-opacity: 0.42;
@@ -100,7 +98,6 @@
   --oc-preview-day: #edf1f6;
   --oc-preview-night: #252a35;
   --oc-preview-panel: #414959;
-  --oc-preview-dots: rgba(132, 146, 170, 0.29);
 
   /* O02/O03 Fieldnotes Demo & Fan tokens */
   --oc-demo-paper: #f9f7ef;
@@ -201,10 +198,8 @@
   --oc-shadow-lg: 0 14px 36px rgba(28, 53, 82, 0.11), inset 0 0 0 1px var(--oc-line);
   --oc-specular: inset 0 1px 0 rgba(255, 255, 255, 0.96);
 
-  /* Atmosphere, dot grid, Cloud Crest & Tree tokens (C14 Daylight) */
+  /* Atmosphere, Cloud Crest & Tree tokens (C14 Daylight) */
   --oc-canvas-gradient: none;
-  --oc-grid: rgba(38, 68, 100, 0.125);
-  --oc-dot-grid: radial-gradient(circle, var(--oc-grid) 1px, transparent 1.2px);
   --oc-mist-light: 255, 255, 255;
   --oc-mist-shade: 173, 181, 194;
   --oc-crest-photo-opacity: 0.36;
@@ -301,14 +296,6 @@ body,
 .canvas-grid-bg {
   background-color: var(--oc-canvas-bg);
   background-image: var(--oc-canvas-gradient);
-}
-
-.oc-dots-layer {
-  position: absolute;
-  inset: 0;
-  background-image: var(--oc-dot-grid);
-  background-size: 24px 24px;
-  pointer-events: none;
 }
 
 /* Open Canvas v5 Procedural Dual-Bank Cloud Mist (C14 Daylight / C15 Twilight) */
@@ -620,9 +607,7 @@ body,
   width: 100%;
   display: block;
   height: 67px;
-  background:
-    radial-gradient(circle, var(--oc-preview-dots) 1px, transparent 1px) center / 10px 10px,
-    var(--oc-preview-day);
+  background: var(--oc-preview-day);
   border-radius: 10px;
   position: relative;
   overflow: hidden;
@@ -2382,8 +2367,6 @@ body.oc-comment-tool:not(.oc-space-pan):not(.oc-dragging) [data-testid="shared-c
   bottom: -16px;
   border-radius: 16px 0 0 0;
   background-color: var(--oc-canvas-bg);
-  background-image: var(--oc-dot-grid);
-  background-size: 16px 16px;
   border: 1px solid var(--oc-border);
   box-shadow: var(--oc-shadow-lg);
   overflow: hidden;

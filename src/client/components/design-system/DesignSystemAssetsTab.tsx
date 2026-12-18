@@ -141,8 +141,7 @@ export function DesignSystemAssetsTab({
                       <div className="min-w-0">
                         <div className="truncate font-medium">{ref.filename}</div>
                         <div className="text-[10px]" style={{ color: 'var(--oc-text-muted)' }}>
-                          {ref.kind} · {ref.role}
-                          {ref.status === 'degraded' ? ' · degraded' : ''}
+                          {ref.kind} ({ref.role}){ref.status === 'degraded' ? ', degraded' : ''}
                         </div>
                       </div>
                     </div>
@@ -247,7 +246,7 @@ export function DesignSystemAssetsTab({
                       <div className="min-w-0">
                         <div className="truncate font-medium">{f.family}</div>
                         <div className="text-[10px]" style={{ color: 'var(--oc-text-muted)' }}>
-                          {f.weight} · {f.style}
+                          {f.weight}, {f.style}
                         </div>
                       </div>
                     </div>

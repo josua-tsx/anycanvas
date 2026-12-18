@@ -538,7 +538,7 @@ export function Sidebar({
           <div className="oc-thin-scroll oc-cloud-fade-list relative z-10 flex-1 min-h-0 overflow-y-auto mt-[26px] pb-4 flex flex-col gap-3">
             <div className="flex items-center justify-between px-[7px]">
               <span className="text-[12px] font-semibold" style={{ color: 'var(--oc-text-muted)' }}>
-                {artboards.length > 0 ? `Screens · ${artboards.length}` : 'Screens'}
+                {artboards.length > 0 ? `Screens (${artboards.length})` : 'Screens'}
               </span>
               {auth?.role !== 'viewer' && (
                 <SidebarAddMenu

@@ -264,7 +264,7 @@ test('team switcher, invite, viewer chrome, tokens, presence, and removal', asyn
     await expect(bob.getByTestId('presence-avatar-stack')).toBeVisible();
     await expect(bob.locator('span[data-testid^="presence-avatar-"]')).toHaveAttribute(
       'title',
-      /Alice · owner/,
+      /Alice \(owner\)/,
     );
 
     await expect(bob.getByTestId(`artboard-editing-badge-${created.artboardId}`)).toHaveCount(0);

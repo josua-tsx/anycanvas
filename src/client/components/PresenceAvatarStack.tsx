@@ -29,7 +29,7 @@ export function PresenceAvatarStack({
           <span
             key={user.userId}
             data-testid={`presence-avatar-${user.userId}`}
-            title={`${user.name} · ${user.role}`}
+            title={`${user.name} (${user.role})`}
             className="w-6 h-6 -ml-1 first:ml-0 rounded-full text-[10px] font-semibold inline-flex items-center justify-center overflow-hidden"
             style={{
               background: 'var(--oc-accent-soft)',
