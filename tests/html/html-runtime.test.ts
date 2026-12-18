@@ -449,4 +449,36 @@ describe(':root CSS token parsing, cascade resolution, and serialization (FR-9)'
     expect(guardedSrcdoc).toContain('scrollIntoView');
     expect(guardedSrcdoc).toContain("addEventListener('submit'");
   });
+
+  it('injects scrollbar-control CSS for hidden and thin modes while keeping default untouched and layering light canvas ground', () => {
+    const defaultSrcdoc = buildArtboardSrcdoc({
+      artboardId: 'art-sb-default',
+      html: '<div>Default</div>',
+      vendorBaseUrl: 'http://127.0.0.1:4321',
+    });
+    expect(defaultSrcdoc).not.toContain('data-open-canvas-layer="scrollbar-control"');
+    expect(defaultSrcdoc).toContain('@layer oc-default;\n@layer oc-board;');
+    expect(defaultSrcdoc).toContain('@layer oc-default { :root { color-scheme: light; } }');
+    expect(defaultSrcdoc).not.toContain(':where(html)');
+
+    const hiddenSrcdoc = buildArtboardSrcdoc({
+      artboardId: 'art-sb-hidden',
+      html: '<div>Hidden</div>',
+      vendorBaseUrl: 'http://127.0.0.1:4321',
+      scrollbarMode: 'hidden',
+    });
+    expect(hiddenSrcdoc).toContain('data-open-canvas-layer="scrollbar-control"');
+    expect(hiddenSrcdoc).toContain('scrollbar-width: none;');
+    expect(hiddenSrcdoc).toContain('::-webkit-scrollbar');
+
+    const thinSrcdoc = buildArtboardSrcdoc({
+      artboardId: 'art-sb-thin',
+      html: '<div>Thin</div>',
+      vendorBaseUrl: 'http://127.0.0.1:4321',
+      scrollbarMode: 'thin',
+    });
+    expect(thinSrcdoc).toContain('data-open-canvas-layer="scrollbar-control"');
+    expect(thinSrcdoc).toContain('scrollbar-width: thin;');
+    expect(thinSrcdoc).toContain('width: 6px;');
+  });
 });

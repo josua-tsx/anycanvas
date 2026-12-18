@@ -15,6 +15,8 @@ type Element = DefaultTreeAdapterTypes.Element;
 type ChildNode = DefaultTreeAdapterTypes.ChildNode;
 type ParentNode = DefaultTreeAdapterTypes.ParentNode;
 
+export type ArtboardScrollbarMode = 'default' | 'hidden' | 'thin';
+
 export interface BuildArtboardSrcdocOptions {
   artboardId: string;
   html: string;
@@ -29,6 +31,7 @@ export interface BuildArtboardSrcdocOptions {
   pauseAnimations?: boolean;
   precompiledTailwindCss?: string;
   previewNavigationGuard?: boolean;
+  scrollbarMode?: ArtboardScrollbarMode;
 }
 
 export interface RenderArtboardDocumentOptions {
@@ -43,6 +46,7 @@ export interface RenderArtboardDocumentOptions {
   pauseAnimations?: boolean;
   precompiledTailwindCss?: string;
   previewNavigationGuard?: boolean;
+  scrollbarMode?: ArtboardScrollbarMode;
 }
 
 export const ANIMATION_PAUSE_CSS =
@@ -443,6 +447,7 @@ export function renderArtboardDocument(options: RenderArtboardDocumentOptions): 
     pauseAnimations,
     precompiledTailwindCss,
     previewNavigationGuard,
+    scrollbarMode,
   } = options;
   return buildArtboardSrcdoc({
     artboardId: artboard.id,
@@ -458,6 +463,7 @@ export function renderArtboardDocument(options: RenderArtboardDocumentOptions): 
     pauseAnimations,
     precompiledTailwindCss,
     previewNavigationGuard,
+    scrollbarMode,
   });
 }
 
@@ -595,6 +601,20 @@ export function buildArtboardSrcdoc(options: BuildArtboardSrcdocOptions): string
     ? `\n  <script data-open-canvas-layer="preview-nav-guard">\n${escapeInlineScript(PREVIEW_NAVIGATION_GUARD_SCRIPT)}\n  </script>`
     : '';
   const cspMetaTag = options.cloudCsp ? buildCloudCspMeta(baseUrl, assetBaseUrl) : '';
+  const scrollbarControlCss =
+    options.scrollbarMode === 'hidden'
+      ? `html, body { scrollbar-width: none; }
+html::-webkit-scrollbar, body::-webkit-scrollbar { display: none; width: 0; height: 0; }`
+      : options.scrollbarMode === 'thin'
+        ? `html, body { scrollbar-width: thin; scrollbar-color: rgba(128, 138, 155, 0.38) transparent; }
+html::-webkit-scrollbar, body::-webkit-scrollbar { width: 6px; height: 6px; }
+html::-webkit-scrollbar-track, body::-webkit-scrollbar-track { background: transparent; }
+html::-webkit-scrollbar-thumb, body::-webkit-scrollbar-thumb { background: rgba(128, 138, 155, 0.38); border-radius: 9999px; }
+html::-webkit-scrollbar-thumb:hover, body::-webkit-scrollbar-thumb:hover { background: rgba(128, 138, 155, 0.62); }`
+        : '';
+  const scrollbarControlTag = scrollbarControlCss
+    ? `\n  <style data-open-canvas-layer="scrollbar-control">\n${scrollbarControlCss}\n  </style>`
+    : '';
 
   return `<!DOCTYPE html>
 <html${htmlAttrs}>
@@ -602,9 +622,11 @@ export function buildArtboardSrcdoc(options: BuildArtboardSrcdocOptions): string
   <meta charset="UTF-8" />${cspMetaTag}${bridgeTag}${previewNavGuardTag}
   ${headMetaAndLinks.join('\n  ')}${buildGoogleFontLinkTags(googleFontUrls)}${tailwindTag}${lucideScriptTag}
   <style data-open-canvas-layer="base">
+@layer oc-default;
 @layer oc-board;
+@layer oc-default { :root { color-scheme: light; } }
 html, body { height: 100%; margin: 0; }
-  </style>
+  </style>${scrollbarControlTag}
   <style data-open-canvas-layer="bundled-fonts">
 ${escapeCssForStyleTag(bundledFontsCss)}
   </style>
