@@ -375,7 +375,7 @@ export function SingleViewModal({
                 : {
                     width: `${metrics.iframeWidth}px`,
                     height: `${metrics.iframeHeight}px`,
-                    transform: metrics.scale !== 1 ? `scale(${metrics.scale})` : undefined,
+                    transform: `scale(${metrics.scale})`,
                     transformOrigin: 'top left',
                     backgroundColor: 'transparent',
                     colorScheme: 'light',
