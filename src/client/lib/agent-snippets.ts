@@ -13,6 +13,29 @@ export interface BuildAgentConfigsOptions {
   requireAuth?: boolean;
 }
 
+function resolveMcpAuthParams(
+  serverOrigin: string,
+  options: BuildAgentConfigsOptions = {},
+): { mcpUrl: string; includeAuth: boolean; tokenValue: string } {
+  const mcpUrl = `${serverOrigin.replace(/\/+$/, '')}/mcp`;
+  const trimmedToken = options.bearerToken?.trim() ?? '';
+  const includeAuth = Boolean(options.requireAuth || trimmedToken);
+  const tokenValue = trimmedToken || 'YOUR_OPEN_CANVAS_TOKEN';
+  return { mcpUrl, includeAuth, tokenValue };
+}
+
+function encodeUtf8Base64(text: string): string {
+  if (typeof TextEncoder !== 'undefined' && typeof btoa === 'function') {
+    const bytes = new TextEncoder().encode(text);
+    let binary = '';
+    for (const byte of bytes) {
+      binary += String.fromCharCode(byte);
+    }
+    return btoa(binary);
+  }
+  return Buffer.from(text, 'utf8').toString('base64');
+}
+
 /**
  * Generates ready-to-paste MCP client configurations bound to the active server origin/port.
  */
@@ -20,10 +43,7 @@ export function buildAgentConfigs(
   serverOrigin: string,
   options: BuildAgentConfigsOptions = {},
 ): AgentConfigs {
-  const mcpUrl = `${serverOrigin.replace(/\/+$/, '')}/mcp`;
-  const trimmedToken = options.bearerToken?.trim() ?? '';
-  const includeAuth = Boolean(options.requireAuth || trimmedToken);
-  const tokenValue = trimmedToken || 'YOUR_OPEN_CANVAS_TOKEN';
+  const { mcpUrl, includeAuth, tokenValue } = resolveMcpAuthParams(serverOrigin, options);
 
   const antigravity = JSON.stringify(
     {
@@ -75,6 +95,62 @@ export function buildAgentConfigs(
   );
 
   return { mcpUrl, antigravity, cursor, claudeCode, stdio };
+}
+
+export type SetupClientKey = 'antigravity' | 'cursor' | 'claudeCode';
+
+export const CLIENT_SETUP_META: Record<
+  SetupClientKey,
+  { label: string; configPath: string; copyLabel: string }
+> = {
+  antigravity: {
+    label: 'Antigravity',
+    configPath: '~/.gemini/config/mcp_config.json',
+    copyLabel: 'Copy JSON',
+  },
+  cursor: {
+    label: 'Cursor',
+    configPath: '~/.cursor/mcp.json',
+    copyLabel: 'Copy JSON',
+  },
+  claudeCode: {
+    label: 'Claude Code',
+    configPath: 'Terminal',
+    copyLabel: 'Copy command',
+  },
+};
+
+/**
+ * Generates a one-click Cursor MCP install deep link with base64-encoded server config.
+ */
+export function buildCursorMcpDeepLink(
+  serverOrigin: string,
+  options: BuildAgentConfigsOptions = {},
+): string {
+  const { mcpUrl, includeAuth, tokenValue } = resolveMcpAuthParams(serverOrigin, options);
+  const payload = JSON.stringify({
+    url: mcpUrl,
+    ...(includeAuth ? { headers: { Authorization: `Bearer ${tokenValue}` } } : {}),
+  });
+  return `cursor://anysphere.cursor-deeplink/mcp/install?name=open-canvas&config=${encodeURIComponent(encodeUtf8Base64(payload))}`;
+}
+
+/**
+ * Generates a ready-to-paste prompt telling an AI agent to configure Open Canvas MCP and start designing.
+ */
+export function buildAgentSetupPrompt(
+  client: SetupClientKey,
+  snippet: string,
+  boardName?: string | null,
+): string {
+  const targetBoard = boardName?.trim()
+    ? `board "${boardName.trim()}"`
+    : 'the active Open Canvas board';
+  if (client === 'claudeCode') {
+    return `Run this command to add the Open Canvas MCP server, verify it connects, then inspect ${targetBoard} and design my first screen:\n\n${snippet}`;
+  }
+  const meta = CLIENT_SETUP_META[client];
+  return `Add this Open Canvas MCP server to my ${meta.label} config (${meta.configPath}), reload MCP if needed, then inspect ${targetBoard} and design my first screen:\n\n${snippet}`;
 }
 
 /**

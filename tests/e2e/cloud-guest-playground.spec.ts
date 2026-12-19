@@ -206,16 +206,36 @@ test('auto-enters guest playground, supports 1-lifetime PAT, restricts binary up
   await expect(sidebarGuestBtn).not.toContainText('•');
   await expect(sidebarGuestBtn).not.toContainText('·');
 
-  // Verify guest lands directly on Connect Agent launchpad with AnimatedBoardSketch & client tabs (AC-9)
+  // Verify guest lands directly on Connect Agent launchpad with AnimatedBoardSketch, 2-step stepper & client tabs (AC-9)
   await expect(page.getByTestId('empty-board-prompt-stage')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Replay illustration' })).toBeVisible();
   await expect(page.locator('iframe[data-artboard-id]')).toHaveCount(0);
+  await expect(page.getByTestId('empty-stage-stepper')).toContainText('Generate token');
+  await expect(page.getByTestId('empty-stage-copy-mcp-btn')).toHaveCount(0);
   await expect(page.getByTestId('empty-stage-mcp-snippet')).toContainText('"serverUrl"');
   await page.getByTestId('empty-stage-tab-cursor').click();
   await expect(page.getByTestId('empty-stage-mcp-snippet')).toContainText('"url"');
   await page.getByTestId('empty-stage-tab-claude').click();
   await expect(page.getByTestId('empty-stage-mcp-snippet')).toContainText('claude mcp add');
-  await page.getByTestId('empty-stage-tab-antigravity').click();
+  await page.getByTestId('empty-stage-tab-cursor').click();
+
+  // State A -> State B: generate token flips stepper & CTA to Copy prompt + Add to Cursor + Copy JSON
+  await page.getByTestId('empty-stage-create-token-btn').click();
+  await expect(page.getByTestId('empty-stage-stepper')).toContainText('Token ready');
+  await expect(page.getByTestId('empty-stage-mcp-snippet')).toContainText('oc_pat_');
+  await expect(page.getByTestId('empty-stage-copy-mcp-btn')).toBeVisible();
+  await expect(page.getByTestId('empty-stage-copy-prompt-btn')).toBeVisible();
+  await expect(page.getByTestId('empty-stage-add-to-cursor-btn')).toHaveAttribute(
+    'href',
+    /^cursor:\/\/anysphere\.cursor-deeplink\/mcp\/install\?name=open-canvas&config=/,
+  );
+  await expect(page.getByTestId('empty-stage-create-token-btn')).toHaveCount(0);
+
+  // State C: reloading after the 1 lifetime guest token shows the calm info callout instead of a 403 create button
+  await page.reload();
+  await expect(page.getByTestId('empty-stage-guest-token-used')).toBeVisible();
+  await expect(page.getByTestId('empty-stage-create-token-btn')).toHaveCount(0);
+  await expect(page.getByTestId('empty-stage-guest-token-signin-btn')).toBeVisible();
 
   // AC-9: Subtle guest note opens anchored top-right Sign-In popover (no blocking backdrop)
   await page.getByTestId('empty-stage-guest-signin-btn').click();
@@ -236,14 +256,11 @@ test('auto-enters guest playground, supports 1-lifetime PAT, restricts binary up
   await page.mouse.click(640, 400);
   await expect(page.getByTestId('guest-signin-popover')).toHaveCount(0);
 
-  // 2. Agent Hub -> Setup: mint 1st lifetime guest PAT, verify reveal & revoke switches to sign-in CTA
+  // 2. Access tokens modal reflects the 1/1 lifetime guest PAT & revoke keeps sign-in CTA
   await sidebarGuestBtn.click();
   await expect(page.getByTestId('guest-status-popover')).toBeVisible();
   await page.getByTestId('guest-menu-tokens-btn').click();
 
-  await page.getByTestId('pat-label-input').fill('Guest E2E Agent');
-  await page.getByTestId('pat-create-btn').click();
-  await expect(page.getByTestId('pat-created-banner')).toBeVisible();
   await expect(page.getByTestId('guest-pat-signin-cta')).toBeVisible();
 
   const revokeBtn = page.locator('[data-testid^="pat-revoke-"]').first();

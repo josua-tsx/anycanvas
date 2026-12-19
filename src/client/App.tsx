@@ -1200,8 +1200,10 @@ export function App({
           boardStage={boardStage.stage}
           cloudAuthEnabled={Boolean(runtimeConfig.auth?.required)}
           isGuest={auth?.workspace?.kind === 'guest'}
+          guestTokenLimitReached={(auth?.usage?.lifetimeTokensCreated ?? 0) >= 1}
           onOpenSignIn={() => setActiveFloatingMenu('topbar-signin')}
           onTokenCreated={prefs.handleTokenCreated}
+          onRefreshAuth={auth?.refresh}
           onAddScreenManually={boardStage.addScreenManually}
           wsStatus={wsStatus}
           onReconnectWs={reconnectWs}
