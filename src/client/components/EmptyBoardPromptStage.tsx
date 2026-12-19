@@ -247,19 +247,21 @@ export function EmptyBoardPromptStage({
     <div
       data-testid="empty-board-prompt-stage"
       style={{ '--oc-drawer-w': `${rightDrawerWidth}px` } as CSSProperties}
-      className={`fixed inset-0 ${sidebarCollapsed ? '' : 'lg:left-[264px]'} sm:right-[var(--oc-drawer-w)] z-10 flex items-center justify-center p-6 pointer-events-none overflow-y-auto transition-[left,right] duration-200`}
+      className={`fixed inset-0 ${sidebarCollapsed ? '' : 'lg:left-[264px]'} sm:right-[var(--oc-drawer-w)] z-10 flex items-start sm:items-center justify-center px-4 sm:px-6 pt-[72px] sm:pt-6 pb-[88px] sm:pb-6 pointer-events-none overflow-y-auto transition-[left,right] duration-200`}
     >
-      <div className="w-[min(560px,100%)] text-center my-auto pb-10 pointer-events-auto">
-        <AnimatedBoardSketch />
+      <div className="w-[min(560px,100%)] text-center sm:my-auto pb-2 sm:pb-10 pointer-events-auto">
+        <div className="flex justify-center scale-[0.86] sm:scale-100 origin-center">
+          <AnimatedBoardSketch />
+        </div>
 
         <h1
-          className="text-[30px] max-sm:text-[25px] font-semibold tracking-[-1.2px] mt-5 mb-2"
+          className="text-[24px] sm:text-[30px] leading-[1.18] font-semibold tracking-[-0.9px] sm:tracking-[-1.2px] mt-2 sm:mt-5 mb-2"
           style={{ color: 'var(--oc-text)' }}
         >
           Connect Agent to start designing
         </h1>
         <p
-          className="text-[14px] leading-[1.6] max-w-[420px] mx-auto mb-5"
+          className="text-[13px] sm:text-[14px] leading-[1.55] sm:leading-[1.6] max-w-[420px] mx-auto mb-4 sm:mb-5"
           style={{ color: 'var(--oc-text-muted)' }}
         >
           {isViewer
@@ -304,7 +306,7 @@ export function EmptyBoardPromptStage({
 
         <div
           data-testid="empty-stage-connect-card"
-          className="rounded-[20px] p-4 text-left border space-y-3"
+          className="rounded-[20px] p-3.5 sm:p-4 text-left border space-y-3"
           style={{
             background: 'var(--oc-surface)',
             borderColor: 'var(--oc-border-strong)',
@@ -314,15 +316,15 @@ export function EmptyBoardPromptStage({
           {cloudAuthEnabled && !isViewer && !showGuestTokenUsed && (
             <div
               data-testid="empty-stage-stepper"
-              className="flex items-center gap-2 pb-2.5 border-b text-[12px]"
+              className="flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 pb-2.5 border-b text-[11.5px] sm:text-[12px] whitespace-nowrap"
               style={{ borderColor: 'var(--oc-border)' }}
             >
               <span
-                className="inline-flex items-center gap-1.5 font-semibold"
+                className="inline-flex items-center gap-1.5 font-semibold shrink-0"
                 style={{ color: createdToken ? 'var(--oc-success)' : 'var(--oc-text)' }}
               >
                 <span
-                  className="oc-font-mono w-[18px] h-[18px] rounded-full inline-flex items-center justify-center text-[10.5px] font-bold"
+                  className="oc-font-mono w-[18px] h-[18px] rounded-full inline-flex items-center justify-center text-[10.5px] font-bold shrink-0"
                   style={
                     createdToken
                       ? {
@@ -343,16 +345,16 @@ export function EmptyBoardPromptStage({
                 <span>{createdToken ? 'Token ready' : 'Generate token'}</span>
               </span>
               <span
-                className="w-[18px] h-px shrink-0"
+                className="w-3 sm:w-[18px] h-px shrink-0"
                 style={{ background: 'var(--oc-border-strong)' }}
                 aria-hidden="true"
               />
               <span
-                className="inline-flex items-center gap-1.5 font-semibold"
+                className="inline-flex items-center gap-1.5 font-semibold shrink-0"
                 style={{ color: createdToken ? 'var(--oc-text)' : 'var(--oc-text-subtle)' }}
               >
                 <span
-                  className="oc-font-mono w-[18px] h-[18px] rounded-full inline-flex items-center justify-center text-[10.5px] font-bold border"
+                  className="oc-font-mono w-[18px] h-[18px] rounded-full inline-flex items-center justify-center text-[10.5px] font-bold border shrink-0"
                   style={
                     createdToken
                       ? {
@@ -372,7 +374,7 @@ export function EmptyBoardPromptStage({
                 <span>Connect {activeMeta.label}</span>
               </span>
               <span
-                className="ml-auto text-[11px] font-medium"
+                className="hidden sm:inline ml-auto text-[11px] font-medium shrink-0"
                 style={{ color: createdToken ? 'var(--oc-success)' : 'var(--oc-text-subtle)' }}
               >
                 {createdToken ? 'Shown once' : '~30 sec setup'}
@@ -384,7 +386,7 @@ export function EmptyBoardPromptStage({
             <div className="space-y-3">
               <div
                 data-testid="empty-stage-guest-token-used"
-                className="flex items-start justify-between gap-3.5 p-3 rounded-[12px] border"
+                className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 sm:gap-3.5 p-3 rounded-[12px] border"
                 style={{
                   background: 'var(--oc-bg)',
                   borderColor: 'var(--oc-border)',
@@ -412,7 +414,7 @@ export function EmptyBoardPromptStage({
                     type="button"
                     data-testid="empty-stage-guest-token-signin-btn"
                     onClick={onOpenSignIn}
-                    className="oc-sky-cta h-[30px] px-3 rounded-[9px] text-[11.5px] font-semibold shrink-0 cursor-pointer"
+                    className="oc-sky-cta w-full sm:w-auto h-[32px] sm:h-[30px] px-3 rounded-[9px] text-[11.5px] font-semibold shrink-0 cursor-pointer"
                   >
                     Sign in free
                   </button>
@@ -452,11 +454,11 @@ export function EmptyBoardPromptStage({
             </div>
           ) : (
             <>
-              <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center justify-between gap-2 w-full">
                 <div
                   role="tablist"
                   aria-label="MCP client"
-                  className="inline-flex items-center gap-[3px] p-[3px] rounded-[10px]"
+                  className="inline-flex items-center gap-[2px] sm:gap-[3px] p-[3px] rounded-[10px] min-w-0"
                   style={{
                     background: 'var(--oc-seg-track)',
                     border: '1px solid var(--oc-border)',
@@ -476,7 +478,7 @@ export function EmptyBoardPromptStage({
                           setCopiedSnippet(false);
                           setCopiedPrompt(false);
                         }}
-                        className="px-2.5 py-[5px] rounded-[8px] text-[11.5px] font-semibold cursor-pointer transition-colors"
+                        className="px-2 sm:px-2.5 py-[5px] rounded-[8px] text-[11px] sm:text-[11.5px] font-semibold cursor-pointer transition-colors whitespace-nowrap"
                         style={{
                           background: active ? 'var(--oc-seg-active-bg)' : 'transparent',
                           boxShadow: active ? 'var(--oc-seg-active-shadow)' : 'none',
@@ -493,14 +495,15 @@ export function EmptyBoardPromptStage({
                   type="button"
                   data-testid="empty-stage-open-connect-drawer-btn"
                   onClick={onOpenConnectAgent}
-                  className="h-[28px] px-2.5 rounded-[8px] border text-[11.5px] font-medium cursor-pointer transition-colors hover:bg-[var(--oc-active)]"
+                  className="inline-flex items-center h-[28px] px-2 sm:px-2.5 rounded-[8px] border text-[11px] sm:text-[11.5px] font-medium cursor-pointer transition-colors hover:bg-[var(--oc-active)] whitespace-nowrap shrink-0"
                   style={{
                     background: 'transparent',
                     borderColor: 'var(--oc-border)',
                     color: 'var(--oc-text-muted)',
                   }}
                 >
-                  All clients
+                  <span className="sm:hidden">More</span>
+                  <span className="hidden sm:inline">All clients</span>
                 </button>
               </div>
 
@@ -539,7 +542,7 @@ export function EmptyBoardPromptStage({
 
                 <pre
                   data-testid="empty-stage-mcp-snippet"
-                  className="oc-font-mono m-0 py-3 px-3.5 text-[11.2px] leading-[1.58] whitespace-pre overflow-x-auto select-all"
+                  className="oc-font-mono m-0 py-2.5 px-3 sm:py-3 sm:px-3.5 text-[10.5px] sm:text-[11.2px] leading-[1.58] whitespace-pre overflow-x-auto select-all"
                   style={{ color: 'var(--oc-text)' }}
                 >
                   <code>{activeSnippet}</code>
@@ -547,15 +550,15 @@ export function EmptyBoardPromptStage({
               </div>
 
               {!isViewer && (
-                <div className="flex items-center justify-between gap-2 flex-wrap pt-0.5">
-                  <div className="inline-flex items-center gap-2 flex-wrap">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pt-0.5">
+                  <div className="flex flex-col sm:inline-flex sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
                     {needsToken ? (
                       <button
                         type="button"
                         data-testid="empty-stage-create-token-btn"
                         disabled={creatingToken}
                         onClick={() => void handleCreateAndCopyToken()}
-                        className="oc-sky-cta h-9 px-3.5 rounded-[10px] text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        className="oc-sky-cta w-full sm:w-auto h-9 px-3.5 rounded-[10px] text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                       >
                         <KeyRound className="w-3.5 h-3.5" />
                         <span>{creatingToken ? 'Generating…' : '1. Generate access token'}</span>
@@ -566,7 +569,7 @@ export function EmptyBoardPromptStage({
                           type="button"
                           data-testid="empty-stage-copy-prompt-btn"
                           onClick={() => void handleCopyPrompt()}
-                          className="oc-sky-cta h-9 px-3.5 rounded-[10px] text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                          className="oc-sky-cta w-full sm:w-auto h-9 px-3.5 rounded-[10px] text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                         >
                           {copiedPrompt ? (
                             <Check className="w-3.5 h-3.5" />
@@ -579,7 +582,7 @@ export function EmptyBoardPromptStage({
                           <a
                             href={cursorDeepLink}
                             data-testid="empty-stage-add-to-cursor-btn"
-                            className="h-9 px-3 rounded-[10px] border text-[12px] font-semibold inline-flex items-center gap-1.5 transition-colors hover:opacity-90"
+                            className="w-full sm:w-auto h-9 px-3 rounded-[10px] border text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors hover:opacity-90"
                             style={{
                               background: 'var(--oc-surface-2)',
                               borderColor: 'var(--oc-border-strong)',
@@ -602,7 +605,7 @@ export function EmptyBoardPromptStage({
                     data-testid="empty-stage-add-blank-btn"
                     disabled={addingScreen}
                     onClick={() => void handleAddScreen()}
-                    className="h-9 px-3 rounded-[10px] border text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors hover:opacity-90"
+                    className="w-full sm:w-auto h-9 px-3 rounded-[10px] border text-[12px] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors hover:opacity-90"
                     style={{
                       background: hasReadyConfig ? 'transparent' : 'var(--oc-surface-2)',
                       borderColor: hasReadyConfig ? 'var(--oc-border)' : 'var(--oc-border-strong)',
