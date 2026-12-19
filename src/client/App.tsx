@@ -380,13 +380,6 @@ export function App({
     zoomRef,
   });
 
-  const addTextNoteAt = useCallback(
-    (worldX: number, worldY: number) => void createNoteAt(worldX, worldY),
-    [createNoteAt],
-  );
-  const setSelectedTextNoteId = setSelectedNoteId;
-  const setEditingTextNoteId = setEditingNoteId;
-
   const sectionsRef = useRef<BoardSection[]>(sections);
   sectionsRef.current = sections;
 
@@ -475,8 +468,8 @@ export function App({
       pinHover.clearAllPins();
       setHighlightedCommentId(null);
       setPinPositionsByArtboard({});
-      setSelectedTextNoteId(null);
-      setEditingTextNoteId(null);
+      setSelectedNoteId(null);
+      setEditingNoteId(null);
       setPlayingAnimationIds([]);
       setInlineEditWarning(null);
       resetBoardModals();
@@ -655,8 +648,8 @@ export function App({
     setNotes,
     setSections,
     setSelectedArtboardIds,
-    setSelectedTextNoteId,
-    setEditingTextNoteId,
+    setSelectedTextNoteId: setSelectedNoteId,
+    setEditingTextNoteId: setEditingNoteId,
     setHistoryStack,
     setCopiedPrompt,
     setCompareIds,
@@ -788,11 +781,11 @@ export function App({
     updateSection,
     moveSectionWithChildren,
     createPresetArtboard,
-    addTextNoteAt,
+    addTextNoteAt: (x, y) => void createNoteAt(x, y),
     setArtboards,
     setSelectedArtboardIds,
-    setSelectedTextNoteId,
-    setEditingTextNoteId,
+    setSelectedTextNoteId: setSelectedNoteId,
+    setEditingTextNoteId: setEditingNoteId,
     setToolMode,
     onClearOverlays: handleClearOverlays,
   });
@@ -828,7 +821,7 @@ export function App({
     showToast,
     toggleLockArtboards,
     createPresetArtboard,
-    addTextNoteAt,
+    addTextNoteAt: (x, y) => void createNoteAt(x, y),
     fitArtboards,
     animateCameraTo,
     setSelectedArtboardIds,
@@ -1206,6 +1199,8 @@ export function App({
           sidebarCollapsed={effectiveSidebarCollapsed}
           boardStage={boardStage.stage}
           cloudAuthEnabled={Boolean(runtimeConfig.auth?.required)}
+          isGuest={auth?.workspace?.kind === 'guest'}
+          onOpenSignIn={() => setActiveFloatingMenu('topbar-signin')}
           onTokenCreated={prefs.handleTokenCreated}
           onAddScreenManually={boardStage.addScreenManually}
           wsStatus={wsStatus}
@@ -1394,7 +1389,7 @@ export function App({
               viewportSize,
               cameraRef.current,
             );
-            addTextNoteAt(c.x, c.y);
+            void createNoteAt(c.x, c.y);
           }}
           onAddSectionAtCenter={() =>
             void createSection(
@@ -1419,6 +1414,8 @@ export function App({
           onOpenDesignSystem={() => designSystemPanel.openPanel('skill')}
           designSystemOpen={designSystemPanel.open}
           onOpenHistory={() => handleOpenHistoryDrawer()}
+          onOpenPreferences={prefs.openPreferences}
+          onOpenAgentTokens={prefs.openAccessTokens}
           onOpenCommandPalette={() => setShowCommandPalette(true)}
           onToggleConnectAgent={() =>
             guardedSetRightDrawer((c) => (c === 'connect-agent' ? null : 'connect-agent'))

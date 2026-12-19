@@ -179,15 +179,65 @@ test('auto-enters guest playground, supports 1-lifetime PAT, restricts binary up
   // 1. First load automatically enters seeded guest canvas without CloudSignInModal
   await page.goto(server.url);
   await expect(page.getByTestId('guest-status-btn')).toBeVisible();
+  await expect(page.getByTestId('guest-top-signin-btn')).toBeVisible();
+  await expect(page.getByTestId('share-popover-btn')).toHaveCount(0);
+  await expect(page.getByTestId('mode-prototype-btn')).toHaveCount(0);
+  await expect(page.getByTestId('handoff-primary-cta')).toHaveCount(0);
   await expect(page.getByTestId('cloud-sign-in-modal')).toHaveCount(0);
   expect(guestCreateCount).toBe(1);
 
-  // Verify guest lands directly on Connect Agent launchpad (no precomputed screens)
+  // AC-7: Top-right pill contained cleanly inside viewport at 1280px and 768px with zero clipping
+  for (const width of [1280, 768]) {
+    await page.setViewportSize({ width, height: 800 });
+    const headerBox = await page.getByTestId('canvas-top-bar').boundingBox();
+    const signInBox = await page.getByTestId('guest-top-signin-btn').boundingBox();
+    expect(headerBox).not.toBeNull();
+    expect(signInBox).not.toBeNull();
+    expect(headerBox!.x).toBeGreaterThanOrEqual(0);
+    expect(headerBox!.x + headerBox!.width).toBeLessThanOrEqual(width);
+    expect(signInBox!.x + signInBox!.width).toBeLessThanOrEqual(width);
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+
+  // AC-7: Sidebar Row 2 Guest status indicator sits inside boards-sidebar above the board title
+  const sidebarGuestBtn = page.getByTestId('boards-sidebar').getByTestId('guest-status-btn');
+  await expect(sidebarGuestBtn).toBeVisible();
+  await expect(sidebarGuestBtn).toContainText('Guest');
+  await expect(sidebarGuestBtn).not.toContainText('•');
+  await expect(sidebarGuestBtn).not.toContainText('·');
+
+  // Verify guest lands directly on Connect Agent launchpad with AnimatedBoardSketch & client tabs (AC-9)
   await expect(page.getByTestId('empty-board-prompt-stage')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Replay illustration' })).toBeVisible();
   await expect(page.locator('iframe[data-artboard-id]')).toHaveCount(0);
+  await expect(page.getByTestId('empty-stage-mcp-snippet')).toContainText('"serverUrl"');
+  await page.getByTestId('empty-stage-tab-cursor').click();
+  await expect(page.getByTestId('empty-stage-mcp-snippet')).toContainText('"url"');
+  await page.getByTestId('empty-stage-tab-claude').click();
+  await expect(page.getByTestId('empty-stage-mcp-snippet')).toContainText('claude mcp add');
+  await page.getByTestId('empty-stage-tab-antigravity').click();
+
+  // AC-9: Subtle guest note opens anchored top-right Sign-In popover (no blocking backdrop)
+  await page.getByTestId('empty-stage-guest-signin-btn').click();
+  await expect(page.getByTestId('guest-signin-popover')).toBeVisible();
+  await expect(page.getByTestId('cloud-sign-in-modal')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('guest-signin-popover')).toHaveCount(0);
+
+  // AC-8: Exclusive floating-menu dismissal & outside-click dismissal for GuestSignInPopover
+  await page.getByTestId('guest-top-signin-btn').click();
+  await expect(page.getByTestId('guest-signin-popover')).toBeVisible();
+  await page.getByTestId('topbar-more-btn').click();
+  await expect(page.getByTestId('guest-signin-popover')).toHaveCount(0);
+  await expect(page.getByTestId('topbar-more-menu')).toBeVisible();
+  await page.getByTestId('guest-top-signin-btn').click();
+  await expect(page.getByTestId('topbar-more-menu')).toHaveCount(0);
+  await expect(page.getByTestId('guest-signin-popover')).toBeVisible();
+  await page.mouse.click(640, 400);
+  await expect(page.getByTestId('guest-signin-popover')).toHaveCount(0);
 
   // 2. Agent Hub -> Setup: mint 1st lifetime guest PAT, verify reveal & revoke switches to sign-in CTA
-  await page.getByTestId('guest-status-btn').click();
+  await sidebarGuestBtn.click();
   await expect(page.getByTestId('guest-status-popover')).toBeVisible();
   await page.getByTestId('guest-menu-tokens-btn').click();
 
@@ -210,11 +260,19 @@ test('auto-enters guest playground, supports 1-lifetime PAT, restricts binary up
   await expect(page.getByTestId('guest-font-signin-prompt')).toBeVisible();
   await page.getByTestId('ds-panel-close-btn').click();
 
-  // 4. Click Sign in with GitHub from GuestStatusMenu popover -> upgrades in-place to AccountMenu
-  await page.getByTestId('guest-status-btn').click();
+  // AC-7: Adding the first screen reveals Prototype & Handoff buttons while keeping Share omitted in Guest mode
+  await page.getByTestId('empty-stage-add-blank-btn').click();
+  await expect(page.locator('iframe[data-artboard-id]')).toHaveCount(1);
+  await expect(page.getByTestId('mode-prototype-btn')).toBeVisible();
+  await expect(page.getByTestId('handoff-primary-cta')).toBeVisible();
+  await expect(page.getByTestId('share-popover-btn')).toHaveCount(0);
+
+  // 4. Click Sign in -> anchored GuestSignInPopover -> GitHub OAuth upgrades in-place to AccountMenu (AC-8)
+  await page.getByTestId('guest-top-signin-btn').click();
+  await expect(page.getByTestId('guest-signin-popover')).toBeVisible();
   await page.getByTestId('guest-signin-github-btn').click();
   await expect(page.getByTestId('account-menu-btn')).toBeVisible();
-  await expect(page.getByTestId('empty-board-prompt-stage')).toBeVisible();
+  await expect(page.locator('iframe[data-artboard-id]')).toHaveCount(1);
 
   // 5. AC-5: Create a non-starter personal board, navigate to /boards/:id, then Sign out ->
   //    resets URL to '/', mounts fresh Guest Playground immediately, no CloudSignInModal, no "Board not found"
@@ -367,8 +425,9 @@ test('multi-tab sign-out resets Tab 2 into Guest Playground when guestEnabled is
 
   // Sign in via GitHub on Tab 1
   await page.goto(server.url);
-  await expect(page.getByTestId('guest-status-btn')).toBeVisible();
-  await page.getByTestId('guest-status-btn').click();
+  await expect(page.getByTestId('guest-top-signin-btn')).toBeVisible();
+  await page.getByTestId('guest-top-signin-btn').click();
+  await expect(page.getByTestId('guest-signin-popover')).toBeVisible();
   await page.getByTestId('guest-signin-github-btn').click();
   await expect(page.getByTestId('account-menu-btn')).toBeVisible();
 

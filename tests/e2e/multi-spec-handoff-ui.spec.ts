@@ -93,7 +93,7 @@ test('AC-7: Handoff split button copies Board/Selection Implement Prompt, Feedba
   expect(download.suggestedFilename()).toContain('handoff.zip');
 });
 
-test('Smart Handoff: empty board disables export without overwriting clipboard', async ({
+test('Smart Handoff: empty board hides CTA and empty scope disables export without overwriting clipboard', async ({
   page,
 }) => {
   const bRes = await page.request.post(`${server.url}/api/boards`, {
@@ -105,12 +105,35 @@ test('Smart Handoff: empty board disables export without overwriting clipboard',
   await suppressQuickTour(page);
   await page.goto(`${server.url}/boards/${board.id}`);
   await expect(page.getByTestId('active-board-title')).toHaveText('Empty Studio');
+  await expect(page.getByTestId('handoff-primary-cta')).toHaveCount(0);
 
+  // Seed one screen + one empty section far from it to verify empty-scope clipboard preservation
+  const artRes = await page.request.post(`${server.url}/api/boards/${board.id}/artboards`, {
+    headers: { Origin: server.url },
+    data: {
+      title: 'Home',
+      x: 60,
+      y: 60,
+      width: 390,
+      height: 700,
+      viewport: 'mobile',
+      html: '<main><h1>Home</h1></main>',
+      status: 'draft',
+    },
+  });
+  expect(artRes.status()).toBe(201);
+  const secRes = await page.request.post(`${server.url}/api/boards/${board.id}/sections`, {
+    headers: { Origin: server.url },
+    data: { title: 'Empty Section', x: 1200, y: 60, width: 400, height: 400 },
+  });
+  expect(secRes.status()).toBe(201);
+
+  await expect(page.getByTestId('handoff-primary-cta')).toBeVisible();
   await page.evaluate(() => navigator.clipboard.writeText('PRESERVED_CLIPBOARD'));
-  await expect(page.getByTestId('handoff-primary-cta')).toBeDisabled();
   await page.getByTestId('handoff-dropdown-trigger').click();
   const menu = page.getByTestId('handoff-dropdown-menu');
   await expect(menu).toBeVisible();
+  await menu.getByTestId('handoff-scope-section-btn').click();
   await expect(menu.getByTestId('handoff-empty-scope-status')).toBeVisible();
   await expect(menu.getByTestId('handoff-copy-implement-btn')).toBeDisabled();
   await expect(menu.getByTestId('handoff-export-zip-btn')).toBeDisabled();

@@ -41,6 +41,7 @@ import { filterSidebarItems } from '../lib/sidebar-filter.js';
 import type { ResolvedUiTheme } from '../lib/ui-prefs.js';
 import { BoardSwitcherMenu } from './BoardSwitcherMenu.js';
 import { CloudEmblem } from './CloudEmblem.js';
+import { GuestStatusMenu } from './GuestStatusMenu.js';
 import { SidebarAddMenu } from './SidebarAddMenu.js';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher.js';
 
@@ -76,6 +77,8 @@ export interface SidebarProps {
   onOpenDesignSystem?: () => void;
   designSystemOpen?: boolean;
   onOpenHistory?: () => void;
+  onOpenPreferences?: (tab?: 'appearance' | 'account') => void;
+  onOpenAgentTokens?: () => void;
   onOpenCommandPalette: () => void;
   onToggleConnectAgent: () => void;
   onDeleteSection?: (section: CanvasSection) => void;
@@ -125,6 +128,8 @@ export function Sidebar({
   onOpenDesignSystem,
   designSystemOpen = false,
   onOpenHistory,
+  onOpenPreferences,
+  onOpenAgentTokens,
   onToggleConnectAgent,
   onDeleteSection,
   onOpenSectionHandoff,
@@ -483,9 +488,27 @@ export function Sidebar({
             </button>
           </div>
 
-          {/* Row 2: Workspace Back / Switcher Link */}
-          <div className="relative z-20 mt-[24px] mb-1.5 px-[7px] flex items-center justify-between gap-1 shrink-0">
-            {auth?.workspace?.kind === 'guest' ? null : isCloudWorkspace && auth ? (
+          {/* Row 2: Workspace Back / Switcher Link (or Guest Status Indicator) */}
+          <div
+            className={`relative z-20 mt-[20px] mb-2 flex items-center justify-between gap-1 shrink-0 ${
+              auth?.workspace?.kind === 'guest' ? 'px-0' : 'px-[7px]'
+            }`}
+          >
+            {auth?.workspace?.kind === 'guest' && auth.workspace ? (
+              <GuestStatusMenu
+                workspace={auth.workspace}
+                usage={auth.usage}
+                onOpenPreferences={onOpenPreferences}
+                onOpenAgentTokens={onOpenAgentTokens}
+                open={onSetActiveFloatingMenu ? activeFloatingMenu === 'sidebar-guest' : undefined}
+                onOpenChange={
+                  onSetActiveFloatingMenu
+                    ? (open) => onSetActiveFloatingMenu(open ? 'sidebar-guest' : 'none')
+                    : undefined
+                }
+                floatingMenuId="sidebar-guest"
+              />
+            ) : isCloudWorkspace && auth ? (
               <WorkspaceSwitcher
                 auth={auth}
                 variant="v5-link"

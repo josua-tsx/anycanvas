@@ -36,7 +36,8 @@ export type ActiveFloatingMenu =
   | 'topbar-handoff'
   | 'topbar-more'
   | 'topbar-account'
-  | 'topbar-guest'
+  | 'topbar-signin'
+  | 'sidebar-guest'
   | 'sidebar-workspace'
   | 'sidebar-board'
   | 'sidebar-add';

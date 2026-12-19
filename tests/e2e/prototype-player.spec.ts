@@ -156,7 +156,7 @@ test('AC-4: Docked Prototype sub-bar non-overlap, custom Screen picker Escape/di
   });
   const { board: emptyBoard } = (await emptyRes.json()) as { board: Board };
   await page.goto(`${server.url}/boards/${emptyBoard.id}`);
-  await expect(page.getByTestId('mode-prototype-btn')).toBeDisabled();
+  await expect(page.getByTestId('mode-prototype-btn')).toHaveCount(0);
 
   // Seeded board
   const { board, a1, a2 } = await seedPrototypeBoard();
