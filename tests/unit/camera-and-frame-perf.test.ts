@@ -32,11 +32,17 @@ describe('camera, atmosphere & ArtboardFrame memo hygiene (AC-7)', () => {
       join(REPO_ROOT, 'src', 'client', 'components', 'ArtboardFrame.tsx'),
       'utf8',
     );
-    expect(frameSrc).toContain('artboard.id,');
-    expect(frameSrc).toContain('artboard.html,');
-    expect(frameSrc).toContain('artboard.tokensCss,');
-    expect(frameSrc).toContain('artboard.tweakControls,');
-    expect(frameSrc).toContain('precompiledTailwindCss,');
+    expect(frameSrc).toContain('useArtboardLivePatch(');
+
+    const patchHookSrc = readFileSync(
+      join(REPO_ROOT, 'src', 'client', 'hooks', 'useArtboardLivePatch.ts'),
+      'utf8',
+    );
+    expect(patchHookSrc).toContain('artboard.id');
+    expect(patchHookSrc).toContain('artboard.html');
+    expect(patchHookSrc).toContain('artboard.tokensCss');
+    expect(patchHookSrc).toContain('artboard.tweakControls');
+    expect(patchHookSrc).toContain('precompiledTailwindCss');
 
     const stageSrc = readFileSync(
       join(REPO_ROOT, 'src', 'client', 'components', 'CanvasStage.tsx'),

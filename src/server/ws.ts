@@ -6,11 +6,13 @@ import {
   type BoardPresenceUser,
   LOCAL_WORKSPACE_ID,
   type PresenceStateWsMessage,
+  type StoreChangeEvent,
   type StoreWsMessage,
   type ThumbnailReadyWsMessage,
   type WorkspaceRole,
 } from '../shared/types.js';
 import type { AgentActivityTracker } from './agent-activity.js';
+import type { AssetStore } from './asset-store.js';
 import { authenticateWsUpgrade } from './auth-middleware.js';
 import type { SqliteAuthStore } from './auth-store.js';
 import { SlidingWindowRateLimiter } from './rate-limit.js';
@@ -19,6 +21,7 @@ import { validateWsUpgradeRequest } from './security.js';
 import type { CanvasStore } from './store/canvas-store.js';
 import type { ThumbnailService } from './thumbnail-service.js';
 import type { RuntimeWorkspaceKind } from './workspace-quota.js';
+import { buildArtboardPushMessage, loadCommittedArtboardsSync } from './ws-payload.js';
 
 const PRESENCE_MAX_BYTES = 1024;
 const PRESENCE_RATE_WINDOW_MS = 60_000;
@@ -115,6 +118,7 @@ export function attachWebSocketServer(
   authStore?: SqliteAuthStore,
   presenceTiming?: PresenceTiming,
   thumbnailService?: ThumbnailService,
+  assetStore?: AssetStore,
 ): WebSocketServerHandle {
   const wss = new WebSocketServer({ noServer: true });
   const clients = new Map<WebSocket, WsClientMeta>();
@@ -435,18 +439,40 @@ export function attachWebSocketServer(
   const sweepTimer = setInterval(pruneStalePresence, sweepMs);
   sweepTimer.unref?.();
 
-  const unsubscribe = store.subscribe((event) => {
-    const eventWorkspaceId = event.workspaceId ?? LOCAL_WORKSPACE_ID;
-    const message: StoreWsMessage = { type: 'store:event', event };
-    const serialized = JSON.stringify(message);
+  interface PendingArtboardGroup {
+    workspaceId: string;
+    boardId: string;
+    byEntityId: Map<string, StoreChangeEvent>;
+  }
+  const pendingArtboardEvents = new Map<string, PendingArtboardGroup>();
+  let flushScheduled = false;
+  let serverClosed = false;
+
+  const hasMatchingClient = (workspaceId: string, boardId: string): boolean => {
     for (const [ws, meta] of clients) {
       if (ws.readyState !== WebSocket.OPEN) {
         continue;
       }
-      if (meta.workspaceId !== eventWorkspaceId) {
+      if (meta.workspaceId !== workspaceId) {
         continue;
       }
-      if (meta.boardId !== null && meta.boardId !== event.boardId) {
+      if (meta.boardId !== null && meta.boardId !== boardId) {
+        continue;
+      }
+      return true;
+    }
+    return false;
+  };
+
+  const sendToBoardClients = (workspaceId: string, boardId: string, serialized: string): void => {
+    for (const [ws, meta] of clients) {
+      if (ws.readyState !== WebSocket.OPEN) {
+        continue;
+      }
+      if (meta.workspaceId !== workspaceId) {
+        continue;
+      }
+      if (meta.boardId !== null && meta.boardId !== boardId) {
         continue;
       }
       if (!ensureClientSessionActive(ws, meta)) {
@@ -454,6 +480,80 @@ export function attachWebSocketServer(
       }
       ws.send(serialized);
     }
+  };
+
+  const flushArtboardGroup = (groupKey: string): void => {
+    const group = pendingArtboardEvents.get(groupKey);
+    if (!group) {
+      return;
+    }
+    pendingArtboardEvents.delete(groupKey);
+    if (serverClosed || group.byEntityId.size === 0) {
+      return;
+    }
+    if (!hasMatchingClient(group.workspaceId, group.boardId)) {
+      return;
+    }
+    const events = Array.from(group.byEntityId.values());
+    const artboardsById = loadCommittedArtboardsSync(
+      store,
+      assetStore,
+      group.boardId,
+      events.map((ev) => ev.entityId),
+    );
+    const message = buildArtboardPushMessage(events, artboardsById);
+    sendToBoardClients(group.workspaceId, group.boardId, JSON.stringify(message));
+  };
+
+  const flushAllPendingArtboards = (): void => {
+    flushScheduled = false;
+    if (serverClosed || pendingArtboardEvents.size === 0) {
+      pendingArtboardEvents.clear();
+      return;
+    }
+    const keys = Array.from(pendingArtboardEvents.keys());
+    for (const key of keys) {
+      flushArtboardGroup(key);
+    }
+  };
+
+  const unsubscribe = store.subscribe((event) => {
+    const eventWorkspaceId = event.workspaceId ?? LOCAL_WORKSPACE_ID;
+    const groupKey = `${eventWorkspaceId}\0${event.boardId}`;
+
+    if (event.type === 'artboard:changed') {
+      if (!hasMatchingClient(eventWorkspaceId, event.boardId)) {
+        return;
+      }
+      let group = pendingArtboardEvents.get(groupKey);
+      if (!group) {
+        group = { workspaceId: eventWorkspaceId, boardId: event.boardId, byEntityId: new Map() };
+        pendingArtboardEvents.set(groupKey, group);
+      }
+      group.byEntityId.set(event.entityId, event);
+      if (!flushScheduled) {
+        flushScheduled = true;
+        queueMicrotask(flushAllPendingArtboards);
+      }
+      return;
+    }
+
+    if (event.type === 'artboard:deleted') {
+      const group = pendingArtboardEvents.get(groupKey);
+      if (group) {
+        group.byEntityId.delete(event.entityId);
+        if (group.byEntityId.size === 0) {
+          pendingArtboardEvents.delete(groupKey);
+        }
+      }
+    } else if (event.type === 'board:deleted') {
+      pendingArtboardEvents.delete(groupKey);
+    } else if (event.type === 'artboard:layout' || event.type === 'flow:changed') {
+      flushArtboardGroup(groupKey);
+    }
+
+    const message: StoreWsMessage = { type: 'store:event', event };
+    sendToBoardClients(eventWorkspaceId, event.boardId, JSON.stringify(message));
   });
 
   const unsubscribeActivity = agentActivity
@@ -528,6 +628,8 @@ export function attachWebSocketServer(
       }
     },
     close: async () => {
+      serverClosed = true;
+      pendingArtboardEvents.clear();
       clearInterval(sweepTimer);
       unsubscribe();
       unsubscribeActivity();

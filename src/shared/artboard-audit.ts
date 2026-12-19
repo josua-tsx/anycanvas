@@ -48,6 +48,43 @@ export interface AuditArtboardStaticOptions {
   neutralSkill?: boolean;
 }
 
+const MAX_AUDIT_CACHE_ENTRIES = 256;
+const MAX_AUDIT_CACHE_HTML_CHARS = 512_000;
+const auditStaticCache = new Map<string, ArtboardAuditReport>();
+let auditCacheHits = 0;
+let auditCacheMisses = 0;
+
+export function getTweakControlsAuditSignature(controls?: readonly TweakControl[]): string {
+  if (!controls || controls.length === 0) {
+    return '';
+  }
+  let out = '';
+  for (const control of controls) {
+    if (control.target.type === 'css-var') {
+      out += `${control.target.name.length}:${control.target.name}=${control.value.length}:${control.value}|`;
+    }
+  }
+  return out;
+}
+
+export function clearAuditStaticCache(): void {
+  auditStaticCache.clear();
+  auditCacheHits = 0;
+  auditCacheMisses = 0;
+}
+
+export function getAuditStaticCacheStats(): {
+  entries: number;
+  hits: number;
+  misses: number;
+} {
+  return {
+    entries: auditStaticCache.size,
+    hits: auditCacheHits,
+    misses: auditCacheMisses,
+  };
+}
+
 function isElement(node: ChildNode): node is Element {
   return defaultTreeAdapter.isElementNode(node);
 }
@@ -141,9 +178,29 @@ export function auditArtboardStatic(
   boardTokensCss: string,
   options: AuditArtboardStaticOptions = {},
 ): ArtboardAuditReport {
-  if (artboard.source?.agent === 'screenshot') {
+  const agent = artboard.source?.agent ?? '';
+  if (agent === 'screenshot') {
     return { score: 100, mode: 'static', issues: [] };
   }
+
+  const suppressTaste = options.neutralSkill === true;
+  const artboardTokensCss = artboard.tokensCss ?? '';
+  const tweakSig = getTweakControlsAuditSignature(artboard.tweakControls);
+  const canCache = artboard.html.length <= MAX_AUDIT_CACHE_HTML_CHARS;
+  const cacheKey = canCache
+    ? `${suppressTaste ? '1' : '0'}:${agent.length}:${agent};${boardTokensCss.length}:${boardTokensCss};${artboardTokensCss.length}:${artboardTokensCss};${tweakSig.length}:${tweakSig};${artboard.html.length}:${artboard.html}`
+    : '';
+
+  if (canCache) {
+    const cached = auditStaticCache.get(cacheKey);
+    if (cached) {
+      auditStaticCache.delete(cacheKey);
+      auditStaticCache.set(cacheKey, cached);
+      auditCacheHits += 1;
+      return cached;
+    }
+  }
+  auditCacheMisses += 1;
 
   const issues: AuditIssue[] = [];
   const seenKeys = new Set<string>();
@@ -170,8 +227,6 @@ export function auditArtboardStatic(
   );
   const hasAnyTokens = effectiveTokens.length > 0;
   const hasFontToken = effectiveTokens.some((t) => /font/i.test(t.name));
-
-  const suppressTaste = options.neutralSkill === true;
 
   if (!hasAnyTokens && !suppressTaste) {
     pushUnique(
@@ -412,11 +467,21 @@ export function auditArtboardStatic(
     );
   }
 
-  return {
+  const report: ArtboardAuditReport = {
     score: computeAuditScore(issues),
     mode: 'static',
     issues,
   };
+  if (canCache) {
+    if (auditStaticCache.size >= MAX_AUDIT_CACHE_ENTRIES) {
+      const oldest = auditStaticCache.keys().next().value;
+      if (oldest !== undefined) {
+        auditStaticCache.delete(oldest);
+      }
+    }
+    auditStaticCache.set(cacheKey, report);
+  }
+  return report;
 }
 
 /**

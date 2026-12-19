@@ -268,6 +268,22 @@ export function useBoardVirtualizationAndCss(options: {
     [],
   );
 
+  const boardId = activeBoard?.id ?? null;
+  const buildBatchUrl = useMemo(() => {
+    if (!boardId) {
+      return undefined;
+    }
+    return (items: ReadonlyArray<{ artboardId: string; versionId: string }>) => {
+      const encoded = items
+        .map(
+          ({ artboardId, versionId }) =>
+            `${encodeURIComponent(artboardId)}:${encodeURIComponent(versionId)}`,
+        )
+        .join(',');
+      return `/api/boards/${encodeURIComponent(boardId)}/compiled-css?items=${encodeURIComponent(encoded)}&cv=1`;
+    };
+  }, [boardId]);
+
   const { hydratedArtboardIds, pendingCssArtboardIds, precompiledCssByArtboardId } =
     useCompiledArtboardCss({
       artboards,
@@ -276,6 +292,7 @@ export function useBoardVirtualizationAndCss(options: {
       toolMode,
       previewHtmlByArtboardId,
       buildUrl,
+      buildBatchUrl,
     });
 
   return {

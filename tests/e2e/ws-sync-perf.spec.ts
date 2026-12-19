@@ -17,7 +17,7 @@ test.afterEach(async () => {
   await cleanup();
 });
 
-test('syncs artboard:layout (0 HTTP), artboard:changed (1 getArtboard, 0 listArtboards), and artboard:deleted (0 HTTP) (AC-4)', async ({
+test('syncs artboard:layout (0 HTTP), artboard:changed (0 getArtboard, 0 listArtboards via WS push), and artboard:deleted (0 HTTP) (AC-4)', async ({
   page,
 }) => {
   const board = await server.store.createBoard({ name: 'Sync Perf Board' });
@@ -65,7 +65,7 @@ test('syncs artboard:layout (0 HTTP), artboard:changed (1 getArtboard, 0 listArt
   await expect(frame1).toHaveAttribute('style', /translate3d\(420px,\s*260px,\s*0(?:px)?\)/);
   expect(apiRequests).toEqual([]);
 
-  // 2. artboard:changed fetches exactly 1 GET /api/artboards/:id (never listArtboards) and shows toast
+  // 2. artboard:changed pushes artboard snapshot over WS (0 GET /api/artboards/:id, 0 listArtboards) and shows toast
   await server.store.updateArtboard(a1.id, {
     title: 'Updated Hero',
     html: '<main><h1>Hero v2</h1></main>',
@@ -73,9 +73,7 @@ test('syncs artboard:layout (0 HTTP), artboard:changed (1 getArtboard, 0 listArt
   });
   await expect(page.getByTestId('toast-text')).toContainText('Updated "Updated Hero" via claude');
   await expect(frame1).toContainText('Updated Hero');
-  expect(apiRequests.filter((r) => !r.endsWith('/compiled-css'))).toEqual([
-    `GET /api/artboards/${a1.id}`,
-  ]);
+  expect(apiRequests.filter((r) => !r.endsWith('/compiled-css'))).toEqual([]);
   expect(apiRequests.some((r) => r.includes(`/api/boards/${board.id}/artboards`))).toBe(false);
 
   // 3. artboard:deleted removes frame in place with 0 HTTP requests
@@ -104,6 +102,28 @@ test('preserves newer local layout on in-flight artboard:changed and prevents de
     releaseInFlightFetch = null;
     fn?.();
   };
+
+  // Force the REST fallback path by omitting inline `artboard` snapshot on `store:event`
+  // (mirrors oversized artboards where the server intentionally omits inline HTML).
+  await page.routeWebSocket(/\/ws/, (ws) => {
+    const serverWs = ws.connectToServer();
+    ws.onMessage((msg) => serverWs.send(msg));
+    serverWs.onMessage((msg) => {
+      if (typeof msg === 'string') {
+        try {
+          const parsed = JSON.parse(msg) as { type?: string; artboard?: unknown };
+          if (parsed.type === 'store:event' && 'artboard' in parsed) {
+            delete parsed.artboard;
+            ws.send(JSON.stringify(parsed));
+            return;
+          }
+        } catch {
+          // forward raw frame
+        }
+      }
+      ws.send(msg);
+    });
+  });
 
   await page.route(`**/api/artboards/${a1.id}`, async (route) => {
     if (holdNextSingleFetch) {

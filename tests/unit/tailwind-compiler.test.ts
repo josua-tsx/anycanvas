@@ -3,7 +3,12 @@ import {
   clearCompiledCssCache,
   compileArtboardTailwindCss,
   getCompiledCssCacheSize,
+  getCustomCompilerCacheSize,
   MAX_CACHE_ENTRIES,
+  MAX_COMPILER_CACHE_ENTRIES,
+  prewarmArtboardTailwindCss,
+  prewarmTailwindCompiler,
+  scheduleArtboardTailwindPrewarm,
 } from '../../src/server/tailwind-compiler.js';
 
 describe('tailwind-compiler (AC-5, AC-6)', () => {
@@ -101,18 +106,90 @@ describe('tailwind-compiler (AC-5, AC-6)', () => {
     expect(siblingTraversal).toEqual({ eligible: false, reason: 'compile_error' });
   });
 
-  it('caches compilations and bounds LRU cache at MAX_CACHE_ENTRIES (256)', async () => {
+  it('shares cache entries across copy edits and reordered class lists, and bounds LRU at MAX_CACHE_ENTRIES (256)', async () => {
     clearCompiledCssCache();
     expect(MAX_CACHE_ENTRIES).toBe(256);
 
-    const first = await compileArtboardTailwindCss('<div class="p-1">0</div>');
-    const second = await compileArtboardTailwindCss('<div class="p-1">0</div>');
-    expect(first).toEqual(second);
+    const first = await compileArtboardTailwindCss(
+      '<div class="p-1 text-white bg-blue-500">Hello</div>',
+    );
+    const copyEdit = await compileArtboardTailwindCss(
+      '<div class="p-1 text-white bg-blue-500">Completely different copy!</div>',
+    );
+    const reordered = await compileArtboardTailwindCss(
+      '<div class="bg-blue-500 p-1 text-white p-1">Reordered & duped</div>',
+    );
+    expect(copyEdit).toEqual(first);
+    expect(reordered).toEqual(first);
     expect(getCompiledCssCacheSize()).toBe(1);
 
     for (let i = 1; i <= MAX_CACHE_ENTRIES + 10; i += 1) {
-      await compileArtboardTailwindCss(`<div class="p-2">item-${i}</div>`);
+      await compileArtboardTailwindCss(`<div class="p-2 m-[${i}px]">item-${i}</div>`);
     }
     expect(getCompiledCssCacheSize()).toBe(MAX_CACHE_ENTRIES);
+  });
+
+  it('caches custom @theme compilers in a bounded LRU and deduplicates in-flight compiles', async () => {
+    clearCompiledCssCache();
+    expect(MAX_COMPILER_CACHE_ENTRIES).toBe(32);
+
+    // Whitespace-only text/tailwindcss block reuses base compiler
+    const emptyStyle = await compileArtboardTailwindCss(
+      '<style type="text/tailwindcss">   </style><div class="p-3">Empty</div>',
+    );
+    expect(emptyStyle.eligible).toBe(true);
+    expect(getCustomCompilerCacheSize()).toBe(0);
+
+    // Same @theme with different classes/whitespace reuses 1 custom compiler
+    const themedA = await compileArtboardTailwindCss(
+      '<style type="text/tailwindcss">\n  @theme { --color-brand: #0ea5e9; }\n</style><div class="bg-brand p-2">A</div>',
+    );
+    const themedB = await compileArtboardTailwindCss(
+      '<style type="text/tailwindcss">@theme { --color-brand: #0ea5e9; }</style><div class="text-brand p-4">B</div>',
+    );
+    expect(themedA.eligible).toBe(true);
+    expect(themedB.eligible).toBe(true);
+    expect(getCustomCompilerCacheSize()).toBe(1);
+
+    // Bound custom compiler LRU at MAX_COMPILER_CACHE_ENTRIES
+    for (let i = 0; i < MAX_COMPILER_CACHE_ENTRIES + 5; i += 1) {
+      await compileArtboardTailwindCss(
+        `<style type="text/tailwindcss">@theme { --color-c${i}: #${i.toString(16).padStart(6, '0')}; }</style><div class="p-1">x</div>`,
+      );
+    }
+    expect(getCustomCompilerCacheSize()).toBe(MAX_COMPILER_CACHE_ENTRIES);
+
+    // Concurrent identical compiles dedupe and populate a single cache entry
+    clearCompiledCssCache();
+    const [r1, r2, r3] = await Promise.all([
+      compileArtboardTailwindCss('<div class="flex gap-2 p-5">One</div>'),
+      compileArtboardTailwindCss('<div class="p-5 flex gap-2">Two</div>'),
+      compileArtboardTailwindCss('<div class="gap-2 p-5 flex">Three</div>'),
+    ]);
+    expect(r1).toEqual(r2);
+    expect(r2).toEqual(r3);
+    expect(getCompiledCssCacheSize()).toBe(1);
+  });
+
+  it('prewarms base compiler and artboard HTML safely without throwing on ineligible input', async () => {
+    clearCompiledCssCache();
+    await prewarmTailwindCompiler();
+    await prewarmArtboardTailwindCss('<div class="p-6 rounded-xl bg-slate-900">Warm</div>');
+    expect(getCompiledCssCacheSize()).toBe(1);
+
+    // Ineligible HTML and empty strings resolve silently
+    await expect(prewarmArtboardTailwindCss('')).resolves.toBeUndefined();
+    await expect(
+      prewarmArtboardTailwindCss('<div class="p-1"></div><script>alert(1)</script>'),
+    ).resolves.toBeUndefined();
+    expect(getCompiledCssCacheSize()).toBe(1);
+
+    scheduleArtboardTailwindPrewarm([
+      '<div class="p-7 text-emerald-600">Scheduled 1</div>',
+      '<div class="p-7 text-emerald-600">Scheduled 1</div>',
+      '',
+    ]);
+    await new Promise((r) => setTimeout(r, 25));
+    expect(getCompiledCssCacheSize()).toBe(2);
   });
 });

@@ -11,6 +11,7 @@ import { deleteOrphanThumbnailAssets, reconcileWorkspaceAssets } from '../asset-
 import { captureArtboardScreenshot } from '../quality-service.js';
 import { SqliteCanvasStore } from '../store/sqlite-canvas-store.js';
 import { validateArtboardStatus } from '../store/store-validators.js';
+import { scheduleArtboardTailwindPrewarm } from '../tailwind-compiler.js';
 import { resolveWorkspaceLimits } from '../workspace-quota.js';
 import {
   normalizeAgentScreen,
@@ -289,6 +290,7 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
         });
 
         const last = batch.artboards[batch.artboards.length - 1]!;
+        scheduleArtboardTailwindPrewarm(batch.artboards.map((a) => a.html));
         const shouldCapture = includeScreenshot === true && batch.artboards.length === 1;
         const writeResult = await buildArtboardWriteResponse(deps, {
           artboard: last,
@@ -375,6 +377,9 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
             : {}),
         });
         const isScreenshotFrame = artboard.source?.agent === 'screenshot';
+        if (html !== undefined || edits !== undefined) {
+          scheduleArtboardTailwindPrewarm([artboard.html]);
+        }
         const shouldCapture = visualInputChanged && includeScreenshot === true;
         return await buildArtboardWriteResponse(deps, {
           artboard,
