@@ -112,6 +112,7 @@ export function PreferencesModal({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
+        e.stopPropagation();
         onClose();
       }
     };
@@ -162,7 +163,7 @@ export function PreferencesModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="preferences-modal-title"
-      className="oc-backdrop fixed inset-0 z-[65] flex items-center justify-center backdrop-blur-[5px] p-3.5"
+      className="oc-backdrop fixed inset-0 z-[85] flex items-center justify-center backdrop-blur-[5px] p-3.5"
       style={{ background: 'var(--oc-veil)' }}
       onPointerDown={(e) => {
         if (e.target === e.currentTarget && presence.state === 'open') {

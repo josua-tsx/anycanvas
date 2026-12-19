@@ -13,7 +13,7 @@ import type { useDesignSystemPanel } from '../hooks/useDesignSystemPanel.js';
 import type { usePreferences } from '../hooks/usePreferences.js';
 import type { useWorkspaceHome } from '../hooks/useWorkspaceHome.js';
 import * as api from '../lib/api.js';
-import type { UiPrefs, UiThemePreference } from '../lib/ui-prefs.js';
+import { resolveUiTheme, type UiPrefs, type UiThemePreference } from '../lib/ui-prefs.js';
 import { AccessRecoveryScreen } from './AccessRecoveryScreen.js';
 import { AgentActivityToast } from './AgentActivityToast.js';
 import { ArtboardVersionPopover } from './ArtboardVersionPopover.js';
@@ -154,6 +154,9 @@ export function AppOverlays({
   const localFsEnabled = runtimeConfig.capabilities.localFs;
   const maxTeamsPerOwner = runtimeConfig.teams?.maxTeamsPerOwner ?? 5;
   const emailEnabled = runtimeConfig.invites?.emailEnabled === true;
+  const proUpgradeUrl = runtimeConfig.plans?.proUpgradeUrl ?? null;
+  const chromiumVisionEnabled = runtimeConfig.capabilities.chromiumVision;
+  const resolvedTheme = resolveUiTheme(uiPrefs.theme);
   const versionPopoverTarget = versionPopoverArtboardId
     ? artboards.find((a) => a.id === versionPopoverArtboardId)
     : undefined;
@@ -365,6 +368,13 @@ export function AppOverlays({
               await api.deleteBoard(boardId);
               await loadBoards(activeBoardId === boardId ? null : activeBoardId);
             }}
+            preferencesOpen={prefs.preferencesOpen}
+            onOpenPreferences={(tab) => prefs.openPreferences(tab)}
+            onOpenAgentTokens={() => prefs.openAccessTokens()}
+            resolvedTheme={resolvedTheme}
+            onToggleTheme={() => onSelectTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
+            proUpgradeUrl={proUpgradeUrl}
+            chromiumVisionEnabled={chromiumVisionEnabled}
           />
           {auth?.workspace?.kind === 'team' && auth.user && auth.role && (
             <TeamSettingsModal

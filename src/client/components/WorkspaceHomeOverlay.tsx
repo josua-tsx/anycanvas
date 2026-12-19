@@ -10,6 +10,7 @@ import {
   playBoardCloudTransition,
   shouldSkipCloudTransition,
 } from '../lib/board-cloud-transition.js';
+import type { ResolvedUiTheme } from '../lib/ui-prefs.js';
 import { WorkspaceBoardsView } from './workspace/WorkspaceBoardsView.js';
 import { WorkspaceHomeSidebar } from './workspace/WorkspaceHomeSidebar.js';
 
@@ -28,6 +29,13 @@ export interface WorkspaceHomeOverlayProps {
   cloudCsp: boolean;
   canWarmThumbnails?: boolean;
   onBoardThumbnailsReady?: (readyByBoardId: Record<string, string>) => void;
+  preferencesOpen?: boolean;
+  onOpenPreferences?: (tab?: 'appearance' | 'account') => void;
+  onOpenAgentTokens?: () => void;
+  resolvedTheme?: ResolvedUiTheme;
+  onToggleTheme?: () => void;
+  proUpgradeUrl?: string | null;
+  chromiumVisionEnabled?: boolean;
 }
 
 export function WorkspaceHomeOverlay({
@@ -44,8 +52,16 @@ export function WorkspaceHomeOverlay({
   cloudCsp,
   canWarmThumbnails,
   onBoardThumbnailsReady,
+  preferencesOpen = false,
+  onOpenPreferences,
+  onOpenAgentTokens,
+  resolvedTheme = 'dark',
+  onToggleTheme,
+  proUpgradeUrl = null,
+  chromiumVisionEnabled = false,
 }: WorkspaceHomeOverlayProps) {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const overlayRef = useRef<HTMLDivElement | null>(null);
   const skipExitRef = useRef(false);
   const overlayPresence = useAnimatedPresence(workspaceHome.homeOpen, 140);
@@ -77,10 +93,14 @@ export function WorkspaceHomeOverlay({
   useEffect(() => {
     if (!workspaceHome.homeOpen) {
       setMobileNavOpen(false);
+      setAccountMenuOpen(false);
       return;
     }
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        if (preferencesOpen || accountMenuOpen) {
+          return;
+        }
         if (mobileNavOpen) {
           setMobileNavOpen(false);
           return;
@@ -100,6 +120,8 @@ export function WorkspaceHomeOverlay({
     workspaceHome.closeHome,
     activeBoardId,
     mobileNavOpen,
+    preferencesOpen,
+    accountMenuOpen,
   ]);
 
   if (!workspaceHome.homeOpen && (skipExitRef.current || !overlayPresence.mounted)) {
@@ -140,7 +162,6 @@ export function WorkspaceHomeOverlay({
     <WorkspaceHomeSidebar
       auth={auth}
       starredBoards={starredBoards}
-      boardCount={boards.length}
       activeBoardId={activeBoardId}
       hasActiveBoard={Boolean(activeBoardId)}
       onOpenBoard={handleOpenBoard}
@@ -152,6 +173,14 @@ export function WorkspaceHomeOverlay({
       }}
       maxTeamsPerOwner={maxTeamsPerOwner}
       memberCount={currentSummary?.memberCount ?? null}
+      resolvedTheme={resolvedTheme}
+      onToggleTheme={onToggleTheme}
+      onOpenPreferences={onOpenPreferences}
+      onOpenAgentTokens={onOpenAgentTokens}
+      proUpgradeUrl={proUpgradeUrl}
+      chromiumVisionEnabled={chromiumVisionEnabled}
+      accountMenuOpen={accountMenuOpen}
+      onAccountMenuOpenChange={setAccountMenuOpen}
     />
   );
 

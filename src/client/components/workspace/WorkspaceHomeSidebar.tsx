@@ -1,15 +1,16 @@
-import { ArrowLeft, LayoutGrid, Plus, Star, Users } from 'lucide-react';
+import { ArrowLeft, Plus, Star, Users } from 'lucide-react';
 import type { Board } from '../../../shared/types.js';
 import type { AuthState } from '../../hooks/useAuth.js';
+import type { ResolvedUiTheme } from '../../lib/ui-prefs.js';
 import { workspaceInitials } from '../../lib/workspace-gallery.js';
 import { CloudEmblem } from '../CloudEmblem.js';
 import { WorkspaceSwitcher } from '../WorkspaceSwitcher.js';
 import { shouldShowTeamChrome } from './TeamSettingsModal.js';
+import { WorkspaceHomeAccountMenu } from './WorkspaceHomeAccountMenu.js';
 
 export interface WorkspaceHomeSidebarProps {
   auth?: AuthState;
   starredBoards: Board[];
-  boardCount?: number;
   activeBoardId: string | null;
   hasActiveBoard: boolean;
   onOpenBoard: (boardId: string, sourceRect?: DOMRect | null) => void;
@@ -18,12 +19,19 @@ export interface WorkspaceHomeSidebarProps {
   onOpenTeamSettings: () => void;
   maxTeamsPerOwner: number;
   memberCount?: number | null;
+  resolvedTheme?: ResolvedUiTheme;
+  onToggleTheme?: () => void;
+  onOpenPreferences?: (tab?: 'appearance' | 'account') => void;
+  onOpenAgentTokens?: () => void;
+  proUpgradeUrl?: string | null;
+  chromiumVisionEnabled?: boolean;
+  accountMenuOpen: boolean;
+  onAccountMenuOpenChange: (open: boolean) => void;
 }
 
 export function WorkspaceHomeSidebar({
   auth,
   starredBoards,
-  boardCount,
   activeBoardId,
   hasActiveBoard,
   onOpenBoard,
@@ -32,6 +40,14 @@ export function WorkspaceHomeSidebar({
   onOpenTeamSettings,
   maxTeamsPerOwner,
   memberCount,
+  resolvedTheme = 'dark',
+  onToggleTheme,
+  onOpenPreferences,
+  onOpenAgentTokens,
+  proUpgradeUrl = null,
+  chromiumVisionEnabled = false,
+  accountMenuOpen,
+  onAccountMenuOpenChange,
 }: WorkspaceHomeSidebarProps) {
   const isCloudUser =
     Boolean(auth?.required) && Boolean(auth?.user) && auth?.workspace?.kind !== 'guest';
@@ -119,69 +135,45 @@ export function WorkspaceHomeSidebar({
         )}
       </div>
 
-      <nav aria-label="Workspace navigation" className="relative z-10 px-3 py-2 space-y-1">
-        <button
-          type="button"
-          data-testid="workspace-nav-boards"
-          aria-current="page"
-          className="oc-tactile w-full h-9 px-3 rounded-xl flex items-center justify-between gap-2 text-[13px] font-semibold cursor-pointer"
-          style={{
-            background: 'var(--oc-surface)',
-            color: 'var(--oc-accent)',
-            boxShadow:
-              '0 1px 4px rgba(15, 23, 42, 0.06), inset 0 0 0 1px color-mix(in srgb, var(--oc-sky-blue) 28%, transparent)',
-          }}
-        >
-          <span className="inline-flex items-center gap-2.5">
-            <LayoutGrid className="w-4 h-4 shrink-0" />
-            <span>Boards</span>
-          </span>
-          {typeof boardCount === 'number' && (
-            <span
-              className="text-[11.5px] oc-font-mono tabular-nums"
-              style={{ color: 'var(--oc-text-subtle)' }}
+      {(isTeam || (isCloudUser && !showTeamChrome)) && (
+        <nav aria-label="Workspace navigation" className="relative z-10 px-3 py-2 space-y-1">
+          {isTeam && (
+            <button
+              type="button"
+              data-testid="workspace-nav-team-settings"
+              onClick={onOpenTeamSettings}
+              className="oc-tactile w-full h-9 px-3 rounded-xl flex items-center justify-between gap-2 text-[13px] font-medium cursor-pointer hover:bg-[var(--oc-orb)]"
+              style={{ color: 'var(--oc-text-muted)' }}
             >
-              {boardCount}
-            </span>
-          )}
-        </button>
-
-        {isTeam && (
-          <button
-            type="button"
-            data-testid="workspace-nav-team-settings"
-            onClick={onOpenTeamSettings}
-            className="oc-tactile w-full h-9 px-3 rounded-xl flex items-center justify-between gap-2 text-[13px] font-medium cursor-pointer hover:bg-[var(--oc-orb)]"
-            style={{ color: 'var(--oc-text-muted)' }}
-          >
-            <span className="inline-flex items-center gap-2.5">
-              <Users className="w-4 h-4 shrink-0" />
-              <span>Team Settings</span>
-            </span>
-            {typeof memberCount === 'number' && (
-              <span
-                className="text-[11.5px] oc-font-mono tabular-nums"
-                style={{ color: 'var(--oc-text-subtle)' }}
-              >
-                {memberCount}
+              <span className="inline-flex items-center gap-2.5">
+                <Users className="w-4 h-4 shrink-0" />
+                <span>Team Settings</span>
               </span>
-            )}
-          </button>
-        )}
+              {typeof memberCount === 'number' && (
+                <span
+                  className="text-[11.5px] oc-font-mono tabular-nums"
+                  style={{ color: 'var(--oc-text-subtle)' }}
+                >
+                  {memberCount}
+                </span>
+              )}
+            </button>
+          )}
 
-        {isCloudUser && !showTeamChrome && (
-          <button
-            type="button"
-            data-testid="workspace-nav-create-team"
-            onClick={(e) => onOpenCreateTeam(e.currentTarget)}
-            className="oc-tactile w-full h-9 px-3 rounded-xl flex items-center gap-2.5 text-[13px] font-medium cursor-pointer hover:bg-[var(--oc-orb)]"
-            style={{ color: 'var(--oc-text-muted)' }}
-          >
-            <Plus className="w-4 h-4 shrink-0" />
-            <span>Create Team</span>
-          </button>
-        )}
-      </nav>
+          {isCloudUser && !showTeamChrome && (
+            <button
+              type="button"
+              data-testid="workspace-nav-create-team"
+              onClick={(e) => onOpenCreateTeam(e.currentTarget)}
+              className="oc-tactile w-full h-9 px-3 rounded-xl flex items-center gap-2.5 text-[13px] font-medium cursor-pointer hover:bg-[var(--oc-orb)]"
+              style={{ color: 'var(--oc-text-muted)' }}
+            >
+              <Plus className="w-4 h-4 shrink-0" />
+              <span>Create Team</span>
+            </button>
+          )}
+        </nav>
+      )}
 
       {starredBoards.length > 0 && (
         <div className="relative z-10 px-3 pt-4 pb-2 flex-1 min-h-0 overflow-y-auto oc-thin-scroll">
@@ -222,32 +214,21 @@ export function WorkspaceHomeSidebar({
 
       {starredBoards.length === 0 && <div className="flex-1" />}
 
-      {/* Floating frosted user card resting over the rising sky clouds */}
-      <div className="relative z-10 px-3 pb-3.5 pt-1">
-        <div
-          className="px-3 py-2.5 rounded-2xl flex items-center gap-2.5 backdrop-blur-md"
-          style={{
-            background: 'var(--oc-glass)',
-            boxShadow: 'var(--oc-depth)',
-          }}
-        >
-          <span
-            className="w-8 h-8 rounded-full text-[11.5px] font-bold inline-flex items-center justify-center shrink-0"
-            style={{ background: 'var(--oc-soft)', color: 'var(--oc-accent)' }}
-          >
-            {workspaceInitials(userName)}
-          </span>
-          <div className="min-w-0 flex-1">
-            <div className="text-[12.5px] font-semibold leading-tight truncate">{userName}</div>
-            <div
-              className="text-[11px] leading-tight truncate"
-              style={{ color: 'var(--oc-text-muted)' }}
-            >
-              {roleLabel}
-            </div>
-          </div>
-        </div>
-      </div>
+      {/* Interactive bottom-left frosted user card & upward Cloud account menu */}
+      <WorkspaceHomeAccountMenu
+        isCloudUser={isCloudUser}
+        auth={auth}
+        userName={userName}
+        roleLabel={roleLabel}
+        resolvedTheme={resolvedTheme}
+        onToggleTheme={onToggleTheme}
+        onOpenPreferences={onOpenPreferences}
+        onOpenAgentTokens={onOpenAgentTokens}
+        proUpgradeUrl={proUpgradeUrl}
+        chromiumVisionEnabled={chromiumVisionEnabled}
+        open={accountMenuOpen}
+        onOpenChange={onAccountMenuOpenChange}
+      />
     </aside>
   );
 }
