@@ -8,6 +8,7 @@ export type ShowToastOptions = {
   artboard?: Artboard;
   undoHistoryEntryId?: number;
   durationMs?: number;
+  variant?: 'success' | 'info' | 'error';
 };
 
 /**
@@ -44,6 +45,7 @@ export function useCanvasToast() {
       artboardId: opts?.artboardId,
       artboard: opts?.artboard,
       undoHistoryEntryId: opts?.undoHistoryEntryId,
+      variant: opts?.variant,
     });
     toastTimerRef.current = window.setTimeout(() => {
       setToastMessage(null);

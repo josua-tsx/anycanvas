@@ -260,6 +260,7 @@ export function AppOverlays({
 
       {toastMessage && (
         <CanvasToast
+          key={toastMessage.id}
           toast={toastMessage}
           centerX={toastCenterX}
           onAction={() => {

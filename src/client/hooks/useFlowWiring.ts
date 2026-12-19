@@ -33,6 +33,7 @@ export interface UseFlowWiringOptions {
     opts?: {
       actionLabel?: string;
       undoHistoryEntryId?: number;
+      variant?: 'success' | 'info' | 'error';
     },
   ) => void;
 }
@@ -137,13 +138,15 @@ export function useFlowWiring({
           prototypeStartArtboardId: nextStart ? artboardId : null,
         });
         if (!updated || !('prototypeStartArtboardId' in updated)) {
-          showToast('Local server may be outdated. Restart Open Canvas');
+          showToast('Local server may be outdated. Restart Open Canvas', { variant: 'error' });
           return;
         }
         setBoards((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
         showToast(nextStart ? 'Pinned Start Screen' : 'Cleared Start Screen');
       } catch (err) {
-        showToast(err instanceof Error ? err.message : 'Failed to update Start Screen');
+        showToast(err instanceof Error ? err.message : 'Failed to update Start Screen', {
+          variant: 'error',
+        });
       }
     },
     [showToast],
@@ -188,7 +191,9 @@ export function useFlowWiring({
           setFlowWiringState({ kind: 'idle' });
           setSelectedFlowId(updated.id);
         } catch (err) {
-          showToast(err instanceof Error ? err.message : 'Could not update flow trigger');
+          showToast(err instanceof Error ? err.message : 'Could not update flow trigger', {
+            variant: 'error',
+          });
         }
         return;
       }
@@ -238,7 +243,9 @@ export function useFlowWiring({
           setFlowWiringState({ kind: 'idle' });
           setSelectedFlowId(updated.id);
         } catch (err) {
-          showToast(err instanceof Error ? err.message : 'Could not update flow trigger');
+          showToast(err instanceof Error ? err.message : 'Could not update flow trigger', {
+            variant: 'error',
+          });
         }
         return;
       }
@@ -374,7 +381,9 @@ export function useFlowWiring({
             undoHistoryEntryId: entryId,
           });
         } catch (err) {
-          showToast(err instanceof Error ? err.message : 'Could not create flow');
+          showToast(err instanceof Error ? err.message : 'Could not create flow', {
+            variant: 'error',
+          });
         } finally {
           creatingFlowRef.current = false;
         }
@@ -429,7 +438,9 @@ export function useFlowWiring({
           undoHistoryEntryId: entryId,
         });
       } catch (err) {
-        showToast(err instanceof Error ? err.message : 'Could not create flow');
+        showToast(err instanceof Error ? err.message : 'Could not create flow', {
+          variant: 'error',
+        });
       } finally {
         creatingFlowRef.current = false;
       }
@@ -547,7 +558,9 @@ export function useFlowWiring({
           after: snapshotFlow(updated),
         });
       } catch (err) {
-        showToast(err instanceof Error ? err.message : 'Could not update flow');
+        showToast(err instanceof Error ? err.message : 'Could not update flow', {
+          variant: 'error',
+        });
       }
     },
     [recordHistory, showToast],
@@ -575,7 +588,9 @@ export function useFlowWiring({
           undoHistoryEntryId: entryId,
         });
       } catch (err) {
-        showToast(err instanceof Error ? err.message : 'Could not delete flow');
+        showToast(err instanceof Error ? err.message : 'Could not delete flow', {
+          variant: 'error',
+        });
       }
     },
     [recordHistory, showToast],

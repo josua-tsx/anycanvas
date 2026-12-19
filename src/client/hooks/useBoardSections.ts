@@ -26,7 +26,14 @@ export interface UseBoardSectionsOptions {
   updateBoardMeta: (updater: (prev: BoardMeta) => BoardMeta) => void;
   recordHistory: (cmd: HistoryCommand) => void;
   markLocalMutation: (artboardId: string) => void;
-  showToast: (text: string, opts?: { actionLabel?: string; undoHistoryEntryId?: number }) => void;
+  showToast: (
+    text: string,
+    opts?: {
+      actionLabel?: string;
+      undoHistoryEntryId?: number;
+      variant?: 'success' | 'info' | 'error';
+    },
+  ) => void;
 }
 
 function upsertSections(prev: BoardSection[], incoming: BoardSection[]): BoardSection[] {
@@ -88,7 +95,9 @@ export function useBoardSections({
         }
         return created;
       } catch (err) {
-        showToast(err instanceof Error ? err.message : 'Failed to create section');
+        showToast(err instanceof Error ? err.message : 'Failed to create section', {
+          variant: 'error',
+        });
         return null;
       }
     },
@@ -139,7 +148,9 @@ export function useBoardSections({
         });
       } catch (err) {
         setSections((prev) => prev.map((s) => (s.id === sectionId ? { ...s, ...before } : s)));
-        showToast(err instanceof Error ? err.message : 'Failed to update section');
+        showToast(err instanceof Error ? err.message : 'Failed to update section', {
+          variant: 'error',
+        });
       }
     },
     [activeBoardId, recordHistory, setSections, showToast],
@@ -166,7 +177,9 @@ export function useBoardSections({
         });
       } catch (err) {
         setSections((prev) => upsertSections(prev, [section]));
-        showToast(err instanceof Error ? err.message : 'Failed to delete section');
+        showToast(err instanceof Error ? err.message : 'Failed to delete section', {
+          variant: 'error',
+        });
       }
     },
     [recordHistory, setSections, showToast],
@@ -209,7 +222,9 @@ export function useBoardSections({
             prev.map((a) => (childBefore[a.id] ? { ...a, ...childBefore[a.id]! } : a)),
           );
         }
-        showToast(err instanceof Error ? err.message : 'Failed to move section');
+        showToast(err instanceof Error ? err.message : 'Failed to move section', {
+          variant: 'error',
+        });
       }
     },
     [markLocalMutation, recordHistory, setArtboards, setSections, showToast],

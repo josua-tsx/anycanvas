@@ -230,6 +230,7 @@ For the concise cross-release overview, see [docs/features.md](features.md).
 - [Open Canvas v5 — Spec 2: Live Agent Cursors, Single View, Inspect, Watch Flow, Visual History & Scoped Handoff](specs/v5-canvas-inspect-handoff/spec.md) — `status: shipped`
 - [Open Canvas v5 — Spec 3: Design System Workspace, Agent Hub & Comments Overhaul](specs/v5-design-system-agent-comments/spec.md) — `status: shipped`
 - [Open Canvas v5 — Spec 4: Workspace Gallery, Board Management & Team Journeys](specs/v5-workspace-gallery-teams/spec.md) — `status: shipped`
+- [Guest-First Studio Auth, Top-Right & Launchpad Redesign, Workspace Account Menu & Toast Polish](specs/guest-studio-chrome-polish/spec.md) — `status: ready`
 - [Open Canvas v5.1 — Track A: Broken UI, Popover Exclusivity & Chrome Hygiene](specs/v51-chrome-hygiene-fixes/spec.md) — `status: shipped`
 - [Open Canvas v5.1 — Track B: Sidebar Craft, Portaled Switchers, Low-Tap Chrome & Live Agent Motion](specs/v51-sidebar-switchers-agent-motion/spec.md) — `status: shipped`
 - [Open Canvas v5.1 — Track C: Workspace Home Real SPA Routes & Visual Board Gallery](specs/v51-workspace-home-routing-gallery/spec.md) — `status: shipped`

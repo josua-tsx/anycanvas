@@ -49,7 +49,7 @@ export interface CanvasTopBarProps {
   selectedArtboardIds: readonly string[];
   selectedSectionId: string | null;
   resolveHandoffData: (override?: HandoffScopeOverride) => ResolvedHandoffData | null;
-  showToast: (text: string) => void;
+  showToast: (text: string, opts?: { variant?: 'success' | 'info' | 'error' }) => void;
   auth?: AuthState;
   runtimeConfig?: PublicRuntimeConfig;
   onOpenPreferences?: (tab?: 'appearance' | 'account', trigger?: HTMLElement | null) => void;
@@ -343,7 +343,10 @@ export function CanvasTopBar({
                           if (!text) return;
                           void navigator.clipboard.writeText(text).then(
                             () => showToast(data.scoped.toastText || 'Copied Implement prompt'),
-                            () => showToast('Copy failed. Use desktop Handoff menu'),
+                            () =>
+                              showToast('Copy failed. Use desktop Handoff menu', {
+                                variant: 'error',
+                              }),
                           );
                         }}
                         className="sm:hidden h-8 px-2.5 rounded-xl text-left text-[12.5px] font-medium flex items-center gap-2 cursor-pointer hover:bg-[var(--oc-active)] disabled:opacity-45"

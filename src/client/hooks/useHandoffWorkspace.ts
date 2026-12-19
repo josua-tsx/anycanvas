@@ -40,7 +40,7 @@ export interface UseHandoffWorkspaceOptions {
   auditByArtboardId: Record<string, ArtboardAuditReport>;
   selectedArtboardIds: readonly string[];
   selectedSectionId: string | null;
-  showToast: (text: string) => void;
+  showToast: (text: string, opts?: { variant?: 'success' | 'info' | 'error' }) => void;
 }
 
 export function useHandoffWorkspace({
@@ -138,7 +138,7 @@ export function useHandoffWorkspace({
         await navigator.clipboard.writeText(resolved.scoped.prompt);
         showToast(resolved.scoped.toastText || 'Copied Implement prompt');
       } catch {
-        showToast('Copy failed. Use Handoff ▾ to copy manually');
+        showToast('Copy failed. Use Handoff ▾ to copy manually', { variant: 'error' });
       }
     },
     [resolveHandoffData, showToast],
