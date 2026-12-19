@@ -196,7 +196,7 @@ export function CanvasRightDrawers({
   return (
     <div
       ref={rightDrawerWrapperRef}
-      className="oc-drawer-right absolute top-0 bottom-0 right-0 z-20 flex pointer-events-auto"
+      className="oc-drawer-right absolute top-0 bottom-0 right-0 z-40 sm:z-20 flex pointer-events-auto"
       style={{
         background: 'var(--oc-bg)',
         borderLeft: '1px solid var(--oc-border)',
