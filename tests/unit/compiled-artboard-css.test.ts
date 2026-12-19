@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   type CompiledCssEntry,
+  DEFAULT_COMPILED_CSS_TIMEOUT_MS,
   fetchCompiledArtboardCss,
+  fetchCompiledArtboardCssBatch,
   resolveArtboardCssState,
   type SettledArtboardCss,
   shouldFetchCompiledArtboardCss,
@@ -252,5 +254,78 @@ describe('useCompiledArtboardCss state machine & fetcher (AC-2, AC-5, AC-6)', ()
         settledByArtboard,
       }),
     ).toBe(true);
+  });
+
+  it('batches multiple items into one request, dedupes against inFlight, and uses a 1200ms default timeout', async () => {
+    expect(DEFAULT_COMPILED_CSS_TIMEOUT_MS).toBe(1200);
+    const cache = new Map<string, CompiledCssEntry>();
+    const inFlight = new Map<string, Promise<CompiledCssEntry>>();
+    let resolveBatch: ((res: Response) => void) | null = null;
+    const fetchFn = vi.fn(
+      () =>
+        new Promise<Response>((r) => {
+          resolveBatch = r;
+        }),
+    );
+    const buildBatchUrl = (items: ReadonlyArray<{ artboardId: string; versionId: string }>) =>
+      `/api/boards/b1/compiled-css?items=${items.map((i) => `${i.artboardId}:${i.versionId}`).join(',')}`;
+
+    const batchPromise = fetchCompiledArtboardCssBatch({
+      items: [
+        { artboardId: 'a1', versionId: 'v1' },
+        { artboardId: 'a2', versionId: 'v1' },
+        { artboardId: 'a1', versionId: 'v1' },
+      ],
+      buildBatchUrl,
+      cache,
+      inFlight,
+      fetchFn,
+    });
+    // Single-item caller joins the in-flight batch request instead of issuing a second HTTP call
+    const singleJoin = fetchCompiledArtboardCss({
+      artboardId: 'a1',
+      versionId: 'v1',
+      url: '/api/artboards/a1/compiled-css?v=v1',
+      cache,
+      inFlight,
+      fetchFn,
+    });
+
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect(fetchFn).toHaveBeenCalledWith(
+      '/api/boards/b1/compiled-css?items=a1:v1,a2:v1',
+      expect.objectContaining({ credentials: 'same-origin' }),
+    );
+
+    resolveBatch!(
+      new Response(
+        JSON.stringify({
+          results: {
+            'a1:v1': { eligible: true, css: '.a1{}', hash: 'h1' },
+            'a2:v1': { eligible: false, reason: 'has_script' },
+          },
+        }),
+        { status: 200 },
+      ),
+    );
+
+    const [batchMap, joined] = await Promise.all([batchPromise, singleJoin]);
+    expect(batchMap.get('a1:v1')).toEqual({ status: 'ready', css: '.a1{}' });
+    expect(batchMap.get('a2:v1')).toEqual({ status: 'fallback' });
+    expect(joined).toEqual({ status: 'ready', css: '.a1{}' });
+    expect(cache.has('a1:v1')).toBe(true);
+    expect(cache.has('a2:v1')).toBe(false);
+    expect(inFlight.size).toBe(0);
+
+    // Failed batch falls back silently without caching
+    const failRes = await fetchCompiledArtboardCssBatch({
+      items: [{ artboardId: 'a3', versionId: 'v1' }],
+      buildBatchUrl,
+      cache,
+      inFlight,
+      fetchFn: vi.fn(async () => new Response('boom', { status: 500 })),
+    });
+    expect(failRes.get('a3:v1')).toEqual({ status: 'fallback' });
+    expect(cache.has('a3:v1')).toBe(false);
   });
 });

@@ -14,7 +14,6 @@ import { applyInlineTextPatch } from '../inline-text-patch.js';
 import { captureArtboardScreenshot } from '../quality-service.js';
 import { rateLimitExceededResponse } from '../rate-limit.js';
 import { SqliteCanvasStore } from '../store/sqlite-canvas-store.js';
-import { compileArtboardTailwindCss } from '../tailwind-compiler.js';
 import {
   collectArtboardThumbnailAssetKeys,
   enrichArtboardsWithThumbnails,
@@ -22,6 +21,7 @@ import {
 } from '../thumbnail-enrichment.js';
 import { resolveVisionAccess } from '../vision-access.js';
 import { resolveWorkspaceLimits } from '../workspace-quota.js';
+import { mountCompiledCssRoutes } from './artboards-compiled-css.js';
 import { type ApiRouteDeps, handleError, readJsonBody } from './context.js';
 
 export function mountArtboardRoutes(app: Hono, deps: ApiRouteDeps): void {
@@ -109,30 +109,7 @@ export function mountArtboardRoutes(app: Hono, deps: ApiRouteDeps): void {
     }
   });
 
-  app.get('/api/artboards/:artboardId/compiled-css', async (c) => {
-    try {
-      const { workspaceId } = getRequestPrincipal(c);
-      const artboardId = c.req.param('artboardId');
-      await store.assertEntityInWorkspace('artboard', artboardId, workspaceId);
-      const artboard = await store.getArtboard(artboardId);
-      if (!artboard) {
-        throw new StoreError('NOT_FOUND', `Artboard not found: ${artboardId}`);
-      }
-      const versionParam = c.req.query('v');
-      if (!versionParam || versionParam !== artboard.currentVersionId) {
-        c.header('Cache-Control', 'no-store');
-        return c.json({ eligible: false, reason: 'version_mismatch' });
-      }
-      const result = await compileArtboardTailwindCss(artboard.html);
-      c.header(
-        'Cache-Control',
-        result.eligible ? 'private, max-age=31536000, immutable' : 'no-store',
-      );
-      return c.json(result);
-    } catch (err) {
-      return handleError(c, err);
-    }
-  });
+  mountCompiledCssRoutes(app, deps);
 
   app.patch('/api/artboards/:artboardId', async (c) => {
     try {

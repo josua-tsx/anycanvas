@@ -35,6 +35,7 @@ import {
 } from './security.js';
 import type { CanvasStore } from './store/canvas-store.js';
 import { SqliteCanvasStore } from './store/sqlite-canvas-store.js';
+import { prewarmTailwindCompiler } from './tailwind-compiler.js';
 import { ThumbnailService } from './thumbnail-service.js';
 import { mountVendorRoutes } from './vendor.js';
 import { attachWebSocketServer, type PresenceTiming } from './ws.js';
@@ -455,6 +456,9 @@ export async function startCanvasServer(
     }
     throw err;
   }
+
+  // Non-blocking warm-up so the first MCP screen compile doesn't pay cold Tailwind init cost.
+  void prewarmTailwindCompiler();
 
   let closed = false;
   return {
