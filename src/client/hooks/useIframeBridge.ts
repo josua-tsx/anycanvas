@@ -6,6 +6,7 @@ import {
   useEffect,
   useLayoutEffect,
   useRef,
+  useState,
 } from 'react';
 import type { Artboard, Comment, Flow } from '../../shared/types.js';
 import type { PendingCommentPick } from '../components/CommentsPanel.js';
@@ -165,6 +166,9 @@ export function useIframeBridge(options: UseIframeBridgeOptions) {
   } = options;
 
   const lastSyncSignatureRef = useRef<Map<string, IframeSyncSignature>>(new Map());
+  const [contentHeightByArtboard, setContentHeightByArtboard] = useState<Record<string, number>>(
+    {},
+  );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: refs are stable React RefObjects passed from App
   const isArtboardAnimating = useCallback((artboardId: string): boolean => {
@@ -441,6 +445,18 @@ export function useIframeBridge(options: UseIframeBridgeOptions) {
           ...prev,
           [artboardId]: positions,
         }));
+        return;
+      }
+      if (
+        msg.type === 'oc:content-height' &&
+        typeof msg.scrollHeight === 'number' &&
+        Number.isFinite(msg.scrollHeight)
+      ) {
+        const artboardId = msg.artboardId;
+        const nextHeight = Math.ceil(msg.scrollHeight);
+        setContentHeightByArtboard((prev) =>
+          prev[artboardId] === nextHeight ? prev : { ...prev, [artboardId]: nextHeight },
+        );
       }
     };
     window.addEventListener('message', onMessage);
@@ -461,5 +477,6 @@ export function useIframeBridge(options: UseIframeBridgeOptions) {
     isArtboardAnimating,
     syncIframeState,
     registerIframe,
+    contentHeightByArtboard,
   };
 }

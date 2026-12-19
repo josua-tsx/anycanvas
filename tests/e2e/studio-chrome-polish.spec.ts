@@ -446,3 +446,46 @@ test('AC-1 & AC-2: centered non-duplicating AgentActivityToast and CanvasToast w
   await agentToast.getByTestId('agent-activity-toast-btn').click();
   await expect(page.getByTestId('connect-agent-drawer')).toBeVisible();
 });
+
+test('overflowing artboard shows 1-click Fit height pill, expands to full content height, and hides once fitted', async ({
+  page,
+}) => {
+  const board = await server.store.createBoard({ name: 'Fit Height Board' });
+  const tall = await server.store.createArtboard({
+    boardId: board.id,
+    title: 'Tall Storefront',
+    html: '<main style="margin:0;padding:0;"><section style="height:1850px;background:#faf9f6;"><h1>Tall Storefront</h1></section></main>',
+    width: 1280,
+    height: 800,
+    x: 0,
+    y: 0,
+  });
+  const short = await server.store.createArtboard({
+    boardId: board.id,
+    title: 'Compact App',
+    html: '<main style="height:600px;background:#faf9f6;"><h1>Compact App</h1></main>',
+    width: 1280,
+    height: 800,
+    x: 1360,
+    y: 0,
+  });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${server.url}/boards/${board.id}`);
+  await expect(page.getByTestId(`artboard-frame-${tall.id}`)).toBeVisible();
+  await expect(page.getByTestId(`artboard-frame-${short.id}`)).toBeVisible();
+
+  const tallFitBtn = page.getByTestId(`artboard-fit-height-${tall.id}`);
+  const shortFitBtn = page.getByTestId(`artboard-fit-height-${short.id}`);
+
+  // Tall artboard shows Fit height pill; compact artboard does not
+  await expect(tallFitBtn).toBeVisible();
+  await expect(shortFitBtn).toHaveCount(0);
+
+  // Clicking Fit height expands the artboard, persists to store, and hides the pill
+  await tallFitBtn.click();
+  await expect(tallFitBtn).toHaveCount(0);
+  await expect
+    .poll(async () => (await server.store.getArtboard(tall.id))?.height ?? 0)
+    .toBeGreaterThanOrEqual(1850);
+});

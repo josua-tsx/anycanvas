@@ -90,6 +90,7 @@ export interface CanvasStageProps {
   activePinCommentId: string | null;
   highlightedCommentId: string | null;
   runtimeErrors: Record<string, string>;
+  contentHeightByArtboard?: Record<string, number>;
   notes: BoardNote[];
   selectedNoteId: string | null;
   editingNoteId: string | null;
@@ -123,6 +124,7 @@ export interface CanvasStageProps {
     e: PointerEvent<HTMLDivElement>,
   ) => void;
   onRenameArtboardTitle: (artboardId: string, title: string) => Promise<void>;
+  onFitArtboardHeight?: (artboardId: string, contentHeight: number) => Promise<void>;
   onOpenArtboardContextMenu: (artboard: Artboard, e: MouseEvent<HTMLDivElement>) => void;
   onOpenSingleView: (artboard: Artboard) => void;
   onOpenAudit: (artboard: Artboard) => void;
@@ -200,6 +202,7 @@ export function CanvasStage({
   activePinCommentId,
   highlightedCommentId,
   runtimeErrors,
+  contentHeightByArtboard,
   notes,
   selectedNoteId,
   editingNoteId,
@@ -225,6 +228,7 @@ export function CanvasStage({
   onStartArtboardDrag,
   onStartArtboardResize,
   onRenameArtboardTitle,
+  onFitArtboardHeight,
   onOpenArtboardContextMenu,
   onOpenSingleView,
   onOpenAudit,
@@ -366,6 +370,8 @@ export function CanvasStage({
                 activePinCommentId={activePinCommentId}
                 highlightedCommentId={highlightedCommentId}
                 runtimeError={runtimeErrors[artboard.id]}
+                contentHeight={contentHeightByArtboard?.[artboard.id]}
+                onFitHeight={onFitArtboardHeight}
                 thumbnailUrl={
                   thumbnailUrlByArtboardId?.[artboard.id] ?? artboard.thumbnailUrl ?? null
                 }

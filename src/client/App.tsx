@@ -512,7 +512,7 @@ export function App({
     cloudMotion: uiPrefs.cloudMotion,
   });
 
-  const { isArtboardAnimating, registerIframe } = useIframeBridge({
+  const { isArtboardAnimating, registerIframe, contentHeightByArtboard } = useIframeBridge({
     iframeRefs,
     pendingPngRequestsRef,
     cameraRef,
@@ -609,6 +609,7 @@ export function App({
     handleTidyRow,
     handleGroupIntoSection,
     handleRenameArtboardTitle,
+    handleFitArtboardHeight,
     handleCreateBoard,
     handleRenameBoard,
     handleRequestDeleteBoard,
@@ -1031,6 +1032,16 @@ export function App({
           Math.max(sidebarOffset + 140, viewportSize.width - effectiveDrawerWidth - 496),
         )
       : canvasMidX;
+  const startRePickFlow = (flow: Flow) => {
+    setSelectedFlowId(null);
+    setToolMode('flow');
+    setFlowWiringState({
+      kind: 'repicking-trigger',
+      flowId: flow.id,
+      fromArtboardId: flow.fromArtboardId,
+    });
+  };
+
   return (
     <div
       className="h-screen w-screen overflow-hidden relative"
@@ -1098,6 +1109,7 @@ export function App({
         activePinCommentId={effectivePinCommentId}
         highlightedCommentId={highlightedCommentId}
         runtimeErrors={runtimeErrors}
+        contentHeightByArtboard={contentHeightByArtboard}
         notes={notes}
         selectedNoteId={selectedNoteId}
         editingNoteId={editingNoteId}
@@ -1129,6 +1141,7 @@ export function App({
         onStartArtboardDrag={handleStartArtboardDrag}
         onStartArtboardResize={handleStartResize}
         onRenameArtboardTitle={handleRenameArtboardTitle}
+        onFitArtboardHeight={handleFitArtboardHeight}
         onOpenArtboardContextMenu={openArtboardContextMenu}
         onOpenSingleView={handleOpenSingleView}
         onOpenAudit={handleOpenAudit}
@@ -1179,15 +1192,7 @@ export function App({
           isStale={flowSelectorStatusById[selectedFlow.id] === false}
           onUpdateFlow={handleUpdateFlow}
           onDeleteFlow={handleDeleteFlow}
-          onStartRePick={(flow) => {
-            setSelectedFlowId(null);
-            setToolMode('flow');
-            setFlowWiringState({
-              kind: 'repicking-trigger',
-              flowId: flow.id,
-              fromArtboardId: flow.fromArtboardId,
-            });
-          }}
+          onStartRePick={startRePickFlow}
           onClose={() => setSelectedFlowId(null)}
         />
       )}
@@ -1477,15 +1482,7 @@ export function App({
           if (pair.length > 0) fitArtboards(pair, true);
           setSelectedFlowId(flow.id);
         }}
-        onStartRePickFlow={(flow) => {
-          setSelectedFlowId(null);
-          setToolMode('flow');
-          setFlowWiringState({
-            kind: 'repicking-trigger',
-            flowId: flow.id,
-            fromArtboardId: flow.fromArtboardId,
-          });
-        }}
+        onStartRePickFlow={startRePickFlow}
         onShowArtboard={(artId) => {
           const target = artboards.find((a) => a.id === artId);
           if (!target) return;

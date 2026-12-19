@@ -82,6 +82,12 @@ export type IframeBridgeEvent =
       positions: ResolvedPinPosition[];
     }
   | {
+      type: 'oc:content-height';
+      artboardId: string;
+      scrollHeight: number;
+      viewportHeight: number;
+    }
+  | {
       type: 'oc:wheel-zoom';
       artboardId: string;
       deltaY: number;
@@ -989,6 +995,44 @@ ${buildInspectBridgeKeydownBranch()}
     }
   });
 
+  var lastReportedHeight = -1;
+  var heightDebounceTimer = 0;
+
+  function reportContentHeight() {
+    var docEl = document.documentElement;
+    var body = document.body;
+    var scrollH = Math.max(
+      docEl ? docEl.scrollHeight : 0,
+      body ? body.scrollHeight : 0,
+      0
+    );
+    var viewH = window.innerHeight || 0;
+    if (scrollH <= 0) {
+      return;
+    }
+    var rounded = Math.ceil(scrollH);
+    if (rounded === lastReportedHeight) {
+      return;
+    }
+    lastReportedHeight = rounded;
+    post({
+      type: 'oc:content-height',
+      artboardId: artboardId,
+      scrollHeight: rounded,
+      viewportHeight: viewH
+    });
+  }
+
+  function scheduleContentHeightReport(delayMs) {
+    if (heightDebounceTimer) {
+      window.clearTimeout(heightDebounceTimer);
+    }
+    heightDebounceTimer = window.setTimeout(function () {
+      heightDebounceTimer = 0;
+      window.requestAnimationFrame(reportContentHeight);
+    }, delayMs);
+  }
+
   function handleViewportChange() {
     resolvePins();
     if (selectedTarget && selectedTarget.isConnected) {
@@ -1001,7 +1045,10 @@ ${buildInspectBridgeKeydownBranch()}
     }
   }
 
-  window.addEventListener('resize', handleViewportChange);
+  window.addEventListener('resize', function () {
+    handleViewportChange();
+    scheduleContentHeightReport(120);
+  });
   window.addEventListener('scroll', handleViewportChange);
 
   function notifyReady() {
@@ -1010,7 +1057,17 @@ ${buildInspectBridgeKeydownBranch()}
       artboardId: artboardId
     });
     resolvePins();
+    scheduleContentHeightReport(60);
+    if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === 'function') {
+      document.fonts.ready.then(function () {
+        scheduleContentHeightReport(40);
+      });
+    }
   }
+
+  window.addEventListener('load', function () {
+    scheduleContentHeightReport(40);
+  });
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', notifyReady);
