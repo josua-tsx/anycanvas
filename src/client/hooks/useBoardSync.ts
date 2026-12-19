@@ -19,13 +19,26 @@ import type {
   BoardSection,
   Comment,
   Flow,
+  StoreChangeEvent,
+  StoreWsArtboardPayload,
   ThumbnailReadyWsMessage,
   WorkspaceKind,
   WorkspaceRole,
 } from '../../shared/types.js';
 import * as api from '../lib/api.js';
+import {
+  type ArtboardUpdateCoalescer,
+  applyArtboardBatch,
+  type CoalescedArtboardUpdate,
+  createArtboardUpdateCoalescer,
+  mergeArtboardWithLayoutFreshness,
+} from '../lib/board-sync-batch.js';
 import type { RightDrawerKind } from '../lib/canvas-menus.js';
 import { connectCanvasWs, type WsConnectionStatus } from '../lib/ws.js';
+import {
+  clearSeededCompiledArtboardCss,
+  seedCompiledArtboardCss,
+} from './useCompiledArtboardCss.js';
 
 export const INITIAL_AGENT_ACTIVITY: AgentActivitySnapshot = {
   status: 'idle',
@@ -383,6 +396,7 @@ export function useBoardSync(options: UseBoardSyncOptions) {
     if (workspaceId === undefined) {
       return;
     }
+    clearSeededCompiledArtboardCss();
     setBoardsLoaded(false);
     void loadBoards();
     void loadAgentActivity();
@@ -392,6 +406,7 @@ export function useBoardSync(options: UseBoardSyncOptions) {
   onBoardChangedRef.current = onBoardChanged;
   const mcpHighlightTimerRef = useRef<number | null>(null);
   const artboardFetchSeqRef = useRef<Map<string, number>>(new Map());
+  const artboardCoalescerRef = useRef<ArtboardUpdateCoalescer | null>(null);
 
   const bumpArtboardFetchSeq = useCallback((artboardId: string): number => {
     const next = (artboardFetchSeqRef.current.get(artboardId) ?? 0) + 1;
@@ -421,6 +436,7 @@ export function useBoardSync(options: UseBoardSyncOptions) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: refs and React state setters are stable
   useEffect(() => {
     artboardFetchSeqRef.current.clear();
+    artboardCoalescerRef.current?.clear();
     if (mcpHighlightTimerRef.current !== null) {
       window.clearTimeout(mcpHighlightTimerRef.current);
       mcpHighlightTimerRef.current = null;
@@ -483,6 +499,184 @@ export function useBoardSync(options: UseBoardSyncOptions) {
   // Live WebSocket synchronization (FR-5) + MCP activity toast.
   // biome-ignore lint/correctness/useExhaustiveDependencies: refs and React state setters are stable
   useEffect(() => {
+    const commitArtboardUpdates = (entries: readonly CoalescedArtboardUpdate[]) => {
+      const valid = entries.filter(
+        (entry) =>
+          activeBoardIdRef.current === entry.boardId &&
+          artboardFetchSeqRef.current.get(entry.artboard.id) === entry.seq,
+      );
+      if (valid.length === 0) {
+        return;
+      }
+
+      const validArtboards = valid.map((entry) => entry.artboard);
+      const remoteEntries = valid.filter((entry) => !entry.isLocal);
+      let mergedForToast: Artboard | null = null;
+      if (remoteEntries.length > 0) {
+        const lastRemote = remoteEntries[remoteEntries.length - 1]!.artboard;
+        const currentExisting = artboardsRef.current.find((a) => a.id === lastRemote.id);
+        mergedForToast = mergeArtboardWithLayoutFreshness(currentExisting, lastRemote);
+      }
+      const hadExistingArtboards = artboardsRef.current.length > 0;
+
+      setArtboards((prev) => applyArtboardBatch(prev, validArtboards));
+      setTweakArtboardId((prev) => prev ?? validArtboards[0]!.id);
+
+      if (remoteEntries.length > 0 && mergedForToast) {
+        const target = mergedForToast;
+        setMcpHighlightedArtboardId(target.id);
+        if (mcpHighlightTimerRef.current !== null) {
+          window.clearTimeout(mcpHighlightTimerRef.current);
+        }
+        mcpHighlightTimerRef.current = window.setTimeout(() => {
+          setMcpHighlightedArtboardId((curr) => (curr === target.id ? null : curr));
+          mcpHighlightTimerRef.current = null;
+        }, 2200);
+        const nowMs = Date.now();
+        const hasRecentMcpWrite = agentActivityRef.current.recentEvents.some((ev) => {
+          if (ev.status === 'error') {
+            return false;
+          }
+          const matchesTarget = remoteEntries.some(
+            (entry) =>
+              (ev.toolName === 'create_artboards' && ev.boardId === entry.boardId) ||
+              (ev.toolName === 'update_artboard' && ev.artboardId === entry.artboard.id),
+          );
+          if (!matchesTarget) {
+            return false;
+          }
+          if (ev.status === 'running') {
+            return true;
+          }
+          const finishedMs = Date.parse(ev.finishedAt ?? ev.startedAt);
+          return Number.isFinite(finishedMs) && nowMs - finishedMs <= 5_000;
+        });
+        if (hadExistingArtboards && !hasRecentMcpWrite) {
+          const agentTag = target.source.agent ? ` via ${target.source.agent}` : '';
+          const toastMessage =
+            remoteEntries.length === 1
+              ? `Updated "${target.title}"${agentTag}`
+              : `Updated ${remoteEntries.length} screens${agentTag}`;
+          showToast(toastMessage, {
+            actionLabel: 'Jump',
+            artboardId: target.id,
+            artboard: target,
+          });
+        }
+      }
+    };
+
+    const coalescer = createArtboardUpdateCoalescer(commitArtboardUpdates);
+    artboardCoalescerRef.current = coalescer;
+
+    const processArtboardPayloads = (
+      items: readonly StoreWsArtboardPayload[],
+      flushImmediately: boolean,
+    ) => {
+      const pushed: CoalescedArtboardUpdate[] = [];
+      const missing: Array<{ event: StoreChangeEvent; isLocal: boolean; seq: number }> = [];
+
+      for (const item of items) {
+        const { event } = item;
+        if (event.boardId !== activeBoardIdRef.current) {
+          continue;
+        }
+        const localAt = recentLocalMutationRef.current.get(event.entityId);
+        let isLocal = localAt !== undefined && Date.now() - localAt < 2500;
+        if (!isLocal && pendingLocalCreateCountRef.current > 0) {
+          pendingLocalCreateCountRef.current -= 1;
+          markLocalMutation(event.entityId);
+          isLocal = true;
+        }
+        onArtboardChangedEventRef.current?.(event, { isLocal });
+
+        const seq = bumpArtboardFetchSeq(event.entityId);
+        if (item.artboard) {
+          if (typeof item.compiledCss === 'string' && item.compiledCss.length > 0) {
+            seedCompiledArtboardCss(
+              item.artboard.id,
+              item.artboard.currentVersionId,
+              item.compiledCss,
+            );
+          }
+          pushed.push({ boardId: event.boardId, artboard: item.artboard, isLocal, seq });
+        } else {
+          missing.push({ event, isLocal, seq });
+        }
+
+        if (historyArtboardIdRef.current === event.entityId) {
+          void loadVersions(event.entityId);
+        }
+      }
+
+      if (pushed.length > 0) {
+        coalescer.enqueueMany(pushed);
+        if (flushImmediately) {
+          coalescer.flushNow();
+        }
+      }
+
+      if (missing.length === 1) {
+        const only = missing[0]!;
+        void api
+          .getArtboard(only.event.entityId)
+          .then((fetched) => {
+            commitArtboardUpdates([
+              {
+                boardId: only.event.boardId,
+                artboard: fetched,
+                isLocal: only.isLocal,
+                seq: only.seq,
+              },
+            ]);
+          })
+          .catch((err) => {
+            if (
+              err instanceof api.ApiError &&
+              (err.status === 404 || err.code === 'NOT_FOUND') &&
+              activeBoardIdRef.current === only.event.boardId &&
+              artboardFetchSeqRef.current.get(only.event.entityId) === only.seq
+            ) {
+              pruneArtboardState(only.event.entityId);
+            }
+          });
+      } else if (missing.length > 1) {
+        const targetBoardId = missing[0]!.event.boardId;
+        const missingIds = missing.map((entry) => entry.event.entityId);
+        void api
+          .getArtboardsByIds(targetBoardId, missingIds)
+          .then((fetchedList) => {
+            const byId = new Map(fetchedList.map((a) => [a.id, a]));
+            const resolved: CoalescedArtboardUpdate[] = [];
+            for (const entry of missing) {
+              if (
+                activeBoardIdRef.current !== entry.event.boardId ||
+                artboardFetchSeqRef.current.get(entry.event.entityId) !== entry.seq
+              ) {
+                continue;
+              }
+              const fetched = byId.get(entry.event.entityId);
+              if (fetched) {
+                resolved.push({
+                  boardId: entry.event.boardId,
+                  artboard: fetched,
+                  isLocal: entry.isLocal,
+                  seq: entry.seq,
+                });
+              } else {
+                pruneArtboardState(entry.event.entityId);
+              }
+            }
+            if (resolved.length > 0) {
+              commitArtboardUpdates(resolved);
+            }
+          })
+          .catch(() => {
+            // Leave existing state intact on transient batch fallback errors; reconnect resyncs.
+          });
+      }
+    };
+
     const socket = connectCanvasWs({
       cloudMode,
       onUnauthorized: () => onUnauthorizedRef.current?.(),
@@ -539,6 +733,12 @@ export function useBoardSync(options: UseBoardSyncOptions) {
           options.onThumbnailReady?.(message);
           return;
         }
+        if (message.type === 'artboards:batch') {
+          if (message.boardId === activeBoardIdRef.current && message.items.length > 0) {
+            processArtboardPayloads(message.items, true);
+          }
+          return;
+        }
         if (message.type !== 'store:event') {
           return;
         }
@@ -551,6 +751,7 @@ export function useBoardSync(options: UseBoardSyncOptions) {
           event.boardId === activeBoardIdRef.current &&
           event.layout
         ) {
+          coalescer.flushNow();
           const delta = event.layout;
           setArtboards((prev) =>
             prev.map((a) => {
@@ -570,119 +771,15 @@ export function useBoardSync(options: UseBoardSyncOptions) {
           );
         }
         if (event.type === 'artboard:deleted' && event.boardId === activeBoardIdRef.current) {
+          coalescer.cancel(event.entityId);
           bumpArtboardFetchSeq(event.entityId);
           pruneArtboardState(event.entityId);
         }
         if (event.type === 'artboard:changed' && event.boardId === activeBoardIdRef.current) {
-          const localAt = recentLocalMutationRef.current.get(event.entityId);
-          let isLocal = localAt !== undefined && Date.now() - localAt < 2500;
-          if (!isLocal && pendingLocalCreateCountRef.current > 0) {
-            pendingLocalCreateCountRef.current -= 1;
-            markLocalMutation(event.entityId);
-            isLocal = true;
-          }
-          onArtboardChangedEventRef.current?.(event, { isLocal });
-
-          const seq = bumpArtboardFetchSeq(event.entityId);
-          void api
-            .getArtboard(event.entityId)
-            .then((fetched) => {
-              if (
-                activeBoardIdRef.current !== event.boardId ||
-                artboardFetchSeqRef.current.get(event.entityId) !== seq
-              ) {
-                return;
-              }
-
-              const currentExisting = artboardsRef.current.find((a) => a.id === fetched.id);
-              const mergedForToast: Artboard =
-                currentExisting && currentExisting.updatedAt > fetched.updatedAt
-                  ? {
-                      ...fetched,
-                      x: currentExisting.x,
-                      y: currentExisting.y,
-                      width: currentExisting.width,
-                      height: currentExisting.height,
-                      viewportPreset: currentExisting.viewportPreset,
-                      updatedAt: currentExisting.updatedAt,
-                    }
-                  : fetched;
-              setArtboards((prev) => {
-                const idx = prev.findIndex((a) => a.id === fetched.id);
-                if (idx === -1) {
-                  return [...prev, fetched];
-                }
-                const existing = prev[idx]!;
-                const merged =
-                  existing.updatedAt > fetched.updatedAt
-                    ? {
-                        ...fetched,
-                        x: existing.x,
-                        y: existing.y,
-                        width: existing.width,
-                        height: existing.height,
-                        viewportPreset: existing.viewportPreset,
-                        updatedAt: existing.updatedAt,
-                      }
-                    : fetched;
-                const next = [...prev];
-                next[idx] = merged;
-                return next;
-              });
-              setTweakArtboardId((prev) => prev ?? fetched.id);
-
-              if (!isLocal) {
-                setMcpHighlightedArtboardId(mergedForToast.id);
-                if (mcpHighlightTimerRef.current !== null) {
-                  window.clearTimeout(mcpHighlightTimerRef.current);
-                }
-                mcpHighlightTimerRef.current = window.setTimeout(() => {
-                  setMcpHighlightedArtboardId((curr) => (curr === mergedForToast.id ? null : curr));
-                  mcpHighlightTimerRef.current = null;
-                }, 2200);
-                const nowMs = Date.now();
-                const hasRecentMcpWrite = agentActivityRef.current.recentEvents.some((ev) => {
-                  if (ev.status === 'error') {
-                    return false;
-                  }
-                  const matchesTarget =
-                    (ev.toolName === 'create_artboards' && ev.boardId === event.boardId) ||
-                    (ev.toolName === 'update_artboard' && ev.artboardId === event.entityId);
-                  if (!matchesTarget) {
-                    return false;
-                  }
-                  if (ev.status === 'running') {
-                    return true;
-                  }
-                  const finishedMs = Date.parse(ev.finishedAt ?? ev.startedAt);
-                  return Number.isFinite(finishedMs) && nowMs - finishedMs <= 5_000;
-                });
-                if (artboardsRef.current.length > 0 && !hasRecentMcpWrite) {
-                  const agentTag = mergedForToast.source.agent
-                    ? ` via ${mergedForToast.source.agent}`
-                    : '';
-                  showToast(`Updated "${mergedForToast.title}"${agentTag}`, {
-                    actionLabel: 'Jump',
-                    artboardId: mergedForToast.id,
-                    artboard: mergedForToast,
-                  });
-                }
-              }
-            })
-            .catch((err) => {
-              if (
-                err instanceof api.ApiError &&
-                (err.status === 404 || err.code === 'NOT_FOUND') &&
-                activeBoardIdRef.current === event.boardId &&
-                artboardFetchSeqRef.current.get(event.entityId) === seq
-              ) {
-                pruneArtboardState(event.entityId);
-              }
-            });
-
-          if (historyArtboardIdRef.current === event.entityId) {
-            void loadVersions(event.entityId);
-          }
+          processArtboardPayloads(
+            [{ event, artboard: message.artboard, compiledCss: message.compiledCss }],
+            false,
+          );
         }
         if (
           (event.type === 'comment:changed' || event.type === 'comment:deleted') &&
@@ -728,6 +825,7 @@ export function useBoardSync(options: UseBoardSyncOptions) {
       onReconnect: () => {
         onWorkspaceChangedRef.current?.();
         artboardFetchSeqRef.current.clear();
+        coalescer.clear();
         void loadBoards();
         void loadAgentActivity();
         if (activeBoardIdRef.current) {
@@ -744,6 +842,8 @@ export function useBoardSync(options: UseBoardSyncOptions) {
     wsReconnectRef.current = socket.reconnect;
     presenceSendRef.current = socket.send;
     return () => {
+      artboardCoalescerRef.current = null;
+      coalescer.clear();
       socket.close();
       if (mcpHighlightTimerRef.current !== null) {
         window.clearTimeout(mcpHighlightTimerRef.current);

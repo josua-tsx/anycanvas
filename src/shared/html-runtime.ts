@@ -199,6 +199,245 @@ export const PREVIEW_NAVIGATION_GUARD_SCRIPT = `(function() {
 })();`;
 
 const FULL_DOC_RE = /^\s*(?:<!doctype\b|<html[\s>])/i;
+const LUCIDE_REF_RE = /\bdata-lucide\b|\blucide\b/i;
+
+const MAX_CACHE_HTML_CHARS = 512_000;
+const MAX_ORIGIN_CHUNK_CACHE = 32;
+const MAX_CLOUD_CSP_CACHE = 64;
+const MAX_PARSED_SHELL_CACHE = 128;
+const MAX_SRCDOC_CACHE = 64;
+
+function compactIndentedScript(script: string): string {
+  const lines = script.split('\n');
+  const out: string[] = [];
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith('//')) {
+      continue;
+    }
+    out.push(trimmed);
+  }
+  return out.join('\n');
+}
+
+const BASE_STYLE_TAG = `<style data-open-canvas-layer="base">
+@layer oc-default;
+@layer oc-board;
+@layer oc-default { :root { color-scheme: light; } }
+html, body { height: 100%; margin: 0; }
+</style>`;
+
+const LUCIDE_INIT_SCRIPT = `(function(){function initIcons(){if(window.lucide&&typeof window.lucide.createIcons==='function'){window.lucide.createIcons();}}if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',initIcons);}else{initIcons();}})();`;
+const LUCIDE_BODY_INIT_TAG = `\n<script>${LUCIDE_INIT_SCRIPT}</script>`;
+
+const PREVIEW_NAV_GUARD_TAG = `\n<script data-open-canvas-layer="preview-nav-guard">\n${escapeInlineScript(compactIndentedScript(PREVIEW_NAVIGATION_GUARD_SCRIPT))}\n</script>`;
+const ANIMATION_CONTROL_PAUSED_TAIL = `\n<style data-open-canvas-layer="animation-control">\n${ANIMATION_PAUSE_CSS}\n</style>\n<script data-open-canvas-layer="animation-control-js">\n${escapeInlineScript(compactIndentedScript(ANIMATION_PAUSE_SCRIPT))}\n</script>`;
+const ANIMATION_CONTROL_IDLE_TAIL = `\n<style data-open-canvas-layer="animation-control"></style>`;
+
+const SCROLLBAR_CONTROL_TAG_BY_MODE: Record<ArtboardScrollbarMode, string> = {
+  default: '',
+  hidden: `\n<style data-open-canvas-layer="scrollbar-control">\nhtml, body { scrollbar-width: none; }\nhtml::-webkit-scrollbar, body::-webkit-scrollbar { display: none; width: 0; height: 0; }\n</style>`,
+  thin: `\n<style data-open-canvas-layer="scrollbar-control">\nhtml, body { scrollbar-width: thin; scrollbar-color: rgba(128, 138, 155, 0.38) transparent; }\nhtml::-webkit-scrollbar, body::-webkit-scrollbar { width: 6px; height: 6px; }\nhtml::-webkit-scrollbar-track, body::-webkit-scrollbar-track { background: transparent; }\nhtml::-webkit-scrollbar-thumb, body::-webkit-scrollbar-thumb { background: rgba(128, 138, 155, 0.38); border-radius: 9999px; }\nhtml::-webkit-scrollbar-thumb:hover, body::-webkit-scrollbar-thumb:hover { background: rgba(128, 138, 155, 0.62); }\n</style>`,
+};
+
+interface OriginRuntimeChunks {
+  bundledFontsStyleTag: string;
+  tailwindScriptTag: string;
+  lucideScriptTag: string;
+}
+
+interface ParsedHtmlShell {
+  htmlAttrsList: Array<{ name: string; value: string }>;
+  bodyAttrs: string;
+  headMetaAndLinksBlock: string;
+  headScriptsBlock: string;
+  artboardStylesBlock: string;
+  shellGoogleFontUrls: readonly string[];
+  bodyInnerHtml: string;
+  needsLucide: boolean;
+}
+
+const originChunksCache = new Map<string, OriginRuntimeChunks>();
+const cloudCspMetaCache = new Map<string, string>();
+const parsedShellCache = new Map<string, ParsedHtmlShell>();
+const srcdocCache = new Map<string, string>();
+
+let shellCacheHits = 0;
+let shellCacheMisses = 0;
+let srcdocCacheHits = 0;
+let srcdocCacheMisses = 0;
+
+function lruGet<V>(cache: Map<string, V>, key: string): V | undefined {
+  const value = cache.get(key);
+  if (value === undefined) {
+    return undefined;
+  }
+  cache.delete(key);
+  cache.set(key, value);
+  return value;
+}
+
+function lruSet<V>(cache: Map<string, V>, key: string, value: V, maxSize: number): void {
+  if (cache.has(key)) {
+    cache.delete(key);
+  } else if (cache.size >= maxSize) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) {
+      cache.delete(oldest);
+    }
+  }
+  cache.set(key, value);
+}
+
+export function clearHtmlRuntimeCaches(): void {
+  originChunksCache.clear();
+  cloudCspMetaCache.clear();
+  parsedShellCache.clear();
+  srcdocCache.clear();
+  shellCacheHits = 0;
+  shellCacheMisses = 0;
+  srcdocCacheHits = 0;
+  srcdocCacheMisses = 0;
+}
+
+export function getHtmlRuntimeCacheStats(): {
+  originEntries: number;
+  cspEntries: number;
+  shellEntries: number;
+  srcdocEntries: number;
+  shellHits: number;
+  shellMisses: number;
+  srcdocHits: number;
+  srcdocMisses: number;
+} {
+  return {
+    originEntries: originChunksCache.size,
+    cspEntries: cloudCspMetaCache.size,
+    shellEntries: parsedShellCache.size,
+    srcdocEntries: srcdocCache.size,
+    shellHits: shellCacheHits,
+    shellMisses: shellCacheMisses,
+    srcdocHits: srcdocCacheHits,
+    srcdocMisses: srcdocCacheMisses,
+  };
+}
+
+function getOriginRuntimeChunks(baseUrl: string): OriginRuntimeChunks {
+  const cached = lruGet(originChunksCache, baseUrl);
+  if (cached) {
+    return cached;
+  }
+  const escapedBase = escapeAttr(baseUrl);
+  const bundledFontsCss = buildBundledFontsCss(baseUrl);
+  const chunks: OriginRuntimeChunks = {
+    bundledFontsStyleTag: `<style data-open-canvas-layer="bundled-fonts">\n${escapeCssForStyleTag(bundledFontsCss)}\n</style>`,
+    tailwindScriptTag: `\n<script src="${escapedBase}/vendor/tailwindcss-browser.js"></script>`,
+    lucideScriptTag: `\n<script src="${escapedBase}/vendor/lucide.min.js"></script>`,
+  };
+  lruSet(originChunksCache, baseUrl, chunks, MAX_ORIGIN_CHUNK_CACHE);
+  return chunks;
+}
+
+function getCachedCloudCspMeta(vendorBaseUrl: string, assetBaseUrl: string): string {
+  const key = `${vendorBaseUrl}\0${assetBaseUrl}`;
+  const cached = lruGet(cloudCspMetaCache, key);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const tag = buildCloudCspMeta(vendorBaseUrl, assetBaseUrl);
+  lruSet(cloudCspMetaCache, key, tag, MAX_CLOUD_CSP_CACHE);
+  return tag;
+}
+
+function parseHtmlShell(html: string, assetBaseUrl: string): ParsedHtmlShell {
+  const canCache = html.length <= MAX_CACHE_HTML_CHARS;
+  const cacheKey = canCache ? frameCacheKey([assetBaseUrl, html]) : '';
+  if (canCache) {
+    const cached = lruGet(parsedShellCache, cacheKey);
+    if (cached) {
+      shellCacheHits += 1;
+      return cached;
+    }
+  }
+
+  shellCacheMisses += 1;
+  let htmlAttrsList: Array<{ name: string; value: string }> = [{ name: 'lang', value: 'en' }];
+  let bodyAttrs = '';
+  let headMetaAndLinks: string[] = [];
+  let artboardStyles: string[] = [];
+  let headScripts: string[] = [];
+  let bodyInnerHtml = '';
+
+  if (FULL_DOC_RE.test(html)) {
+    const doc = parse(html);
+    const htmlEl = findDirectElement(doc, 'html');
+    if (htmlEl) {
+      if (htmlEl.attrs.length > 0) {
+        htmlAttrsList = htmlEl.attrs;
+      }
+      const headEl = findDirectElement(htmlEl, 'head');
+      if (headEl) {
+        const extracted = filterAndSerializeHeadNodes(headEl.childNodes);
+        headMetaAndLinks = extracted.headMetaAndLinks;
+        artboardStyles = extracted.artboardStyles;
+        headScripts = extracted.headScripts;
+      }
+      const bodyEl = findDirectElement(htmlEl, 'body');
+      if (bodyEl) {
+        rewriteOcAssetUrlsInElement(bodyEl, assetBaseUrl);
+        bodyAttrs = serializeAttrs(bodyEl);
+        stripCdnScriptsRecursive(bodyEl, artboardStyles, assetBaseUrl);
+        bodyInnerHtml = serialize(bodyEl);
+      }
+    }
+  } else {
+    const fragment = parseFragment(html);
+    stripCdnScriptsRecursive(fragment, artboardStyles, assetBaseUrl);
+    bodyInnerHtml = serialize(fragment);
+  }
+
+  const shellGoogleFontUrls: string[] = [];
+  const normalizedStyles = artboardStyles.map((s) =>
+    hoistGoogleFontsFromStyleMarkup(rewriteOcAssetUrlsInCss(s, assetBaseUrl), shellGoogleFontUrls),
+  );
+
+  const shell: ParsedHtmlShell = {
+    htmlAttrsList,
+    bodyAttrs,
+    headMetaAndLinksBlock: headMetaAndLinks.length > 0 ? `\n${headMetaAndLinks.join('\n')}` : '',
+    headScriptsBlock: headScripts.length > 0 ? `\n${headScripts.join('\n')}` : '',
+    artboardStylesBlock: normalizedStyles.length > 0 ? `\n${normalizedStyles.join('\n')}` : '',
+    shellGoogleFontUrls,
+    bodyInnerHtml,
+    needsLucide: LUCIDE_REF_RE.test(html),
+  };
+
+  if (canCache) {
+    lruSet(parsedShellCache, cacheKey, shell, MAX_PARSED_SHELL_CACHE);
+  }
+  return shell;
+}
+
+function getTweakDataAttrsSignature(tweakControls?: readonly TweakControl[]): string {
+  if (!tweakControls || tweakControls.length === 0) {
+    return '';
+  }
+  let out = '';
+  for (const control of tweakControls) {
+    if (control.target.type === 'data-attr') {
+      out += `${control.target.name.length}:${control.target.name}=${control.value.length}:${control.value}|`;
+    }
+  }
+  return out;
+}
+
+function frameCacheKey(parts: readonly string[]): string {
+  let out = '';
+  for (const part of parts) {
+    out += `${part.length}:${part};`;
+  }
+  return out;
+}
 
 function isElement(node: ChildNode): node is Element {
   return defaultTreeAdapter.isElementNode(node);
@@ -335,7 +574,7 @@ function escapeCssString(value: string): string {
     .replace(/[\r\n]/g, '');
 }
 
-function rewriteOcAssetUrlsInCss(css: string, baseUrl: string): string {
+export function rewriteOcAssetUrlsInCss(css: string, baseUrl: string): string {
   return css.replace(/url\(\s*(['"]?)(\/oc-assets\/[^)'"\s]+)\1\s*\)/gi, (_m, quote, path) => {
     return `url(${quote}${baseUrl}${path}${quote})`;
   });
@@ -367,7 +606,7 @@ function buildGoogleFontLinkTags(urls: readonly string[]): string {
   return `\n  ${urls.map((url) => `<link rel="stylesheet" href="${escapeAttr(url)}">`).join('\n  ')}`;
 }
 
-function rewriteOcAssetUrlsInElement(el: Element, baseUrl: string): void {
+export function rewriteOcAssetUrlsInElement(el: Element, baseUrl: string): void {
   for (const attr of el.attrs) {
     const lower = attr.name.toLowerCase();
     if (
@@ -520,140 +759,120 @@ export function layerBoardCss(css: string): string {
 export function buildArtboardSrcdoc(options: BuildArtboardSrcdocOptions): string {
   const baseUrl = options.vendorBaseUrl.replace(/\/+$/, '');
   const assetBaseUrl = (options.assetBaseUrl?.trim() || options.vendorBaseUrl).replace(/\/+$/, '');
-  const googleFontUrls: string[] = [];
-  const boardTokensCss = layerBoardCss(
-    hoistGoogleFontCss(
-      rewriteOcAssetUrlsInCss(options.boardTokensCss ?? '', assetBaseUrl),
-      googleFontUrls,
-    ),
-  );
+  const rawBoardTokens = options.boardTokensCss ?? '';
+  const rawArtboardTokens = options.artboardTokensCss ?? '';
   const artboardTweakDefaultsCss = rewriteOcAssetUrlsInCss(
     buildTweakControlCss(options.tweakControls),
     assetBaseUrl,
   );
+  const tweakDataAttrsSig = getTweakDataAttrsSignature(options.tweakControls);
+  const boardFontsCss = buildBoardFontsCss(options.boardFonts, assetBaseUrl);
+  const scrollbarMode: ArtboardScrollbarMode = options.scrollbarMode ?? 'default';
+  const hasPrecompiledTailwind = options.precompiledTailwindCss !== undefined;
+  const rawPrecompiledCss = hasPrecompiledTailwind ? (options.precompiledTailwindCss ?? '') : '';
+  const bridgeScript = options.bridgeScript ?? '';
+  const pauseAnimations = Boolean(options.pauseAnimations);
+  const cloudCsp = Boolean(options.cloudCsp);
+  const previewNavigationGuard = Boolean(options.previewNavigationGuard);
+
+  const canCacheSrcdoc = options.html.length <= MAX_CACHE_HTML_CHARS;
+  const srcdocCacheKey = canCacheSrcdoc
+    ? frameCacheKey([
+        options.artboardId,
+        baseUrl,
+        assetBaseUrl,
+        cloudCsp ? '1' : '0',
+        pauseAnimations ? '1' : '0',
+        previewNavigationGuard ? '1' : '0',
+        scrollbarMode,
+        hasPrecompiledTailwind ? '1' : '0',
+        rawBoardTokens,
+        rawArtboardTokens,
+        artboardTweakDefaultsCss,
+        tweakDataAttrsSig,
+        boardFontsCss,
+        rawPrecompiledCss,
+        bridgeScript,
+        options.html,
+      ])
+    : '';
+
+  if (canCacheSrcdoc) {
+    const cachedSrcdoc = lruGet(srcdocCache, srcdocCacheKey);
+    if (cachedSrcdoc !== undefined) {
+      srcdocCacheHits += 1;
+      return cachedSrcdoc;
+    }
+  }
+  srcdocCacheMisses += 1;
+
+  const googleFontUrls: string[] = [];
+  const boardTokensCss = layerBoardCss(
+    hoistGoogleFontCss(rewriteOcAssetUrlsInCss(rawBoardTokens, assetBaseUrl), googleFontUrls),
+  );
   const artboardTokensCss = hoistGoogleFontCss(
-    rewriteOcAssetUrlsInCss(options.artboardTokensCss ?? '', assetBaseUrl),
+    rewriteOcAssetUrlsInCss(rawArtboardTokens, assetBaseUrl),
     googleFontUrls,
   );
-  const bundledFontsCss = buildBundledFontsCss(baseUrl);
-  const boardFontsCss = buildBoardFontsCss(options.boardFonts, assetBaseUrl);
 
-  let htmlAttrsList: Array<{ name: string; value: string }> = [{ name: 'lang', value: 'en' }];
-  let bodyAttrs = '';
-  let headMetaAndLinks: string[] = [];
-  let artboardStyles: string[] = [];
-  let headScripts: string[] = [];
-  let bodyInnerHtml = '';
-
-  if (FULL_DOC_RE.test(options.html)) {
-    const doc = parse(options.html);
-    const htmlEl = findDirectElement(doc, 'html');
-    if (htmlEl) {
-      if (htmlEl.attrs.length > 0) {
-        htmlAttrsList = htmlEl.attrs;
-      }
-      const headEl = findDirectElement(htmlEl, 'head');
-      if (headEl) {
-        const extracted = filterAndSerializeHeadNodes(headEl.childNodes);
-        headMetaAndLinks = extracted.headMetaAndLinks;
-        artboardStyles = extracted.artboardStyles;
-        headScripts = extracted.headScripts;
-      }
-      const bodyEl = findDirectElement(htmlEl, 'body');
-      if (bodyEl) {
-        rewriteOcAssetUrlsInElement(bodyEl, assetBaseUrl);
-        bodyAttrs = serializeAttrs(bodyEl);
-        stripCdnScriptsRecursive(bodyEl, artboardStyles, assetBaseUrl);
-        bodyInnerHtml = serialize(bodyEl);
-      }
+  const shell = parseHtmlShell(options.html, assetBaseUrl);
+  for (const url of shell.shellGoogleFontUrls) {
+    if (!googleFontUrls.includes(url)) {
+      googleFontUrls.push(url);
     }
-  } else {
-    const fragment = parseFragment(options.html);
-    stripCdnScriptsRecursive(fragment, artboardStyles, assetBaseUrl);
-    bodyInnerHtml = serialize(fragment);
   }
 
-  artboardStyles = artboardStyles.map((s) =>
-    hoistGoogleFontsFromStyleMarkup(rewriteOcAssetUrlsInCss(s, assetBaseUrl), googleFontUrls),
+  const originChunks = getOriginRuntimeChunks(baseUrl);
+  const htmlAttrs = serializeAttrsList(
+    tweakDataAttrsSig
+      ? mergeHtmlDataAttrs(shell.htmlAttrsList, options.tweakControls)
+      : shell.htmlAttrsList,
   );
 
-  const htmlAttrs = serializeAttrsList(mergeHtmlDataAttrs(htmlAttrsList, options.tweakControls));
+  const lucideScriptTag = shell.needsLucide ? originChunks.lucideScriptTag : '';
+  const lucideBodyInitTag = shell.needsLucide ? LUCIDE_BODY_INIT_TAG : '';
 
-  const needsLucide = /\bdata-lucide\b|\blucide\b/i.test(options.html);
-  const lucideInitScript = `(function(){function initIcons(){if(window.lucide&&typeof window.lucide.createIcons==='function'){window.lucide.createIcons();}}if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',initIcons);}else{initIcons();}})();`;
-  const lucideScriptTag = needsLucide
-    ? `\n  <script src="${escapeAttr(baseUrl)}/vendor/lucide.min.js"></script>`
-    : '';
-  const lucideBodyInitTag = needsLucide ? `\n  <script>${lucideInitScript}</script>` : '';
-
-  const hasPrecompiledTailwind = options.precompiledTailwindCss !== undefined;
-  const tailwindTag = hasPrecompiledTailwind
-    ? ''
-    : `\n  <script src="${escapeAttr(baseUrl)}/vendor/tailwindcss-browser.js"></script>`;
+  const tailwindTag = hasPrecompiledTailwind ? '' : originChunks.tailwindScriptTag;
   const compiledTailwindLayer = hasPrecompiledTailwind
-    ? `\n  <style data-open-canvas-layer="tailwind-compiled">\n${escapeCssForStyleTag(rewriteOcAssetUrlsInCss(options.precompiledTailwindCss ?? '', assetBaseUrl))}\n  </style>`
+    ? `\n<style data-open-canvas-layer="tailwind-compiled">\n${escapeCssForStyleTag(rewriteOcAssetUrlsInCss(rawPrecompiledCss, assetBaseUrl))}\n</style>`
     : '';
 
-  const bridgeTag = options.bridgeScript
-    ? `\n  <script data-open-canvas-artboard="${escapeAttr(options.artboardId)}">\n${escapeInlineScript(options.bridgeScript)}\n  </script>`
+  const bridgeTag = bridgeScript
+    ? `\n<script data-open-canvas-artboard="${escapeAttr(options.artboardId)}">\n${escapeInlineScript(bridgeScript)}\n</script>`
     : '';
-  const previewNavGuardTag = options.previewNavigationGuard
-    ? `\n  <script data-open-canvas-layer="preview-nav-guard">\n${escapeInlineScript(PREVIEW_NAVIGATION_GUARD_SCRIPT)}\n  </script>`
-    : '';
-  const cspMetaTag = options.cloudCsp ? buildCloudCspMeta(baseUrl, assetBaseUrl) : '';
-  const scrollbarControlCss =
-    options.scrollbarMode === 'hidden'
-      ? `html, body { scrollbar-width: none; }
-html::-webkit-scrollbar, body::-webkit-scrollbar { display: none; width: 0; height: 0; }`
-      : options.scrollbarMode === 'thin'
-        ? `html, body { scrollbar-width: thin; scrollbar-color: rgba(128, 138, 155, 0.38) transparent; }
-html::-webkit-scrollbar, body::-webkit-scrollbar { width: 6px; height: 6px; }
-html::-webkit-scrollbar-track, body::-webkit-scrollbar-track { background: transparent; }
-html::-webkit-scrollbar-thumb, body::-webkit-scrollbar-thumb { background: rgba(128, 138, 155, 0.38); border-radius: 9999px; }
-html::-webkit-scrollbar-thumb:hover, body::-webkit-scrollbar-thumb:hover { background: rgba(128, 138, 155, 0.62); }`
-        : '';
-  const scrollbarControlTag = scrollbarControlCss
-    ? `\n  <style data-open-canvas-layer="scrollbar-control">\n${scrollbarControlCss}\n  </style>`
-    : '';
+  const previewNavGuardTag = previewNavigationGuard ? PREVIEW_NAV_GUARD_TAG : '';
+  const cspMetaTag = cloudCsp ? getCachedCloudCspMeta(baseUrl, assetBaseUrl) : '';
+  const scrollbarControlTag = SCROLLBAR_CONTROL_TAG_BY_MODE[scrollbarMode] ?? '';
+  const boardFontsTag = boardFontsCss
+    ? `\n<style data-open-canvas-layer="board-fonts">\n${escapeCssForStyleTag(boardFontsCss)}\n</style>`
+    : `\n<style data-open-canvas-layer="board-fonts"></style>`;
+  const tweakDefaultsTag = artboardTweakDefaultsCss
+    ? `\n<style data-open-canvas-layer="artboard-tweak-defaults">\n${escapeCssForStyleTag(artboardTweakDefaultsCss)}\n</style>`
+    : `\n<style data-open-canvas-layer="artboard-tweak-defaults"></style>`;
+  const boardTokensTag = boardTokensCss
+    ? `\n<style data-open-canvas-layer="board-tokens">\n${escapeCssForStyleTag(boardTokensCss)}\n</style>`
+    : `\n<style data-open-canvas-layer="board-tokens"></style>`;
+  const artboardTokensTag = artboardTokensCss
+    ? `\n<style data-open-canvas-layer="artboard-tokens">\n${escapeCssForStyleTag(artboardTokensCss)}\n</style>`
+    : `\n<style data-open-canvas-layer="artboard-tokens"></style>`;
+  const animationTail = pauseAnimations
+    ? ANIMATION_CONTROL_PAUSED_TAIL
+    : ANIMATION_CONTROL_IDLE_TAIL;
 
-  return `<!DOCTYPE html>
+  const result = `<!DOCTYPE html>
 <html${htmlAttrs}>
 <head>
-  <meta charset="UTF-8" />${cspMetaTag}${bridgeTag}${previewNavGuardTag}
-  ${headMetaAndLinks.join('\n  ')}${buildGoogleFontLinkTags(googleFontUrls)}${tailwindTag}${lucideScriptTag}
-  <style data-open-canvas-layer="base">
-@layer oc-default;
-@layer oc-board;
-@layer oc-default { :root { color-scheme: light; } }
-html, body { height: 100%; margin: 0; }
-  </style>${scrollbarControlTag}
-  <style data-open-canvas-layer="bundled-fonts">
-${escapeCssForStyleTag(bundledFontsCss)}
-  </style>
-  <style data-open-canvas-layer="board-fonts">
-${escapeCssForStyleTag(boardFontsCss)}
-  </style>
-  ${headScripts.join('\n  ')}
-  ${artboardStyles.join('\n  ')}${compiledTailwindLayer}
-  <style data-open-canvas-layer="artboard-tweak-defaults">
-${escapeCssForStyleTag(artboardTweakDefaultsCss)}
-  </style>
-  <style data-open-canvas-layer="board-tokens">
-${escapeCssForStyleTag(boardTokensCss)}
-  </style>
-  <style data-open-canvas-layer="artboard-tokens">
-${escapeCssForStyleTag(artboardTokensCss)}
-  </style>
-  <style data-open-canvas-layer="animation-control">
-${options.pauseAnimations ? ANIMATION_PAUSE_CSS : ''}
-  </style>${
-    options.pauseAnimations
-      ? `\n  <script data-open-canvas-layer="animation-control-js">\n${ANIMATION_PAUSE_SCRIPT}\n  </script>`
-      : ''
-  }
+  <meta charset="UTF-8" />${cspMetaTag}${bridgeTag}${previewNavGuardTag}${shell.headMetaAndLinksBlock}${buildGoogleFontLinkTags(googleFontUrls)}${tailwindTag}${lucideScriptTag}
+${BASE_STYLE_TAG}${scrollbarControlTag}
+${originChunks.bundledFontsStyleTag}${boardFontsTag}${shell.headScriptsBlock}${shell.artboardStylesBlock}${compiledTailwindLayer}${tweakDefaultsTag}${boardTokensTag}${artboardTokensTag}${animationTail}
 </head>
-<body${bodyAttrs}>
-${bodyInnerHtml}${lucideBodyInitTag}
+<body${shell.bodyAttrs}>
+${shell.bodyInnerHtml}${lucideBodyInitTag}
 </body>
 </html>`;
+
+  if (canCacheSrcdoc && result.length <= MAX_CACHE_HTML_CHARS * 2) {
+    lruSet(srcdocCache, srcdocCacheKey, result, MAX_SRCDOC_CACHE);
+  }
+  return result;
 }

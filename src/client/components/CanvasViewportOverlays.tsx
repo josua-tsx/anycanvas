@@ -41,7 +41,9 @@ export interface CanvasViewportOverlaysProps {
   boardStage: BoardStage;
   cloudAuthEnabled?: boolean;
   isGuest?: boolean;
-  onTokenCreated?: (plaintextToken: string) => void;
+  guestTokenLimitReached?: boolean;
+  onTokenCreated?: (plaintextToken: string, tokenId?: string) => void;
+  onRefreshAuth?: () => Promise<void>;
   onOpenSignIn?: () => void;
   onAddScreenManually: () => Promise<void>;
   wsStatus: WsConnectionStatus;
@@ -107,7 +109,9 @@ export function CanvasViewportOverlays({
   boardStage,
   cloudAuthEnabled = false,
   isGuest = false,
+  guestTokenLimitReached = false,
   onTokenCreated,
+  onRefreshAuth,
   onOpenSignIn,
   onAddScreenManually,
   wsStatus,
@@ -350,9 +354,13 @@ export function CanvasViewportOverlays({
           actorRole={actorRole}
           cloudAuthEnabled={cloudAuthEnabled}
           isGuest={isGuest}
+          guestTokenLimitReached={guestTokenLimitReached}
           sidebarCollapsed={sidebarCollapsed}
           rightDrawerWidth={rightDrawerWidth}
-          onTokenCreated={onTokenCreated}
+          onTokenCreated={(token, tokenId) => {
+            onTokenCreated?.(token, tokenId);
+            void onRefreshAuth?.();
+          }}
           onOpenSignIn={onOpenSignIn}
           onReconnectWs={onReconnectWs}
           onAddScreenManually={onAddScreenManually}

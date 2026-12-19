@@ -412,9 +412,25 @@ export interface StoreChangeEvent {
   layout?: ArtboardLayoutDelta;
 }
 
+export interface StoreWsArtboardPayload {
+  event: StoreChangeEvent;
+  artboard?: Artboard;
+  compiledCss?: string;
+}
+
 export interface StoreWsMessage {
   type: 'store:event';
   event: StoreChangeEvent;
+  /** Optional committed artboard snapshot for zero-round-trip client sync. */
+  artboard?: Artboard;
+  /** Optional already-cached compiled Tailwind CSS for `artboard.currentVersionId`. */
+  compiledCss?: string;
+}
+
+export interface StoreWsBatchMessage {
+  type: 'artboards:batch';
+  boardId: string;
+  items: StoreWsArtboardPayload[];
 }
 
 export interface AgentActivityWsMessage {
@@ -453,6 +469,7 @@ export interface ThumbnailReadyWsMessage {
 
 export type WsServerMessage =
   | StoreWsMessage
+  | StoreWsBatchMessage
   | AgentActivityWsMessage
   | PresenceStateWsMessage
   | ThumbnailReadyWsMessage;

@@ -9,7 +9,10 @@ import {
   useRef,
   useState,
 } from 'react';
-import { auditArtboardStatic } from '../../shared/artboard-audit.js';
+import {
+  auditArtboardStatic,
+  getTweakControlsAuditSignature,
+} from '../../shared/artboard-audit.js';
 import { extractRootCssVariables } from '../../shared/css-tokens.js';
 import type {
   Artboard,
@@ -34,6 +37,7 @@ export interface CachedAuditEntry {
   html: string;
   tokensCss: string | null;
   tweakControls: readonly TweakControl[];
+  tweakControlsSignature: string;
   agent: string | null;
   boardTokensCss: string;
   neutralSkill: boolean;
@@ -53,15 +57,22 @@ export function computeIncrementalAudits(
     activeIds.add(art.id);
     const agent = art.source?.agent ?? null;
     const prev = cache.get(art.id);
+    const sameRefTweaks = prev?.tweakControls === art.tweakControls;
+    const tweakControlsSignature = sameRefTweaks
+      ? (prev?.tweakControlsSignature ?? '')
+      : getTweakControlsAuditSignature(art.tweakControls);
     if (
       prev &&
       prev.html === art.html &&
       prev.tokensCss === art.tokensCss &&
-      prev.tweakControls === art.tweakControls &&
+      (sameRefTweaks || prev.tweakControlsSignature === tweakControlsSignature) &&
       prev.agent === agent &&
       prev.boardTokensCss === boardTokensCss &&
       prev.neutralSkill === neutralSkill
     ) {
+      if (!sameRefTweaks) {
+        prev.tweakControls = art.tweakControls;
+      }
       map[art.id] = prev.report;
       continue;
     }
@@ -70,6 +81,7 @@ export function computeIncrementalAudits(
       html: art.html,
       tokensCss: art.tokensCss,
       tweakControls: art.tweakControls,
+      tweakControlsSignature,
       agent,
       boardTokensCss,
       neutralSkill,

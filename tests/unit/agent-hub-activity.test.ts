@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  describeGuestLimitError,
   formatAgentActionLabel,
   groupAgentEventsBySession,
   parseAgentErrorText,
@@ -90,6 +91,38 @@ describe('agent-hub-activity', () => {
     expect(parseAgentErrorText('MCP error -32603: Unexpected failure')).toBe('Unexpected failure');
     expect(parseAgentErrorText('  Connection timed out  ')).toBe('Connection timed out');
     expect(parseAgentErrorText(null)).toBe('Unknown agent error');
+  });
+
+  it('classifies Guest quota/sign-in errors into calm upgrade notices while ignoring non-quota errors', () => {
+    expect(
+      describeGuestLimitError(
+        JSON.stringify({
+          error: 'Sign in with GitHub or Google to upload images, references, or fonts.',
+          code: 'QUOTA_EXCEEDED',
+        }),
+      ),
+    ).toMatchObject({ title: 'Image uploads require a free account' });
+    expect(
+      describeGuestLimitError(
+        JSON.stringify({
+          error: 'Guest workspaces are limited to 1 board.',
+          code: 'QUOTA_EXCEEDED',
+        }),
+      ),
+    ).toMatchObject({ title: 'Guest workspaces include 1 board' });
+    expect(
+      describeGuestLimitError(
+        JSON.stringify({
+          error: 'Guest workspaces are limited to 8 artboards per board.',
+          code: 'QUOTA_EXCEEDED',
+        }),
+      ),
+    ).toMatchObject({ title: 'Guest boards include up to 8 screens' });
+    expect(
+      describeGuestLimitError(
+        JSON.stringify({ error: 'Title is required', code: 'VALIDATION_ERROR' }),
+      ),
+    ).toBeNull();
   });
 
   it('groups events by sessionId preserving newest-first order and falling back for null sessions', () => {

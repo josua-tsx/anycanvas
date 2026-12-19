@@ -1,4 +1,12 @@
-import { AlertTriangle, History, Lock, Plus, RotateCcw, ShieldAlert } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowDownToLine,
+  History,
+  Lock,
+  Plus,
+  RotateCcw,
+  ShieldAlert,
+} from 'lucide-react';
 import {
   type MouseEvent,
   memo,
@@ -8,7 +16,6 @@ import {
   useRef,
   useState,
 } from 'react';
-import { renderArtboardDocument } from '../../shared/html-runtime.js';
 import type {
   Artboard,
   ArtboardAuditReport,
@@ -16,11 +23,9 @@ import type {
   BoardPresenceUser,
   Comment,
 } from '../../shared/types.js';
-import {
-  buildIframeBridgeScript,
-  type ResolvedPinPosition,
-  type ToolMode,
-} from '../lib/iframe-bridge.js';
+import { useArtboardLivePatch } from '../hooks/useArtboardLivePatch.js';
+import type { ArtboardContentHeight } from '../hooks/useIframeBridge.js';
+import type { ResolvedPinPosition, ToolMode } from '../lib/iframe-bridge.js';
 import type { LiveCursorMotionMode, LiveEditCursorTarget } from '../lib/live-cursor-state.js';
 import { AgentCursorOverlay } from './AgentCursorOverlay.js';
 import type { PendingCommentPick } from './CommentsPanel.js';
@@ -82,6 +87,8 @@ export interface ArtboardFrameProps {
   activePinCommentId?: string | null;
   highlightedCommentId?: string | null;
   runtimeError?: string;
+  contentHeight?: ArtboardContentHeight;
+  onFitHeight?: (artboardId: string, contentHeight: number) => void | Promise<void>;
   precompiledTailwindCss?: string;
   isCssPending?: boolean;
   thumbnailUrl?: string | null;
@@ -145,6 +152,8 @@ export const ArtboardFrame = memo(function ArtboardFrame({
   activePinCommentId,
   highlightedCommentId,
   runtimeError,
+  contentHeight,
+  onFitHeight,
   precompiledTailwindCss,
   isCssPending = false,
   thumbnailUrl,
@@ -171,7 +180,6 @@ export const ArtboardFrame = memo(function ArtboardFrame({
   const [isHovered, setIsHovered] = useState(false);
   const committingTitleRef = useRef(false);
   const promoteDownRef = useRef<{ x: number; y: number } | null>(null);
-  const lastSrcdocRef = useRef('');
   const resolvedThumbUrl =
     thumbnailUrl !== undefined ? thumbnailUrl : (artboard.thumbnailUrl ?? null);
   const thumbError = resolvedThumbUrl !== null && failedThumbUrl === resolvedThumbUrl;
@@ -189,48 +197,18 @@ export const ArtboardFrame = memo(function ArtboardFrame({
     presenceUsers.find(
       (user) => user.userId !== presenceSelfId && user.editingArtboardId === artboard.id,
     )?.name ?? null;
-  const srcdoc = useMemo(() => {
-    if (isVirtualized) {
-      lastSrcdocRef.current = '';
-      return '';
-    }
-    if (isCssPending && lastSrcdocRef.current) {
-      return lastSrcdocRef.current;
-    }
-    const next = renderArtboardDocument({
-      artboard: {
-        id: artboard.id,
-        html: artboard.html,
-        tokensCss: artboard.tokensCss,
-        tweakControls: artboard.tweakControls,
-      },
-      boardTokensCss,
-      boardFonts,
-      vendorBaseUrl,
-      assetBaseUrl,
-      cloudCsp,
-      bridgeScript: buildIframeBridgeScript(artboard.id),
-      pauseAnimations: true,
-      precompiledTailwindCss,
-      previewNavigationGuard: true,
-      scrollbarMode: 'hidden',
-    });
-    lastSrcdocRef.current = next;
-    return next;
-  }, [
-    isVirtualized,
-    isCssPending,
-    artboard.id,
-    artboard.html,
-    artboard.tokensCss,
-    artboard.tweakControls,
-    precompiledTailwindCss,
+  const { srcdoc, handleIframeRef } = useArtboardLivePatch({
+    artboard,
     boardTokensCss,
     boardFonts,
     vendorBaseUrl,
     assetBaseUrl,
     cloudCsp,
-  ]);
+    precompiledTailwindCss,
+    isCssPending,
+    isVirtualized,
+    registerIframe,
+  });
 
   const badgeText = [artboard.source.agent, artboard.source.model].filter(Boolean).join(' / ');
   const invScale = 1 / Math.max(zoom, 0.1);
@@ -540,7 +518,7 @@ export const ArtboardFrame = memo(function ArtboardFrame({
             </div>
           ) : (
             <iframe
-              ref={(el) => registerIframe(artboard.id, el)}
+              ref={handleIframeRef}
               title={artboard.title}
               data-artboard-id={artboard.id}
               sandbox="allow-scripts"
@@ -727,6 +705,55 @@ export const ArtboardFrame = memo(function ArtboardFrame({
                 boxShadow: `0 0 0 ${Math.max(1.5, Math.round(1.5 * invScale * 10) / 10)}px var(--oc-artboard-hover-ring)`,
               }}
             />
+          )}
+
+        {onFitHeight &&
+          contentHeight &&
+          !isVirtualized &&
+          !readOnly &&
+          !isLocked &&
+          !isInteracting &&
+          toolMode === 'select' &&
+          Math.abs(contentHeight.viewportHeight - artboard.height) <= 2 &&
+          contentHeight.scrollHeight - artboard.height > 28 &&
+          artboard.height < 4000 && (
+            <>
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-12 rounded-b-xl"
+                style={{
+                  background: 'linear-gradient(to bottom, transparent, rgba(0, 0, 0, 0.14))',
+                }}
+              />
+              <button
+                type="button"
+                data-testid={`artboard-fit-height-${artboard.id}`}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void onFitHeight(artboard.id, contentHeight.scrollHeight);
+                }}
+                title={`Expand screen height to ${Math.min(4000, Math.ceil(contentHeight.scrollHeight))}px`}
+                className="oc-glass-panel absolute left-1/2 bottom-3 z-20 inline-flex items-center gap-1.5 rounded-full font-semibold whitespace-nowrap cursor-pointer transition-transform hover:scale-[1.03]"
+                style={{
+                  transform: `translateX(-50%) scale(${Math.min(2.2, Math.max(1, invScale))})`,
+                  transformOrigin: 'center bottom',
+                  padding: '5px 11px',
+                  fontSize: '11.5px',
+                  background: 'var(--oc-glass)',
+                  border: '1px solid var(--oc-border-strong)',
+                  color: 'var(--oc-text)',
+                  boxShadow: 'var(--oc-depth)',
+                }}
+              >
+                <ArrowDownToLine
+                  className="w-3.5 h-3.5 shrink-0"
+                  style={{ color: 'var(--oc-accent)' }}
+                  aria-hidden="true"
+                />
+                <span>Fit height</span>
+              </button>
+            </>
           )}
 
         {(isSelected || isSelectedForCompare || isMcpHighlighted || isAgentWorking) && (

@@ -57,6 +57,7 @@ export function connectCanvasWs(options: CanvasWsOptions): CanvasWsHandle {
         if (
           parsed &&
           (parsed.type === 'store:event' ||
+            parsed.type === 'artboards:batch' ||
             parsed.type === 'agent:activity' ||
             parsed.type === 'presence:state' ||
             parsed.type === 'thumbnail:ready')

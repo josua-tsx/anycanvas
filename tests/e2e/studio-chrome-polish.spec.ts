@@ -446,3 +446,127 @@ test('AC-1 & AC-2: centered non-duplicating AgentActivityToast and CanvasToast w
   await agentToast.getByTestId('agent-activity-toast-btn').click();
   await expect(page.getByTestId('connect-agent-drawer')).toBeVisible();
 });
+
+test('overflowing artboard shows 1-click Fit height pill, expands to full content height, and hides once fitted', async ({
+  page,
+}) => {
+  const board = await server.store.createBoard({ name: 'Fit Height Board' });
+  const tall = await server.store.createArtboard({
+    boardId: board.id,
+    title: 'Tall Storefront',
+    html: '<main style="margin:0;padding:0;"><section style="height:1850px;background:#faf9f6;"><h1>Tall Storefront</h1></section></main>',
+    width: 1280,
+    height: 800,
+    x: 0,
+    y: 0,
+  });
+  const short = await server.store.createArtboard({
+    boardId: board.id,
+    title: 'Compact App',
+    html: '<main style="height:600px;background:#faf9f6;"><h1>Compact App</h1></main>',
+    width: 1280,
+    height: 800,
+    x: 1360,
+    y: 0,
+  });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${server.url}/boards/${board.id}`);
+  await expect(page.getByTestId(`artboard-frame-${tall.id}`)).toBeVisible();
+  await expect(page.getByTestId(`artboard-frame-${short.id}`)).toBeVisible();
+
+  const tallFitBtn = page.getByTestId(`artboard-fit-height-${tall.id}`);
+  const shortFitBtn = page.getByTestId(`artboard-fit-height-${short.id}`);
+
+  // Tall artboard shows Fit height pill; compact artboard does not
+  await expect(tallFitBtn).toBeVisible();
+  await expect(shortFitBtn).toHaveCount(0);
+
+  // Clicking Fit height expands the artboard, persists to store, and hides the pill
+  await tallFitBtn.click();
+  await expect(tallFitBtn).toHaveCount(0);
+  await expect
+    .poll(async () => (await server.store.getArtboard(tall.id))?.height ?? 0)
+    .toBeGreaterThanOrEqual(1850);
+});
+
+test('Fit height hides on fixed mobile shells, decorative glows, inner scrollers, and content-box 100%+padding wrappers', async ({
+  page,
+}) => {
+  const board = await server.store.createBoard({ name: 'Fit Height False Positives' });
+  const paddingLoop = await server.store.createArtboard({
+    boardId: board.id,
+    title: 'Padding Loop',
+    html: '<style>body{box-sizing:content-box;height:100%;padding:32px;background:#0b0d12;color:#fff;}</style><main><h1>102.5 kg</h1><p>Looks completely fine</p></main>',
+    width: 390,
+    height: 844,
+    x: 0,
+    y: 0,
+  });
+  const decorativeGlow = await server.store.createArtboard({
+    boardId: board.id,
+    title: 'Decorative Glow',
+    html: '<div style="position:relative;min-height:100vh;background:#0b0d12;color:#fff;padding:24px;"><div aria-hidden="true" style="position:absolute;left:0;right:0;top:700px;height:600px;background:radial-gradient(circle,#0ea5e9,transparent);"></div><div style="position:absolute;inset:0;top:650px;height:500px;pointer-events:none;background:rgba(14,165,233,0.1);"></div><h1>Clean screen</h1></div>',
+    width: 390,
+    height: 844,
+    x: 440,
+    y: 0,
+  });
+  const innerScroller = await server.store.createArtboard({
+    boardId: board.id,
+    title: 'Inner Scroller App',
+    html: '<div style="height:100vh;display:flex;flex-direction:column;background:#0b0d12;color:#fff;"><div style="flex:1;overflow-y:auto;padding:16px;"><div style="height:1400px;">Scrollable client list</div></div><nav style="height:64px;background:#111827;border-top:1px solid #1f2937;">Tab bar</nav></div>',
+    width: 390,
+    height: 844,
+    x: 880,
+    y: 0,
+  });
+  const overflowHiddenShell = await server.store.createArtboard({
+    boardId: board.id,
+    title: 'Locked App Shell',
+    html: '<style>body{overflow:hidden;background:#0b0d12;color:#fff;}</style><div style="height:1200px;padding:24px;"><h1>Cue for rep 4</h1></div>',
+    width: 390,
+    height: 844,
+    x: 1320,
+    y: 0,
+  });
+  const clippedMobile = await server.store.createArtboard({
+    boardId: board.id,
+    title: 'Clipped Mobile',
+    html: '<main style="background:#0b0d12;color:#fff;padding:24px;"><div style="height:980px;">Bottom card</div><p style="margin:0;">Hold at 102.5 kg</p></main>',
+    width: 390,
+    height: 844,
+    x: 1760,
+    y: 0,
+  });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${server.url}/boards/${board.id}`);
+  for (const ab of [
+    paddingLoop,
+    decorativeGlow,
+    innerScroller,
+    overflowHiddenShell,
+    clippedMobile,
+  ]) {
+    await expect(page.getByTestId(`artboard-frame-${ab.id}`)).toBeVisible();
+  }
+  await page.waitForTimeout(350);
+
+  // None of the false-positive mobile patterns should show Fit height
+  await expect(page.getByTestId(`artboard-fit-height-${paddingLoop.id}`)).toHaveCount(0);
+  await expect(page.getByTestId(`artboard-fit-height-${decorativeGlow.id}`)).toHaveCount(0);
+  await expect(page.getByTestId(`artboard-fit-height-${innerScroller.id}`)).toHaveCount(0);
+  await expect(page.getByTestId(`artboard-fit-height-${overflowHiddenShell.id}`)).toHaveCount(0);
+
+  // Genuine unclipped mobile overflow shows Fit height, fits tightly without excessive space, and hides
+  const clippedFitBtn = page.getByTestId(`artboard-fit-height-${clippedMobile.id}`);
+  await expect(clippedFitBtn).toBeVisible();
+  await clippedFitBtn.click();
+  await expect(clippedFitBtn).toHaveCount(0);
+  await page.waitForTimeout(350);
+  await expect(clippedFitBtn).toHaveCount(0);
+  const fittedHeight = (await server.store.getArtboard(clippedMobile.id))?.height ?? 0;
+  expect(fittedHeight).toBeGreaterThanOrEqual(1000);
+  expect(fittedHeight).toBeLessThanOrEqual(1120);
+});

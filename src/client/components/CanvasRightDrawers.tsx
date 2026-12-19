@@ -16,7 +16,6 @@ import type {
   Flow,
   FlowTransition,
   UpdateFlowInput,
-  WorkspaceRole,
 } from '../../shared/types.js';
 import { useInspectTweaksDraft } from '../hooks/useInspectTweaksDraft.js';
 import * as api from '../lib/api.js';
@@ -54,11 +53,10 @@ export interface CanvasRightDrawersProps {
   activeCommentId: string | null;
   agentActivity: AgentActivitySnapshot;
   vendorBaseUrl: string;
-  cloudAuthEnabled?: boolean;
+  auth?: import('../hooks/useAuth.js').AuthState;
   createdBearerToken?: string | null;
   onOpenAccessTokens?: () => void;
-  workspaceRole?: WorkspaceRole | null;
-  actorUserId?: string | null;
+  onOpenSignIn?: () => void;
   markLocalMutation: (artboardId: string) => void;
   recordHistory: (cmd: HistoryCommand) => void;
   loadComments: (boardId: string | null) => Promise<void>;
@@ -124,11 +122,10 @@ export function CanvasRightDrawers({
   activeCommentId,
   agentActivity,
   vendorBaseUrl,
-  cloudAuthEnabled = false,
+  auth,
   createdBearerToken = null,
   onOpenAccessTokens,
-  workspaceRole = null,
-  actorUserId = null,
+  onOpenSignIn,
   markLocalMutation,
   recordHistory,
   loadComments,
@@ -167,6 +164,11 @@ export function CanvasRightDrawers({
   const onKeepEditing = inspectGuardProps?.onKeepEditing;
   const onConfirmDiscard = inspectGuardProps?.onConfirmDiscard;
 
+  const cloudAuthEnabled = auth?.required === true;
+  const workspaceRole = auth?.role ?? null;
+  const actorUserId = auth?.user?.id ?? null;
+  const onGuestSignIn = auth?.workspace?.kind === 'guest' ? onOpenSignIn : undefined;
+
   const tweaksDraft = useInspectTweaksDraft({
     board: rightDrawer === 'artboard-inspect' ? activeBoard : null,
     artboard: rightDrawer === 'artboard-inspect' ? inspectedArtboard : null,
@@ -196,7 +198,7 @@ export function CanvasRightDrawers({
   return (
     <div
       ref={rightDrawerWrapperRef}
-      className="oc-drawer-right absolute top-0 bottom-0 right-0 z-20 flex pointer-events-auto"
+      className="oc-drawer-right absolute top-0 bottom-0 right-0 z-40 sm:z-20 flex pointer-events-auto"
       style={{
         background: 'var(--oc-bg)',
         borderLeft: '1px solid var(--oc-border)',
@@ -521,6 +523,7 @@ export function CanvasRightDrawers({
           onVerifiedActivity={onVerifiedActivity}
           onClose={() => setRightDrawer(null)}
           workspaceRole={workspaceRole}
+          onGuestSignIn={onGuestSignIn}
         />
       )}
     </div>
