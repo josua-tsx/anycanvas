@@ -33,17 +33,32 @@ export function mountArtboardRoutes(app: Hono, deps: ApiRouteDeps): void {
       const { workspaceId } = getRequestPrincipal(c);
       const boardId = c.req.param('boardId');
       await store.assertEntityInWorkspace('board', boardId, workspaceId);
+      const idsParam = c.req.query('ids');
+      const requestedIdSet =
+        idsParam !== undefined
+          ? new Set(
+              idsParam
+                .split(',')
+                .map((id) => id.trim())
+                .filter((id) => id.length > 0)
+                .slice(0, 100),
+            )
+          : null;
       const [board, boardFonts, rawArtboards] = await Promise.all([
         store.getBoard(boardId),
         store.listBoardFonts(boardId),
         store.listArtboards(boardId),
       ]);
+      const filteredArtboards =
+        requestedIdSet !== null
+          ? rawArtboards.filter((artboard) => requestedIdSet.has(artboard.id))
+          : rawArtboards;
       const artboards = enrichArtboardsWithThumbnails(
         store,
         assetStore,
         board ?? { tokensCss: '' },
         boardFonts,
-        rawArtboards,
+        filteredArtboards,
       );
       return c.json({ artboards });
     } catch (err) {

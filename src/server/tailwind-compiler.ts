@@ -206,17 +206,41 @@ function extractHtmlInfo(html: string): ExtractedHtmlInfo {
   };
 }
 
+function computeCompileKey(
+  html: string,
+  tailwindCssBlocks: readonly string[],
+): {
+  styleInput: string;
+  cacheKey: string;
+} {
+  const styleInput =
+    tailwindCssBlocks.length > 0 ? `@import "tailwindcss";\n${tailwindCssBlocks.join('\n')}` : '';
+  const cacheKey = createHash('sha256').update(html).update('\0').update(styleInput).digest('hex');
+  return { styleInput, cacheKey };
+}
+
+/**
+ * Cache-only lookup for already-compiled Tailwind CSS matching `html`.
+ * Returns `undefined` on cache miss or ineligibility without invoking the compiler.
+ */
+export function getCachedCompiledArtboardTailwindCss(
+  html: string,
+): CompiledTailwindResult | undefined {
+  const info = extractHtmlInfo(html);
+  if (info.ineligibleReason) {
+    return undefined;
+  }
+  const { cacheKey } = computeCompileKey(html, info.tailwindCssBlocks);
+  return getCached(cacheKey);
+}
+
 export async function compileArtboardTailwindCss(html: string): Promise<CompiledTailwindResult> {
   const info = extractHtmlInfo(html);
   if (info.ineligibleReason) {
     return { eligible: false, reason: info.ineligibleReason };
   }
 
-  const styleInput =
-    info.tailwindCssBlocks.length > 0
-      ? `@import "tailwindcss";\n${info.tailwindCssBlocks.join('\n')}`
-      : '';
-  const cacheKey = createHash('sha256').update(html).update('\0').update(styleInput).digest('hex');
+  const { styleInput, cacheKey } = computeCompileKey(html, info.tailwindCssBlocks);
 
   const cached = getCached(cacheKey);
   if (cached) {

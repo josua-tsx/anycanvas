@@ -4,6 +4,46 @@ import type { ToolMode } from '../lib/iframe-bridge.js';
 
 export type CompiledCssEntry = { status: 'ready'; css: string } | { status: 'fallback' };
 
+const MAX_SEEDED_CACHE_ENTRIES = 256;
+const seededCompiledCssCache = new Map<string, CompiledCssEntry>();
+
+/**
+ * Seeds the client compiled-CSS cache from a WS push payload so the canvas can
+ * render with precompiled Tailwind CSS without issuing a `/compiled-css` round-trip.
+ */
+export function seedCompiledArtboardCss(artboardId: string, versionId: string, css: string): void {
+  const key = `${artboardId}:${versionId}`;
+  if (seededCompiledCssCache.has(key)) {
+    seededCompiledCssCache.delete(key);
+  }
+  seededCompiledCssCache.set(key, { status: 'ready', css });
+  while (seededCompiledCssCache.size > MAX_SEEDED_CACHE_ENTRIES) {
+    const oldestKey = seededCompiledCssCache.keys().next().value;
+    if (oldestKey === undefined) {
+      break;
+    }
+    seededCompiledCssCache.delete(oldestKey);
+  }
+}
+
+export function getSeededCompiledArtboardCss(
+  artboardId: string,
+  versionId: string,
+): CompiledCssEntry | undefined {
+  const key = `${artboardId}:${versionId}`;
+  const hit = seededCompiledCssCache.get(key);
+  if (!hit) {
+    return undefined;
+  }
+  seededCompiledCssCache.delete(key);
+  seededCompiledCssCache.set(key, hit);
+  return hit;
+}
+
+export function clearSeededCompiledArtboardCss(): void {
+  seededCompiledCssCache.clear();
+}
+
 export interface SettledArtboardCss {
   versionId: string;
   status: 'ready' | 'fallback';
@@ -208,6 +248,13 @@ export function useCompiledArtboardCss(options: UseCompiledArtboardCssOptions) {
   useEffect(() => {
     let cancelled = false;
     for (const art of artboards) {
+      const key = `${art.id}:${art.currentVersionId}`;
+      if (!cacheRef.current.has(key)) {
+        const seeded = getSeededCompiledArtboardCss(art.id, art.currentVersionId);
+        if (seeded) {
+          cacheRef.current.set(key, seeded);
+        }
+      }
       if (
         !shouldFetchCompiledArtboardCss({
           artboardId: art.id,
@@ -261,7 +308,14 @@ export function useCompiledArtboardCss(options: UseCompiledArtboardCssOptions) {
         continue;
       }
       const key = `${art.id}:${art.currentVersionId}`;
-      const cached = cacheRef.current.get(key);
+      let cached = cacheRef.current.get(key);
+      if (!cached) {
+        const seeded = getSeededCompiledArtboardCss(art.id, art.currentVersionId);
+        if (seeded) {
+          cacheRef.current.set(key, seeded);
+          cached = seeded;
+        }
+      }
       const previouslySettled = settledByArtboardRef.current.get(art.id);
       const fetchedEntry =
         cached ??

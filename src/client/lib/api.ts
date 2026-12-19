@@ -247,6 +247,20 @@ export async function getArtboard(artboardId: string): Promise<Artboard> {
   return data.artboard;
 }
 
+export async function getArtboardsByIds(
+  boardId: string,
+  ids: readonly string[],
+): Promise<Artboard[]> {
+  if (ids.length === 0) {
+    return [];
+  }
+  const params = new URLSearchParams({ ids: ids.join(',') });
+  const data = await requestJson<{ artboards: Artboard[] }>(
+    `/api/boards/${encodeURIComponent(boardId)}/artboards?${params.toString()}`,
+  );
+  return data.artboards;
+}
+
 export async function createArtboard(
   boardId: string,
   input: Omit<CreateArtboardInput, 'boardId'>,

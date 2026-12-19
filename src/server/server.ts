@@ -400,6 +400,7 @@ export async function startCanvasServer(
     authStore,
     options.presenceTiming,
     thumbnailService,
+    assetStore,
   );
   const guestSweeper =
     runtimeConfig.mode === 'cloud'
