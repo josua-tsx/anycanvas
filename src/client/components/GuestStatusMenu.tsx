@@ -1,17 +1,15 @@
 import { ChevronDown, Clock, KeyRound, SlidersHorizontal } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { AuthWorkspace, OAuthProvider, WorkspaceUsage } from '../../shared/types.js';
+import type { AuthWorkspace, WorkspaceUsage } from '../../shared/types.js';
 import { useAnimatedPresence } from '../hooks/useAnimatedPresence.js';
 import type { ActiveFloatingMenu } from '../lib/canvas-menus.js';
 
 export interface GuestStatusMenuProps {
   workspace: AuthWorkspace;
   usage: WorkspaceUsage | null;
-  providers?: OAuthProvider[];
   onOpenPreferences?: (tab?: 'appearance' | 'account') => void;
   onOpenAgentTokens?: () => void;
-  onLogout?: () => Promise<void>;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   floatingMenuId?: ActiveFloatingMenu;
