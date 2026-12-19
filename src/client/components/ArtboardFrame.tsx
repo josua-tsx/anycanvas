@@ -24,6 +24,7 @@ import type {
   Comment,
 } from '../../shared/types.js';
 import { useArtboardLivePatch } from '../hooks/useArtboardLivePatch.js';
+import type { ArtboardContentHeight } from '../hooks/useIframeBridge.js';
 import type { ResolvedPinPosition, ToolMode } from '../lib/iframe-bridge.js';
 import type { LiveCursorMotionMode, LiveEditCursorTarget } from '../lib/live-cursor-state.js';
 import { AgentCursorOverlay } from './AgentCursorOverlay.js';
@@ -86,7 +87,7 @@ export interface ArtboardFrameProps {
   activePinCommentId?: string | null;
   highlightedCommentId?: string | null;
   runtimeError?: string;
-  contentHeight?: number;
+  contentHeight?: ArtboardContentHeight;
   onFitHeight?: (artboardId: string, contentHeight: number) => void | Promise<void>;
   precompiledTailwindCss?: string;
   isCssPending?: boolean;
@@ -707,13 +708,14 @@ export const ArtboardFrame = memo(function ArtboardFrame({
           )}
 
         {onFitHeight &&
-          typeof contentHeight === 'number' &&
+          contentHeight &&
           !isVirtualized &&
           !readOnly &&
           !isLocked &&
           !isInteracting &&
           toolMode === 'select' &&
-          contentHeight - artboard.height > 24 &&
+          Math.abs(contentHeight.viewportHeight - artboard.height) <= 2 &&
+          contentHeight.scrollHeight - artboard.height > 28 &&
           artboard.height < 4000 && (
             <>
               <div
@@ -729,9 +731,9 @@ export const ArtboardFrame = memo(function ArtboardFrame({
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={(e) => {
                   e.stopPropagation();
-                  void onFitHeight(artboard.id, contentHeight);
+                  void onFitHeight(artboard.id, contentHeight.scrollHeight);
                 }}
-                title={`Expand screen height to ${Math.min(4000, Math.ceil(contentHeight))}px`}
+                title={`Expand screen height to ${Math.min(4000, Math.ceil(contentHeight.scrollHeight))}px`}
                 className="oc-glass-panel absolute left-1/2 bottom-3 z-20 inline-flex items-center gap-1.5 rounded-full font-semibold whitespace-nowrap cursor-pointer transition-transform hover:scale-[1.03]"
                 style={{
                   transform: `translateX(-50%) scale(${Math.min(2.2, Math.max(1, invScale))})`,
