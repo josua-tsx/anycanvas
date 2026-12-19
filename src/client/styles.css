@@ -3060,3 +3060,17 @@ body.oc-comment-tool:not(.oc-space-pan):not(.oc-dragging) [data-testid="shared-c
     transform 160ms var(--oc-ease-exit),
     filter 140ms ease-out;
 }
+
+/* Official Google multi-color G brand mark fills */
+.oc-google-red {
+  fill: #ea4335;
+}
+.oc-google-blue {
+  fill: #4285f4;
+}
+.oc-google-yellow {
+  fill: #fbbc05;
+}
+.oc-google-green {
+  fill: #34a853;
+}

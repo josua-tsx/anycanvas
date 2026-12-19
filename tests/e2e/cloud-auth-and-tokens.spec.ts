@@ -187,7 +187,7 @@ test('supports full cloud OAuth sign-in, PAT creation/revocation, multi-tab 4401
   });
 
   await page.goto(server.url);
-  await expect(page.getByTestId('cloud-sign-in-screen')).toBeVisible();
+  await expect(page.getByTestId('cloud-sign-in-modal')).toBeVisible();
   await expect(page.getByTestId('sign-in-github-btn')).toBeVisible();
   await expect(page.getByTestId('sign-in-google-btn')).toHaveCount(0);
   expect(forbiddenWhenSignedOut).toEqual([]);
@@ -244,9 +244,17 @@ test('supports full cloud OAuth sign-in, PAT creation/revocation, multi-tab 4401
   await page.getByTestId('account-menu-btn').click();
   await page.getByTestId('account-menu-logout-btn').click();
 
-  await expect(page.getByTestId('cloud-sign-in-screen')).toBeVisible();
-  await expect(page2.getByTestId('cloud-sign-in-screen')).toBeVisible({ timeout: 5000 });
+  await expect(page.getByTestId('cloud-sign-in-modal')).toBeVisible();
+  await expect(page2.getByTestId('cloud-sign-in-modal')).toBeVisible({ timeout: 5000 });
   await page2.close();
+
+  // /invite/:token does NOT reset URL to '/' when unauthenticated
+  const invitePage = await context.newPage();
+  await suppressQuickTour(invitePage);
+  await invitePage.goto(`${server.url}/invite/fake-invite-token`);
+  await expect(invitePage.getByTestId('access-recovery-screen')).toBeVisible();
+  expect(new URL(invitePage.url()).pathname).toBe('/invite/fake-invite-token');
+  await invitePage.close();
 
   // Local mode hides all auth UI
   const localServer = await startCanvasServer({
@@ -260,7 +268,7 @@ test('supports full cloud OAuth sign-in, PAT creation/revocation, multi-tab 4401
   await suppressQuickTour(localPage);
   await localPage.goto(localServer.url);
   await expect(localPage.getByTestId('canvas-viewport')).toBeVisible();
-  await expect(localPage.getByTestId('cloud-sign-in-screen')).toHaveCount(0);
+  await expect(localPage.getByTestId('cloud-sign-in-modal')).toHaveCount(0);
   await expect(localPage.getByTestId('account-menu-btn')).toHaveCount(0);
   await localPage.close();
 });

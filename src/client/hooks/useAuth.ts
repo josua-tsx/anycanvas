@@ -12,6 +12,11 @@ import * as api from '../lib/api.js';
 
 export type AuthStatus = 'loading' | 'authenticated' | 'unauthenticated';
 
+export interface AuthNotice {
+  text: string;
+  variant: 'error' | 'info';
+}
+
 export interface AuthState {
   required: boolean;
   status: AuthStatus;
@@ -21,10 +26,30 @@ export interface AuthState {
   role: WorkspaceRole | null;
   workspaces: WorkspaceSummary[];
   authNotice: string | null;
+  pendingAuthNotice: AuthNotice | null;
+  clearAuthNotice: () => void;
   refresh: () => Promise<void>;
   logout: () => Promise<void>;
   continueAsGuest: () => Promise<void>;
   markUnauthenticated: () => void;
+}
+
+const AUTH_ERROR_MESSAGES: Record<string, string> = {
+  oauth_denied: 'Sign-in was cancelled at the identity provider.',
+  invalid_oauth_state: 'Sign-in session expired or was invalid. Please try again.',
+  email_not_allowed: 'Your verified email address is not on the allowlist for this workspace.',
+  oauth_failed: 'Could not complete sign-in with the identity provider. Please try again.',
+};
+
+const GUEST_EXPIRY_RECOVERY_TEXT =
+  'Your 24-hour guest session expired. A fresh guest workspace has been started.';
+const GUEST_EXPIRY_BLOCKED_TEXT =
+  'Your 24-hour guest session expired. Sign in to save your work or start a new guest session.';
+const GUEST_RATE_LIMIT_TEXT =
+  'Too many guest sessions from your network. Sign in with GitHub or Google to continue.';
+
+function formatAuthErrorMessage(code: string): string {
+  return AUTH_ERROR_MESSAGES[code] ?? 'Sign-in failed. Please try again.';
 }
 
 let inFlightGuestBootstrap: Promise<AuthMeResponse> | null = null;
@@ -38,17 +63,32 @@ function createGuestSessionDeduplicated(): Promise<AuthMeResponse> {
   return inFlightGuestBootstrap;
 }
 
-function stripAuthErrorFromUrl(): void {
+function stripAuthErrorFromUrl(): string | null {
   if (typeof window === 'undefined') {
-    return;
+    return null;
   }
   const url = new URL(window.location.href);
-  if (!url.searchParams.has('authError')) {
-    return;
+  const code = url.searchParams.get('authError');
+  if (!code) {
+    return null;
   }
   url.searchParams.delete('authError');
   const next = `${url.pathname}${url.search}${url.hash}`;
-  window.history.replaceState({}, '', next);
+  window.history.replaceState(null, '', next);
+  return code;
+}
+
+function resetUrlToRoot(): void {
+  if (typeof window === 'undefined') {
+    return;
+  }
+  if (
+    window.location.pathname !== '/' ||
+    window.location.search !== '' ||
+    window.location.hash !== ''
+  ) {
+    window.history.replaceState(null, '', '/');
+  }
 }
 
 export function useAuth(
@@ -59,6 +99,8 @@ export function useAuth(
 ): AuthState {
   const required = runtimeConfig.auth?.required === true;
   const guestEnabled = runtimeConfig.auth?.guestEnabled === true;
+  const canBootstrapGuest = allowGuestBootstrap && guestEnabled;
+
   const [status, setStatus] = useState<AuthStatus>('loading');
   const [user, setUser] = useState<AuthUser | null>(null);
   const [workspace, setWorkspace] = useState<AuthWorkspace | null>(null);
@@ -66,19 +108,35 @@ export function useAuth(
   const [role, setRole] = useState<WorkspaceRole | null>(null);
   const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([]);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
-  const suppressAutoGuestRef = useRef(false);
-  const workspaceKindRef = useRef<AuthWorkspace['kind'] | null>(null);
+  const [pendingAuthNotice, setPendingAuthNotice] = useState<AuthNotice | null>(null);
 
-  const applyAuthenticated = useCallback((me: AuthMeResponse) => {
-    workspaceKindRef.current = me.workspace.kind;
-    setUser(me.user);
-    setWorkspace(me.workspace);
-    setUsage(me.usage);
-    setRole(me.role);
-    setWorkspaces(me.workspaces);
-    setAuthNotice(null);
-    setStatus('authenticated');
+  const suppressAutoGuestRef = useRef(false);
+  const loggingOutRef = useRef(false);
+  const expiryRecoveryInFlightRef = useRef(false);
+  const workspaceKindRef = useRef<AuthWorkspace['kind'] | null>(null);
+  const pendingBootNoticeRef = useRef<AuthNotice | null>(null);
+
+  const clearAuthNotice = useCallback(() => {
+    setPendingAuthNotice(null);
   }, []);
+
+  const applyAuthenticated = useCallback(
+    (me: AuthMeResponse, toastNotice: AuthNotice | null = null) => {
+      workspaceKindRef.current = me.workspace.kind;
+      suppressAutoGuestRef.current = false;
+      setUser(me.user);
+      setWorkspace(me.workspace);
+      setUsage(me.usage);
+      setRole(me.role);
+      setWorkspaces(me.workspaces);
+      setAuthNotice(null);
+      if (toastNotice) {
+        setPendingAuthNotice(toastNotice);
+      }
+      setStatus('authenticated');
+    },
+    [],
+  );
 
   const applyUnauthenticated = useCallback((notice: string | null = null) => {
     workspaceKindRef.current = null;
@@ -88,25 +146,52 @@ export function useAuth(
     setRole(null);
     setWorkspaces([]);
     setAuthNotice(notice);
+    setPendingAuthNotice(null);
     setStatus('unauthenticated');
   }, []);
 
+  const bootstrapGuestOrBlock = useCallback(
+    async (toastNotice: AuthNotice | null = null) => {
+      try {
+        const guestMe = await createGuestSessionDeduplicated();
+        applyAuthenticated(guestMe, toastNotice);
+      } catch (err) {
+        suppressAutoGuestRef.current = true;
+        const notice =
+          err instanceof api.ApiError && err.status === 429
+            ? GUEST_RATE_LIMIT_TEXT
+            : err instanceof Error
+              ? err.message
+              : 'Could not start guest session.';
+        applyUnauthenticated(notice);
+      }
+    },
+    [applyAuthenticated, applyUnauthenticated],
+  );
+
   const handleMidSessionUnauthorized = useCallback(() => {
-    suppressAutoGuestRef.current = true;
-    const isGuest = workspaceKindRef.current === 'guest';
+    if (loggingOutRef.current) {
+      return;
+    }
+    const priorKind = workspaceKindRef.current;
+    if (!canBootstrapGuest) {
+      suppressAutoGuestRef.current = true;
+      applyUnauthenticated(priorKind === 'guest' ? GUEST_EXPIRY_BLOCKED_TEXT : null);
+      return;
+    }
+    if (expiryRecoveryInFlightRef.current) {
+      return;
+    }
+    expiryRecoveryInFlightRef.current = true;
     workspaceKindRef.current = null;
-    setUser(null);
-    setWorkspace(null);
-    setUsage(null);
-    setRole(null);
-    setWorkspaces([]);
-    setAuthNotice((prev) =>
-      isGuest
-        ? 'Your 24-hour guest session expired. Sign in to save your work or start a new guest session.'
-        : prev,
-    );
-    setStatus('unauthenticated');
-  }, []);
+    setStatus('loading');
+    resetUrlToRoot();
+    const toastNotice: AuthNotice | null =
+      priorKind === 'guest' ? { text: GUEST_EXPIRY_RECOVERY_TEXT, variant: 'info' } : null;
+    void bootstrapGuestOrBlock(toastNotice).finally(() => {
+      expiryRecoveryInFlightRef.current = false;
+    });
+  }, [canBootstrapGuest, applyUnauthenticated, bootstrapGuestOrBlock]);
 
   const markUnauthenticated = handleMidSessionUnauthorized;
 
@@ -114,68 +199,68 @@ export function useAuth(
     if (!required) {
       return;
     }
+    const bootNotice = pendingBootNoticeRef.current;
     try {
       const me = await api.getAuthMe();
-      applyAuthenticated(me);
+      pendingBootNoticeRef.current = null;
+      applyAuthenticated(me, bootNotice);
     } catch {
       if (workspaceKindRef.current !== null) {
         handleMidSessionUnauthorized();
         return;
       }
-      if (allowGuestBootstrap && guestEnabled && !suppressAutoGuestRef.current) {
-        try {
-          const guestMe = await createGuestSessionDeduplicated();
-          applyAuthenticated(guestMe);
-          return;
-        } catch (guestErr) {
-          if (guestErr instanceof api.ApiError && guestErr.status === 429) {
-            suppressAutoGuestRef.current = true;
-            applyUnauthenticated(
-              'Too many guest sessions from your network. Sign in with GitHub or Google to continue.',
-            );
-            return;
-          }
-        }
+      if (canBootstrapGuest && !suppressAutoGuestRef.current) {
+        pendingBootNoticeRef.current = null;
+        await bootstrapGuestOrBlock(bootNotice);
+        return;
       }
-      applyUnauthenticated();
+      pendingBootNoticeRef.current = null;
+      applyUnauthenticated(bootNotice?.text ?? null);
     }
   }, [
     required,
-    allowGuestBootstrap,
-    guestEnabled,
+    canBootstrapGuest,
     applyAuthenticated,
     applyUnauthenticated,
+    bootstrapGuestOrBlock,
     handleMidSessionUnauthorized,
   ]);
 
   const logout = useCallback(async () => {
-    suppressAutoGuestRef.current = true;
+    if (loggingOutRef.current) {
+      return;
+    }
+    loggingOutRef.current = true;
+    expiryRecoveryInFlightRef.current = false;
+    pendingBootNoticeRef.current = null;
+    setStatus('loading');
     try {
       await api.logoutAuth();
-    } finally {
-      applyUnauthenticated(null);
+    } catch {
+      // Proceed to clear client state even if logout request failed or already revoked.
     }
-  }, [applyUnauthenticated]);
+    if (allowGuestBootstrap) {
+      resetUrlToRoot();
+    }
+    try {
+      if (canBootstrapGuest) {
+        await bootstrapGuestOrBlock(null);
+      } else {
+        suppressAutoGuestRef.current = true;
+        applyUnauthenticated(null);
+      }
+    } finally {
+      loggingOutRef.current = false;
+    }
+  }, [allowGuestBootstrap, canBootstrapGuest, bootstrapGuestOrBlock, applyUnauthenticated]);
 
   const continueAsGuest = useCallback(async () => {
     stripAuthErrorFromUrl();
     suppressAutoGuestRef.current = false;
     setAuthNotice(null);
     setStatus('loading');
-    try {
-      const guestMe = await createGuestSessionDeduplicated();
-      applyAuthenticated(guestMe);
-    } catch (err) {
-      suppressAutoGuestRef.current = true;
-      const notice =
-        err instanceof api.ApiError && err.status === 429
-          ? 'Too many guest sessions from your network. Sign in with GitHub or Google to continue.'
-          : err instanceof Error
-            ? err.message
-            : 'Could not start guest session.';
-      applyUnauthenticated(notice);
-    }
-  }, [applyAuthenticated, applyUnauthenticated]);
+    await bootstrapGuestOrBlock(null);
+  }, [bootstrapGuestOrBlock]);
 
   useEffect(() => {
     if (!enabled || !runtimeConfigReady) {
@@ -185,16 +270,22 @@ export function useAuth(
       setStatus('authenticated');
       return;
     }
-    if (
-      typeof window !== 'undefined' &&
-      new URLSearchParams(window.location.search).has('authError')
-    ) {
-      applyUnauthenticated(null);
+    const authErrorCode = stripAuthErrorFromUrl();
+    if (authErrorCode) {
+      const errorText = formatAuthErrorMessage(authErrorCode);
+      if (canBootstrapGuest) {
+        pendingBootNoticeRef.current = { text: errorText, variant: 'error' };
+        setStatus('loading');
+        void refresh();
+      } else {
+        suppressAutoGuestRef.current = true;
+        applyUnauthenticated(errorText);
+      }
       return;
     }
     setStatus('loading');
     void refresh();
-  }, [enabled, runtimeConfigReady, required, refresh, applyUnauthenticated]);
+  }, [enabled, runtimeConfigReady, required, canBootstrapGuest, refresh, applyUnauthenticated]);
 
   useEffect(() => {
     if (!enabled || !required) {
@@ -212,9 +303,29 @@ export function useAuth(
     role,
     workspaces,
     authNotice,
+    pendingAuthNotice,
+    clearAuthNotice,
     refresh,
     logout,
     continueAsGuest,
     markUnauthenticated,
   };
+}
+
+/**
+ * Displays one-shot auth recovery or OAuth error notices via the canvas toast once App mounts.
+ */
+export function usePendingAuthNotice(
+  auth: AuthState | undefined,
+  showToast: (text: string, opts?: { variant?: 'success' | 'info' | 'error' }) => void,
+): void {
+  const pendingAuthNotice = auth?.pendingAuthNotice;
+  const clearAuthNotice = auth?.clearAuthNotice;
+  useEffect(() => {
+    if (!pendingAuthNotice || !clearAuthNotice) {
+      return;
+    }
+    showToast(pendingAuthNotice.text, { variant: pendingAuthNotice.variant });
+    clearAuthNotice();
+  }, [pendingAuthNotice, clearAuthNotice, showToast]);
 }

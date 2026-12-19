@@ -30,7 +30,7 @@ import {
   useAppCommandPaletteActions,
   useSelectedFlowAnchor,
 } from './hooks/useAppStageHelpers.js';
-import type { AuthState } from './hooks/useAuth.js';
+import { type AuthState, usePendingAuthNotice } from './hooks/useAuth.js';
 import { useBoardActions } from './hooks/useBoardActions.js';
 import { useBoardNotes } from './hooks/useBoardNotes.js';
 import { useBoardSections } from './hooks/useBoardSections.js';
@@ -133,6 +133,7 @@ export function App({
   const [highlightedCommentId, setHighlightedCommentId] = useState<string | null>(null);
   const [inlineEditWarning, setInlineEditWarning] = useState<string | null>(null);
   const { toastMessage, setToastMessage, showToast } = useCanvasToast();
+  usePendingAuthNotice(auth, showToast);
   const [renamingTarget, setRenamingTarget] = useState<{
     artboardId: string;
     surface: 'sidebar' | 'canvas';
