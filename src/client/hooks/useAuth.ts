@@ -68,10 +68,10 @@ function stripAuthErrorFromUrl(): string | null {
     return null;
   }
   const url = new URL(window.location.href);
-  const code = url.searchParams.get('authError');
-  if (!code) {
+  if (!url.searchParams.has('authError')) {
     return null;
   }
+  const code = url.searchParams.get('authError') || null;
   url.searchParams.delete('authError');
   const next = `${url.pathname}${url.search}${url.hash}`;
   window.history.replaceState(null, '', next);
@@ -179,7 +179,7 @@ export function useAuth(
       applyUnauthenticated(priorKind === 'guest' ? GUEST_EXPIRY_BLOCKED_TEXT : null);
       return;
     }
-    if (expiryRecoveryInFlightRef.current) {
+    if (suppressAutoGuestRef.current || expiryRecoveryInFlightRef.current) {
       return;
     }
     expiryRecoveryInFlightRef.current = true;
