@@ -23,6 +23,7 @@ import type { NoteResizeCorner } from '../hooks/useBoardNotes.js';
 import type { BoardStage } from '../hooks/useBoardStage.js';
 import type { CameraState } from '../hooks/useCamera.js';
 import type { DragState } from '../hooks/useCanvasDrag.js';
+import type { ArtboardContentHeight } from '../hooks/useIframeBridge.js';
 import type { UseLiveAgentCursorsResult } from '../hooks/useLiveAgentCursors.js';
 import type { CanvasSection } from '../lib/board-meta.js';
 import type { ResolvedPinPosition, ToolMode } from '../lib/iframe-bridge.js';
@@ -90,7 +91,7 @@ export interface CanvasStageProps {
   activePinCommentId: string | null;
   highlightedCommentId: string | null;
   runtimeErrors: Record<string, string>;
-  contentHeightByArtboard?: Record<string, number>;
+  contentHeightByArtboard?: Record<string, ArtboardContentHeight>;
   notes: BoardNote[];
   selectedNoteId: string | null;
   editingNoteId: string | null;
