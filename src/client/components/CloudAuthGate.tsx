@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { App } from '../App.js';
 import { useAuth } from '../hooks/useAuth.js';
 import { useRuntimeConfig } from '../hooks/useRuntimeConfig.js';
-import { CloudSignInScreen } from './CloudSignInScreen.js';
+import { CloudSignInModal } from './CloudSignInModal.js';
 import { InviteAcceptScreen } from './InviteAcceptScreen.js';
 import { SharedBoardViewer } from './SharedBoardViewer.js';
 
@@ -64,14 +64,12 @@ export function CloudAuthGate() {
 
   if (auth.required && auth.status === 'unauthenticated') {
     return (
-      <CloudSignInScreen
+      <CloudSignInModal
         providers={runtimeConfig.auth?.providers ?? []}
         errorMessage={auth.authNotice}
-        guestEnabled={runtimeConfig.auth?.guestEnabled === true}
-        onContinueAsGuest={auth.continueAsGuest}
       />
     );
   }
 
-  return <App runtimeConfig={runtimeConfig} auth={auth} />;
+  return <App key={auth.user?.id ?? 'local'} runtimeConfig={runtimeConfig} auth={auth} />;
 }

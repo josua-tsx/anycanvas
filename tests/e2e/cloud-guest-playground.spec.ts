@@ -146,7 +146,7 @@ test.afterEach(async () => {
   rmSync(tempDir, { recursive: true, force: true });
 });
 
-test('auto-enters guest playground, supports 1-lifetime PAT, restricts binary uploads, upgrades via OAuth, and handles Sign Out / authError (AC-6)', async ({
+test('auto-enters guest playground, supports 1-lifetime PAT, restricts binary uploads, upgrades via OAuth, and resets directly to Guest on Sign Out & authError (AC-5, AC-6)', async ({
   page,
 }) => {
   await suppressQuickTour(page);
@@ -176,18 +176,68 @@ test('auto-enters guest playground, supports 1-lifetime PAT, restricts binary up
     }
   });
 
-  // 1. First load automatically enters seeded guest canvas without CloudSignInScreen
+  // 1. First load automatically enters seeded guest canvas without CloudSignInModal
   await page.goto(server.url);
   await expect(page.getByTestId('guest-status-btn')).toBeVisible();
-  await expect(page.getByTestId('cloud-sign-in-screen')).toHaveCount(0);
+  await expect(page.getByTestId('guest-top-signin-btn')).toBeVisible();
+  await expect(page.getByTestId('share-popover-btn')).toHaveCount(0);
+  await expect(page.getByTestId('mode-prototype-btn')).toHaveCount(0);
+  await expect(page.getByTestId('handoff-primary-cta')).toHaveCount(0);
+  await expect(page.getByTestId('cloud-sign-in-modal')).toHaveCount(0);
   expect(guestCreateCount).toBe(1);
 
-  // Verify guest lands directly on Connect Agent launchpad (no precomputed screens)
+  // AC-7: Top-right pill contained cleanly inside viewport at 1280px and 768px with zero clipping
+  for (const width of [1280, 768]) {
+    await page.setViewportSize({ width, height: 800 });
+    const headerBox = await page.getByTestId('canvas-top-bar').boundingBox();
+    const signInBox = await page.getByTestId('guest-top-signin-btn').boundingBox();
+    expect(headerBox).not.toBeNull();
+    expect(signInBox).not.toBeNull();
+    expect(headerBox!.x).toBeGreaterThanOrEqual(0);
+    expect(headerBox!.x + headerBox!.width).toBeLessThanOrEqual(width);
+    expect(signInBox!.x + signInBox!.width).toBeLessThanOrEqual(width);
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+
+  // AC-7: Sidebar Row 2 Guest status indicator sits inside boards-sidebar above the board title
+  const sidebarGuestBtn = page.getByTestId('boards-sidebar').getByTestId('guest-status-btn');
+  await expect(sidebarGuestBtn).toBeVisible();
+  await expect(sidebarGuestBtn).toContainText('Guest');
+  await expect(sidebarGuestBtn).not.toContainText('•');
+  await expect(sidebarGuestBtn).not.toContainText('·');
+
+  // Verify guest lands directly on Connect Agent launchpad with AnimatedBoardSketch & client tabs (AC-9)
   await expect(page.getByTestId('empty-board-prompt-stage')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Replay illustration' })).toBeVisible();
   await expect(page.locator('iframe[data-artboard-id]')).toHaveCount(0);
+  await expect(page.getByTestId('empty-stage-mcp-snippet')).toContainText('"serverUrl"');
+  await page.getByTestId('empty-stage-tab-cursor').click();
+  await expect(page.getByTestId('empty-stage-mcp-snippet')).toContainText('"url"');
+  await page.getByTestId('empty-stage-tab-claude').click();
+  await expect(page.getByTestId('empty-stage-mcp-snippet')).toContainText('claude mcp add');
+  await page.getByTestId('empty-stage-tab-antigravity').click();
+
+  // AC-9: Subtle guest note opens anchored top-right Sign-In popover (no blocking backdrop)
+  await page.getByTestId('empty-stage-guest-signin-btn').click();
+  await expect(page.getByTestId('guest-signin-popover')).toBeVisible();
+  await expect(page.getByTestId('cloud-sign-in-modal')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('guest-signin-popover')).toHaveCount(0);
+
+  // AC-8: Exclusive floating-menu dismissal & outside-click dismissal for GuestSignInPopover
+  await page.getByTestId('guest-top-signin-btn').click();
+  await expect(page.getByTestId('guest-signin-popover')).toBeVisible();
+  await page.getByTestId('topbar-more-btn').click();
+  await expect(page.getByTestId('guest-signin-popover')).toHaveCount(0);
+  await expect(page.getByTestId('topbar-more-menu')).toBeVisible();
+  await page.getByTestId('guest-top-signin-btn').click();
+  await expect(page.getByTestId('topbar-more-menu')).toHaveCount(0);
+  await expect(page.getByTestId('guest-signin-popover')).toBeVisible();
+  await page.mouse.click(640, 400);
+  await expect(page.getByTestId('guest-signin-popover')).toHaveCount(0);
 
   // 2. Agent Hub -> Setup: mint 1st lifetime guest PAT, verify reveal & revoke switches to sign-in CTA
-  await page.getByTestId('guest-status-btn').click();
+  await sidebarGuestBtn.click();
   await expect(page.getByTestId('guest-status-popover')).toBeVisible();
   await page.getByTestId('guest-menu-tokens-btn').click();
 
@@ -210,28 +260,74 @@ test('auto-enters guest playground, supports 1-lifetime PAT, restricts binary up
   await expect(page.getByTestId('guest-font-signin-prompt')).toBeVisible();
   await page.getByTestId('ds-panel-close-btn').click();
 
-  // 4. Click Sign in with GitHub from GuestStatusMenu popover -> upgrades in-place to AccountMenu
-  await page.getByTestId('guest-status-btn').click();
+  // AC-7: Adding the first screen reveals Prototype & Handoff buttons while keeping Share omitted in Guest mode
+  await page.getByTestId('empty-stage-add-blank-btn').click();
+  await expect(page.locator('iframe[data-artboard-id]')).toHaveCount(1);
+  await expect(page.getByTestId('mode-prototype-btn')).toBeVisible();
+  await expect(page.getByTestId('handoff-primary-cta')).toBeVisible();
+  await expect(page.getByTestId('share-popover-btn')).toHaveCount(0);
+
+  // 4. Click Sign in -> anchored GuestSignInPopover -> GitHub OAuth upgrades in-place to AccountMenu (AC-8)
+  await page.getByTestId('guest-top-signin-btn').click();
+  await expect(page.getByTestId('guest-signin-popover')).toBeVisible();
   await page.getByTestId('guest-signin-github-btn').click();
   await expect(page.getByTestId('account-menu-btn')).toBeVisible();
-  await expect(page.getByTestId('empty-board-prompt-stage')).toBeVisible();
+  await expect(page.locator('iframe[data-artboard-id]')).toHaveCount(1);
 
-  // 5. Explicit Sign Out -> lands on CloudSignInScreen with "Continue as Guest"
+  // 5. AC-5: Create a non-starter personal board, navigate to /boards/:id, then Sign out ->
+  //    resets URL to '/', mounts fresh Guest Playground immediately, no CloudSignInModal, no "Board not found"
+  const createBoardRes = await page.request.post(`${server.url}/api/boards`, {
+    data: { name: 'Personal Secret Board' },
+    headers: { Origin: server.url },
+  });
+  expect(createBoardRes.status()).toBe(201);
+  const { board: personalBoard } = (await createBoardRes.json()) as { board: { id: string } };
+  await page.goto(`${server.url}/boards/${personalBoard.id}`);
+  await expect(page.getByTestId('account-menu-btn')).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe(`/boards/${personalBoard.id}`);
+
+  // Record any "Board not found" toast rendered at any point during sign-out transition
+  await page.evaluate(() => {
+    const win = window as unknown as { __sawBoardNotFound?: boolean };
+    win.__sawBoardNotFound = false;
+    const observer = new MutationObserver(() => {
+      const toast = document.querySelector('[data-testid="canvas-toast"]');
+      if (toast?.textContent?.includes('Board not found')) {
+        win.__sawBoardNotFound = true;
+      }
+    });
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+  });
+
   await page.getByTestId('account-menu-btn').click();
   await page.getByTestId('account-menu-logout-btn').click();
-  await expect(page.getByTestId('cloud-sign-in-screen')).toBeVisible();
-  await expect(page.getByTestId('continue-as-guest-btn')).toBeVisible();
 
-  // 6. ?authError=oauth_denied lands on CloudSignInScreen and Continue as Guest clears it
-  await page.goto(`${server.url}/?authError=oauth_denied`);
-  await expect(page.getByTestId('cloud-sign-in-screen')).toBeVisible();
-  await expect(page.getByTestId('auth-error-banner')).toBeVisible();
-  await page.getByTestId('continue-as-guest-btn').click();
   await expect(page.getByTestId('guest-status-btn')).toBeVisible();
+  await expect(page.getByTestId('cloud-sign-in-modal')).toHaveCount(0);
+  expect(page.url()).not.toContain(personalBoard.id);
+  const sawBoardNotFound = await page.evaluate(
+    () => (window as unknown as { __sawBoardNotFound?: boolean }).__sawBoardNotFound === true,
+  );
+  expect(sawBoardNotFound).toBe(false);
+  await expect(page.getByTestId('canvas-toast')).toHaveCount(0);
+
+  // 6. AC-6: ?authError=oauth_denied strips query param, boots into Guest Playground, and shows non-blocking error toast
+  await page.goto(`${server.url}/?authError=oauth_denied`);
+  await expect(page.getByTestId('guest-status-btn')).toBeVisible();
+  await expect(page.getByTestId('cloud-sign-in-modal')).toHaveCount(0);
   expect(page.url()).not.toContain('authError');
+  const authToast = page.getByTestId('canvas-toast');
+  await expect(authToast).toBeVisible();
+  await expect(authToast).toHaveAttribute('data-variant', 'error');
+  await expect(authToast).toContainText('cancelled');
+
+  // 7. AC-6: /invite/:token (allowGuestBootstrap = false) does NOT reset pathname to '/' on ?authError
+  await page.goto(`${server.url}/invite/fake-token-123?authError=oauth_denied`);
+  await expect(page.getByTestId('access-recovery-screen')).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe('/invite/fake-token-123');
 });
 
-test('shows inline notice on mid-session 4401 expiry and on 429 IP cap without silent guest recreation (AC-6)', async ({
+test('recovers into fresh guest session on mid-session 4401 expiry and blocks on 429 IP cap with zero unauthenticated API/WS traffic (AC-6)', async ({
   page,
   context,
 }) => {
@@ -250,27 +346,107 @@ test('shows inline notice on mid-session 4401 expiry and on 429 IP cap without s
       OPEN_CANVAS_PUBLIC_URL: `http://127.0.0.1:${port}`,
       OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
       OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
-      OPEN_CANVAS_GUEST_CREATES_PER_IP_PER_HOUR: '1',
+      OPEN_CANVAS_GUEST_CREATES_PER_IP_PER_HOUR: '2',
     },
   });
   servers.push(server);
   await blockExternalNetwork(page, server.url);
 
-  // 1. Enter guest mode (uses the 1 allowed guest creation from this IP)
+  // 1. Enter guest mode (uses creation #1 of 2) and wait for starter board URL to settle
   await page.goto(server.url);
   await expect(page.getByTestId('guest-status-btn')).toBeVisible();
+  await expect(page).toHaveURL(/\/boards\/[0-9a-f-]+$/);
+  const initialUrl = page.url();
 
-  // 2. Advance past 24h and run sweeper -> WS closes 4401 -> CloudSignInScreen with expiry notice
+  // 2. Advance past 24h and run sweeper -> WS closes 4401 -> resets to '/', creates fresh guest (#2), shows expiry toast
   nowMs += 25 * 60 * 60 * 1000;
   server.guestSweeper!.runSweep();
 
-  await expect(page.getByTestId('cloud-sign-in-screen')).toBeVisible();
-  await expect(page.getByTestId('auth-error-banner')).toContainText('expired');
-  await expect(page.getByTestId('continue-as-guest-btn')).toBeVisible();
+  await expect(page.getByTestId('guest-status-btn')).toBeVisible();
+  await expect(page.getByTestId('cloud-sign-in-modal')).toHaveCount(0);
+  const expiryToast = page.getByTestId('canvas-toast');
+  await expect(expiryToast).toBeVisible();
+  await expect(expiryToast).toContainText('expired');
+  await expect(page).toHaveURL(/\/boards\/[0-9a-f-]+$/);
+  expect(page.url()).not.toBe(initialUrl);
 
-  // 3. Fresh cookieless page hitting 429 IP cap lands on CloudSignInScreen with rate-limit notice
+  // 3. Fresh cookieless page hitting 429 IP cap lands on CloudSignInModal with ZERO unauthenticated API/WS traffic
   await context.clearCookies();
+  const forbiddenWhenBlocked: string[] = [];
+  const blockedPage = await context.newPage();
+  await suppressQuickTour(blockedPage);
+  await blockExternalNetwork(blockedPage, server.url);
+  blockedPage.on('request', (req) => {
+    const pathname = new URL(req.url()).pathname;
+    if (
+      pathname.startsWith('/api/boards') ||
+      pathname === '/api/agent-activity' ||
+      pathname === '/ws'
+    ) {
+      forbiddenWhenBlocked.push(pathname);
+    }
+  });
+  blockedPage.on('websocket', (ws) => {
+    forbiddenWhenBlocked.push(`ws:${ws.url()}`);
+  });
+
+  await blockedPage.goto(server.url);
+  await expect(blockedPage.getByTestId('cloud-sign-in-modal')).toBeVisible();
+  await expect(blockedPage.getByTestId('auth-error-banner')).toContainText(
+    'Too many guest sessions',
+  );
+  await expect(blockedPage.getByTestId('sign-in-github-btn')).toBeVisible();
+  expect(forbiddenWhenBlocked).toEqual([]);
+  await blockedPage.close();
+});
+
+test('multi-tab sign-out resets Tab 2 into Guest Playground when guestEnabled is true (AC-6)', async ({
+  page,
+  context,
+}) => {
+  await suppressQuickTour(page);
+  const idp = await startMockGitHubIdp();
+  closeCallbacks.push(idp.close);
+
+  const port = await reserveEphemeralPort();
+  const server = await startCanvasServer({
+    port,
+    host: '127.0.0.1',
+    dbPath: join(tempDir, 'guest-multitab-e2e.db'),
+    oauthEndpoints: idp.endpoints,
+    env: {
+      OPEN_CANVAS_MODE: 'cloud',
+      OPEN_CANVAS_PUBLIC_URL: `http://127.0.0.1:${port}`,
+      OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
+      OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
+      OPEN_CANVAS_GUEST_CREATES_PER_IP_PER_HOUR: '5',
+    },
+  });
+  servers.push(server);
+  await blockExternalNetwork(page, server.url);
+
+  // Sign in via GitHub on Tab 1
   await page.goto(server.url);
-  await expect(page.getByTestId('cloud-sign-in-screen')).toBeVisible();
-  await expect(page.getByTestId('auth-error-banner')).toContainText('Too many guest sessions');
+  await expect(page.getByTestId('guest-top-signin-btn')).toBeVisible();
+  await page.getByTestId('guest-top-signin-btn').click();
+  await expect(page.getByTestId('guest-signin-popover')).toBeVisible();
+  await page.getByTestId('guest-signin-github-btn').click();
+  await expect(page.getByTestId('account-menu-btn')).toBeVisible();
+
+  // Open Tab 2 on the same signed-in session
+  const page2 = await context.newPage();
+  await suppressQuickTour(page2);
+  await blockExternalNetwork(page2, server.url);
+  await page2.goto(server.url);
+  await expect(page2.getByTestId('account-menu-btn')).toBeVisible();
+
+  // Sign out in Tab 1 -> both Tab 1 and Tab 2 enter fresh Guest Playground without CloudSignInModal
+  await page.getByTestId('account-menu-btn').click();
+  await page.getByTestId('account-menu-logout-btn').click();
+
+  await expect(page.getByTestId('guest-status-btn')).toBeVisible();
+  await expect(page.getByTestId('cloud-sign-in-modal')).toHaveCount(0);
+  await expect(page2.getByTestId('guest-status-btn')).toBeVisible({ timeout: 5000 });
+  await expect(page2.getByTestId('cloud-sign-in-modal')).toHaveCount(0);
+  await page2.close();
 });

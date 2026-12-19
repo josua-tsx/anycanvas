@@ -45,6 +45,8 @@
   --oc-depth: 0 6px 24px rgba(0, 0, 0, 0.28), inset 0 0 0 1px var(--oc-line);
   --oc-shadow: 0 6px 24px rgba(0, 0, 0, 0.28), inset 0 0 0 1px var(--oc-line);
   --oc-shadow-lg: 0 18px 48px rgba(0, 0, 0, 0.5), inset 0 0 0 1px var(--oc-line);
+  --oc-artboard-shadow: 0 10px 30px rgba(0, 0, 0, 0.38);
+  --oc-artboard-hover-ring: rgba(152, 217, 255, 0.36);
   --oc-specular: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 
   /* Atmosphere, Cloud Crest & C10 / Preview / Demo tokens (C15 Twilight) */
@@ -196,6 +198,8 @@
   --oc-depth: 0 5px 22px rgba(28, 53, 82, 0.086), inset 0 0 0 1px var(--oc-line);
   --oc-shadow: 0 5px 22px rgba(28, 53, 82, 0.086), inset 0 0 0 1px var(--oc-line);
   --oc-shadow-lg: 0 14px 36px rgba(28, 53, 82, 0.11), inset 0 0 0 1px var(--oc-line);
+  --oc-artboard-shadow: 0 6px 24px rgba(20, 44, 69, 0.09);
+  --oc-artboard-hover-ring: rgba(3, 105, 161, 0.28);
   --oc-specular: inset 0 1px 0 rgba(255, 255, 255, 0.96);
 
   /* Atmosphere, Cloud Crest & Tree tokens (C14 Daylight) */
@@ -2730,7 +2734,6 @@ body.oc-comment-tool:not(.oc-space-pan):not(.oc-dragging) [data-testid="shared-c
   .oc-agent-toast-morph .oc-agent-toast-expanded,
   .oc-agent-toast-spin,
   .oc-top-toast-morph,
-  .oc-top-toast-morph .oc-top-toast-expanded,
   .oc-disclosure-details,
   .oc-disclosure-details::details-content,
   .oc-draft-card-morph,
@@ -2763,6 +2766,7 @@ body.oc-comment-tool:not(.oc-space-pan):not(.oc-dragging) [data-testid="shared-c
   width: fit-content;
   min-width: 180px;
   max-width: 260px;
+  min-height: 40px;
   height: 40px;
   border-radius: 20px;
   transform-origin: bottom right;
@@ -2811,6 +2815,32 @@ body.oc-comment-tool:not(.oc-space-pan):not(.oc-dragging) [data-testid="shared-c
     border-radius 260ms cubic-bezier(0.22, 1, 0.36, 1),
     box-shadow 320ms ease,
     right 200ms ease;
+}
+
+.oc-agent-toast-morph:hover .oc-agent-toast-header,
+.oc-agent-toast-morph:focus-within .oc-agent-toast-header {
+  padding-top: 10px;
+  padding-bottom: 4px;
+  align-items: flex-start;
+}
+
+.oc-agent-toast-morph:hover .oc-agent-toast-trigger,
+.oc-agent-toast-morph:focus-within .oc-agent-toast-trigger {
+  align-items: flex-start;
+}
+
+.oc-agent-toast-morph:hover .oc-agent-toast-icon,
+.oc-agent-toast-morph:focus-within .oc-agent-toast-icon {
+  margin-top: 2px;
+}
+
+.oc-agent-toast-morph:hover .oc-agent-toast-label,
+.oc-agent-toast-morph:focus-within .oc-agent-toast-label {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
 }
 
 .oc-agent-toast-morph:hover .oc-agent-toast-expanded,
@@ -2942,12 +2972,13 @@ body.oc-comment-tool:not(.oc-space-pan):not(.oc-dragging) [data-testid="shared-c
   animation: ocWsCardIn 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-/* Navisle-style Top-Center CanvasToast Morph (compact at rest, expands only if truncated) */
+/* Navisle-style Top-Center CanvasToast Morph (compact at rest, unwraps in place if truncated) */
 .oc-top-toast-morph {
   interpolate-size: allow-keywords;
   overflow: hidden;
   width: fit-content;
   max-width: min(260px, calc(100vw - 32px));
+  min-height: 40px;
   height: 40px;
   border-radius: 20px;
   transform-origin: top center;
@@ -2960,24 +2991,12 @@ body.oc-comment-tool:not(.oc-space-pan):not(.oc-dragging) [data-testid="shared-c
     box-shadow 260ms ease;
 }
 
-.oc-top-toast-morph .oc-top-toast-expanded {
-  visibility: hidden;
-  opacity: 0;
-  transform: translate3d(0, -6px, 0) scale(0.98);
-  filter: blur(4px);
-  pointer-events: none;
-  transition:
-    opacity 140ms ease-out,
-    transform 180ms ease-out,
-    filter 160ms ease-out,
-    visibility 0s linear 180ms;
-}
-
 .oc-top-toast-morph[data-truncated="true"]:hover,
 .oc-top-toast-morph[data-truncated="true"]:focus-within {
   width: min(376px, calc(100vw - 32px));
   max-width: min(376px, calc(100vw - 32px));
   height: auto;
+  min-height: 40px;
   border-radius: 20px;
   box-shadow: var(--oc-shadow-lg);
   transition:
@@ -2988,18 +3007,21 @@ body.oc-comment-tool:not(.oc-space-pan):not(.oc-dragging) [data-testid="shared-c
     box-shadow 320ms ease;
 }
 
-.oc-top-toast-morph[data-truncated="true"]:hover .oc-top-toast-expanded,
-.oc-top-toast-morph[data-truncated="true"]:focus-within .oc-top-toast-expanded {
-  visibility: visible;
-  opacity: 1;
-  transform: translate3d(0, 0, 0) scale(1);
-  filter: blur(0);
-  pointer-events: auto;
-  transition:
-    opacity 260ms cubic-bezier(0.16, 1, 0.3, 1) 70ms,
-    transform 340ms cubic-bezier(0.34, 1.2, 0.64, 1) 50ms,
-    filter 260ms ease-out 70ms,
-    visibility 0s linear 0s;
+.oc-top-toast-morph[data-truncated="true"]:hover .oc-top-toast-header,
+.oc-top-toast-morph[data-truncated="true"]:focus-within .oc-top-toast-header {
+  padding-top: 8px;
+  padding-bottom: 8px;
+  align-items: flex-start;
+}
+
+.oc-top-toast-morph[data-truncated="true"]:hover .oc-top-toast-label,
+.oc-top-toast-morph[data-truncated="true"]:focus-within .oc-top-toast-label {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+  padding-top: 3px;
 }
 
 /* Share Popover Public Link Section Expand / Collapse Morph */
@@ -3037,4 +3059,18 @@ body.oc-comment-tool:not(.oc-space-pan):not(.oc-dragging) [data-testid="shared-c
     opacity 140ms var(--oc-ease-exit),
     transform 160ms var(--oc-ease-exit),
     filter 140ms ease-out;
+}
+
+/* Official Google multi-color G brand mark fills */
+.oc-google-red {
+  fill: #ea4335;
+}
+.oc-google-blue {
+  fill: #4285f4;
+}
+.oc-google-yellow {
+  fill: #fbbc05;
+}
+.oc-google-green {
+  fill: #34a853;
 }

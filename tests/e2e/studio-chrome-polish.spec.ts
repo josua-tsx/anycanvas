@@ -314,3 +314,135 @@ test('AC-9 & AC-10: Agent Hub empty state, collapsed Technical details, right-dr
   await expect(page.getByTestId('prototype-player')).toHaveCount(0);
   await expect(drawer).toBeVisible();
 });
+
+test('AC-1 & AC-2: centered non-duplicating AgentActivityToast and CanvasToast with error variant', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+
+  // AC-2 (error variant): navigating to a missing board triggers "Board not found" with AlertCircle
+  await page.goto(`${server.url}/boards/nonexistent-board-id`);
+  const canvasToast = page.getByTestId('canvas-toast');
+  await expect(canvasToast).toBeVisible();
+  await expect(canvasToast).toContainText('Board not found');
+  await expect(canvasToast).toHaveAttribute('data-variant', 'error');
+  await expect(canvasToast.locator('svg.lucide-circle-alert')).toHaveCount(1);
+  await expect(canvasToast.locator('svg.lucide-check')).toHaveCount(0);
+  await expect(canvasToast).toHaveAttribute('data-truncated', 'false');
+  const errorHeaderAlign = await canvasToast
+    .locator('.oc-top-toast-header')
+    .evaluate((el) => getComputedStyle(el).justifyContent);
+  expect(errorHeaderAlign).toBe('center');
+
+  // Create a real board and artboard for AC-1 and AC-2 truncation/replace checks
+  const board = await server.store.createBoard({ name: 'Toast Polish Board' });
+  const a1 = await server.store.createArtboard({
+    boardId: board.id,
+    title: 'Home',
+    html: '<main><h1>Home</h1></main>',
+    x: 0,
+    y: 0,
+  });
+
+  await page.goto(`${server.url}/boards/${board.id}`);
+  await expect(page.getByTestId(`artboard-frame-${a1.id}`)).toBeVisible();
+
+  // AC-2: short success toast (default Check icon) replaced by long truncated toast
+  await server.store.updateArtboard(a1.id, { title: 'Hi' });
+  await expect(canvasToast).toBeVisible();
+  await expect(canvasToast).toContainText('Updated "Hi"');
+  await expect(canvasToast).toHaveAttribute('data-variant', 'success');
+  await expect(canvasToast.locator('svg.lucide-check')).toHaveCount(1);
+  await expect(canvasToast.locator('svg.lucide-circle-alert')).toHaveCount(0);
+  await expect(canvasToast).toHaveAttribute('data-truncated', 'false');
+
+  const longTitle = 'Very Long Checkout Confirmation & Billing Summary Screen Title';
+  await server.store.updateArtboard(a1.id, { title: longTitle });
+  await expect(canvasToast).toContainText(`Updated "${longTitle}"`);
+  await expect(canvasToast).toHaveAttribute('data-truncated', 'true');
+  await expect(canvasToast.locator('.oc-top-toast-expanded')).toHaveCount(0);
+
+  // Hover truncated CanvasToast: unwraps single message node in place without clipping or duplication
+  await canvasToast.hover();
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
+  await expect
+    .poll(async () => {
+      return canvasToast.evaluate((el) => {
+        const label = el.querySelector<HTMLElement>('[data-testid="toast-text"]');
+        if (!label) return { ok: false, reason: 'missing label' };
+        const style = getComputedStyle(label);
+        const text = label.textContent?.trim() ?? '';
+        const occurrences = (el.textContent || '').split(text).length - 1;
+        return {
+          ok:
+            style.whiteSpace === 'normal' &&
+            occurrences === 1 &&
+            el.scrollHeight <= el.clientHeight + 1 &&
+            label.scrollHeight <= label.clientHeight + 1,
+          whiteSpace: style.whiteSpace,
+          occurrences,
+          elScroll: el.scrollHeight,
+          elClient: el.clientHeight,
+          labelScroll: label.scrollHeight,
+          labelClient: label.clientHeight,
+        };
+      });
+    })
+    .toMatchObject({ ok: true });
+
+  // AC-1: AgentActivityToast centered at rest, single status text when hovered, opens Agent Hub
+  await server.agentActivity.track(
+    {
+      toolName: 'update_artboard',
+      boardId: board.id,
+      artboardId: a1.id,
+      screenTitles: [longTitle],
+      agentName: 'Antigravity',
+    },
+    async () => ({ ok: true }),
+  );
+  const agentToast = page.getByTestId('agent-activity-toast');
+  await expect(agentToast).toBeVisible();
+  const triggerAlign = await agentToast
+    .getByTestId('agent-activity-toast-btn')
+    .evaluate((el) => getComputedStyle(el).justifyContent);
+  expect(triggerAlign).toBe('center');
+
+  // Expanded footer only contains "Click to open Agent Hub" (no duplicated status <p>)
+  await expect(agentToast.locator('.oc-agent-toast-expanded')).toHaveText(
+    'Click to open Agent Hub',
+  );
+  await agentToast.hover();
+  await expect
+    .poll(async () => {
+      return agentToast.evaluate((el) => {
+        const label = el.querySelector<HTMLElement>('[data-testid="agent-activity-toast-label"]');
+        const expanded = el.querySelector<HTMLElement>('.oc-agent-toast-expanded');
+        if (!label || !expanded) return { ok: false };
+        const text = label.textContent?.trim() ?? '';
+        const occurrences = (el.textContent || '').split(text).length - 1;
+        const expandedStyle = getComputedStyle(expanded);
+        return {
+          ok:
+            occurrences === 1 &&
+            expandedStyle.visibility === 'visible' &&
+            el.scrollHeight <= el.clientHeight + 1 &&
+            label.scrollHeight <= label.clientHeight + 1,
+          occurrences,
+          visibility: expandedStyle.visibility,
+          elScroll: el.scrollHeight,
+          elClient: el.clientHeight,
+        };
+      });
+    })
+    .toMatchObject({ ok: true });
+
+  // Clicking opens Agent Hub
+  await agentToast.getByTestId('agent-activity-toast-btn').click();
+  await expect(page.getByTestId('connect-agent-drawer')).toBeVisible();
+});

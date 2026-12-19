@@ -1,4 +1,4 @@
-import { Check, Copy, KeyRound, Plus, RefreshCw, Terminal, WifiOff } from 'lucide-react';
+import { Check, Copy, KeyRound, Plus, RefreshCw, WifiOff } from 'lucide-react';
 import { type CSSProperties, useMemo, useRef, useState } from 'react';
 import type { Board, WorkspaceRole } from '../../shared/types.js';
 import { buildAgentConfigs } from '../lib/agent-snippets.js';
@@ -40,13 +40,23 @@ export interface EmptyBoardPromptStageProps {
   onRetryBoardLoad?: () => void;
   actorRole?: WorkspaceRole | null;
   cloudAuthEnabled?: boolean;
+  isGuest?: boolean;
   sidebarCollapsed?: boolean;
   rightDrawerWidth?: number;
   onTokenCreated?: (plaintextToken: string) => void;
+  onOpenSignIn?: () => void;
   onReconnectWs: () => void;
   onAddScreenManually: () => Promise<void>;
   onOpenConnectAgent: () => void;
 }
+
+type LaunchpadClientTab = 'antigravity' | 'cursor' | 'claudeCode';
+
+const LAUNCHPAD_TABS: Array<{ id: LaunchpadClientTab; label: string; testId: string }> = [
+  { id: 'antigravity', label: 'Antigravity', testId: 'empty-stage-tab-antigravity' },
+  { id: 'cursor', label: 'Cursor', testId: 'empty-stage-tab-cursor' },
+  { id: 'claudeCode', label: 'Claude Code', testId: 'empty-stage-tab-claude' },
+];
 
 export function EmptyBoardPromptStage({
   mode,
@@ -56,13 +66,16 @@ export function EmptyBoardPromptStage({
   onRetryBoardLoad,
   actorRole = 'owner',
   cloudAuthEnabled = false,
+  isGuest = false,
   sidebarCollapsed = false,
   rightDrawerWidth = 0,
   onTokenCreated,
+  onOpenSignIn,
   onReconnectWs,
   onAddScreenManually,
   onOpenConnectAgent,
 }: EmptyBoardPromptStageProps) {
+  const [selectedClient, setSelectedClient] = useState<LaunchpadClientTab>('antigravity');
   const [addingScreen, setAddingScreen] = useState(false);
   const [creatingToken, setCreatingToken] = useState(false);
   const [createdToken, setCreatedToken] = useState<string | null>(null);
@@ -151,8 +164,10 @@ export function EmptyBoardPromptStage({
 
   const isDisconnected = wsStatus === 'disconnected';
 
+  const activeSnippet = configs[selectedClient];
+
   const handleCopySnippet = async () => {
-    const ok = await copyTextWithFallback(configs.antigravity);
+    const ok = await copyTextWithFallback(activeSnippet);
     if (ok) {
       setCopiedSnippet(true);
       window.setTimeout(() => setCopiedSnippet(false), 1800);
@@ -259,43 +274,71 @@ export function EmptyBoardPromptStage({
 
         <div
           data-testid="empty-stage-connect-card"
-          className="rounded-[22px] p-5 max-sm:p-4 text-left border space-y-3"
+          className="rounded-[20px] p-4 text-left border space-y-3"
           style={{
             background: 'var(--oc-surface)',
-            borderColor: 'var(--oc-border)',
-            boxShadow: 'var(--oc-depth)',
+            borderColor: 'var(--oc-border-strong)',
+            boxShadow: 'var(--oc-shadow-lg)',
           }}
         >
-          <div className="flex items-center justify-between gap-2">
-            <span
-              className="inline-flex items-center gap-1.5 text-[12px] font-semibold"
-              style={{ color: 'var(--oc-text)' }}
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div
+              role="tablist"
+              aria-label="MCP client"
+              className="inline-flex items-center gap-[3px] p-[3px] rounded-[10px]"
+              style={{
+                background: 'var(--oc-seg-track)',
+                border: '1px solid var(--oc-border)',
+              }}
             >
-              <Terminal className="w-3.5 h-3.5" style={{ color: 'var(--oc-accent)' }} />
-              <span>Active MCP Config</span>
-            </span>
-            <div className="flex items-center gap-2">
+              {LAUNCHPAD_TABS.map((tab) => {
+                const active = selectedClient === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    data-testid={tab.testId}
+                    onClick={() => {
+                      setSelectedClient(tab.id);
+                      setCopiedSnippet(false);
+                    }}
+                    className="px-2.5 py-[5px] rounded-[8px] text-[11.5px] font-semibold cursor-pointer transition-colors"
+                    style={{
+                      background: active ? 'var(--oc-seg-active-bg)' : 'transparent',
+                      boxShadow: active ? 'var(--oc-seg-active-shadow)' : 'none',
+                      color: active ? 'var(--oc-text)' : 'var(--oc-text-muted)',
+                    }}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 data-testid="empty-stage-open-connect-drawer-btn"
                 onClick={onOpenConnectAgent}
-                className="h-7 px-2.5 rounded-lg border text-[11.5px] font-medium cursor-pointer"
+                className="h-[30px] px-2.5 rounded-[9px] border text-[11.5px] font-medium cursor-pointer transition-colors hover:bg-[var(--oc-active)]"
                 style={{
-                  background: 'var(--oc-surface-2)',
+                  background: 'transparent',
                   borderColor: 'var(--oc-border)',
                   color: 'var(--oc-text-muted)',
                 }}
               >
-                All Clients
+                All clients
               </button>
               <button
                 type="button"
                 data-testid="empty-stage-copy-mcp-btn"
                 onClick={() => void handleCopySnippet()}
-                className="h-7 px-2.5 rounded-lg border text-[11.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                className="h-[30px] px-3 rounded-[9px] border text-[11.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors hover:opacity-90"
                 style={{
                   background: 'var(--oc-surface-2)',
-                  borderColor: 'var(--oc-border)',
+                  borderColor: 'var(--oc-border-strong)',
                   color: 'var(--oc-text)',
                 }}
               >
@@ -304,33 +347,32 @@ export function EmptyBoardPromptStage({
                 ) : (
                   <Copy className="w-3.5 h-3.5" />
                 )}
-                <span>{copiedSnippet ? 'Copied' : 'Copy MCP Config'}</span>
+                <span>{copiedSnippet ? 'Copied' : 'Copy config'}</span>
               </button>
             </div>
           </div>
 
           <pre
             data-testid="empty-stage-mcp-snippet"
-            className="m-0 p-3 rounded-xl border text-[11.5px] leading-[1.5] font-mono whitespace-pre-wrap break-words [overflow-wrap:anywhere] overflow-x-hidden select-all"
+            className="oc-font-mono m-0 py-3.5 px-4 rounded-[14px] border text-[11.5px] leading-[1.6] whitespace-pre-wrap break-words [overflow-wrap:anywhere] overflow-x-hidden select-all"
             style={{
               background: 'var(--oc-bg)',
               borderColor: 'var(--oc-border)',
               color: 'var(--oc-text)',
             }}
           >
-            <code className="break-all">{configs.antigravity}</code>
+            <code className="break-all">{activeSnippet}</code>
           </pre>
 
           {!isViewer && (
-            <div className="flex items-center justify-between gap-2 flex-wrap pt-1">
+            <div className="flex items-center justify-between gap-2.5 flex-wrap pt-0.5">
               {cloudAuthEnabled ? (
                 <button
                   type="button"
                   data-testid="empty-stage-create-token-btn"
                   disabled={creatingToken}
                   onClick={() => void handleCreateAndCopyToken()}
-                  className="h-8 px-3 rounded-lg text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                  style={{ background: 'var(--oc-brand)', color: '#ffffff' }}
+                  className="oc-sky-cta h-9 px-3.5 rounded-[10px] text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   {copiedToken ? (
                     <Check className="w-3.5 h-3.5" />
@@ -356,10 +398,10 @@ export function EmptyBoardPromptStage({
                 data-testid="empty-stage-add-blank-btn"
                 disabled={addingScreen}
                 onClick={() => void handleAddScreen()}
-                className="h-8 px-3 rounded-lg border text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                className="h-9 px-3.5 rounded-[10px] border text-[12.5px] font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors hover:opacity-90"
                 style={{
                   background: 'var(--oc-surface-2)',
-                  borderColor: 'var(--oc-border)',
+                  borderColor: 'var(--oc-border-strong)',
                   color: 'var(--oc-text)',
                 }}
               >
@@ -369,6 +411,27 @@ export function EmptyBoardPromptStage({
             </div>
           )}
         </div>
+
+        {isGuest && (
+          <div
+            data-testid="empty-stage-guest-note"
+            className="mt-3.5 inline-flex items-center justify-center gap-1.5 flex-wrap text-[12px]"
+            style={{ color: 'var(--oc-text-subtle)' }}
+          >
+            <span>24h guest playground.</span>
+            {onOpenSignIn && (
+              <button
+                type="button"
+                data-testid="empty-stage-guest-signin-btn"
+                onClick={onOpenSignIn}
+                className="border-0 bg-transparent p-0 font-semibold text-[12px] cursor-pointer underline underline-offset-[3px] hover:opacity-85"
+                style={{ color: 'var(--oc-accent)' }}
+              >
+                Sign in free to save your boards
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

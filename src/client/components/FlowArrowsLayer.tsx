@@ -11,6 +11,9 @@ export interface FlowArrowsLayerProps {
   flowSelectorStatusById: Record<string, boolean>;
   toolMode: ToolMode;
   visible: boolean;
+  layer?: 'back' | 'front';
+  hoveredFlowId?: string | null;
+  onHoverFlowChange?: (flowId: string | null) => void;
   onSelectFlow: (flowId: string) => void;
 }
 
@@ -22,9 +25,22 @@ export function FlowArrowsLayer({
   flowSelectorStatusById,
   toolMode,
   visible,
+  layer = 'front',
+  hoveredFlowId: controlledHoveredFlowId,
+  onHoverFlowChange,
   onSelectFlow,
 }: FlowArrowsLayerProps) {
-  const [hoveredFlowId, setHoveredFlowId] = useState<string | null>(null);
+  const [internalHoveredFlowId, setInternalHoveredFlowId] = useState<string | null>(null);
+  const hoveredFlowId =
+    controlledHoveredFlowId !== undefined ? controlledHoveredFlowId : internalHoveredFlowId;
+  const setHoveredFlowId = (next: string | null | ((curr: string | null) => string | null)) => {
+    const resolved = typeof next === 'function' ? next(hoveredFlowId) : next;
+    if (onHoverFlowChange) {
+      onHoverFlowChange(resolved);
+    } else {
+      setInternalHoveredFlowId(resolved);
+    }
+  };
 
   const renderedArrows = useMemo(() => {
     if (!visible || flows.length === 0) {
@@ -62,13 +78,20 @@ export function FlowArrowsLayer({
         const flow = group[i]!;
         const fromArt = artboardMap.get(flow.fromArtboardId)!;
         const toArt = artboardMap.get(flow.toArtboardId)!;
-        const geometry = computeFlowArrowGeometry(fromArt, toArt, i, group.length);
         const isSelected = selectedFlowId === flow.id;
         const isHovered = hoveredFlowId === flow.id;
         const connectedSelected =
           selectedSet.has(flow.fromArtboardId) || selectedSet.has(flow.toArtboardId);
-        const emphasized = isSelected || isHovered || connectedSelected || toolMode === 'flow';
         const isStale = flowSelectorStatusById[flow.id] === false;
+        const isPromoted = isSelected || isHovered || isStale || connectedSelected;
+        if ((layer === 'front' && !isPromoted) || (layer === 'back' && isPromoted)) {
+          continue;
+        }
+        const obstacleRects = artboards.filter(
+          (a) => a.id !== flow.fromArtboardId && a.id !== flow.toArtboardId,
+        );
+        const geometry = computeFlowArrowGeometry(fromArt, toArt, i, group.length, obstacleRects);
+        const emphasized = isPromoted || toolMode === 'flow';
         const displayLabel =
           flow.label || (flow.triggerSelector ? toArt.title : `→ ${toArt.title}`);
         items.push({
@@ -88,26 +111,34 @@ export function FlowArrowsLayer({
     flows,
     flowSelectorStatusById,
     hoveredFlowId,
+    layer,
     selectedArtboardIds,
     selectedFlowId,
     toolMode,
     visible,
   ]);
 
-  if (!visible || renderedArrows.length === 0) {
+  if (!visible || flows.length === 0) {
+    return null;
+  }
+  if (layer === 'back' && renderedArrows.length === 0) {
     return null;
   }
 
+  const calmMarkerId = `oc-flow-arrow-${layer}-calm`;
+  const activeMarkerId = `oc-flow-arrow-${layer}-active`;
+  const staleMarkerId = `oc-flow-arrow-${layer}-stale`;
+
   return (
     <svg
-      data-testid="flow-arrows-layer"
+      data-testid={layer === 'front' ? 'flow-arrows-layer' : 'flow-arrows-back-layer'}
       aria-label="Flow connectors"
       className="absolute top-0 left-0 overflow-visible pointer-events-none"
-      style={{ width: 1, height: 1, zIndex: 25 }}
+      style={{ width: 1, height: 1, zIndex: layer === 'front' ? 25 : 5 }}
     >
       <defs>
         <marker
-          id="oc-flow-arrow-calm"
+          id={calmMarkerId}
           viewBox="0 0 10 10"
           refX="8"
           refY="5"
@@ -118,7 +149,7 @@ export function FlowArrowsLayer({
           <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="var(--oc-text-muted)" />
         </marker>
         <marker
-          id="oc-flow-arrow-active"
+          id={activeMarkerId}
           viewBox="0 0 10 10"
           refX="8"
           refY="5"
@@ -129,7 +160,7 @@ export function FlowArrowsLayer({
           <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="var(--oc-accent)" />
         </marker>
         <marker
-          id="oc-flow-arrow-stale"
+          id={staleMarkerId}
           viewBox="0 0 10 10"
           refX="8"
           refY="5"
@@ -148,10 +179,10 @@ export function FlowArrowsLayer({
             ? 'var(--oc-accent)'
             : 'var(--oc-text-muted)';
         const markerEnd = isStale
-          ? 'url(#oc-flow-arrow-stale)'
+          ? `url(#${staleMarkerId})`
           : emphasized
-            ? 'url(#oc-flow-arrow-active)'
-            : 'url(#oc-flow-arrow-calm)';
+            ? `url(#${activeMarkerId})`
+            : `url(#${calmMarkerId})`;
         const opacity = isSelected ? 1 : emphasized ? 0.92 : 0.34;
         const strokeWidth = isSelected ? 2.6 : emphasized ? 2.1 : 1.5;
 

@@ -31,7 +31,7 @@ export interface UseArtboardHistoryOptions {
   loadFlows: (boardId: string | null) => Promise<void>;
   loadNotes: (boardId: string | null) => Promise<void>;
   loadSections: (boardId: string | null) => Promise<void>;
-  showToast: (text: string) => void;
+  showToast: (text: string, opts?: { variant?: 'success' | 'info' | 'error' }) => void;
   setBoards: Dispatch<SetStateAction<Board[]>>;
   setArtboards: Dispatch<SetStateAction<Artboard[]>>;
   setFlows: Dispatch<SetStateAction<Flow[]>>;
@@ -280,7 +280,7 @@ export function useArtboardHistory({
       setHistoryStack(nextStack);
       showToast(`Undid ${cmd.label}`);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Nothing to undo');
+      showToast(err instanceof Error ? err.message : 'Nothing to undo', { variant: 'error' });
     } finally {
       undoBusyRef.current = false;
     }
@@ -480,7 +480,7 @@ export function useArtboardHistory({
       setHistoryStack(nextStack);
       showToast(`Redid ${cmd.label}`);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Nothing to redo');
+      showToast(err instanceof Error ? err.message : 'Nothing to redo', { variant: 'error' });
     } finally {
       undoBusyRef.current = false;
     }

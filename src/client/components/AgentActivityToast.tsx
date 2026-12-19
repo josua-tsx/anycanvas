@@ -216,35 +216,39 @@ export function AgentActivityToast({
         color: 'var(--oc-text)',
       }}
     >
-      <div className="h-10 shrink-0 flex items-center gap-1 pl-3 pr-1.5">
+      <div
+        className={`oc-agent-toast-header min-h-10 shrink-0 flex items-center justify-center gap-1 ${
+          isError || isDone ? 'pl-3 pr-1.5' : 'px-3.5'
+        }`}
+      >
         <button
           type="button"
           data-testid="agent-activity-toast-btn"
           onClick={onOpenAgentHub}
-          className="min-w-0 flex-1 flex items-center gap-2 text-left cursor-pointer"
+          className="oc-agent-toast-trigger min-w-0 flex-1 flex items-center justify-center gap-2 text-center cursor-pointer"
         >
           {isError ? (
             <AlertTriangle
-              className="w-4 h-4 shrink-0"
+              className="oc-agent-toast-icon w-4 h-4 shrink-0"
               style={{ color: 'var(--oc-danger)' }}
               aria-hidden="true"
             />
           ) : isDone ? (
             <Check
-              className="w-4 h-4 shrink-0"
+              className="oc-agent-toast-icon w-4 h-4 shrink-0"
               style={{ color: 'var(--oc-success)' }}
               aria-hidden="true"
             />
           ) : (
             <Loader2
-              className="oc-agent-toast-spin w-4 h-4 shrink-0"
+              className="oc-agent-toast-icon oc-agent-toast-spin w-4 h-4 shrink-0"
               style={{ color: 'var(--oc-accent)' }}
               aria-hidden="true"
             />
           )}
           <span
             data-testid="agent-activity-toast-label"
-            className="oc-agent-toast-label text-[12.5px] font-medium leading-[1.35]"
+            className="oc-agent-toast-label text-[12.5px] font-medium leading-[1.35] text-center"
           >
             {toastState.text}
           </span>
@@ -271,14 +275,11 @@ export function AgentActivityToast({
         type="button"
         onClick={onOpenAgentHub}
         tabIndex={-1}
-        className="oc-agent-toast-expanded px-3.5 pb-3 pt-0.5 text-left space-y-1.5 cursor-pointer"
+        className="oc-agent-toast-expanded px-3.5 pb-3 pt-0.5 text-center cursor-pointer"
       >
-        <p className="text-[12.5px] font-medium leading-[1.45]" style={{ color: 'var(--oc-text)' }}>
-          {toastState.text}
-        </p>
-        <p className="text-[11px] font-medium" style={{ color: 'var(--oc-accent)' }}>
+        <span className="text-[11.5px] font-semibold" style={{ color: 'var(--oc-accent)' }}>
           Click to open Agent Hub
-        </p>
+        </span>
       </button>
     </div>
   );

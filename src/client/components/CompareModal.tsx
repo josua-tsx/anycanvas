@@ -219,6 +219,7 @@ export function CompareModal({
               assetBaseUrl,
               cloudCsp,
               previewNavigationGuard: true,
+              scrollbarMode: 'thin',
             });
             return (
               <div
@@ -318,8 +319,10 @@ export function CompareModal({
                       height: `${paneHeight}px`,
                       transform: `scale(${scale})`,
                       transformOrigin: 'top left',
+                      backgroundColor: 'transparent',
+                      colorScheme: 'dark',
                     }}
-                    className="block bg-white border-0"
+                    className="block border-0"
                   />
                 </div>
               </div>

@@ -27,7 +27,10 @@ export interface UseBoardNotesOptions {
   boardMeta: BoardMeta;
   updateBoardMeta: (updater: (prev: BoardMeta) => BoardMeta) => void;
   recordHistory: (cmd: HistoryCommand) => void;
-  showToast: (text: string, opts?: { undoHistoryEntryId?: number }) => void;
+  showToast: (
+    text: string,
+    opts?: { undoHistoryEntryId?: number; variant?: 'success' | 'info' | 'error' },
+  ) => void;
   zoomRef: MutableRefObject<number>;
 }
 
@@ -146,7 +149,9 @@ export function useBoardNotes({
         showToast('Added Note', { undoHistoryEntryId: entryId });
         return created;
       } catch (err) {
-        showToast(err instanceof Error ? err.message : 'Failed to create note');
+        showToast(err instanceof Error ? err.message : 'Failed to create note', {
+          variant: 'error',
+        });
         return null;
       }
     },
@@ -201,7 +206,9 @@ export function useBoardNotes({
         });
       } catch (err) {
         setNotes((prev) => prev.map((n) => (n.id === noteId ? { ...n, ...before } : n)));
-        showToast(err instanceof Error ? err.message : 'Failed to update note');
+        showToast(err instanceof Error ? err.message : 'Failed to update note', {
+          variant: 'error',
+        });
       }
     },
     [activeBoardId, recordHistory, setNotes, showToast],
@@ -233,7 +240,9 @@ export function useBoardNotes({
         });
         showToast('Duplicated Note', { undoHistoryEntryId: entryId });
       } catch (err) {
-        showToast(err instanceof Error ? err.message : 'Failed to duplicate note');
+        showToast(err instanceof Error ? err.message : 'Failed to duplicate note', {
+          variant: 'error',
+        });
       }
     },
     [activeBoardId, recordHistory, setNotes, showToast],
@@ -258,7 +267,9 @@ export function useBoardNotes({
         showToast('Deleted Note', { undoHistoryEntryId: entryId });
       } catch (err) {
         setNotes((prev) => upsertNotes(prev, [note]));
-        showToast(err instanceof Error ? err.message : 'Failed to delete note');
+        showToast(err instanceof Error ? err.message : 'Failed to delete note', {
+          variant: 'error',
+        });
       }
     },
     [editingNoteId, recordHistory, selectedNoteId, setNotes, showToast],

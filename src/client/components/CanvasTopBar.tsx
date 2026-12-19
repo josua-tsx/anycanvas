@@ -26,7 +26,7 @@ import type { ActiveFloatingMenu } from '../lib/canvas-menus.js';
 import type { ResolvedUiTheme } from '../lib/ui-prefs.js';
 import { AccountMenu } from './AccountMenu.js';
 import { BoardSwitcherMenu } from './BoardSwitcherMenu.js';
-import { GuestStatusMenu } from './GuestStatusMenu.js';
+import { GuestSignInPopover } from './GuestSignInPopover.js';
 import { HandoffSplitButton } from './HandoffSplitButton.js';
 import { PresenceAvatarStack } from './PresenceAvatarStack.js';
 import { SharePopover } from './SharePopover.js';
@@ -49,7 +49,7 @@ export interface CanvasTopBarProps {
   selectedArtboardIds: readonly string[];
   selectedSectionId: string | null;
   resolveHandoffData: (override?: HandoffScopeOverride) => ResolvedHandoffData | null;
-  showToast: (text: string) => void;
+  showToast: (text: string, opts?: { variant?: 'success' | 'info' | 'error' }) => void;
   auth?: AuthState;
   runtimeConfig?: PublicRuntimeConfig;
   onOpenPreferences?: (tab?: 'appearance' | 'account', trigger?: HTMLElement | null) => void;
@@ -239,25 +239,22 @@ export function CanvasTopBar({
           </button>
         ) : (
           <>
-            <button
-              type="button"
-              data-testid="mode-prototype-btn"
-              aria-pressed="false"
-              disabled={artboardCount === 0}
-              title={
-                artboardCount === 0
-                  ? 'Add at least one screen to preview prototype'
-                  : 'Preview clickable prototype'
-              }
-              onClick={() => onChangeWorkspaceMode('prototype')}
-              className="hidden sm:inline-flex h-8 px-3 rounded-full text-[12.5px] font-medium items-center gap-1.5 cursor-pointer transition-colors hover:bg-[var(--oc-active)] disabled:opacity-45 disabled:cursor-not-allowed"
-              style={{ color: 'var(--oc-text)' }}
-            >
-              <Play className="w-3.5 h-3.5" />
-              <span>Prototype</span>
-            </button>
+            {artboardCount > 0 && (
+              <button
+                type="button"
+                data-testid="mode-prototype-btn"
+                aria-pressed="false"
+                title="Preview clickable prototype"
+                onClick={() => onChangeWorkspaceMode('prototype')}
+                className="hidden sm:inline-flex h-8 px-3 rounded-full text-[12.5px] font-medium items-center gap-1.5 cursor-pointer transition-colors hover:bg-[var(--oc-active)]"
+                style={{ color: 'var(--oc-text)' }}
+              >
+                <Play className="w-3.5 h-3.5" />
+                <span>Prototype</span>
+              </button>
+            )}
 
-            {activeBoard && (
+            {activeBoard && artboardCount > 0 && (
               <div className="hidden sm:flex items-center">
                 <HandoffSplitButton
                   board={activeBoard}
@@ -273,23 +270,24 @@ export function CanvasTopBar({
               </div>
             )}
 
-            {activeBoard && auth?.required && auth.role !== 'viewer' && (
-              <div className="hidden sm:block">
-                <SharePopover
-                  key={activeBoard.id}
-                  boardId={activeBoard.id}
-                  isGuest={auth.workspace?.kind === 'guest'}
-                  providers={oauthProviders}
-                  open={isControlled ? activeFloatingMenu === 'topbar-share' : undefined}
-                  onOpenChange={
-                    onSetActiveFloatingMenu
-                      ? (open) => onSetActiveFloatingMenu(open ? 'topbar-share' : 'none')
-                      : undefined
-                  }
-                  floatingMenuId="topbar-share"
-                />
-              </div>
-            )}
+            {activeBoard &&
+              auth?.required &&
+              auth.role !== 'viewer' &&
+              auth.workspace?.kind !== 'guest' && (
+                <div className="hidden sm:block">
+                  <SharePopover
+                    key={activeBoard.id}
+                    boardId={activeBoard.id}
+                    open={isControlled ? activeFloatingMenu === 'topbar-share' : undefined}
+                    onOpenChange={
+                      onSetActiveFloatingMenu
+                        ? (open) => onSetActiveFloatingMenu(open ? 'topbar-share' : 'none')
+                        : undefined
+                    }
+                    floatingMenuId="topbar-share"
+                  />
+                </div>
+              )}
           </>
         )}
 
@@ -315,16 +313,15 @@ export function CanvasTopBar({
               className="oc-glass-panel oc-popover-surface oc-menu-frosted oc-menu-cascade absolute right-0 top-11 w-56 rounded-2xl p-1.5 z-50 flex flex-col gap-0.5"
               style={{ color: 'var(--oc-text)' }}
             >
-              {workspaceMode === 'design' && (
+              {workspaceMode === 'design' && artboardCount > 0 && (
                 <>
                   <button
                     type="button"
-                    disabled={artboardCount === 0}
                     onClick={() => {
                       setMoreOpen(false);
                       onChangeWorkspaceMode('prototype');
                     }}
-                    className="sm:hidden h-8 px-2.5 rounded-xl text-left text-[12.5px] font-medium flex items-center gap-2 cursor-pointer hover:bg-[var(--oc-active)] disabled:opacity-45"
+                    className="sm:hidden h-8 px-2.5 rounded-xl text-left text-[12.5px] font-medium flex items-center gap-2 cursor-pointer hover:bg-[var(--oc-active)]"
                     style={{ color: 'var(--oc-text)' }}
                   >
                     <Play className="w-3.5 h-3.5" />
@@ -335,7 +332,6 @@ export function CanvasTopBar({
                       <button
                         type="button"
                         data-testid="topbar-more-copy-handoff-btn"
-                        disabled={artboardCount === 0}
                         onClick={() => {
                           setMoreOpen(false);
                           const data = resolveHandoffData({ scope: 'board' });
@@ -343,10 +339,13 @@ export function CanvasTopBar({
                           if (!text) return;
                           void navigator.clipboard.writeText(text).then(
                             () => showToast(data.scoped.toastText || 'Copied Implement prompt'),
-                            () => showToast('Copy failed. Use desktop Handoff menu'),
+                            () =>
+                              showToast('Copy failed. Use desktop Handoff menu', {
+                                variant: 'error',
+                              }),
                           );
                         }}
-                        className="sm:hidden h-8 px-2.5 rounded-xl text-left text-[12.5px] font-medium flex items-center gap-2 cursor-pointer hover:bg-[var(--oc-active)] disabled:opacity-45"
+                        className="sm:hidden h-8 px-2.5 rounded-xl text-left text-[12.5px] font-medium flex items-center gap-2 cursor-pointer hover:bg-[var(--oc-active)]"
                         style={{ color: 'var(--oc-accent)' }}
                       >
                         <Box className="w-3.5 h-3.5" />
@@ -354,7 +353,7 @@ export function CanvasTopBar({
                       </button>
                       {(() => {
                         const zipHref = resolveHandoffData({ scope: 'board' })?.zipHref;
-                        return zipHref && artboardCount > 0 ? (
+                        return zipHref ? (
                           <a
                             href={zipHref}
                             download
@@ -438,22 +437,18 @@ export function CanvasTopBar({
           )}
         </div>
 
-        {/* Account / Settings Circular Avatar */}
+        {/* Account / Guest Sign-In / Local Settings */}
         {auth?.required && auth.user && onOpenAgentTokens ? (
           auth.workspace?.kind === 'guest' ? (
-            <GuestStatusMenu
-              workspace={auth.workspace}
-              usage={auth.usage}
+            <GuestSignInPopover
               providers={oauthProviders}
-              onOpenPreferences={onOpenPreferences}
-              onOpenAgentTokens={() => onOpenAgentTokens()}
-              open={isControlled ? activeFloatingMenu === 'topbar-guest' : undefined}
+              open={isControlled ? activeFloatingMenu === 'topbar-signin' : undefined}
               onOpenChange={
                 onSetActiveFloatingMenu
-                  ? (open) => onSetActiveFloatingMenu(open ? 'topbar-guest' : 'none')
+                  ? (open) => onSetActiveFloatingMenu(open ? 'topbar-signin' : 'none')
                   : undefined
               }
-              floatingMenuId="topbar-guest"
+              floatingMenuId="topbar-signin"
             />
           ) : (
             <AccountMenu

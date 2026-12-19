@@ -1,5 +1,7 @@
-import { Check, X } from 'lucide-react';
+import { AlertCircle, Check, Info, X } from 'lucide-react';
 import { type CSSProperties, useLayoutEffect, useRef, useState } from 'react';
+
+export type ToastVariant = 'success' | 'info' | 'error';
 
 export interface ToastState {
   id: number;
@@ -8,6 +10,7 @@ export interface ToastState {
   actionLabel?: string;
   artboardId?: string;
   undoHistoryEntryId?: number;
+  variant?: ToastVariant;
 }
 
 export interface CanvasToastProps {
@@ -22,7 +25,11 @@ export function CanvasToast({ toast, centerX, onAction, onDismiss }: CanvasToast
   const ringCircumference = 2 * Math.PI * ringRadius;
   const labelRef = useRef<HTMLSpanElement | null>(null);
   const [isTruncated, setIsTruncated] = useState(false);
+  const variant: ToastVariant = toast.variant ?? 'success';
+  const isError = variant === 'error';
+  const isInfo = variant === 'info';
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure truncation whenever toast id or text changes
   useLayoutEffect(() => {
     const el = labelRef.current;
     if (!el) {
@@ -30,7 +37,7 @@ export function CanvasToast({ toast, centerX, onAction, onDismiss }: CanvasToast
       return;
     }
     setIsTruncated(el.scrollWidth > el.clientWidth + 1);
-  }, []);
+  }, [toast.id, toast.text]);
 
   return (
     <div
@@ -41,22 +48,25 @@ export function CanvasToast({ toast, centerX, onAction, onDismiss }: CanvasToast
       }}
     >
       <div
-        key={toast.id}
         role="status"
         aria-live="polite"
         data-testid="canvas-toast"
+        data-variant={variant}
         data-truncated={isTruncated ? 'true' : 'false'}
         className="oc-glass-panel oc-pop-in oc-top-toast-morph flex flex-col text-[12px] font-medium select-none"
         style={
           {
             color: 'var(--oc-text)',
+            borderColor: isError
+              ? 'color-mix(in srgb, var(--oc-danger) 40%, transparent)'
+              : undefined,
             '--oc-toast-dur': `${toast.durationMs}ms`,
             '--oc-ring-circ': `${ringCircumference.toFixed(2)}`,
           } as CSSProperties
         }
       >
-        <div className="w-full h-10 shrink-0 pl-2 pr-2 flex items-center gap-2">
-          {/* Animated Radial Countdown Ring wrapping ✓ */}
+        <div className="oc-top-toast-header w-full min-h-10 shrink-0 pl-2 pr-2 flex items-center justify-center gap-2">
+          {/* Animated Radial Countdown Ring wrapping status icon */}
           <span className="relative w-6 h-6 inline-flex items-center justify-center shrink-0">
             <svg
               width="24"
@@ -78,17 +88,39 @@ export function CanvasToast({ toast, centerX, onAction, onDismiss }: CanvasToast
                 cy="12"
                 r={ringRadius}
                 fill="none"
-                stroke="var(--oc-sky-blue)"
+                stroke={isError ? 'var(--oc-danger)' : 'var(--oc-sky-blue)'}
                 strokeWidth="2"
                 strokeLinecap="round"
                 className="oc-toast-ring-progress"
                 data-testid="toast-countdown-ring"
               />
             </svg>
-            <Check className="w-3 h-3 relative z-10" style={{ color: 'var(--oc-accent)' }} />
+            {isError ? (
+              <AlertCircle
+                className="w-3.5 h-3.5 relative z-10"
+                style={{ color: 'var(--oc-danger)' }}
+                aria-hidden="true"
+              />
+            ) : isInfo ? (
+              <Info
+                className="w-3 h-3 relative z-10"
+                style={{ color: 'var(--oc-accent)' }}
+                aria-hidden="true"
+              />
+            ) : (
+              <Check
+                className="w-3 h-3 relative z-10"
+                style={{ color: 'var(--oc-accent)' }}
+                aria-hidden="true"
+              />
+            )}
           </span>
 
-          <span ref={labelRef} className="truncate flex-1 min-w-0" data-testid="toast-text">
+          <span
+            ref={labelRef}
+            className="oc-top-toast-label truncate flex-1 min-w-0 text-center"
+            data-testid="toast-text"
+          >
             {toast.text}
           </span>
 
@@ -115,17 +147,6 @@ export function CanvasToast({ toast, centerX, onAction, onDismiss }: CanvasToast
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
-
-        {isTruncated && (
-          <div aria-hidden="true" className="oc-top-toast-expanded px-3 pb-2.5 pt-0.5">
-            <p
-              className="m-0 text-[12px] font-medium leading-[1.45] whitespace-normal break-words"
-              style={{ color: 'var(--oc-text)' }}
-            >
-              {toast.text}
-            </p>
-          </div>
-        )}
       </div>
     </div>
   );

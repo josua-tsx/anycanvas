@@ -158,11 +158,12 @@ test('Guest Share CTA, Owner AccountMenu Free badge + SharePopover, unauthentica
 
   await ownerPage.goto(server.url);
   await expect(ownerPage.getByTestId('guest-status-btn')).toBeVisible();
-  await ownerPage.getByTestId('share-popover-btn').click();
-  await expect(ownerPage.getByTestId('share-guest-prompt')).toBeVisible();
+  await expect(ownerPage.getByTestId('share-popover-btn')).toHaveCount(0);
 
-  // Sign in via GitHub OAuth (upgrades guest workspace with starter board)
-  await ownerPage.getByTestId('share-guest-prompt').locator('a[href="/auth/github"]').click();
+  // Sign in via top-right Sign in button -> anchored GuestSignInPopover (upgrades guest workspace)
+  await ownerPage.getByTestId('guest-top-signin-btn').click();
+  await expect(ownerPage.getByTestId('guest-signin-popover')).toBeVisible();
+  await ownerPage.getByTestId('guest-signin-github-btn').click();
   await expect(ownerPage.getByTestId('account-menu-btn')).toBeVisible();
   await ownerPage.getByTestId('empty-stage-add-blank-btn').click();
   await expect(ownerPage.locator('iframe[data-artboard-id]')).toHaveCount(1);

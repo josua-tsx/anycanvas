@@ -17,7 +17,7 @@ export interface UseWorkspaceRoutingOptions {
   homeOpen: boolean;
   setHomeOpenState: Dispatch<SetStateAction<boolean>>;
   setTeamSettingsOpenState: Dispatch<SetStateAction<boolean>>;
-  showToast: (text: string) => void;
+  showToast: (text: string, opts?: { variant?: 'success' | 'info' | 'error' }) => void;
 }
 
 /**
@@ -91,7 +91,7 @@ export function useWorkspaceRouting({
           }
           return;
         }
-        showToast('Board not found');
+        showToast('Board not found', { variant: 'error' });
         if (isGuest) {
           const first = boards[0];
           if (first) {

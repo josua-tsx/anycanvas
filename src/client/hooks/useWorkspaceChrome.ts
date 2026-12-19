@@ -158,6 +158,10 @@ export function useWorkspaceChrome({ workspaceMode, rightDrawer }: UseWorkspaceC
     setUiPrefs((prev) => ({ ...prev, showFlowArrows: !prev.showFlowArrows }));
   }, []);
 
+  const toggleRadialAdd = useCallback(() => {
+    setActiveFloatingMenu((prev) => (prev === 'radial-add' ? 'none' : 'radial-add'));
+  }, []);
+
   return {
     uiPrefs,
     setUiPrefs,
@@ -168,6 +172,7 @@ export function useWorkspaceChrome({ workspaceMode, rightDrawer }: UseWorkspaceC
     toggleSidebar,
     togglePrototypeSidebar,
     toggleFlowArrows,
+    toggleRadialAdd,
     activeFloatingMenu,
     setActiveFloatingMenu,
     activeFloatingMenuRef,

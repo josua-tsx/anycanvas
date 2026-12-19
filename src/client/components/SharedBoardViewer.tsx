@@ -654,7 +654,7 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
               selectedFlowId={null}
               flowSelectorStatusById={EMPTY_FLOW_STATUS}
               toolMode="select"
-              visible
+              visible={false}
               onSelectFlow={NOOP}
             />
           </div>

@@ -501,13 +501,23 @@ export function WorkspaceBoardsView({
                   data-testid="gallery-filter-all"
                   aria-selected={filter === 'all'}
                   onClick={() => onChangeFilter('all')}
-                  className="relative pb-2.5 text-[13px] cursor-pointer transition-colors"
+                  className="relative pb-2.5 text-[13px] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                   style={{
                     color: filter === 'all' ? 'var(--oc-text)' : 'var(--oc-text-muted)',
                     fontWeight: filter === 'all' ? 600 : 500,
                   }}
                 >
-                  All boards
+                  <span>All boards</span>
+                  <span
+                    data-testid="gallery-filter-all-count"
+                    className="px-1.5 py-0.5 rounded-full oc-font-mono text-[11px] tabular-nums"
+                    style={{
+                      background: filter === 'all' ? 'var(--oc-soft)' : 'var(--oc-surface-2)',
+                      color: filter === 'all' ? 'var(--oc-accent)' : 'var(--oc-text-muted)',
+                    }}
+                  >
+                    {boards.length}
+                  </span>
                   <span
                     aria-hidden="true"
                     className="absolute inset-x-0 -bottom-px h-[2px] rounded-full origin-left transition-[transform,opacity] duration-300"

@@ -25,12 +25,12 @@ import { PrototypePlayer } from './components/PrototypePlayer.js';
 import { Sidebar } from './components/Sidebar.js';
 import {
   buildCenterSectionRect,
-  computeSelectedFlowAnchor,
   getViewportCenterWorld,
   handleCanvasImageDrop,
   useAppCommandPaletteActions,
+  useSelectedFlowAnchor,
 } from './hooks/useAppStageHelpers.js';
-import type { AuthState } from './hooks/useAuth.js';
+import { type AuthState, usePendingAuthNotice } from './hooks/useAuth.js';
 import { useBoardActions } from './hooks/useBoardActions.js';
 import { useBoardNotes } from './hooks/useBoardNotes.js';
 import { useBoardSections } from './hooks/useBoardSections.js';
@@ -133,6 +133,7 @@ export function App({
   const [highlightedCommentId, setHighlightedCommentId] = useState<string | null>(null);
   const [inlineEditWarning, setInlineEditWarning] = useState<string | null>(null);
   const { toastMessage, setToastMessage, showToast } = useCanvasToast();
+  usePendingAuthNotice(auth, showToast);
   const [renamingTarget, setRenamingTarget] = useState<{
     artboardId: string;
     surface: 'sidebar' | 'canvas';
@@ -229,6 +230,7 @@ export function App({
     toggleSidebar,
     togglePrototypeSidebar,
     toggleFlowArrows,
+    toggleRadialAdd,
     activeFloatingMenu,
     setActiveFloatingMenu,
     activeFloatingMenuRef,
@@ -378,13 +380,6 @@ export function App({
     zoomRef,
   });
 
-  const addTextNoteAt = useCallback(
-    (worldX: number, worldY: number) => void createNoteAt(worldX, worldY),
-    [createNoteAt],
-  );
-  const setSelectedTextNoteId = setSelectedNoteId;
-  const setEditingTextNoteId = setEditingNoteId;
-
   const sectionsRef = useRef<BoardSection[]>(sections);
   sectionsRef.current = sections;
 
@@ -473,8 +468,8 @@ export function App({
       pinHover.clearAllPins();
       setHighlightedCommentId(null);
       setPinPositionsByArtboard({});
-      setSelectedTextNoteId(null);
-      setEditingTextNoteId(null);
+      setSelectedNoteId(null);
+      setEditingNoteId(null);
       setPlayingAnimationIds([]);
       setInlineEditWarning(null);
       resetBoardModals();
@@ -653,8 +648,8 @@ export function App({
     setNotes,
     setSections,
     setSelectedArtboardIds,
-    setSelectedTextNoteId,
-    setEditingTextNoteId,
+    setSelectedTextNoteId: setSelectedNoteId,
+    setEditingTextNoteId: setEditingNoteId,
     setHistoryStack,
     setCopiedPrompt,
     setCompareIds,
@@ -707,6 +702,9 @@ export function App({
     toolModeRef,
     isModalOpen: Boolean(hasModalOpen || confirmDelete),
     workspaceMode,
+    readOnly: auth?.role === 'viewer',
+    hasActiveBoard: Boolean(activeBoard),
+    onToggleRadialAdd: toggleRadialAdd,
     hasActiveFloatingMenu: () => activeFloatingMenuRef.current !== 'none',
     onCloseActiveFloatingMenu: () => setActiveFloatingMenu('none'),
     onOpenCodeTab: (artboardId) => {
@@ -783,11 +781,11 @@ export function App({
     updateSection,
     moveSectionWithChildren,
     createPresetArtboard,
-    addTextNoteAt,
+    addTextNoteAt: createNoteAt,
     setArtboards,
     setSelectedArtboardIds,
-    setSelectedTextNoteId,
-    setEditingTextNoteId,
+    setSelectedTextNoteId: setSelectedNoteId,
+    setEditingTextNoteId: setEditingNoteId,
     setToolMode,
     onClearOverlays: handleClearOverlays,
   });
@@ -823,7 +821,7 @@ export function App({
     showToast,
     toggleLockArtboards,
     createPresetArtboard,
-    addTextNoteAt,
+    addTextNoteAt: createNoteAt,
     fitArtboards,
     animateCameraTo,
     setSelectedArtboardIds,
@@ -921,7 +919,7 @@ export function App({
   });
 
   const handleOpenSingleView = useCallback(
-    (target: Artboard) => setSingleViewArtboardId(target.id),
+    (t: Artboard) => setSingleViewArtboardId(t.id),
     [setSingleViewArtboardId],
   );
 
@@ -1003,13 +1001,12 @@ export function App({
     toggleFlowArrows,
     openShortcuts: () => setShowShortcutsModal(true),
   });
-  const selectedFlow = useMemo(
-    () => (selectedFlowId ? (flows.find((f) => f.id === selectedFlowId) ?? null) : null),
-    [flows, selectedFlowId],
-  );
-  const selectedFlowAnchor = useMemo(
-    () => computeSelectedFlowAnchor(selectedFlow, displayedArtboards, camera, canvasViewportRef),
-    [selectedFlow, displayedArtboards, camera, canvasViewportRef],
+  const { selectedFlow, selectedFlowAnchor } = useSelectedFlowAnchor(
+    flows,
+    selectedFlowId,
+    displayedArtboards,
+    camera,
+    canvasViewportRef,
   );
   const vendorBaseUrl = window.location.origin;
   safeInsetsRef.current = {
@@ -1108,7 +1105,7 @@ export function App({
         flows={flows}
         selectedFlowId={selectedFlowId}
         flowSelectorStatusById={flowSelectorStatusById}
-        showFlowArrows={uiPrefs.showFlowArrows}
+        showFlowArrows={uiPrefs.showFlowArrows || toolMode === 'flow' || rightDrawer === 'flows'}
         onPointerDown={handleCanvasPointerDown}
         onContextMenu={handleCanvasContextMenu}
         onDropImage={(e) => handleCanvasImageDrop(e, cameraRef.current, createScreenshotArtboard)}
@@ -1202,6 +1199,8 @@ export function App({
           sidebarCollapsed={effectiveSidebarCollapsed}
           boardStage={boardStage.stage}
           cloudAuthEnabled={Boolean(runtimeConfig.auth?.required)}
+          isGuest={auth?.workspace?.kind === 'guest'}
+          onOpenSignIn={() => setActiveFloatingMenu('topbar-signin')}
           onTokenCreated={prefs.handleTokenCreated}
           onAddScreenManually={boardStage.addScreenManually}
           wsStatus={wsStatus}
@@ -1390,7 +1389,7 @@ export function App({
               viewportSize,
               cameraRef.current,
             );
-            addTextNoteAt(c.x, c.y);
+            void createNoteAt(c.x, c.y);
           }}
           onAddSectionAtCenter={() =>
             void createSection(
@@ -1415,6 +1414,8 @@ export function App({
           onOpenDesignSystem={() => designSystemPanel.openPanel('skill')}
           designSystemOpen={designSystemPanel.open}
           onOpenHistory={() => handleOpenHistoryDrawer()}
+          onOpenPreferences={prefs.openPreferences}
+          onOpenAgentTokens={prefs.openAccessTokens}
           onOpenCommandPalette={() => setShowCommandPalette(true)}
           onToggleConnectAgent={() =>
             guardedSetRightDrawer((c) => (c === 'connect-agent' ? null : 'connect-agent'))
@@ -1520,7 +1521,6 @@ export function App({
             setWorkspaceMode('design');
             setToolMode('flow');
             setSelectedArtboardIds([artId]);
-            setUiPrefs((prev) => (prev.showFlowArrows ? prev : { ...prev, showFlowArrows: true }));
             const target = artboards.find((a) => a.id === artId);
             if (target)
               void focusWorldPoint(target.x + target.width / 2, target.y + target.height / 2, 1.0, {

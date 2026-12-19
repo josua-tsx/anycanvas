@@ -150,6 +150,7 @@ test('Spec 4 local Workspace Gallery (C13, B01) across Desktop, Tablet, and Phon
     await page.getByTestId('open-workspace-home-btn').click();
     await expect(page.getByTestId('workspace-home-overlay')).toBeVisible();
     await expect(page.getByTestId('workspace-home-local-badge')).toBeVisible();
+    await expect(page.getByTestId('workspace-nav-boards')).toHaveCount(0);
     await expect(page.getByTestId('workspace-nav-members')).toHaveCount(0);
 
     // Create two boards via Gallery New board dialog (B01)
@@ -170,6 +171,30 @@ test('Spec 4 local Workspace Gallery (C13, B01) across Desktop, Tablet, and Phon
 
     await page.getByTestId('open-workspace-home-btn').click();
     await expect(page.locator('[data-testid^="gallery-board-card-"]')).toHaveCount(2);
+    await expect(page.getByTestId('gallery-filter-all-count')).toHaveText('2');
+
+    // AC-4 Local mode: bottom-left user card opens Preferences directly without Cloud account menu
+    await page.getByTestId('workspace-home-account-btn').first().click();
+    await expect(page.getByTestId('workspace-home-account-menu')).toHaveCount(0);
+    await expect(page.getByTestId('preferences-modal')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('preferences-modal')).toHaveCount(0);
+    await expect(page.getByTestId('workspace-home-overlay')).toBeVisible();
+
+    // AC-4 Mobile drawer: user card opens Preferences cleanly above z-[75] drawer
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByTestId('workspace-home-mobile-menu-btn').click();
+    await page.locator('[data-testid="workspace-home-account-btn"]:visible').click();
+    await expect(page.getByTestId('preferences-modal')).toBeVisible();
+    await expect(page.getByTestId('preferences-close-btn')).toBeVisible();
+    await page.getByTestId('prefs-tab-account').click();
+    await expect(page.getByTestId('prefs-display-name-input')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('preferences-modal')).toHaveCount(0);
+    await expect(page.getByTestId('workspace-home-overlay')).toBeVisible();
+    // Dismiss mobile drawer before continuing desktop checks
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({ width: 1280, height: 800 });
 
     // Star Fieldnotes & verify persistence across reload
     const fieldnotesCard = page
@@ -283,6 +308,8 @@ test('Spec 4 team journeys: W01-W05, M01-M04, R01-R03, R07-R08, and duplicate-co
     await page.getByTestId('create-team-name').fill('River Studio');
     await page.getByTestId('create-team-submit').click();
     await expect(page.getByTestId('workspace-home-overlay')).toBeVisible();
+    await expect(page.getByTestId('workspace-nav-boards')).toHaveCount(0);
+    await expect(page.getByTestId('workspace-nav-team-settings')).toBeVisible();
     await expect(page.getByTestId('gallery-empty-state')).toContainText('Welcome to River Studio');
     await expect(page.getByTestId('workspace-switcher')).toHaveCount(1);
     await expect(page.getByTestId('team-settings-modal')).toHaveCount(0);
@@ -367,6 +394,121 @@ test('Spec 4 team journeys: W01-W05, M01-M04, R01-R03, R07-R08, and duplicate-co
     await page.getByTestId('team-delete-btn').click();
     await page.getByTestId('team-delete-confirm-btn').click();
     await expect(page.getByTestId('workspace-switcher')).toHaveCount(0);
+  } finally {
+    await server.close();
+    await idp.close();
+    rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('AC-3 & AC-4 Cloud Workspace Dashboard: account menu, theme toggle, stacking, Escape unwinding, and Sign out to Guest', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const tempDir = mkdtempSync(join(tmpdir(), 'oc-spec-ac3-ac4-cloud-'));
+  const idp = await startMockGitHubIdp();
+  const port = await reserveEphemeralPort();
+  const server = await startCanvasServer({
+    port,
+    host: '127.0.0.1',
+    dbPath: join(tempDir, 'cloud.db'),
+    oauthEndpoints: idp.endpoints,
+    env: {
+      OPEN_CANVAS_MODE: 'cloud',
+      OPEN_CANVAS_GUEST_ENABLED: 'true',
+      OPEN_CANVAS_PUBLIC_URL: `http://127.0.0.1:${port}`,
+      OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
+      OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
+    },
+  });
+
+  try {
+    await suppressQuickTour(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(`${server.url}/auth/github`);
+    await expect(page.getByTestId('account-menu-btn')).toBeVisible();
+
+    // Open Workspace Dashboard and create one board so the filter tab bar renders
+    await page.getByTestId('open-workspace-home-btn').click();
+    await expect(page.getByTestId('workspace-home-overlay')).toBeVisible();
+    await expect(page.getByTestId('workspace-nav-boards')).toHaveCount(0);
+    await expect(page.getByTestId('workspace-nav-create-team')).toBeVisible();
+    await page.getByTestId('gallery-empty-create-btn').click();
+    await page.getByTestId('gallery-create-board-input').fill('Cloud Studio');
+    await page.getByTestId('gallery-create-board-submit').click();
+    await expect(page.getByTestId('workspace-home-overlay')).toHaveCount(0);
+
+    await page.getByTestId('open-workspace-home-btn').click();
+    await expect(page.getByTestId('workspace-home-overlay')).toBeVisible();
+    await expect(page.getByTestId('gallery-filter-all-count')).toHaveText('1');
+
+    // Open upward account menu & dismiss via Escape without closing Workspace Dashboard
+    const accountBtn = page.getByTestId('workspace-home-account-btn').first();
+    await accountBtn.click();
+    const accountMenu = page.getByTestId('workspace-home-account-menu');
+    await expect(accountMenu).toBeVisible();
+    const triggerBox = await accountBtn.boundingBox();
+    const menuBox = await accountMenu.boundingBox();
+    expect(triggerBox && menuBox && menuBox.y + menuBox.height <= triggerBox.y + 1).toBe(true);
+
+    await page.keyboard.press('Escape');
+    await expect(accountMenu).toHaveCount(0);
+    await expect(page.getByTestId('workspace-home-overlay')).toBeVisible();
+
+    // Reopen account menu and toggle theme
+    await accountBtn.click();
+    await expect(accountMenu).toBeVisible();
+    const initialTheme = await page.evaluate(() =>
+      document.documentElement.getAttribute('data-theme'),
+    );
+    await page.getByTestId('workspace-account-theme-btn').click();
+    const toggledTheme = await page.evaluate(() =>
+      document.documentElement.getAttribute('data-theme'),
+    );
+    expect(toggledTheme).not.toBe(initialTheme);
+    await page.getByTestId('workspace-account-theme-btn').click();
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.getAttribute('data-theme')))
+      .toBe(initialTheme);
+
+    // Open Preferences above z-[72] Workspace Dashboard & unwind with Escape
+    await page.getByTestId('workspace-account-preferences-btn').click();
+    await expect(page.getByTestId('preferences-modal')).toBeVisible();
+    await page.getByTestId('prefs-tab-account').click();
+    await expect(page.getByTestId('prefs-display-name-input')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('preferences-modal')).toHaveCount(0);
+    await expect(page.getByTestId('workspace-home-overlay')).toBeVisible();
+
+    // Open Access tokens above z-[72] Workspace Dashboard & unwind with Escape
+    await accountBtn.click();
+    await page.getByTestId('workspace-account-tokens-btn').click();
+    await expect(page.getByTestId('workspace-access-tokens-modal')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('workspace-access-tokens-modal')).toHaveCount(0);
+    await expect(page.getByTestId('workspace-home-overlay')).toBeVisible();
+
+    // Cloud mobile drawer (< 768px): hidden desktop rail must NOT swallow taps on mobile account menu items
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByTestId('workspace-home-mobile-menu-btn').click();
+    const mobileAccountBtn = page.locator('[data-testid="workspace-home-account-btn"]:visible');
+    await expect(mobileAccountBtn).toBeVisible();
+    await mobileAccountBtn.click();
+    await expect(page.getByTestId('workspace-home-account-menu')).toBeVisible();
+    await page.getByTestId('workspace-account-preferences-btn').click();
+    await expect(page.getByTestId('preferences-modal')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('preferences-modal')).toHaveCount(0);
+    await expect(page.getByTestId('workspace-home-overlay')).toBeVisible();
+
+    // Sign out from mobile drawer account menu lands directly in Guest Playground without CloudSignInModal or "Board not found"
+    await mobileAccountBtn.click();
+    await expect(page.getByTestId('workspace-home-account-menu')).toBeVisible();
+    await page.getByTestId('workspace-account-logout-btn').click();
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(page.getByTestId('guest-status-btn')).toBeVisible();
+    await expect(page.getByTestId('cloud-sign-in-modal')).toHaveCount(0);
+    await expect(page.getByText('Board not found')).toHaveCount(0);
   } finally {
     await server.close();
     await idp.close();

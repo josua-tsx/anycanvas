@@ -93,11 +93,31 @@ export function useAppCommandPaletteActions({
 /**
  * Computes screen-space anchor coordinates for the currently selected flow popover.
  */
+export function useSelectedFlowAnchor(
+  flows: readonly Flow[],
+  selectedFlowId: string | null,
+  displayedArtboards: readonly Artboard[],
+  camera: { panX: number; panY: number; zoom: number },
+  canvasViewportRef: RefObject<HTMLElement | null>,
+): { selectedFlow: Flow | null; selectedFlowAnchor: { x: number; y: number } | null } {
+  const selectedFlow = useMemo(
+    () => (selectedFlowId ? (flows.find((f) => f.id === selectedFlowId) ?? null) : null),
+    [flows, selectedFlowId],
+  );
+  const selectedFlowAnchor = useMemo(
+    () =>
+      computeSelectedFlowAnchor(selectedFlow, displayedArtboards, camera, canvasViewportRef, flows),
+    [selectedFlow, displayedArtboards, camera, canvasViewportRef, flows],
+  );
+  return { selectedFlow, selectedFlowAnchor };
+}
+
 export function computeSelectedFlowAnchor(
   selectedFlow: Flow | null,
   displayedArtboards: readonly Artboard[],
   camera: { panX: number; panY: number; zoom: number },
   canvasViewportRef: RefObject<HTMLElement | null>,
+  flows: readonly Flow[] = [],
 ): { x: number; y: number } | null {
   if (!selectedFlow) {
     return null;
@@ -107,7 +127,32 @@ export function computeSelectedFlowAnchor(
   if (!fromArt || !toArt) {
     return null;
   }
-  const geom = computeFlowArrowGeometry(fromArt, toArt);
+  const pairKey =
+    selectedFlow.fromArtboardId < selectedFlow.toArtboardId
+      ? `${selectedFlow.fromArtboardId}::${selectedFlow.toArtboardId}`
+      : `${selectedFlow.toArtboardId}::${selectedFlow.fromArtboardId}`;
+  const group = flows.filter((f) => {
+    const k =
+      f.fromArtboardId < f.toArtboardId
+        ? `${f.fromArtboardId}::${f.toArtboardId}`
+        : `${f.toArtboardId}::${f.fromArtboardId}`;
+    return k === pairKey;
+  });
+  const parallelIndex = Math.max(
+    0,
+    group.findIndex((f) => f.id === selectedFlow.id),
+  );
+  const parallelCount = Math.max(1, group.length);
+  const obstacleRects = displayedArtboards.filter(
+    (a) => a.id !== selectedFlow.fromArtboardId && a.id !== selectedFlow.toArtboardId,
+  );
+  const geom = computeFlowArrowGeometry(
+    fromArt,
+    toArt,
+    parallelIndex,
+    parallelCount,
+    obstacleRects,
+  );
   const rect = canvasViewportRef.current?.getBoundingClientRect();
   return {
     x: (rect?.left ?? 0) + geom.midX * camera.zoom + camera.panX,

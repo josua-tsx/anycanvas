@@ -1,16 +1,15 @@
-import { Clock, Code2, KeyRound, LogIn, SlidersHorizontal } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
-import type { AuthWorkspace, OAuthProvider, WorkspaceUsage } from '../../shared/types.js';
+import { ChevronDown, Clock, KeyRound, SlidersHorizontal } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import type { AuthWorkspace, WorkspaceUsage } from '../../shared/types.js';
 import { useAnimatedPresence } from '../hooks/useAnimatedPresence.js';
 import type { ActiveFloatingMenu } from '../lib/canvas-menus.js';
 
 export interface GuestStatusMenuProps {
   workspace: AuthWorkspace;
   usage: WorkspaceUsage | null;
-  providers: OAuthProvider[];
   onOpenPreferences?: (tab?: 'appearance' | 'account') => void;
-  onOpenAgentTokens: () => void;
-  onLogout?: () => Promise<void>;
+  onOpenAgentTokens?: () => void;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   floatingMenuId?: ActiveFloatingMenu;
@@ -31,12 +30,11 @@ function formatRemainingTime(expiresAt: string | null): string {
 export function GuestStatusMenu({
   workspace,
   usage,
-  providers,
   onOpenPreferences,
   onOpenAgentTokens,
   open: controlledOpen,
   onOpenChange,
-  floatingMenuId = 'topbar-guest',
+  floatingMenuId = 'sidebar-guest',
 }: GuestStatusMenuProps) {
   const [internalOpen, setInternalOpen] = useState(false);
   const open = controlledOpen !== undefined ? controlledOpen : internalOpen;
@@ -51,149 +49,212 @@ export function GuestStatusMenu({
   const isControlled = controlledOpen !== undefined;
   const menuPresence = useAnimatedPresence(open, 140);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
+  const [menuPos, setMenuPos] = useState<{ left: number; top: number; width: number } | null>(null);
 
-  useEffect(() => {
-    if (!open || isControlled) {
+  const updateMenuPosition = useCallback(() => {
+    const btn = triggerRef.current;
+    if (!btn) {
       return;
     }
+    const rect = btn.getBoundingClientRect();
+    const width = Math.min(280, window.innerWidth - 24);
+    const maxLeft = Math.max(12, window.innerWidth - width - 12);
+    setMenuPos({
+      left: Math.min(Math.max(12, Math.round(rect.left)), maxLeft),
+      top: Math.round(rect.bottom + 6),
+      width,
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    updateMenuPosition();
+    window.addEventListener('resize', updateMenuPosition);
     const handlePointerDown = (event: PointerEvent) => {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+      if (isControlled) {
+        return;
+      }
+      const target = event.target as Node;
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(target) &&
+        !popoverRef.current?.contains(target)
+      ) {
         setInternalOpen(false);
       }
     };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (isControlled) {
+        return;
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setInternalOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
     window.addEventListener('pointerdown', handlePointerDown);
-    return () => window.removeEventListener('pointerdown', handlePointerDown);
-  }, [open, isControlled]);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('resize', updateMenuPosition);
+      window.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [open, isControlled, updateMenuPosition]);
 
   const remainingLabel = formatRemainingTime(workspace.expiresAt);
 
   return (
-    <div ref={containerRef} data-floating-menu={floatingMenuId} className="relative">
+    <div ref={containerRef} data-floating-menu={floatingMenuId} className="relative w-full">
       <button
+        ref={triggerRef}
         type="button"
         data-testid="guest-status-btn"
         aria-expanded={open}
+        aria-haspopup="dialog"
         onClick={() => setOpen((prev) => !prev)}
-        className="h-8 px-3 rounded-full text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+        className="w-full h-[30px] px-[9px] rounded-[10px] text-[11.5px] font-medium flex items-center justify-between gap-1.5 cursor-pointer transition-colors hover:bg-[var(--oc-active)]"
         style={{
-          background: 'var(--oc-soft)',
-          color: 'var(--oc-accent)',
+          background: 'var(--oc-bg)',
+          border: '1px solid var(--oc-border)',
+          color: 'var(--oc-text-muted)',
         }}
       >
-        <Clock className="w-3.5 h-3.5 shrink-0" />
-        <span>Guest</span>
-        <span className="oc-font-mono text-[11px]">{remainingLabel}</span>
+        <span className="inline-flex items-center gap-1.5 min-w-0">
+          <Clock className="w-[12.5px] h-[12.5px] shrink-0" style={{ color: 'var(--oc-accent)' }} />
+          <span className="font-semibold truncate" style={{ color: 'var(--oc-text)' }}>
+            Guest
+          </span>
+        </span>
+        <span className="inline-flex items-center gap-1 shrink-0">
+          <span
+            className="oc-font-mono tabular-nums text-[11px]"
+            style={{ color: 'var(--oc-text-subtle)' }}
+          >
+            {remainingLabel}
+          </span>
+          <ChevronDown
+            className={`w-3 h-3 shrink-0 transition-transform duration-150 ${open ? 'rotate-180' : ''}`}
+            style={{ color: 'var(--oc-text-subtle)' }}
+          />
+        </span>
       </button>
 
-      {menuPresence.mounted && (
-        <div
-          data-testid="guest-status-popover"
-          data-state={menuPresence.state}
-          data-origin="top-right"
-          className="oc-glass-panel oc-popover-surface oc-menu-frosted absolute right-0 top-10 w-72 rounded-2xl p-3.5 z-50 space-y-3"
-          style={{
-            border: '1px solid var(--oc-border)',
-            color: 'var(--oc-text)',
-          }}
-        >
-          <div className="space-y-1 pb-2.5" style={{ borderBottom: '1px solid var(--oc-border)' }}>
-            <div className="text-[13px] font-semibold">Guest Playground</div>
-            <p className="text-[11.5px] leading-snug" style={{ color: 'var(--oc-text-muted)' }}>
-              {remainingLabel === 'Expired' ? 'Session expired.' : `${remainingLabel}.`} Sign in
-              free to keep your boards, upload assets, and mint unlimited MCP tokens.
-            </p>
-          </div>
-
-          {usage && (
+      {menuPresence.mounted &&
+        menuPos &&
+        createPortal(
+          <div
+            ref={popoverRef}
+            data-testid="guest-status-popover"
+            data-floating-menu={floatingMenuId}
+            data-state={menuPresence.state}
+            data-origin="top-left"
+            role="dialog"
+            aria-label="Guest Playground"
+            onPointerDown={(e) => e.stopPropagation()}
+            className="oc-glass-panel oc-popover-surface oc-menu-frosted fixed rounded-[18px] p-[15px] z-[60] flex flex-col gap-3"
+            style={{
+              left: `${menuPos.left}px`,
+              top: `${menuPos.top}px`,
+              width: `${menuPos.width}px`,
+              border: '1px solid var(--oc-border-strong)',
+              color: 'var(--oc-text)',
+            }}
+          >
             <div
-              data-testid="guest-usage-summary"
-              className="rounded-xl p-2.5 space-y-1 text-[11.5px]"
-              style={{
-                background: 'var(--oc-surface-2)',
-                border: '1px solid var(--oc-border)',
-              }}
+              className="space-y-1 pb-2.5"
+              style={{ borderBottom: '1px solid var(--oc-border)' }}
             >
-              <div className="flex items-center justify-between">
-                <span style={{ color: 'var(--oc-text-muted)' }}>Boards</span>
-                <span className="oc-font-mono font-medium">
-                  {usage.boards} / {usage.maxBoards}
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[13px] font-semibold">Guest Playground</span>
+                <span
+                  className="oc-font-mono tabular-nums text-[11px] px-2 py-0.5 rounded-full shrink-0"
+                  style={{ background: 'var(--oc-soft)', color: 'var(--oc-accent)' }}
+                >
+                  {remainingLabel}
                 </span>
               </div>
-              <div className="flex items-center justify-between">
-                <span style={{ color: 'var(--oc-text-muted)' }}>Uploads</span>
-                <span className="oc-font-mono font-medium">Sign in required</span>
-              </div>
-            </div>
-          )}
-
-          <div className="space-y-1.5">
-            {providers.includes('github') && (
-              <a
-                href="/auth/github"
-                data-testid="guest-signin-github-btn"
-                className="w-full h-8 px-3 rounded-xl text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 transition-opacity hover:opacity-90"
-                style={{
-                  background: 'var(--oc-brand)',
-                  color: '#ffffff',
-                }}
+              <p
+                className="m-0 text-[11.5px] leading-[1.45]"
+                style={{ color: 'var(--oc-text-muted)' }}
               >
-                <Code2 className="w-3.5 h-3.5" />
-                <span>Sign in with GitHub</span>
-              </a>
-            )}
-            {providers.includes('google') && (
-              <a
-                href="/auth/google"
-                data-testid="guest-signin-google-btn"
-                className="w-full h-8 px-3 rounded-xl text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+                Sign in free to keep your boards, upload assets, and mint unlimited MCP tokens.
+              </p>
+            </div>
+
+            {usage && (
+              <div
+                data-testid="guest-usage-summary"
+                className="rounded-xl p-2.5 space-y-1.5 text-[11.5px]"
                 style={{
-                  background: 'var(--oc-surface-2)',
-                  color: 'var(--oc-text)',
+                  background: 'var(--oc-bg)',
                   border: '1px solid var(--oc-border)',
                 }}
               >
-                <LogIn className="w-3.5 h-3.5" />
-                <span>Sign in with Google</span>
-              </a>
-            )}
-          </div>
-
-          <div
-            className="flex flex-col gap-1 pt-1"
-            style={{ borderTop: '1px solid var(--oc-border)' }}
-          >
-            {onOpenPreferences && (
-              <button
-                type="button"
-                data-testid="guest-menu-preferences-btn"
-                onClick={() => {
-                  setOpen(false);
-                  onOpenPreferences('appearance');
-                }}
-                className="h-8 px-2.5 rounded-xl text-left text-[12px] inline-flex items-center gap-2 cursor-pointer transition-colors"
-                style={{ color: 'var(--oc-text)' }}
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5" />
-                <span>Preferences</span>
-              </button>
+                <div className="flex items-center justify-between gap-2">
+                  <span style={{ color: 'var(--oc-text-muted)' }}>Boards</span>
+                  <span className="oc-font-mono tabular-nums font-semibold">
+                    {usage.boards} / {usage.maxBoards}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span style={{ color: 'var(--oc-text-muted)' }}>Uploads</span>
+                  <span
+                    className="oc-font-mono text-[11px]"
+                    style={{ color: 'var(--oc-text-subtle)' }}
+                  >
+                    Sign in required
+                  </span>
+                </div>
+              </div>
             )}
 
-            <button
-              type="button"
-              data-testid="guest-menu-tokens-btn"
-              onClick={() => {
-                setOpen(false);
-                onOpenAgentTokens();
-              }}
-              className="h-8 px-2.5 rounded-xl text-left text-[12px] inline-flex items-center gap-2 cursor-pointer transition-colors"
-              style={{ color: 'var(--oc-text)' }}
-            >
-              <KeyRound className="w-3.5 h-3.5" />
-              <span>Access tokens</span>
-            </button>
-          </div>
-        </div>
-      )}
+            <div className="flex flex-col gap-0.5">
+              {onOpenPreferences && (
+                <button
+                  type="button"
+                  data-testid="guest-menu-preferences-btn"
+                  onClick={() => {
+                    setOpen(false);
+                    onOpenPreferences('appearance');
+                  }}
+                  className="h-8 px-2.5 rounded-[10px] text-left text-[12px] inline-flex items-center gap-2 cursor-pointer transition-colors hover:bg-[var(--oc-active)]"
+                  style={{ color: 'var(--oc-text)' }}
+                >
+                  <SlidersHorizontal
+                    className="w-3.5 h-3.5 shrink-0"
+                    style={{ color: 'var(--oc-text-muted)' }}
+                  />
+                  <span>Preferences</span>
+                </button>
+              )}
+
+              {onOpenAgentTokens && (
+                <button
+                  type="button"
+                  data-testid="guest-menu-tokens-btn"
+                  onClick={() => {
+                    setOpen(false);
+                    onOpenAgentTokens();
+                  }}
+                  className="h-8 px-2.5 rounded-[10px] text-left text-[12px] inline-flex items-center gap-2 cursor-pointer transition-colors hover:bg-[var(--oc-active)]"
+                  style={{ color: 'var(--oc-text)' }}
+                >
+                  <KeyRound
+                    className="w-3.5 h-3.5 shrink-0"
+                    style={{ color: 'var(--oc-text-muted)' }}
+                  />
+                  <span>Access tokens</span>
+                </button>
+              )}
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

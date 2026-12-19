@@ -84,7 +84,7 @@ export interface UseBoardActionsOptions {
   loadVersions: (artboardId: string) => Promise<void>;
   historyArtboardId: string | null;
   fitArtboards: (list: Artboard[], animate?: boolean) => void;
-  showToast: (text: string) => void;
+  showToast: (text: string, opts?: { variant?: 'success' | 'info' | 'error' }) => void;
   onBoardCreated?: (boardId: string) => void;
   authRequired?: boolean;
   setBoards: Dispatch<SetStateAction<Board[]>>;
@@ -178,15 +178,19 @@ export function useBoardActions(options: UseBoardActionsOptions) {
             return;
           }
           if (serverRes.status === 403 && serverRes.code === 'PLAN_REQUIRED') {
-            showToast(serverRes.message || 'Upgrade to Pro to export PNG images.');
+            showToast(serverRes.message || 'Upgrade to Pro to export PNG images.', {
+              variant: 'error',
+            });
             return;
           }
           if (serverRes.status === 429 && serverRes.code === 'RATE_LIMITED') {
-            showToast(`Rate limited. Retry in ${serverRes.retryAfterSec ?? 10}s.`);
+            showToast(`Rate limited. Retry in ${serverRes.retryAfterSec ?? 10}s.`, {
+              variant: 'error',
+            });
             return;
           }
           if (!api.shouldFallbackToClientPngExport(serverRes, authRequired)) {
-            showToast(serverRes.message);
+            showToast(serverRes.message, { variant: 'error' });
             return;
           }
         }
@@ -215,7 +219,7 @@ export function useBoardActions(options: UseBoardActionsOptions) {
         });
 
         if (!result.dataUrl) {
-          showToast(result.error ?? 'Could not export PNG.');
+          showToast(result.error ?? 'Could not export PNG.', { variant: 'error' });
           return;
         }
 
@@ -225,7 +229,9 @@ export function useBoardActions(options: UseBoardActionsOptions) {
             await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
             showToast(`Copied PNG for "${artboard.title}"`);
           } catch {
-            showToast('Clipboard PNG copy not permitted; try Download PNG instead.');
+            showToast('Clipboard PNG copy not permitted; try Download PNG instead.', {
+              variant: 'error',
+            });
           }
           return;
         }
@@ -615,7 +621,7 @@ export function useBoardActions(options: UseBoardActionsOptions) {
         window.setTimeout(() => setCopiedPrompt(false), 2000);
         showToast(result.toastText);
       } catch {
-        showToast('Failed to copy handoff prompt to clipboard');
+        showToast('Failed to copy handoff prompt to clipboard', { variant: 'error' });
       }
     },
     [boards, showToast],
@@ -768,7 +774,9 @@ export function useBoardActions(options: UseBoardActionsOptions) {
         setArtboards((prev) =>
           prev.map((a) => (a.id === artboardId ? { ...a, title: existing.title } : a)),
         );
-        showToast(err instanceof Error ? err.message : 'Failed to rename screen');
+        showToast(err instanceof Error ? err.message : 'Failed to rename screen', {
+          variant: 'error',
+        });
       }
     },
     [markLocalMutation, recordHistory, showToast],
