@@ -352,9 +352,10 @@ test('recovers into fresh guest session on mid-session 4401 expiry and blocks on
   servers.push(server);
   await blockExternalNetwork(page, server.url);
 
-  // 1. Enter guest mode (uses creation #1 of 2)
+  // 1. Enter guest mode (uses creation #1 of 2) and wait for starter board URL to settle
   await page.goto(server.url);
   await expect(page.getByTestId('guest-status-btn')).toBeVisible();
+  await expect(page).toHaveURL(/\/boards\/[0-9a-f-]+$/);
   const initialUrl = page.url();
 
   // 2. Advance past 24h and run sweeper -> WS closes 4401 -> resets to '/', creates fresh guest (#2), shows expiry toast
@@ -366,6 +367,7 @@ test('recovers into fresh guest session on mid-session 4401 expiry and blocks on
   const expiryToast = page.getByTestId('canvas-toast');
   await expect(expiryToast).toBeVisible();
   await expect(expiryToast).toContainText('expired');
+  await expect(page).toHaveURL(/\/boards\/[0-9a-f-]+$/);
   expect(page.url()).not.toBe(initialUrl);
 
   // 3. Fresh cookieless page hitting 429 IP cap lands on CloudSignInModal with ZERO unauthenticated API/WS traffic
