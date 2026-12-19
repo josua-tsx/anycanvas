@@ -44,6 +44,7 @@ export interface ArtboardRenderInputs {
 export interface ParsedArtboardStructure {
   headSignature: string;
   scriptsSignature: string;
+  hasScripts: boolean;
   needsLucide: boolean;
   artboardStyles: PatchStyleTag[];
   artboardStylesKey: string;
@@ -379,11 +380,13 @@ export function parseArtboardStructure(
     dataHtmlAttrs,
   });
   const scriptsSignature = JSON.stringify({ headScripts, bodyScripts });
+  const hasScripts = headScripts.length > 0 || bodyScripts.length > 0;
   const artboardStylesKey = JSON.stringify(artboardStyles);
 
   return {
     headSignature,
     scriptsSignature,
+    hasScripts,
     needsLucide: LUCIDE_RE.test(html),
     artboardStyles,
     artboardStylesKey,
@@ -506,6 +509,9 @@ export function planArtboardUpdate(
   }
   if (nextStructure.scriptsSignature !== prev.structure.scriptsSignature) {
     return { kind: 'reload', reason: 'scripts-changed' };
+  }
+  if (prev.structure.hasScripts || nextStructure.hasScripts) {
+    return { kind: 'reload', reason: 'has-scripts' };
   }
   if (!prev.structure.needsLucide && nextStructure.needsLucide) {
     return { kind: 'reload', reason: 'lucide-added' };
