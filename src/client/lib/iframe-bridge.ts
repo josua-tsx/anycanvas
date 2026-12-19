@@ -274,13 +274,32 @@ export interface BuildIframeBridgeOptions {
  * Handles error reporting, comment picking, inline text editing, flow trigger picking,
  * prototype navigation/hotspots, live token preview, wheel-zoom forwarding, and pin resolution.
  */
-export function buildIframeBridgeScript(
-  artboardId: string,
-  options: BuildIframeBridgeOptions = {},
-): string {
-  const initialMode = options.initialMode ?? 'select';
-  return `(function () {
-  var artboardId = ${JSON.stringify(artboardId)};
+const BRIDGE_TEMPLATE_CACHE = new Map<ToolMode, readonly [string, string]>();
+const BRIDGE_ARTBOARD_ID_PREFIX = '(function () {\nvar artboardId = ';
+
+function compactBridgeScript(raw: string): string {
+  const lines = raw.split('\n');
+  const out: string[] = [];
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) {
+      continue;
+    }
+    out.push(trimmed);
+  }
+  return out.join('\n');
+}
+
+function serializeJsStringLiteral(value: string): string {
+  return JSON.stringify(value).replaceAll('\u2028', '\\u2028').replaceAll('\u2029', '\\u2029');
+}
+
+function getBridgeTemplateParts(initialMode: ToolMode): readonly [string, string] {
+  const cached = BRIDGE_TEMPLATE_CACHE.get(initialMode);
+  if (cached) {
+    return cached;
+  }
+  const suffix = compactBridgeScript(`;
   var mode = ${JSON.stringify(initialMode)};
   var OC_ROOT_VAR_BLOCK_RE = new RegExp(${JSON.stringify(ROOT_VAR_BLOCK_SOURCE)}, 'g');
   function ocLayerBoardCss(css) {
@@ -1074,5 +1093,22 @@ ${buildInspectBridgeKeydownBranch()}
   } else {
     notifyReady();
   }
-})();`;
+})();`);
+  const parts: readonly [string, string] = [BRIDGE_ARTBOARD_ID_PREFIX, suffix];
+  BRIDGE_TEMPLATE_CACHE.set(initialMode, parts);
+  return parts;
+}
+
+/**
+ * Generates the runtime bridge script injected inside each sandboxed artboard iframe.
+ * Handles error reporting, comment picking, inline text editing, flow trigger picking,
+ * prototype navigation/hotspots, live token preview, wheel-zoom forwarding, and pin resolution.
+ */
+export function buildIframeBridgeScript(
+  artboardId: string,
+  options: BuildIframeBridgeOptions = {},
+): string {
+  const initialMode = options.initialMode ?? 'select';
+  const [prefix, suffix] = getBridgeTemplateParts(initialMode);
+  return prefix + serializeJsStringLiteral(artboardId) + suffix;
 }
