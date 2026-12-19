@@ -1,18 +1,10 @@
-import {
-  ChevronsUpDown,
-  ExternalLink,
-  KeyRound,
-  LogOut,
-  Moon,
-  SlidersHorizontal,
-  Sparkles,
-  Sun,
-} from 'lucide-react';
+import { ChevronsUpDown, KeyRound, LogOut, Moon, SlidersHorizontal, Sun } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { AuthState } from '../../hooks/useAuth.js';
 import type { ResolvedUiTheme } from '../../lib/ui-prefs.js';
 import { workspaceInitials } from '../../lib/workspace-gallery.js';
+import { WorkspacePlanUsageSection } from '../WorkspacePlanUsageSection.js';
 
 export interface WorkspaceHomeAccountMenuProps {
   isCloudUser: boolean;
@@ -27,10 +19,6 @@ export interface WorkspaceHomeAccountMenuProps {
   chromiumVisionEnabled?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-}
-
-function formatMb(bytes: number): string {
-  return (bytes / (1024 * 1024)).toFixed(1);
 }
 
 interface PopoverCoords {
@@ -57,18 +45,12 @@ export function WorkspaceHomeAccountMenu({
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const [coords, setCoords] = useState<PopoverCoords | null>(null);
   const [signingOut, setSigningOut] = useState(false);
-  const [upgradeNotice, setUpgradeNotice] = useState(false);
 
   const user = auth?.user ?? null;
   const workspace = auth?.workspace ?? null;
   const usage = auth?.usage ?? null;
   const plan = workspace?.plan === 'pro' ? 'pro' : 'free';
   const canManageTokens = auth?.role !== 'viewer';
-  const needsOwnerUpgrade =
-    Boolean(user) &&
-    plan === 'free' &&
-    workspace?.kind === 'team' &&
-    workspace.ownerUserId !== user?.id;
 
   const updateCoords = useCallback(() => {
     const el = triggerRef.current;
@@ -99,7 +81,7 @@ export function WorkspaceHomeAccountMenu({
   }, [open, isCloudUser, updateCoords]);
 
   useEffect(() => {
-    if (!open || !isCloudUser) {
+    if (!open || !isCloudUser || !coords) {
       return;
     }
     const handlePointerDown = (event: PointerEvent) => {
@@ -125,7 +107,7 @@ export function WorkspaceHomeAccountMenu({
       window.removeEventListener('pointerdown', handlePointerDown);
       window.removeEventListener('keydown', handleKeyDown, true);
     };
-  }, [open, isCloudUser, onOpenChange]);
+  }, [open, isCloudUser, coords, onOpenChange]);
 
   const handleTriggerClick = () => {
     if (!isCloudUser) {
@@ -220,97 +202,15 @@ export function WorkspaceHomeAccountMenu({
               )}
             </div>
 
-            {(usage || (plan === 'pro' && chromiumVisionEnabled)) && (
-              <div
-                data-testid="workspace-account-usage-summary"
-                className="rounded-xl px-2.5 py-2 space-y-1 text-[11.5px]"
-                style={{
-                  background: 'var(--oc-surface-2)',
-                  border: '1px solid var(--oc-border)',
-                }}
-              >
-                {usage && (
-                  <>
-                    <div className="flex items-center justify-between">
-                      <span style={{ color: 'var(--oc-text-muted)' }}>Boards</span>
-                      <span className="oc-font-mono font-semibold tabular-nums">
-                        {usage.boards} / {usage.maxBoards}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span style={{ color: 'var(--oc-text-muted)' }}>Assets</span>
-                      <span className="oc-font-mono font-semibold tabular-nums">
-                        {formatMb(usage.assetBytes)} / {formatMb(usage.maxAssetBytes)} MB
-                      </span>
-                    </div>
-                  </>
-                )}
-                {plan === 'pro' && chromiumVisionEnabled && (
-                  <div
-                    className={
-                      usage
-                        ? 'flex items-center justify-between pt-1 mt-1'
-                        : 'flex items-center justify-between'
-                    }
-                    style={usage ? { borderTop: '1px solid var(--oc-border)' } : undefined}
-                  >
-                    <span style={{ color: 'var(--oc-text-muted)' }}>Cloud AI Vision</span>
-                    <span className="font-medium" style={{ color: 'var(--oc-accent)' }}>
-                      Enabled
-                    </span>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {needsOwnerUpgrade && (
-              <p
-                data-testid="workspace-account-upgrade-owner-only"
-                className="text-[11px] leading-snug px-1"
-                style={{ color: 'var(--oc-text-muted)' }}
-              >
-                This team is on Free. Its owner can upgrade to Pro to raise limits for everyone.
-              </p>
-            )}
-
-            {plan === 'free' && !needsOwnerUpgrade && (
-              <div className="space-y-1.5">
-                {proUpgradeUrl ? (
-                  <a
-                    href={proUpgradeUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    data-testid="workspace-account-upgrade-btn"
-                    className="oc-sky-cta h-8 px-3 rounded-xl text-[12px] font-semibold text-white flex items-center justify-center gap-1.5 w-full"
-                  >
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span>Upgrade to Pro ($9/mo)</span>
-                    <ExternalLink className="w-3 h-3 opacity-80" />
-                  </a>
-                ) : (
-                  <button
-                    type="button"
-                    data-testid="workspace-account-upgrade-btn"
-                    onClick={() => setUpgradeNotice((prev) => !prev)}
-                    className="oc-sky-cta h-8 px-3 rounded-xl text-[12px] font-semibold text-white flex items-center justify-center gap-1.5 w-full cursor-pointer"
-                  >
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span>Upgrade to Pro ($9/mo)</span>
-                  </button>
-                )}
-                {upgradeNotice && !proUpgradeUrl && (
-                  <p
-                    data-testid="workspace-account-upgrade-notice"
-                    className="text-[11px] leading-snug px-1"
-                    style={{ color: 'var(--oc-text-muted)' }}
-                  >
-                    {chromiumVisionEnabled
-                      ? 'Pro upgrades coming soon (100 boards, 5 GB assets, Cloud AI Vision).'
-                      : 'Pro upgrades coming soon (100 boards, 5 GB assets).'}
-                  </p>
-                )}
-              </div>
-            )}
+            <WorkspacePlanUsageSection
+              plan={plan}
+              workspace={workspace}
+              userId={user.id}
+              usage={usage}
+              proUpgradeUrl={proUpgradeUrl}
+              chromiumVisionEnabled={chromiumVisionEnabled}
+              testIdPrefix="workspace-account"
+            />
 
             <div className="oc-menu-cascade flex flex-col gap-0.5">
               {onOpenPreferences && (

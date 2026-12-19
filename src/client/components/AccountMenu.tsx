@@ -1,8 +1,9 @@
-import { ExternalLink, KeyRound, LogOut, Plus, SlidersHorizontal, Sparkles } from 'lucide-react';
+import { KeyRound, LogOut, Plus, SlidersHorizontal } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { AuthUser, AuthWorkspace, WorkspaceUsage } from '../../shared/types.js';
 import { useAnimatedPresence } from '../hooks/useAnimatedPresence.js';
 import type { ActiveFloatingMenu } from '../lib/canvas-menus.js';
+import { WorkspacePlanUsageSection } from './WorkspacePlanUsageSection.js';
 
 export interface AccountMenuProps {
   user: AuthUser;
@@ -18,10 +19,6 @@ export interface AccountMenuProps {
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   floatingMenuId?: ActiveFloatingMenu;
-}
-
-function formatMb(bytes: number): string {
-  return (bytes / (1024 * 1024)).toFixed(1);
 }
 
 export function AccountMenu({
@@ -52,13 +49,8 @@ export function AccountMenu({
   const isControlled = controlledOpen !== undefined;
   const menuPresence = useAnimatedPresence(open, 140);
   const [signingOut, setSigningOut] = useState(false);
-  const [upgradeNotice, setUpgradeNotice] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const plan = workspace?.plan === 'pro' ? 'pro' : 'free';
-  // A team's plan follows its owner's, so a member buying Pro would only upgrade their own
-  // personal workspace. Point them at the owner instead of a self-serve CTA.
-  const needsOwnerUpgrade =
-    plan === 'free' && workspace?.kind === 'team' && workspace.ownerUserId !== user.id;
 
   useEffect(() => {
     if (!open || isControlled) {
@@ -129,98 +121,16 @@ export function AccountMenu({
             )}
           </div>
 
-          {(usage || (plan === 'pro' && chromiumVisionEnabled)) && (
-            <div
-              data-testid="account-usage-summary"
-              className="rounded-xl p-2.5 space-y-1 text-[11.5px]"
-              style={{
-                background: 'var(--oc-surface-2)',
-                border: '1px solid var(--oc-border)',
-              }}
-            >
-              {usage && (
-                <>
-                  <div className="flex items-center justify-between">
-                    <span style={{ color: 'var(--oc-text-muted)' }}>Boards</span>
-                    <span className="oc-font-mono font-medium">
-                      {usage.boards} / {usage.maxBoards}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span style={{ color: 'var(--oc-text-muted)' }}>Assets</span>
-                    <span className="oc-font-mono font-medium">
-                      {formatMb(usage.assetBytes)} / {formatMb(usage.maxAssetBytes)} MB
-                    </span>
-                  </div>
-                </>
-              )}
-              {plan === 'pro' && chromiumVisionEnabled && (
-                <div
-                  data-testid="account-vision-status"
-                  className={
-                    usage
-                      ? 'flex items-center justify-between pt-1 mt-1'
-                      : 'flex items-center justify-between'
-                  }
-                  style={usage ? { borderTop: '1px solid var(--oc-border)' } : undefined}
-                >
-                  <span style={{ color: 'var(--oc-text-muted)' }}>Cloud AI Vision</span>
-                  <span className="font-medium" style={{ color: 'var(--oc-accent)' }}>
-                    Enabled
-                  </span>
-                </div>
-              )}
-            </div>
-          )}
-
-          {needsOwnerUpgrade && (
-            <p
-              data-testid="account-upgrade-owner-only"
-              className="text-[11px] leading-snug px-1"
-              style={{ color: 'var(--oc-text-muted)' }}
-            >
-              This team is on Free. Its owner can upgrade to Pro to raise limits for everyone.
-            </p>
-          )}
-
-          {plan === 'free' && !needsOwnerUpgrade && (
-            <div className="space-y-1.5">
-              {proUpgradeUrl ? (
-                <a
-                  href={proUpgradeUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  data-testid="account-upgrade-pro-btn"
-                  className="oc-sky-cta h-8 px-3 rounded-xl text-[12px] font-semibold text-white flex items-center justify-center gap-1.5 w-full"
-                >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>Upgrade to Pro ($9/mo)</span>
-                  <ExternalLink className="w-3 h-3 opacity-80" />
-                </a>
-              ) : (
-                <button
-                  type="button"
-                  data-testid="account-upgrade-pro-btn"
-                  onClick={() => setUpgradeNotice((prev) => !prev)}
-                  className="oc-sky-cta h-8 px-3 rounded-xl text-[12px] font-semibold text-white flex items-center justify-center gap-1.5 w-full cursor-pointer"
-                >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>Upgrade to Pro ($9/mo)</span>
-                </button>
-              )}
-              {upgradeNotice && !proUpgradeUrl && (
-                <p
-                  data-testid="account-upgrade-notice"
-                  className="text-[11px] leading-snug px-1"
-                  style={{ color: 'var(--oc-text-muted)' }}
-                >
-                  {chromiumVisionEnabled
-                    ? 'Pro upgrades coming soon (100 boards, 5 GB assets, Cloud AI Vision).'
-                    : 'Pro upgrades coming soon (100 boards, 5 GB assets).'}
-                </p>
-              )}
-            </div>
-          )}
+          <WorkspacePlanUsageSection
+            plan={plan}
+            workspace={workspace}
+            userId={user.id}
+            usage={usage}
+            proUpgradeUrl={proUpgradeUrl}
+            chromiumVisionEnabled={chromiumVisionEnabled}
+            testIdPrefix="account"
+            upgradeButtonTestId="account-upgrade-pro-btn"
+          />
 
           <div className="oc-menu-cascade flex flex-col gap-1">
             {onOpenPreferences && (

@@ -30,7 +30,6 @@ export interface AuthState {
   clearAuthNotice: () => void;
   refresh: () => Promise<void>;
   logout: () => Promise<void>;
-  continueAsGuest: () => Promise<void>;
   markUnauthenticated: () => void;
 }
 
@@ -115,6 +114,7 @@ export function useAuth(
   const expiryRecoveryInFlightRef = useRef(false);
   const workspaceKindRef = useRef<AuthWorkspace['kind'] | null>(null);
   const pendingBootNoticeRef = useRef<AuthNotice | null>(null);
+  const bootAuthErrorRef = useRef<string | null>(null);
 
   const clearAuthNotice = useCallback(() => {
     setPendingAuthNotice(null);
@@ -124,6 +124,7 @@ export function useAuth(
     (me: AuthMeResponse, toastNotice: AuthNotice | null = null) => {
       workspaceKindRef.current = me.workspace.kind;
       suppressAutoGuestRef.current = false;
+      bootAuthErrorRef.current = null;
       setUser(me.user);
       setWorkspace(me.workspace);
       setUsage(me.usage);
@@ -254,14 +255,6 @@ export function useAuth(
     }
   }, [allowGuestBootstrap, canBootstrapGuest, bootstrapGuestOrBlock, applyUnauthenticated]);
 
-  const continueAsGuest = useCallback(async () => {
-    stripAuthErrorFromUrl();
-    suppressAutoGuestRef.current = false;
-    setAuthNotice(null);
-    setStatus('loading');
-    await bootstrapGuestOrBlock(null);
-  }, [bootstrapGuestOrBlock]);
-
   useEffect(() => {
     if (!enabled || !runtimeConfigReady) {
       return;
@@ -270,10 +263,15 @@ export function useAuth(
       setStatus('authenticated');
       return;
     }
-    const authErrorCode = stripAuthErrorFromUrl();
+    const strippedCode = stripAuthErrorFromUrl();
+    if (strippedCode) {
+      bootAuthErrorRef.current = strippedCode;
+    }
+    const authErrorCode = bootAuthErrorRef.current;
     if (authErrorCode) {
       const errorText = formatAuthErrorMessage(authErrorCode);
       if (canBootstrapGuest) {
+        bootAuthErrorRef.current = null;
         pendingBootNoticeRef.current = { text: errorText, variant: 'error' };
         setStatus('loading');
         void refresh();
@@ -307,7 +305,6 @@ export function useAuth(
     clearAuthNotice,
     refresh,
     logout,
-    continueAsGuest,
     markUnauthenticated,
   };
 }

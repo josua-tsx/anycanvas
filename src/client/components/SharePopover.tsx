@@ -1,14 +1,12 @@
 import { Check, Copy, RefreshCw } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import type { BoardShare, OAuthProvider, ShareDefaultMode } from '../../shared/types.js';
+import type { BoardShare, ShareDefaultMode } from '../../shared/types.js';
 import { useAnimatedPresence } from '../hooks/useAnimatedPresence.js';
 import * as api from '../lib/api.js';
 import type { ActiveFloatingMenu } from '../lib/canvas-menus.js';
 
 export interface SharePopoverProps {
   boardId: string;
-  isGuest: boolean;
-  providers: OAuthProvider[];
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   floatingMenuId?: ActiveFloatingMenu;
@@ -16,8 +14,6 @@ export interface SharePopoverProps {
 
 export function SharePopover({
   boardId,
-  isGuest,
-  providers,
   open: controlledOpen,
   onOpenChange,
   floatingMenuId = 'topbar-share',
@@ -68,7 +64,7 @@ export function SharePopover({
   }, [open, isControlled]);
 
   useEffect(() => {
-    if (!open || isGuest) {
+    if (!open) {
       return;
     }
     let cancelled = false;
@@ -94,7 +90,7 @@ export function SharePopover({
     return () => {
       cancelled = true;
     };
-  }, [open, isGuest, boardId]);
+  }, [open, boardId]);
 
   const shareUrl =
     share && typeof window !== 'undefined' ? `${window.location.origin}/s/${share.token}` : '';
@@ -189,25 +185,7 @@ export function SharePopover({
             )}
           </div>
 
-          {isGuest ? (
-            <div data-testid="share-guest-prompt" className="space-y-2.5">
-              <p className="text-[12px] leading-relaxed" style={{ color: 'var(--oc-text-muted)' }}>
-                Sign in with GitHub or Google to share boards publicly and collect stakeholder
-                comments.
-              </p>
-              <div className="flex flex-col gap-1.5">
-                {providers.map((provider) => (
-                  <a
-                    key={provider}
-                    href={`/auth/${provider}`}
-                    className="oc-sky-cta h-8 px-3 rounded-xl text-[12px] font-semibold text-white flex items-center justify-center"
-                  >
-                    Continue with {provider === 'github' ? 'GitHub' : 'Google'}
-                  </a>
-                ))}
-              </div>
-            </div>
-          ) : loading ? (
+          {loading ? (
             <p className="text-[12px]" style={{ color: 'var(--oc-text-muted)' }}>
               Loading share settings...
             </p>
