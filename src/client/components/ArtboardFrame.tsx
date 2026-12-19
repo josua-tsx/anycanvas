@@ -16,7 +16,6 @@ import {
   useRef,
   useState,
 } from 'react';
-import { renderArtboardDocument } from '../../shared/html-runtime.js';
 import type {
   Artboard,
   ArtboardAuditReport,
@@ -24,11 +23,8 @@ import type {
   BoardPresenceUser,
   Comment,
 } from '../../shared/types.js';
-import {
-  buildIframeBridgeScript,
-  type ResolvedPinPosition,
-  type ToolMode,
-} from '../lib/iframe-bridge.js';
+import { useArtboardLivePatch } from '../hooks/useArtboardLivePatch.js';
+import type { ResolvedPinPosition, ToolMode } from '../lib/iframe-bridge.js';
 import type { LiveCursorMotionMode, LiveEditCursorTarget } from '../lib/live-cursor-state.js';
 import { AgentCursorOverlay } from './AgentCursorOverlay.js';
 import type { PendingCommentPick } from './CommentsPanel.js';
@@ -183,7 +179,6 @@ export const ArtboardFrame = memo(function ArtboardFrame({
   const [isHovered, setIsHovered] = useState(false);
   const committingTitleRef = useRef(false);
   const promoteDownRef = useRef<{ x: number; y: number } | null>(null);
-  const lastSrcdocRef = useRef('');
   const resolvedThumbUrl =
     thumbnailUrl !== undefined ? thumbnailUrl : (artboard.thumbnailUrl ?? null);
   const thumbError = resolvedThumbUrl !== null && failedThumbUrl === resolvedThumbUrl;
@@ -201,48 +196,18 @@ export const ArtboardFrame = memo(function ArtboardFrame({
     presenceUsers.find(
       (user) => user.userId !== presenceSelfId && user.editingArtboardId === artboard.id,
     )?.name ?? null;
-  const srcdoc = useMemo(() => {
-    if (isVirtualized) {
-      lastSrcdocRef.current = '';
-      return '';
-    }
-    if (isCssPending && lastSrcdocRef.current) {
-      return lastSrcdocRef.current;
-    }
-    const next = renderArtboardDocument({
-      artboard: {
-        id: artboard.id,
-        html: artboard.html,
-        tokensCss: artboard.tokensCss,
-        tweakControls: artboard.tweakControls,
-      },
-      boardTokensCss,
-      boardFonts,
-      vendorBaseUrl,
-      assetBaseUrl,
-      cloudCsp,
-      bridgeScript: buildIframeBridgeScript(artboard.id),
-      pauseAnimations: true,
-      precompiledTailwindCss,
-      previewNavigationGuard: true,
-      scrollbarMode: 'hidden',
-    });
-    lastSrcdocRef.current = next;
-    return next;
-  }, [
-    isVirtualized,
-    isCssPending,
-    artboard.id,
-    artboard.html,
-    artboard.tokensCss,
-    artboard.tweakControls,
-    precompiledTailwindCss,
+  const { srcdoc, handleIframeRef } = useArtboardLivePatch({
+    artboard,
     boardTokensCss,
     boardFonts,
     vendorBaseUrl,
     assetBaseUrl,
     cloudCsp,
-  ]);
+    precompiledTailwindCss,
+    isCssPending,
+    isVirtualized,
+    registerIframe,
+  });
 
   const badgeText = [artboard.source.agent, artboard.source.model].filter(Boolean).join(' / ');
   const invScale = 1 / Math.max(zoom, 0.1);
@@ -552,7 +517,7 @@ export const ArtboardFrame = memo(function ArtboardFrame({
             </div>
           ) : (
             <iframe
-              ref={(el) => registerIframe(artboard.id, el)}
+              ref={handleIframeRef}
               title={artboard.title}
               data-artboard-id={artboard.id}
               sandbox="allow-scripts"

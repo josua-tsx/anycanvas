@@ -15,8 +15,24 @@ import {
   type InspectedElementPayload,
   type InspectedElementRect,
 } from './iframe-bridge-inspect.js';
+import {
+  buildPatchBridgeHelpers,
+  buildPatchBridgeMessageBranch,
+  type PatchAppliedEvent,
+  type PatchDocumentMessage,
+  type PatchStyleLayerName,
+  type PatchStyleTag,
+} from './iframe-bridge-patch.js';
 
-export type { InspectedAssetEntry, InspectedElementPayload, InspectedElementRect };
+export type {
+  InspectedAssetEntry,
+  InspectedElementPayload,
+  InspectedElementRect,
+  PatchAppliedEvent,
+  PatchDocumentMessage,
+  PatchStyleLayerName,
+  PatchStyleTag,
+};
 
 export type ToolMode =
   | 'select'
@@ -172,7 +188,8 @@ export type IframeBridgeEvent =
   | {
       type: 'oc:inspect-escape';
       artboardId: string;
-    };
+    }
+  | PatchAppliedEvent;
 
 export type HostToIframeMessage =
   | {
@@ -256,7 +273,8 @@ export type HostToIframeMessage =
       requestId: string;
       flowId: string;
       triggerSelector: string | null;
-    };
+    }
+  | PatchDocumentMessage;
 
 export function postToIframe(
   target: Window | null | undefined,
@@ -380,6 +398,7 @@ function getBridgeTemplateParts(initialMode: ToolMode): readonly [string, string
   }
 ${buildFlowBridgeHelpers()}
 ${buildInspectBridgeHelpers()}
+${buildPatchBridgeHelpers()}
 
   function escapeIdent(val) {
     if (window.CSS && typeof window.CSS.escape === 'function') {
@@ -968,7 +987,7 @@ ${buildInspectBridgeKeydownBranch()}
       if (mode !== 'prototype') {
         clearHotspots();
       }
-    } ${buildFlowBridgeMessageBranch()} ${buildInspectBridgeMessageBranch()} else if (msg.type === 'oc:set-animations') {
+    } ${buildFlowBridgeMessageBranch()} ${buildInspectBridgeMessageBranch()} ${buildPatchBridgeMessageBranch()} else if (msg.type === 'oc:set-animations') {
       var animStyle = document.querySelector('style[data-open-canvas-layer="animation-control"]');
       if (animStyle) {
         animStyle.textContent = msg.playing ? '' : ANIMATION_PAUSE_CSS;

@@ -574,7 +574,7 @@ function escapeCssString(value: string): string {
     .replace(/[\r\n]/g, '');
 }
 
-function rewriteOcAssetUrlsInCss(css: string, baseUrl: string): string {
+export function rewriteOcAssetUrlsInCss(css: string, baseUrl: string): string {
   return css.replace(/url\(\s*(['"]?)(\/oc-assets\/[^)'"\s]+)\1\s*\)/gi, (_m, quote, path) => {
     return `url(${quote}${baseUrl}${path}${quote})`;
   });
@@ -606,7 +606,7 @@ function buildGoogleFontLinkTags(urls: readonly string[]): string {
   return `\n  ${urls.map((url) => `<link rel="stylesheet" href="${escapeAttr(url)}">`).join('\n  ')}`;
 }
 
-function rewriteOcAssetUrlsInElement(el: Element, baseUrl: string): void {
+export function rewriteOcAssetUrlsInElement(el: Element, baseUrl: string): void {
   for (const attr of el.attrs) {
     const lower = attr.name.toLowerCase();
     if (
