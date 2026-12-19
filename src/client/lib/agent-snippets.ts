@@ -142,15 +142,19 @@ export function buildAgentSetupPrompt(
   client: SetupClientKey,
   snippet: string,
   boardName?: string | null,
+  isGuest = false,
 ): string {
   const targetBoard = boardName?.trim()
     ? `board "${boardName.trim()}"`
     : 'the active Open Canvas board';
+  const guestNote = isGuest
+    ? '\n\nNote: This is a Guest workspace (1 board, up to 8 screens, no binary image uploads). Reuse the existing board and design with HTML, Tailwind CSS, inline SVG, or CSS gradients instead of uploading image files.'
+    : '';
   if (client === 'claudeCode') {
-    return `Run this command to add the Open Canvas MCP server, verify it connects, then inspect ${targetBoard} and design my first screen:\n\n${snippet}`;
+    return `Run this command to add the Open Canvas MCP server, verify it connects, then inspect ${targetBoard} and design my first screen:\n\n${snippet}${guestNote}`;
   }
   const meta = CLIENT_SETUP_META[client];
-  return `Add this Open Canvas MCP server to my ${meta.label} config (${meta.configPath}), reload MCP if needed, then inspect ${targetBoard} and design my first screen:\n\n${snippet}`;
+  return `Add this Open Canvas MCP server to my ${meta.label} config (${meta.configPath}), reload MCP if needed, then inspect ${targetBoard} and design my first screen:\n\n${snippet}${guestNote}`;
 }
 
 /**

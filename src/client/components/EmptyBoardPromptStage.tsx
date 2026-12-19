@@ -201,7 +201,7 @@ export function EmptyBoardPromptStage({
   };
 
   const handleCopyPrompt = async () => {
-    const prompt = buildAgentSetupPrompt(selectedClient, activeSnippet, activeBoard?.name);
+    const prompt = buildAgentSetupPrompt(selectedClient, activeSnippet, activeBoard?.name, isGuest);
     const ok = await copyTextWithFallback(prompt);
     if (ok) {
       setCopiedPrompt(true);

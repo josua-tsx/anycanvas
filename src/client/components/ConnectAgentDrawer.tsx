@@ -1,7 +1,8 @@
-import { Activity, AlertTriangle, Check, ClipboardCopy, Plug, X } from 'lucide-react';
+import { Activity, AlertTriangle, Check, ClipboardCopy, Info, Plug, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AgentActivitySnapshot, Artboard, WorkspaceRole } from '../../shared/types.js';
 import {
+  describeGuestLimitError,
   formatAgentActionLabel,
   groupAgentEventsBySession,
   parseAgentErrorText,
@@ -20,6 +21,7 @@ export interface ConnectAgentDrawerProps {
   onVerifiedActivity?: (snapshot: AgentActivitySnapshot) => void;
   onClose: () => void;
   workspaceRole?: WorkspaceRole | null;
+  onGuestSignIn?: () => void;
 }
 
 type HubTab = 'activity' | 'setup';
@@ -46,6 +48,7 @@ export function ConnectAgentDrawer({
   onVerifiedActivity,
   onClose,
   workspaceRole = null,
+  onGuestSignIn,
 }: ConnectAgentDrawerProps) {
   const [hubTab, setHubTab] = useState<HubTab>(
     () =>
@@ -128,13 +131,20 @@ export function ConnectAgentDrawer({
     ? (artboardById.get(targetArtboardId)?.title ?? null)
     : null;
 
-  const statusBadge = hasActiveError
-    ? { label: 'Update failed', bg: 'var(--oc-danger-bg)', color: 'var(--oc-danger)' }
-    : isWorking
-      ? { label: 'Working', bg: 'var(--oc-accent-soft)', color: 'var(--oc-accent)' }
-      : isConnected
-        ? { label: 'Connected', bg: 'var(--oc-success-bg)', color: 'var(--oc-success)' }
-        : { label: 'Disconnected', bg: 'var(--oc-surface-2)', color: 'var(--oc-text-muted)' };
+  const guestLimitNotice =
+    hasActiveError && onGuestSignIn && agentActivity.lastError
+      ? describeGuestLimitError(agentActivity.lastError)
+      : null;
+
+  const statusBadge = guestLimitNotice
+    ? { label: 'Guest limit', bg: 'var(--oc-accent-soft)', color: 'var(--oc-accent)' }
+    : hasActiveError
+      ? { label: 'Update failed', bg: 'var(--oc-danger-bg)', color: 'var(--oc-danger)' }
+      : isWorking
+        ? { label: 'Working', bg: 'var(--oc-accent-soft)', color: 'var(--oc-accent)' }
+        : isConnected
+          ? { label: 'Connected', bg: 'var(--oc-success-bg)', color: 'var(--oc-success)' }
+          : { label: 'Disconnected', bg: 'var(--oc-surface-2)', color: 'var(--oc-text-muted)' };
 
   const handleCopyError = async (raw: string) => {
     try {
@@ -224,8 +234,12 @@ export function ConnectAgentDrawer({
             role="status"
             className="rounded-2xl border p-4 space-y-2.5"
             style={{
-              background: hasActiveError ? 'var(--oc-danger-bg)' : 'var(--oc-note-sky)',
-              borderColor: hasActiveError ? 'var(--oc-danger)' : 'var(--oc-section-border)',
+              background:
+                hasActiveError && !guestLimitNotice ? 'var(--oc-danger-bg)' : 'var(--oc-note-sky)',
+              borderColor:
+                hasActiveError && !guestLimitNotice
+                  ? 'var(--oc-danger)'
+                  : 'var(--oc-section-border)',
             }}
           >
             <div className="flex items-center justify-between gap-2">
@@ -236,7 +250,52 @@ export function ConnectAgentDrawer({
               </span>
             </div>
 
-            {hasActiveError && agentActivity.lastError ? (
+            {guestLimitNotice && agentActivity.lastError ? (
+              <div data-testid="agent-hub-guest-limit-card" className="space-y-2.5 text-[12px]">
+                <div className="flex items-start gap-2">
+                  <Info
+                    className="w-4 h-4 shrink-0 mt-0.5"
+                    style={{ color: 'var(--oc-accent)' }}
+                    aria-hidden="true"
+                  />
+                  <div className="space-y-1">
+                    <div className="font-semibold" style={{ color: 'var(--oc-text)' }}>
+                      {guestLimitNotice.title}
+                    </div>
+                    <p className="m-0 leading-[1.5]" style={{ color: 'var(--oc-text-muted)' }}>
+                      {guestLimitNotice.detail}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    data-testid="agent-hub-guest-signin-btn"
+                    onClick={onGuestSignIn}
+                    className="oc-sky-cta h-7 px-3 rounded-lg text-[11.5px] font-semibold cursor-pointer"
+                  >
+                    Sign in free
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="agent-hub-dismiss-error-btn"
+                    onClick={() => setDismissedErrorKey(activeErrorKey)}
+                    className="h-7 px-2.5 rounded-lg text-[11px] font-medium cursor-pointer"
+                    style={{ color: 'var(--oc-text-muted)' }}
+                  >
+                    Dismiss
+                  </button>
+                </div>
+                <details className="oc-disclosure-details text-[11px]">
+                  <summary className="cursor-pointer" style={{ color: 'var(--oc-text-muted)' }}>
+                    Technical details
+                  </summary>
+                  <pre className="mt-1 whitespace-pre-wrap break-all font-mono text-[10.5px]">
+                    {agentActivity.lastError}
+                  </pre>
+                </details>
+              </div>
+            ) : hasActiveError && agentActivity.lastError ? (
               <div data-testid="agent-hub-error-card" className="space-y-2 text-[12px]">
                 <div className="flex items-start gap-1.5" style={{ color: 'var(--oc-danger)' }}>
                   <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />

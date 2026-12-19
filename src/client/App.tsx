@@ -1453,11 +1453,10 @@ export function App({
         artboardTitles={artboardTitles}
         activeCommentId={pinHover.pinnedCommentId ?? highlightedCommentId}
         vendorBaseUrl={vendorBaseUrl}
-        cloudAuthEnabled={auth?.required === true}
+        auth={auth}
         createdBearerToken={prefs.createdBearerToken}
-        onOpenAccessTokens={() => prefs.openAccessTokens()}
-        workspaceRole={auth?.role ?? null}
-        actorUserId={auth?.user?.id ?? null}
+        onOpenAccessTokens={prefs.openAccessTokens}
+        onOpenSignIn={() => setActiveFloatingMenu('topbar-signin')}
         markLocalMutation={markLocalMutation}
         recordHistory={recordHistory}
         loadComments={loadComments}

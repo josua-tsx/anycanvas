@@ -16,7 +16,6 @@ import type {
   Flow,
   FlowTransition,
   UpdateFlowInput,
-  WorkspaceRole,
 } from '../../shared/types.js';
 import { useInspectTweaksDraft } from '../hooks/useInspectTweaksDraft.js';
 import * as api from '../lib/api.js';
@@ -54,11 +53,10 @@ export interface CanvasRightDrawersProps {
   activeCommentId: string | null;
   agentActivity: AgentActivitySnapshot;
   vendorBaseUrl: string;
-  cloudAuthEnabled?: boolean;
+  auth?: import('../hooks/useAuth.js').AuthState;
   createdBearerToken?: string | null;
   onOpenAccessTokens?: () => void;
-  workspaceRole?: WorkspaceRole | null;
-  actorUserId?: string | null;
+  onOpenSignIn?: () => void;
   markLocalMutation: (artboardId: string) => void;
   recordHistory: (cmd: HistoryCommand) => void;
   loadComments: (boardId: string | null) => Promise<void>;
@@ -124,11 +122,10 @@ export function CanvasRightDrawers({
   activeCommentId,
   agentActivity,
   vendorBaseUrl,
-  cloudAuthEnabled = false,
+  auth,
   createdBearerToken = null,
   onOpenAccessTokens,
-  workspaceRole = null,
-  actorUserId = null,
+  onOpenSignIn,
   markLocalMutation,
   recordHistory,
   loadComments,
@@ -166,6 +163,11 @@ export function CanvasRightDrawers({
   const pendingDiscardIntent = inspectGuardProps?.pendingDiscardIntent ?? null;
   const onKeepEditing = inspectGuardProps?.onKeepEditing;
   const onConfirmDiscard = inspectGuardProps?.onConfirmDiscard;
+
+  const cloudAuthEnabled = auth?.required === true;
+  const workspaceRole = auth?.role ?? null;
+  const actorUserId = auth?.user?.id ?? null;
+  const onGuestSignIn = auth?.workspace?.kind === 'guest' ? onOpenSignIn : undefined;
 
   const tweaksDraft = useInspectTweaksDraft({
     board: rightDrawer === 'artboard-inspect' ? activeBoard : null,
@@ -521,6 +523,7 @@ export function CanvasRightDrawers({
           onVerifiedActivity={onVerifiedActivity}
           onClose={() => setRightDrawer(null)}
           workspaceRole={workspaceRole}
+          onGuestSignIn={onGuestSignIn}
         />
       )}
     </div>

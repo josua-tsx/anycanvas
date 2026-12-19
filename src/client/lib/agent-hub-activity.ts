@@ -234,6 +234,53 @@ export function parseAgentErrorText(rawError: string | null | undefined): string
   return cleaned;
 }
 
+export interface GuestLimitNotice {
+  title: string;
+  detail: string;
+}
+
+/**
+ * Classifies a Guest-mode quota/sign-in agent error into a calm, actionable upgrade notice.
+ * Returns null for non-quota errors so genuine failures still surface as errors.
+ */
+export function describeGuestLimitError(raw: string): GuestLimitNotice | null {
+  const parsed = parseAgentErrorText(raw);
+  const combined = `${raw}\n${parsed}`;
+  const isQuotaOrSignIn =
+    /\bQUOTA_EXCEEDED\b/i.test(combined) ||
+    /sign in with github or google/i.test(combined) ||
+    /guest workspaces?\b/i.test(combined);
+  if (!isQuotaOrSignIn) {
+    return null;
+  }
+  if (/upload|image|reference|font|asset/i.test(parsed)) {
+    return {
+      title: 'Image uploads require a free account',
+      detail:
+        'Guest workspaces include 1 board (up to 8 screens) with HTML & CSS. Sign in free to upload images, references, or fonts—your current board and MCP token carry over.',
+    };
+  }
+  if (/board limit|1 board|max.*board/i.test(parsed)) {
+    return {
+      title: 'Guest workspaces include 1 board',
+      detail:
+        'Design on your current board, or sign in free for 3 boards and 50 MB of image uploads—your current board and MCP token carry over.',
+    };
+  }
+  if (/artboard|screen/i.test(parsed)) {
+    return {
+      title: 'Guest boards include up to 8 screens',
+      detail:
+        'Sign in free for 15 screens per board, 3 boards, and 50 MB of image uploads—your current board and MCP token carry over.',
+    };
+  }
+  return {
+    title: 'Guest workspace limit reached',
+    detail:
+      'Sign in free to unlock 3 boards, 15 screens per board, and 50 MB of image uploads—your current board and MCP token carry over.',
+  };
+}
+
 /**
  * Groups newest-first `AgentActivityEvent[]` into ordered sessions by `sessionId`.
  */
