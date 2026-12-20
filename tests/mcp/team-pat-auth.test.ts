@@ -190,7 +190,7 @@ describe('team PAT MCP auth', () => {
 
     const bobClient = await connect(handle.port, bobPat.token);
     clients.push(bobClient);
-    for (let index = 1; index <= 4; index += 1) {
+    for (let index = 1; index <= 6; index += 1) {
       const created = parseToolJson<{ board: { id: string } }>(
         await bobClient.callTool({
           name: 'boards',

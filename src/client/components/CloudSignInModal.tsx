@@ -5,13 +5,21 @@ import { OAuthProviderButtons } from './OAuthProviderButtons.js';
 export interface CloudSignInModalProps {
   providers: OAuthProvider[];
   errorMessage?: string | null;
+  returnTo?: string | null;
+  subtitle?: string;
 }
 
 /**
  * Blocking centered sign-in dialog rendered only when Cloud auth is unauthenticated
- * (e.g. guestEnabled=false or 429 guest IP cap). Matches approved artboard G03.
+ * (e.g. guestEnabled=false or 429 guest IP cap) or when a non-guest session is required.
+ * Matches approved artboard G03.
  */
-export function CloudSignInModal({ providers, errorMessage = null }: CloudSignInModalProps) {
+export function CloudSignInModal({
+  providers,
+  errorMessage = null,
+  returnTo = null,
+  subtitle = 'Access your boards and workspace-scoped MCP tokens.',
+}: CloudSignInModalProps) {
   return (
     <div
       data-testid="cloud-sign-in-modal"
@@ -55,7 +63,7 @@ export function CloudSignInModal({ providers, errorMessage = null }: CloudSignIn
           Sign in to AnyCanvas
         </h1>
         <p className="text-[12.5px] leading-relaxed mb-4" style={{ color: 'var(--oc-text-muted)' }}>
-          Access your boards and workspace-scoped MCP tokens.
+          {subtitle}
         </p>
 
         {errorMessage && (
@@ -74,7 +82,7 @@ export function CloudSignInModal({ providers, errorMessage = null }: CloudSignIn
           </div>
         )}
 
-        <OAuthProviderButtons providers={providers} />
+        <OAuthProviderButtons providers={providers} returnTo={returnTo} />
       </div>
     </div>
   );

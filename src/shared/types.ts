@@ -146,6 +146,47 @@ export interface EmailDeliveryStatus {
   reason?: string;
 }
 
+export type PaymentChannel = 'maya' | 'gcash' | 'bank_qrph';
+export type PaymentSubmissionStatus = 'pending' | 'approved' | 'rejected';
+
+export interface LatestPaymentSubmission {
+  id: string;
+  status: 'pending' | 'rejected';
+  rejectionReason: string | null;
+  createdAt: string;
+}
+
+export interface PaymentSubmissionSummary {
+  id: string;
+  userId: string;
+  userName: string;
+  userEmail: string | null;
+  planCode: string;
+  amountPhp: number;
+  senderName: string;
+  paymentChannel: PaymentChannel;
+  referenceNumber: string;
+  referenceNumberNorm: string;
+  note: string | null;
+  receiptMime: string;
+  status: PaymentSubmissionStatus;
+  rejectionReason: string | null;
+  reviewedByUserId: string | null;
+  reviewedAt: string | null;
+  grantedUntil: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BillingStatusResponse {
+  plan: WorkspacePlan;
+  proExpiresAt: string | null;
+  mayaQrUrl: string;
+  pricePhp: number;
+  priceLabel: string;
+  submissions: PaymentSubmissionSummary[];
+}
+
 export interface AuthMeResponse {
   user: AuthUser;
   workspace: AuthWorkspace;
@@ -153,6 +194,8 @@ export interface AuthMeResponse {
   role: WorkspaceRole;
   workspaces: WorkspaceSummary[];
   isAdmin: boolean;
+  proExpiresAt: string | null;
+  latestPaymentSubmission: LatestPaymentSubmission | null;
 }
 
 export type SupportFeedbackCategory = 'bug' | 'feature' | 'support';

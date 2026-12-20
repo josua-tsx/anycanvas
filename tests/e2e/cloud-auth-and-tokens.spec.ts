@@ -203,7 +203,7 @@ test('supports full cloud OAuth sign-in, PAT creation/revocation, multi-tab 4401
   await expect(popover).toBeVisible();
   await expect(popover).toContainText('Studio Dev');
   await expect(popover).toContainText('studio@example.com');
-  await expect(page.getByTestId('account-usage-summary')).toContainText('0 / 3');
+  await expect(page.getByTestId('account-usage-summary')).toContainText('0 / 5');
 
   await page.getByTestId('account-menu-tokens-btn').click();
   await expect(page.getByTestId('workspace-access-tokens-modal')).toBeVisible();

@@ -1,9 +1,11 @@
+import { isSafeRelativeReturnTo } from '../../shared/return-to.js';
 import type { OAuthProvider } from '../../shared/types.js';
 
 export interface OAuthProviderButtonsProps {
   providers: OAuthProvider[];
   githubTestId?: string;
   googleTestId?: string;
+  returnTo?: string | null;
 }
 
 export function GitHubMark() {
@@ -44,12 +46,16 @@ export function OAuthProviderButtons({
   providers,
   githubTestId = 'sign-in-github-btn',
   googleTestId = 'sign-in-google-btn',
+  returnTo = null,
 }: OAuthProviderButtonsProps) {
+  const safeReturnTo = returnTo && isSafeRelativeReturnTo(returnTo) ? returnTo : null;
+  const query = safeReturnTo ? `?returnTo=${encodeURIComponent(safeReturnTo)}` : '';
+
   return (
     <div className="flex flex-col gap-2">
       {providers.includes('github') && (
         <a
-          href="/auth/github"
+          href={`/auth/github${query}`}
           data-testid={githubTestId}
           className="w-full h-[38px] px-4 rounded-[10px] text-[12.5px] font-semibold inline-flex items-center justify-center gap-2 transition-opacity hover:opacity-90"
           style={{
@@ -64,7 +70,7 @@ export function OAuthProviderButtons({
 
       {providers.includes('google') && (
         <a
-          href="/auth/google"
+          href={`/auth/google${query}`}
           data-testid={googleTestId}
           className="w-full h-[38px] px-4 rounded-[10px] text-[12.5px] font-semibold inline-flex items-center justify-center gap-2 transition-opacity hover:opacity-90"
           style={{

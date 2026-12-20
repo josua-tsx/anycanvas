@@ -109,7 +109,10 @@ describe('agent-hub-activity', () => {
           code: 'QUOTA_EXCEEDED',
         }),
       ),
-    ).toMatchObject({ title: 'Guest workspaces include 1 board' });
+    ).toMatchObject({
+      title: 'Guest workspaces include 1 board',
+      detail: expect.stringContaining('5 boards and 150 MB'),
+    });
     expect(
       describeGuestLimitError(
         JSON.stringify({
@@ -117,7 +120,21 @@ describe('agent-hub-activity', () => {
           code: 'QUOTA_EXCEEDED',
         }),
       ),
-    ).toMatchObject({ title: 'Guest boards include up to 8 screens' });
+    ).toMatchObject({
+      title: 'Guest boards include up to 8 screens',
+      detail: expect.stringContaining('30 screens per board, 5 boards, and 150 MB'),
+    });
+    expect(
+      describeGuestLimitError(
+        JSON.stringify({
+          error: 'Guest workspace limit reached.',
+          code: 'QUOTA_EXCEEDED',
+        }),
+      ),
+    ).toMatchObject({
+      title: 'Guest workspace limit reached',
+      detail: expect.stringContaining('5 boards, 30 screens per board, and 150 MB'),
+    });
     expect(
       describeGuestLimitError(
         JSON.stringify({ error: 'Title is required', code: 'VALIDATION_ERROR' }),

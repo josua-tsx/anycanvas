@@ -29,9 +29,9 @@ describe('workspace-quota', () => {
     });
 
     expect(resolveWorkspaceLimits(cloudConfig, 'personal', 'free')).toEqual({
-      maxBoards: 3,
-      maxArtboards: 15,
-      maxAssetBytes: 52_428_800,
+      maxBoards: 5,
+      maxArtboards: 30,
+      maxAssetBytes: 157_286_400,
       maxPats: 3,
       writesPerMin: 120,
     });

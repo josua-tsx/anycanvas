@@ -451,12 +451,12 @@ describe('parseRuntimeConfig', () => {
     }
   });
 
-  it('parses Pro quota defaults/overrides, OPEN_CANVAS_PRO_EMAILS, and OPEN_CANVAS_PRO_UPGRADE_URL', () => {
+  it('parses Pro quota defaults/overrides, OPEN_CANVAS_PRO_EMAILS, OPEN_CANVAS_PRO_UPGRADE_URL, and OPEN_CANVAS_MAYA_QR_URL', () => {
     const defaults = parseRuntimeConfig({});
     expect(defaults.quotas).toEqual({
-      maxBoardsPerWorkspace: 3,
-      maxArtboardsPerBoard: 15,
-      maxAssetBytesPerWorkspace: 52_428_800,
+      maxBoardsPerWorkspace: 5,
+      maxArtboardsPerBoard: 30,
+      maxAssetBytesPerWorkspace: 157_286_400,
       maxPatsPerUser: 3,
     });
     expect(defaults.proQuotas).toEqual({
@@ -469,8 +469,26 @@ describe('parseRuntimeConfig', () => {
     expect(defaults.plans).toEqual({
       proEmails: new Set(),
       proUpgradeUrl: null,
+      mayaQrUrl: '/brand/maya-qr.png',
     });
     expect(toPublicRuntimeConfig(defaults).plans).toEqual({ proUpgradeUrl: null });
+
+    const withRelativeQr = parseRuntimeConfig({
+      OPEN_CANVAS_MAYA_QR_URL: '/custom/qr.png',
+    });
+    expect(withRelativeQr.plans.mayaQrUrl).toBe('/custom/qr.png');
+
+    const withAbsoluteQr = parseRuntimeConfig({
+      OPEN_CANVAS_MAYA_QR_URL: 'https://cdn.example.com/maya-qr.png',
+    });
+    expect(withAbsoluteQr.plans.mayaQrUrl).toBe('https://cdn.example.com/maya-qr.png');
+
+    expect(() => parseRuntimeConfig({ OPEN_CANVAS_MAYA_QR_URL: 'javascript:alert(1)' })).toThrow(
+      ConfigError,
+    );
+    expect(() =>
+      parseRuntimeConfig({ OPEN_CANVAS_MAYA_QR_URL: '//evil.example.com/qr.png' }),
+    ).toThrow(ConfigError);
 
     const cloud = parseRuntimeConfig({
       OPEN_CANVAS_MODE: 'cloud',

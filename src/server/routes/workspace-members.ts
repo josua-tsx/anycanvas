@@ -78,7 +78,10 @@ function viewerFromCookie(
   if (!token) {
     return { userId: null, viewerKind: 'anonymous' };
   }
-  const verified = authStore.verifySession(token, { readOnly: true });
+  const verified = authStore.verifySession(token, {
+    readOnly: true,
+    proEmails: deps.runtimeConfig.plans.proEmails,
+  });
   if (!verified) {
     return { userId: null, viewerKind: 'anonymous' };
   }

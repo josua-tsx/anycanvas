@@ -131,7 +131,10 @@ export function mountShareRoutes(app: Hono, deps: ApiRouteDeps): void {
       if (authStore) {
         const cookies = parseCookieHeader(c.req.header('cookie'));
         const sessionToken = cookies[SESSION_COOKIE_NAME] ?? '';
-        const verified = authStore.verifySession(sessionToken, { readOnly: true });
+        const verified = authStore.verifySession(sessionToken, {
+          readOnly: true,
+          proEmails: deps.runtimeConfig.plans.proEmails,
+        });
         if (verified && verified.workspace.kind !== 'guest') {
           viewerName = verified.user.name;
         }

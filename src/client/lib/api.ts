@@ -5,6 +5,7 @@ import type {
   AuthMeResponse,
   AuthUser,
   AuthWorkspace,
+  BillingStatusResponse,
   Board,
   BoardFont,
   BoardFontStyle,
@@ -27,6 +28,8 @@ import type {
   Flow,
   InlineTextPatch,
   InvitePreviewResponse,
+  PaymentChannel,
+  PaymentSubmissionSummary,
   PersonalAccessTokenSummary,
   PromotedSystemPreview,
   PublicRuntimeConfig,
@@ -75,7 +78,7 @@ export class ApiError extends Error {
   }
 }
 
-async function requestJson<T>(url: string, init: RequestInit = {}): Promise<T> {
+export async function requestJson<T>(url: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body !== undefined && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
@@ -951,6 +954,31 @@ export async function submitSupportFeedback(
   input: SubmitSupportFeedbackInput,
 ): Promise<SubmitSupportFeedbackResponse> {
   return requestJson<SubmitSupportFeedbackResponse>('/api/support-feedback', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function getBillingStatus(): Promise<BillingStatusResponse> {
+  return requestJson<BillingStatusResponse>('/api/billing/status');
+}
+
+export interface SubmitBillingSubmissionInput {
+  senderName: string;
+  paymentChannel: PaymentChannel;
+  referenceNumber: string;
+  receiptDataUrl: string;
+  note?: string | null;
+}
+
+export interface SubmitBillingSubmissionResponse {
+  submission: PaymentSubmissionSummary;
+}
+
+export async function submitBillingSubmission(
+  input: SubmitBillingSubmissionInput,
+): Promise<SubmitBillingSubmissionResponse> {
+  return requestJson<SubmitBillingSubmissionResponse>('/api/billing/submissions', {
     method: 'POST',
     body: JSON.stringify(input),
   });

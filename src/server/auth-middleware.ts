@@ -7,6 +7,7 @@ import {
   type WorkspacePlan,
   type WorkspaceRole,
 } from '../shared/types.js';
+import { isVerifiedAdminUser } from './admin-auth.js';
 import type { SqliteAuthStore } from './auth-store.js';
 import {
   buildCookieHeader,
@@ -101,7 +102,9 @@ export function createApiAuthMiddleware(
 
     const cookies = parseCookieHeader(c.req.header('cookie'));
     const sessionToken = cookies[SESSION_COOKIE_NAME] ?? '';
-    const verified = authStore.verifySession(sessionToken);
+    const verified = authStore.verifySession(sessionToken, {
+      proEmails: runtimeConfig.plans.proEmails,
+    });
     if (!verified) {
       return c.json({ error: 'Unauthorized', code: 'UNAUTHORIZED' }, 401);
     }
@@ -135,6 +138,31 @@ export function createApiAuthMiddleware(
   };
 }
 
+export function isAuthorizedAdminPrincipal(
+  runtimeConfig: ServerRuntimeConfig,
+  authStore: SqliteAuthStore | undefined,
+  principal: RequestPrincipal,
+): boolean {
+  return (
+    runtimeConfig.mode === 'cloud' &&
+    Boolean(authStore) &&
+    principal.workspaceKind !== 'guest' &&
+    isVerifiedAdminUser(authStore!, principal.userId, runtimeConfig.adminEmails)
+  );
+}
+
+export function createAdminApiMiddleware(
+  runtimeConfig: ServerRuntimeConfig,
+  authStore?: SqliteAuthStore,
+): MiddlewareHandler {
+  return async (c, next) => {
+    if (!isAuthorizedAdminPrincipal(runtimeConfig, authStore, getRequestPrincipal(c))) {
+      return c.text('404 Not Found', 404);
+    }
+    await next();
+  };
+}
+
 export type WsAuthResult =
   | { ok: true; principal: RequestPrincipal }
   | { ok: false; status: number; message: string };
@@ -153,7 +181,9 @@ export function authenticateWsUpgrade(
   const rawCookie = typeof req.headers.cookie === 'string' ? req.headers.cookie : undefined;
   const cookies = parseCookieHeader(rawCookie);
   const sessionToken = cookies[SESSION_COOKIE_NAME] ?? '';
-  const verified = authStore.verifySession(sessionToken);
+  const verified = authStore.verifySession(sessionToken, {
+    proEmails: runtimeConfig.plans.proEmails,
+  });
   if (!verified) {
     return { ok: false, status: 401, message: 'Unauthorized' };
   }
@@ -195,7 +225,9 @@ export function authenticateMcpRequest(
   if (!match?.[1]) {
     return { ok: false, status: 401, message: 'Bearer token required' };
   }
-  const verified = authStore.verifyPersonalAccessToken(match[1]);
+  const verified = authStore.verifyPersonalAccessToken(match[1], {
+    proEmails: runtimeConfig.plans.proEmails,
+  });
   if (!verified) {
     return { ok: false, status: 401, message: 'Invalid or revoked token' };
   }
