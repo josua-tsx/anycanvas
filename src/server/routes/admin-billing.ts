@@ -41,6 +41,9 @@ export function mountAdminBillingRoutes(app: Hono, deps: ApiRouteDeps): void {
 
   app.post('/api/admin/payments/:id/approve', (c) => {
     const principal = getRequestPrincipal(c);
+    if (!isAuthorizedAdminPrincipal(deps.runtimeConfig, deps.authStore, principal)) {
+      return c.text('404 Not Found', 404);
+    }
 
     try {
       const submission = approvePaymentSubmission(
@@ -56,6 +59,9 @@ export function mountAdminBillingRoutes(app: Hono, deps: ApiRouteDeps): void {
 
   app.post('/api/admin/payments/:id/reject', async (c) => {
     const principal = getRequestPrincipal(c);
+    if (!isAuthorizedAdminPrincipal(deps.runtimeConfig, deps.authStore, principal)) {
+      return c.text('404 Not Found', 404);
+    }
 
     try {
       const body = await readJsonBody<{ reason?: unknown }>(c);

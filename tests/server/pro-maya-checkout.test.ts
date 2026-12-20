@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -327,6 +327,7 @@ function createNoEmailUser(
 
 describe('Slice 2: Billing submissions, private receipts, admin review queue, and manual grants', () => {
   let tempDir: string;
+  let clientDir: string;
   let nowMs: number;
   let store: SqliteCanvasStore;
   let authStore: SqliteAuthStore;
@@ -336,6 +337,9 @@ describe('Slice 2: Billing submissions, private receipts, admin review queue, an
 
   beforeEach(() => {
     tempDir = mkdtempSync(join(tmpdir(), 'oc-pro-billing-'));
+    clientDir = join(tempDir, 'client');
+    mkdirSync(clientDir, { recursive: true });
+    writeFileSync(join(clientDir, 'index.html'), '<!doctype html><html><body>SPA</body></html>');
     const dbPath = join(tempDir, 'canvas.db');
     nowMs = Date.parse('2026-12-20T00:00:00.000Z');
     store = new SqliteCanvasStore(dbPath);
@@ -351,6 +355,7 @@ describe('Slice 2: Billing submissions, private receipts, admin review queue, an
       runtimeConfig,
       billingRateLimiter,
       assetsDir: join(tempDir, 'assets'),
+      clientDir,
     });
   });
 
@@ -738,6 +743,7 @@ describe('Slice 2: Billing submissions, private receipts, admin review queue, an
     const localApp = createCanvasApp({
       store,
       runtimeConfig: parseRuntimeConfig({ OPEN_CANVAS_MODE: 'local' }),
+      clientDir,
     });
     const localReq = (path: string, method = 'GET') => {
       const headers: Record<string, string> = { host: '127.0.0.1:4321' };

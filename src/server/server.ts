@@ -101,6 +101,7 @@ export interface CreateCanvasAppOptions {
   onWorkspaceSessionsChanged?: (sessionIds: readonly string[]) => void;
   onWorkspaceMembersRevoked?: (sessionIds: readonly string[], workspaceName: string) => void;
   assetsDir?: string;
+  clientDir?: string;
   assetStore?: AssetStore;
   screenshotRenderer?: ScreenshotRenderer;
   thumbnailService?: ThumbnailService;
@@ -168,9 +169,9 @@ function isVerifiedAdminRequest(
 
 function mountStaticClientRoutes(
   app: Hono,
-  options: { runtimeConfig: ServerRuntimeConfig; authStore?: SqliteAuthStore },
+  options: { runtimeConfig: ServerRuntimeConfig; authStore?: SqliteAuthStore; clientDir?: string },
 ): void {
-  const clientDir = resolve(findClientDistDir());
+  const clientDir = resolve(options.clientDir ?? findClientDistDir());
   const clientDirPrefix = clientDir.endsWith(sep) ? clientDir : `${clientDir}${sep}`;
 
   app.get('*', (c, next) => {
@@ -376,7 +377,11 @@ export function createCanvasApp(options: CreateCanvasAppOptions): Hono {
       runtimeConfig,
     });
   }
-  mountStaticClientRoutes(app, { runtimeConfig, authStore: options.authStore });
+  mountStaticClientRoutes(app, {
+    runtimeConfig,
+    authStore: options.authStore,
+    clientDir: options.clientDir,
+  });
   return app;
 }
 

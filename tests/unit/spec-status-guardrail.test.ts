@@ -74,4 +74,40 @@ describe('spec-status guardrail', () => {
       );
     }
   });
+
+  it('marks specs as status: shipped once all Build Slices checkboxes are ticked', () => {
+    const dirs = readdirSync(SPECS_DIR, { withFileTypes: true }).filter((d) => d.isDirectory());
+    const unshipped: string[] = [];
+
+    for (const dir of dirs) {
+      const content = readFileSync(join(SPECS_DIR, dir.name, 'spec.md'), 'utf8');
+      const statusMatch = /^status:\s*(\S+)/m.exec(content);
+      if (statusMatch?.[1] === 'shipped') {
+        continue;
+      }
+      const slicesIdx = content.indexOf('## Build Slices');
+      if (slicesIdx === -1) {
+        continue;
+      }
+      const afterSlices = content.slice(slicesIdx);
+      const nextHeading = afterSlices.slice('## Build Slices'.length).search(/\n## /);
+      const slicesSection =
+        nextHeading === -1
+          ? afterSlices
+          : afterSlices.slice(0, '## Build Slices'.length + nextHeading);
+      const ticked = slicesSection.match(/^- \[x\]/gm)?.length ?? 0;
+      const unticked = slicesSection.match(/^- \[ \]/gm)?.length ?? 0;
+      if (ticked > 0 && unticked === 0) {
+        unshipped.push(
+          `docs/specs/${dir.name}/spec.md (status: ${statusMatch?.[1] ?? 'none'}, ${ticked}/${ticked} slices ticked)`,
+        );
+      }
+    }
+
+    if (unshipped.length > 0) {
+      throw new Error(
+        `Completed specs still not marked status: shipped:\n  - ${unshipped.join('\n  - ')}\nUpdate frontmatter to \`status: shipped\`, sync docs/design.md, and link the spec in docs/features.md.`,
+      );
+    }
+  });
 });
