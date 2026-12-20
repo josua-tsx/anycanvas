@@ -101,7 +101,9 @@ export function createApiAuthMiddleware(
 
     const cookies = parseCookieHeader(c.req.header('cookie'));
     const sessionToken = cookies[SESSION_COOKIE_NAME] ?? '';
-    const verified = authStore.verifySession(sessionToken);
+    const verified = authStore.verifySession(sessionToken, {
+      proEmails: runtimeConfig.plans.proEmails,
+    });
     if (!verified) {
       return c.json({ error: 'Unauthorized', code: 'UNAUTHORIZED' }, 401);
     }
@@ -153,7 +155,9 @@ export function authenticateWsUpgrade(
   const rawCookie = typeof req.headers.cookie === 'string' ? req.headers.cookie : undefined;
   const cookies = parseCookieHeader(rawCookie);
   const sessionToken = cookies[SESSION_COOKIE_NAME] ?? '';
-  const verified = authStore.verifySession(sessionToken);
+  const verified = authStore.verifySession(sessionToken, {
+    proEmails: runtimeConfig.plans.proEmails,
+  });
   if (!verified) {
     return { ok: false, status: 401, message: 'Unauthorized' };
   }
@@ -195,7 +199,9 @@ export function authenticateMcpRequest(
   if (!match?.[1]) {
     return { ok: false, status: 401, message: 'Bearer token required' };
   }
-  const verified = authStore.verifyPersonalAccessToken(match[1]);
+  const verified = authStore.verifyPersonalAccessToken(match[1], {
+    proEmails: runtimeConfig.plans.proEmails,
+  });
   if (!verified) {
     return { ok: false, status: 401, message: 'Invalid or revoked token' };
   }

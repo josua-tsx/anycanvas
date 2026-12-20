@@ -216,11 +216,16 @@ export class SqliteAuthStore {
   private readonly db: DatabaseSyncType;
   private readonly ownsDb: boolean;
   private readonly now: () => Date;
+  private readonly defaultProEmails?: ReadonlySet<string>;
   private readonly teams: AuthStoreTeams;
   private closed = false;
 
-  constructor(dbOrPath: string | DatabaseSyncType, options: { now?: () => Date } = {}) {
+  constructor(
+    dbOrPath: string | DatabaseSyncType,
+    options: { now?: () => Date; proEmails?: ReadonlySet<string> } = {},
+  ) {
     this.now = options.now ?? (() => new Date());
+    this.defaultProEmails = options.proEmails;
     if (typeof dbOrPath === 'string') {
       mkdirSync(dirname(dbOrPath), { recursive: true });
       this.db = new DatabaseSync(dbOrPath);
@@ -240,6 +245,23 @@ export class SqliteAuthStore {
       db: this.db,
       withTransaction: (fn) => this.withTransaction(fn),
       nowIso: () => this.nowIso(),
+      reconcileWorkspacePlanTx: (workspace, proEmails) => {
+        const effectiveProEmails = proEmails ?? this.defaultProEmails;
+        const currentPlan: WorkspacePlan = workspace.plan === 'pro' ? 'pro' : 'free';
+        if (effectiveProEmails === undefined && currentPlan === 'free') {
+          return 'free';
+        }
+        const nowDate = this.now();
+        return this.resolveEffectivePlanForWorkspaceTx(
+          workspace.id,
+          workspace.owner_user_id,
+          currentPlan,
+          effectiveProEmails,
+          false,
+          nowDate.getTime(),
+          nowDate.toISOString(),
+        );
+      },
     });
   }
 
@@ -749,7 +771,10 @@ export class SqliteAuthStore {
     return { token, session: mapSession(row) };
   }
 
-  verifySession(token: string, options: { readOnly?: boolean } = {}): VerifiedSessionResult | null {
+  verifySession(
+    token: string,
+    options: { readOnly?: boolean; proEmails?: ReadonlySet<string> } = {},
+  ): VerifiedSessionResult | null {
     if (!token) {
       return null;
     }
@@ -823,6 +848,24 @@ export class SqliteAuthStore {
         }
         resolvedWorkspaceRow = personal;
         sessionRow = { ...row, workspace_id: personal.id };
+      }
+    }
+
+    if (resolvedWorkspaceRow.kind === 'personal' || resolvedWorkspaceRow.kind === 'team') {
+      const currentPlan: WorkspacePlan = resolvedWorkspaceRow.plan === 'pro' ? 'pro' : 'free';
+      if (currentPlan === 'pro') {
+        const nextPlan = this.resolveEffectivePlanForWorkspaceTx(
+          resolvedWorkspaceRow.id,
+          resolvedWorkspaceRow.owner_user_id,
+          currentPlan,
+          options.proEmails ?? this.defaultProEmails,
+          readOnly,
+          nowMs,
+          nowIso,
+        );
+        if (nextPlan !== currentPlan) {
+          resolvedWorkspaceRow = { ...resolvedWorkspaceRow, plan: nextPlan };
+        }
       }
     }
 
@@ -995,10 +1038,14 @@ export class SqliteAuthStore {
     return rows.map(mapPatSummary);
   }
 
-  verifyPersonalAccessToken(token: string): VerifiedPatResult | null {
+  verifyPersonalAccessToken(
+    token: string,
+    options: { readOnly?: boolean; proEmails?: ReadonlySet<string> } = {},
+  ): VerifiedPatResult | null {
     if (!token?.startsWith('oc_pat_')) {
       return null;
     }
+    const readOnly = options.readOnly === true;
     const nowDate = this.now();
     const nowMs = nowDate.getTime();
     const nowIso = nowDate.toISOString();
@@ -1020,9 +1067,9 @@ export class SqliteAuthStore {
     }
 
     const workspaceRow = this.db
-      .prepare('SELECT kind, plan, expires_at FROM workspaces WHERE id = ?')
+      .prepare('SELECT owner_user_id, kind, plan, expires_at FROM workspaces WHERE id = ?')
       .get(row.workspace_id) as
-      | { kind: string; plan?: string; expires_at: string | null }
+      | { owner_user_id: string; kind: string; plan?: string; expires_at: string | null }
       | undefined;
     if (!workspaceRow) {
       return null;
@@ -1036,10 +1083,21 @@ export class SqliteAuthStore {
     if (!workspaceKind) {
       return null;
     }
-    const workspacePlan: WorkspacePlan =
+    let workspacePlan: WorkspacePlan =
       (workspaceKind === 'personal' || workspaceKind === 'team') && workspaceRow.plan === 'pro'
         ? 'pro'
         : 'free';
+    if ((workspaceKind === 'personal' || workspaceKind === 'team') && workspacePlan === 'pro') {
+      workspacePlan = this.resolveEffectivePlanForWorkspaceTx(
+        row.workspace_id,
+        workspaceRow.owner_user_id,
+        workspacePlan,
+        options.proEmails ?? this.defaultProEmails,
+        readOnly,
+        nowMs,
+        nowIso,
+      );
+    }
     if (
       workspaceKind === 'guest' &&
       (workspaceRow.expires_at === null || Date.parse(workspaceRow.expires_at) <= nowMs)
@@ -1055,11 +1113,13 @@ export class SqliteAuthStore {
       }
     }
 
-    const lastUsedMs = row.last_used_at ? Date.parse(row.last_used_at) : null;
-    if (lastUsedMs === null || nowMs - lastUsedMs >= PAT_LAST_USED_THROTTLE_MS) {
-      this.db
-        .prepare('UPDATE personal_access_tokens SET last_used_at = ? WHERE id = ?')
-        .run(nowIso, row.id);
+    if (!readOnly) {
+      const lastUsedMs = row.last_used_at ? Date.parse(row.last_used_at) : null;
+      if (lastUsedMs === null || nowMs - lastUsedMs >= PAT_LAST_USED_THROTTLE_MS) {
+        this.db
+          .prepare('UPDATE personal_access_tokens SET last_used_at = ? WHERE id = ?')
+          .run(nowIso, row.id);
+      }
     }
 
     return {
@@ -1157,21 +1217,61 @@ export class SqliteAuthStore {
     });
   }
 
+  private resolveEffectivePlanForWorkspaceTx(
+    workspaceId: string,
+    ownerUserId: string,
+    currentPlan: WorkspacePlan,
+    proEmails: ReadonlySet<string> | undefined,
+    readOnly: boolean,
+    nowMs: number,
+    nowIso: string,
+  ): WorkspacePlan {
+    let nextPlan: WorkspacePlan = currentPlan;
+    if (proEmails !== undefined) {
+      nextPlan = this.resolvePlanForOwnerTx(ownerUserId, proEmails, nowMs);
+    } else if (currentPlan === 'pro') {
+      const ownerRow = this.db
+        .prepare('SELECT pro_expires_at FROM users WHERE id = ?')
+        .get(ownerUserId) as { pro_expires_at: string | null } | undefined;
+      if (ownerRow?.pro_expires_at) {
+        const expiresMs = Date.parse(ownerRow.pro_expires_at);
+        if (!Number.isFinite(expiresMs) || expiresMs <= nowMs) {
+          nextPlan = 'free';
+        }
+      }
+    }
+    if (nextPlan !== currentPlan && !readOnly) {
+      this.db
+        .prepare('UPDATE workspaces SET plan = ?, updated_at = ? WHERE id = ?')
+        .run(nextPlan, nowIso, workspaceId);
+    }
+    return nextPlan;
+  }
+
   private resolvePlanForOwnerTx(
     ownerUserId: string,
     proEmails: ReadonlySet<string>,
+    nowMs: number = this.nowMs(),
   ): WorkspacePlan {
+    const userRow = this.db
+      .prepare('SELECT email, email_verified, pro_expires_at FROM users WHERE id = ?')
+      .get(ownerUserId) as
+      | { email: string | null; email_verified: number; pro_expires_at: string | null }
+      | undefined;
+    if (userRow?.pro_expires_at) {
+      const expiresMs = Date.parse(userRow.pro_expires_at);
+      if (Number.isFinite(expiresMs) && expiresMs > nowMs) {
+        return 'pro';
+      }
+    }
     if (proEmails.size === 0) {
       return 'free';
     }
-    const userEmailRow = this.db
-      .prepare('SELECT email, email_verified FROM users WHERE id = ?')
-      .get(ownerUserId) as { email: string | null; email_verified: number } | undefined;
     if (
-      userEmailRow &&
-      isLinkableVerifiedEmail(userEmailRow.email, userEmailRow.email_verified === 1) &&
-      userEmailRow.email &&
-      proEmails.has(normalizeEmail(userEmailRow.email) ?? '')
+      userRow &&
+      isLinkableVerifiedEmail(userRow.email, userRow.email_verified === 1) &&
+      userRow.email &&
+      proEmails.has(normalizeEmail(userRow.email) ?? '')
     ) {
       return 'pro';
     }
@@ -1388,6 +1488,11 @@ export class SqliteAuthStore {
   }
 
   createTeamWorkspace(input: CreateTeamWorkspaceInput): CreateTeamWorkspaceResult {
+    const personal = this.teams.getUserPersonalWorkspace(input.userId);
+    const effectiveProEmails = input.proEmails ?? this.defaultProEmails;
+    if (personal && effectiveProEmails !== undefined) {
+      this.reconcileWorkspacePlan(personal.id, effectiveProEmails);
+    }
     return this.teams.createTeamWorkspace(input);
   }
 

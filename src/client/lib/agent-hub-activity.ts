@@ -264,20 +264,20 @@ export function describeGuestLimitError(raw: string): GuestLimitNotice | null {
     return {
       title: 'Guest workspaces include 1 board',
       detail:
-        'Design on your current board, or sign in free for 3 boards and 50 MB of image uploads—your current board and MCP token carry over.',
+        'Design on your current board, or sign in free for 5 boards and 150 MB of image uploads—your current board and MCP token carry over.',
     };
   }
   if (/artboard|screen/i.test(parsed)) {
     return {
       title: 'Guest boards include up to 8 screens',
       detail:
-        'Sign in free for 15 screens per board, 3 boards, and 50 MB of image uploads—your current board and MCP token carry over.',
+        'Sign in free for 30 screens per board, 5 boards, and 150 MB of image uploads—your current board and MCP token carry over.',
     };
   }
   return {
     title: 'Guest workspace limit reached',
     detail:
-      'Sign in free to unlock 3 boards, 15 screens per board, and 50 MB of image uploads—your current board and MCP token carry over.',
+      'Sign in free to unlock 5 boards, 30 screens per board, and 150 MB of image uploads—your current board and MCP token carry over.',
   };
 }
 

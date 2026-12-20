@@ -113,33 +113,33 @@ describe('cloud plans, startup reconciliation & asset GC (AC-1, AC-4)', () => {
       name: 'Bob',
     });
 
-    // Free user Bob is capped at 3 boards & 3 PATs
+    // Free user Bob is capped at 5 boards & 3 PATs
     const bobMe = await jsonReq(`http://127.0.0.1:${s1.port}`, 'GET', '/api/auth/me', bob.headers);
     expect(bobMe.status).toBe(200);
     expect((bobMe.json.workspace as { plan: string }).plan).toBe('free');
-    expect((bobMe.json.usage as { maxBoards: number; maxTokens: number }).maxBoards).toBe(3);
+    expect((bobMe.json.usage as { maxBoards: number; maxTokens: number }).maxBoards).toBe(5);
     expect((bobMe.json.usage as { maxTokens: number }).maxTokens).toBe(3);
 
-    for (let i = 1; i <= 3; i += 1) {
+    for (let i = 1; i <= 5; i += 1) {
       const b = await jsonReq(`http://127.0.0.1:${s1.port}`, 'POST', '/api/boards', bob.headers, {
         name: `Bob ${i}`,
       });
       expect(b.status).toBe(201);
     }
-    const bob4th = await jsonReq(
+    const bob6th = await jsonReq(
       `http://127.0.0.1:${s1.port}`,
       'POST',
       '/api/boards',
       bob.headers,
       {
-        name: 'Bob 4',
+        name: 'Bob 6',
       },
     );
-    expect(bob4th.status).toBe(403);
-    expect(bob4th.json.code).toBe('QUOTA_EXCEEDED');
-    expect(String(bob4th.json.error)).toContain('Upgrade to Pro');
+    expect(bob6th.status).toBe(403);
+    expect(bob6th.json.code).toBe('QUOTA_EXCEEDED');
+    expect(String(bob6th.json.error)).toContain('Upgrade to Pro');
 
-    // Pro user Alice can create 4 boards and a PAT
+    // Pro user Alice can create 6 boards and a PAT
     const aliceMe = await jsonReq(
       `http://127.0.0.1:${s1.port}`,
       'GET',
@@ -150,7 +150,7 @@ describe('cloud plans, startup reconciliation & asset GC (AC-1, AC-4)', () => {
     expect((aliceMe.json.usage as { maxBoards: number; maxTokens: number }).maxBoards).toBe(100);
 
     const aliceBoards: string[] = [];
-    for (let i = 1; i <= 4; i += 1) {
+    for (let i = 1; i <= 6; i += 1) {
       const b = await jsonReq(`http://127.0.0.1:${s1.port}`, 'POST', '/api/boards', alice.headers, {
         name: `Alice ${i}`,
       });
@@ -190,7 +190,7 @@ describe('cloud plans, startup reconciliation & asset GC (AC-1, AC-4)', () => {
       '/api/boards',
       alice.headers,
     );
-    expect((listAfter.json.boards as unknown[]).length).toBe(4);
+    expect((listAfter.json.boards as unknown[]).length).toBe(6);
     const renameAfter = await jsonReq(
       `http://127.0.0.1:${s2.port}`,
       'PATCH',
@@ -200,16 +200,16 @@ describe('cloud plans, startup reconciliation & asset GC (AC-1, AC-4)', () => {
     );
     expect(renameAfter.status).toBe(200);
 
-    // New board creation via existing session OR existing MCP PAT is now blocked at Free cap (3)
-    const session5th = await jsonReq(
+    // New board creation via existing session OR existing MCP PAT is now blocked at Free cap (5)
+    const session7th = await jsonReq(
       `http://127.0.0.1:${s2.port}`,
       'POST',
       '/api/boards',
       alice.headers,
-      { name: 'Alice 5' },
+      { name: 'Alice 7' },
     );
-    expect(session5th.status).toBe(403);
-    expect(session5th.json.code).toBe('QUOTA_EXCEEDED');
+    expect(session7th.status).toBe(403);
+    expect(session7th.json.code).toBe('QUOTA_EXCEEDED');
 
     const mcpRes = await jsonReq(
       `http://127.0.0.1:${s2.port}`,
@@ -224,7 +224,7 @@ describe('cloud plans, startup reconciliation & asset GC (AC-1, AC-4)', () => {
         jsonrpc: '2.0',
         id: 1,
         method: 'tools/call',
-        params: { name: 'boards', arguments: { action: 'create', name: 'MCP 5th' } },
+        params: { name: 'boards', arguments: { action: 'create', name: 'MCP 7th' } },
       },
     );
     const mcpJson = mcpRes.json as {

@@ -596,6 +596,8 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
       name TEXT NOT NULL,
       name_customized INTEGER NOT NULL DEFAULT 0,
       avatar_url TEXT,
+      pro_expires_at TEXT,
+      pro_source TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -822,5 +824,11 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
   const userCols = db.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>;
   if (!userCols.some((c) => c.name === 'name_customized')) {
     db.exec('ALTER TABLE users ADD COLUMN name_customized INTEGER NOT NULL DEFAULT 0;');
+  }
+  if (!userCols.some((c) => c.name === 'pro_expires_at')) {
+    db.exec('ALTER TABLE users ADD COLUMN pro_expires_at TEXT;');
+  }
+  if (!userCols.some((c) => c.name === 'pro_source')) {
+    db.exec('ALTER TABLE users ADD COLUMN pro_source TEXT;');
   }
 }

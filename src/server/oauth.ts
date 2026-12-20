@@ -572,7 +572,9 @@ export function mountAuthRoutes(app: Hono, deps: MountAuthRoutesDeps): void {
 
     const cookies = parseCookieHeader(c.req.header('cookie'));
     const existingToken = cookies[SESSION_COOKIE_NAME] ?? '';
-    const existingVerified = authStore.verifySession(existingToken);
+    const existingVerified = authStore.verifySession(existingToken, {
+      proEmails: runtimeConfig.plans.proEmails,
+    });
     if (existingVerified) {
       return c.json(authMePayload(authStore, runtimeConfig, existingVerified), 200);
     }
@@ -603,7 +605,9 @@ export function mountAuthRoutes(app: Hono, deps: MountAuthRoutesDeps): void {
       }),
     );
 
-    const verified = authStore.verifySession(created.sessionToken);
+    const verified = authStore.verifySession(created.sessionToken, {
+      proEmails: runtimeConfig.plans.proEmails,
+    });
     if (!verified) {
       return c.json({ error: 'Failed to initialize guest workspace', code: 'INTERNAL_ERROR' }, 500);
     }
@@ -613,7 +617,9 @@ export function mountAuthRoutes(app: Hono, deps: MountAuthRoutesDeps): void {
   app.get('/api/auth/me', (c) => {
     const cookies = parseCookieHeader(c.req.header('cookie'));
     const token = cookies[SESSION_COOKIE_NAME] ?? '';
-    const verified = authStore.verifySession(token);
+    const verified = authStore.verifySession(token, {
+      proEmails: runtimeConfig.plans.proEmails,
+    });
     if (!verified) {
       return c.json({ error: 'Unauthorized', code: 'UNAUTHORIZED' }, 401);
     }

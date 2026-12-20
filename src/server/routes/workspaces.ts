@@ -62,6 +62,7 @@ export function mountWorkspaceRoutes(app: Hono, deps: ApiRouteDeps): void {
         sessionId: principal.sessionId,
         name: readWorkspaceName(body),
         maxTeams: runtimeConfig.teams.maxTeamsPerOwner,
+        proEmails: runtimeConfig.plans.proEmails,
       });
       deps.onWorkspaceSessionsChanged?.(created.closedSessionIds);
       return c.json({ workspace: created.workspace, role: created.role }, 201);
