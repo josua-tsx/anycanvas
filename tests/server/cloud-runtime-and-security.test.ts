@@ -157,6 +157,7 @@ describe('Cloud runtime config, healthcheck, and mode-aware security (AC-1, AC-7
       invites: {
         emailEnabled: false,
       },
+      supportEmail: null,
       teams: {
         maxTeamsPerOwner: 5,
       },
@@ -238,6 +239,7 @@ describe('Cloud runtime config, healthcheck, and mode-aware security (AC-1, AC-7
       invites: {
         emailEnabled: false,
       },
+      supportEmail: null,
       teams: {
         maxTeamsPerOwner: 5,
       },

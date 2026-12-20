@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { Context, Hono } from 'hono';
 import { type AuthMeResponse, type OAuthProvider, StoreError } from '../shared/types.js';
+import { isVerifiedAdminUser } from './admin-auth.js';
 import { assertWorkspaceRole, getRequestPrincipal } from './auth-middleware.js';
 import type { SqliteAuthStore, VerifiedSessionResult } from './auth-store.js';
 import { seedGuestStarterBoard } from './guest-starter.js';
@@ -387,6 +388,9 @@ function authMePayload(
     usage,
     role: verified.role,
     workspaces: authStore.listUserWorkspaces(verified.user.id),
+    isAdmin:
+      verified.workspace.kind !== 'guest' &&
+      isVerifiedAdminUser(authStore, verified.user.id, runtimeConfig.adminEmails),
   };
 }
 

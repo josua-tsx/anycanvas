@@ -658,4 +658,37 @@ describe('parseRuntimeConfig', () => {
     });
     expect(createDefaultScreenshotRenderer(localWithVision)).toBeInstanceOf(LocalChromiumRenderer);
   });
+
+  it('parses OPEN_CANVAS_SUPPORT_EMAIL and OPEN_CANVAS_ADMIN_EMAILS', () => {
+    const defaults = parseRuntimeConfig({});
+    expect(defaults.supportEmail).toBeNull();
+    expect(defaults.adminEmails.size).toBe(0);
+    expect(toPublicRuntimeConfig(defaults).supportEmail).toBeNull();
+    expect('adminEmails' in toPublicRuntimeConfig(defaults)).toBe(false);
+
+    const configured = parseRuntimeConfig({
+      OPEN_CANVAS_SUPPORT_EMAIL: '  Support@AnyCanvas.cloud  ',
+      OPEN_CANVAS_ADMIN_EMAILS: ' Admin@AnyCanvas.cloud, owner@example.com , , OPS@example.com ',
+    });
+    expect(configured.supportEmail).toBe('Support@AnyCanvas.cloud');
+    expect(toPublicRuntimeConfig(configured).supportEmail).toBe('Support@AnyCanvas.cloud');
+    expect(configured.adminEmails).toEqual(
+      new Set(['admin@anycanvas.cloud', 'owner@example.com', 'ops@example.com']),
+    );
+    expect('adminEmails' in toPublicRuntimeConfig(configured)).toBe(false);
+
+    expect(() =>
+      parseRuntimeConfig({ OPEN_CANVAS_SUPPORT_EMAIL: 'support@anycanvas.cloud\nBcc:evil@x.com' }),
+    ).toThrow(ConfigError);
+    expect(() => parseRuntimeConfig({ OPEN_CANVAS_SUPPORT_EMAIL: 'not-an-email' })).toThrow(
+      ConfigError,
+    );
+    expect(() => parseRuntimeConfig({ OPEN_CANVAS_SUPPORT_EMAIL: 'a@b' })).toThrow(ConfigError);
+    expect(() => parseRuntimeConfig({ OPEN_CANVAS_SUPPORT_EMAIL: 'a b@example.com' })).toThrow(
+      ConfigError,
+    );
+
+    const emptyString = parseRuntimeConfig({ OPEN_CANVAS_SUPPORT_EMAIL: '   ' });
+    expect(emptyString.supportEmail).toBeNull();
+  });
 });

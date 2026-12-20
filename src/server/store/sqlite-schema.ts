@@ -723,6 +723,27 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
 
     CREATE INDEX IF NOT EXISTS idx_artboard_thumbnails_asset_key
       ON artboard_thumbnails(asset_key);
+
+    CREATE TABLE IF NOT EXISTS support_feedback_reports (
+      id TEXT PRIMARY KEY,
+      user_id TEXT,
+      user_email TEXT,
+      workspace_id TEXT,
+      workspace_kind TEXT,
+      workspace_role TEXT,
+      board_id TEXT,
+      category TEXT NOT NULL,
+      message TEXT NOT NULL,
+      page_url TEXT,
+      user_agent TEXT,
+      screenshot_mime TEXT,
+      screenshot_bytes BLOB,
+      status TEXT NOT NULL DEFAULT 'open',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_support_feedback_status_created
+      ON support_feedback_reports(status, created_at DESC);
   `);
 
   const boardCols = db.prepare('PRAGMA table_info(boards)').all() as Array<{ name: string }>;

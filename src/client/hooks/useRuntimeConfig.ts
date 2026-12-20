@@ -22,6 +22,7 @@ export const DEFAULT_LOCAL_RUNTIME_CONFIG: PublicRuntimeConfig = {
   invites: {
     emailEnabled: false,
   },
+  supportEmail: null,
   teams: {
     maxTeamsPerOwner: 5,
   },

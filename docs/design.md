@@ -243,3 +243,5 @@ For the concise cross-release overview, see [docs/features.md](features.md).
 - [MCP Client Reliability & Lean Binary Uploads](specs/mcp-client-reliability/spec.md) — `status: shipped`
 - [Pre-Deploy Preview Guard, Single View Cleanup & Calm Agent Activity](specs/pre-deploy-preview-and-agent-activity/spec.md) — `status: ready`
 - [Canvas Clarity, Preview Polish & Dock Number Shortcuts](specs/canvas-preview-polish/spec.md) — `status: shipped`
+- [AnyCanvas Rebrand, Grok Build & Codex Launchpad, and In-App Support & Bug Feedback](specs/anycanvas-rebrand-clients-support/spec.md) — `status: ready`
+- [Finalized Guest/Free/Pro Quotas, Hidden Maya QR Ph Pro Checkout, and Admin Approval Queue](specs/pro-tiers-maya-checkout/spec.md) — `status: ready`

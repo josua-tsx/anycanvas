@@ -162,6 +162,8 @@ export interface ServerRuntimeConfig {
   readonly teams: TeamRuntimeConfig;
   readonly email: EmailRuntimeConfig | null;
   readonly vision: VisionRuntimeConfig | null;
+  readonly supportEmail: string | null;
+  readonly adminEmails: ReadonlySet<string>;
   readonly s3?: S3AssetStoreConfig;
 }
 
@@ -682,6 +684,39 @@ function parseEmailConfig(env: NodeJS.ProcessEnv): EmailRuntimeConfig | null {
   });
 }
 
+function parseSupportEmail(rawValue: string | undefined): string | null {
+  if (rawValue === undefined) {
+    return null;
+  }
+  if (hasControlCharacter(rawValue)) {
+    throw new ConfigError(
+      'OPEN_CANVAS_SUPPORT_EMAIL must not contain line breaks or control characters.',
+    );
+  }
+  const trimmed = rawValue.trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+    throw new ConfigError(`OPEN_CANVAS_SUPPORT_EMAIL must be a valid email address: "${trimmed}".`);
+  }
+  return trimmed;
+}
+
+function parseAdminEmails(rawValue: string | undefined): ReadonlySet<string> {
+  const adminEmails = new Set<string>();
+  if (rawValue === undefined || rawValue.trim().length === 0) {
+    return adminEmails;
+  }
+  for (const entry of rawValue.split(',')) {
+    const normalized = entry.trim().toLowerCase();
+    if (normalized.length > 0) {
+      adminEmails.add(normalized);
+    }
+  }
+  return adminEmails;
+}
+
 function parseTeamConfig(env: NodeJS.ProcessEnv): TeamRuntimeConfig {
   return Object.freeze({
     maxTeamsPerOwner: parsePositiveIntegerEnv(
@@ -855,6 +890,8 @@ export function parseRuntimeConfig(
   const guest = parseGuestConfig(env, mode, oauth);
   const teams = parseTeamConfig(env);
   const email = parseEmailConfig(env);
+  const supportEmail = parseSupportEmail(env.OPEN_CANVAS_SUPPORT_EMAIL);
+  const adminEmails = parseAdminEmails(env.OPEN_CANVAS_ADMIN_EMAILS);
 
   return Object.freeze({
     mode,
@@ -878,6 +915,8 @@ export function parseRuntimeConfig(
     teams,
     email,
     vision,
+    supportEmail,
+    adminEmails,
     ...(s3 ? { s3 } : {}),
   });
 }
@@ -904,6 +943,7 @@ export function toPublicRuntimeConfig(config: ServerRuntimeConfig): PublicRuntim
     invites: {
       emailEnabled: config.email !== null,
     },
+    supportEmail: config.supportEmail,
     teams: {
       maxTeamsPerOwner: config.teams.maxTeamsPerOwner,
     },

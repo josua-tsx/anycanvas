@@ -147,6 +147,7 @@ describe('compiled server smoke test (node dist/server/index.js)', () => {
         invites: {
           emailEnabled: false,
         },
+        supportEmail: null,
         teams: {
           maxTeamsPerOwner: 5,
         },
