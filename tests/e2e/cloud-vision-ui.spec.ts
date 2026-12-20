@@ -3,6 +3,7 @@ import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
+import { adminUpdateUserPlan } from '../../src/server/billing-store.js';
 import { type CanvasServerHandle, startCanvasServer } from '../../src/server/server.js';
 import { CLOUD_TEST_OAUTH_ENV, createCloudTestSession } from '../helpers/cloud-auth.js';
 import { blockExternalNetwork, suppressQuickTour } from './helpers.js';
@@ -70,9 +71,10 @@ test('cloud mode with Vision configured: Guest, Free personal, Free team non-own
     await ownerPage.getByTestId('account-menu-btn').click();
     await expect(ownerPage.getByTestId('account-plan-badge')).toHaveText('Free');
     await expect(ownerPage.getByTestId('account-vision-status')).toHaveCount(0);
-    await ownerPage.getByTestId('account-upgrade-pro-btn').click();
-    await expect(ownerPage.getByTestId('account-upgrade-notice')).toHaveText(
-      'Pro upgrades coming soon (100 boards, 5 GB assets, Cloud AI Vision).',
+    await expect(ownerPage.getByTestId('account-upgrade-pro-btn')).toHaveText('Upgrade to Pro');
+    await expect(ownerPage.getByTestId('account-upgrade-pro-btn')).toHaveAttribute(
+      'href',
+      '/upgrade',
     );
 
     // 3. Non-owner Free team member keeps owner-only upgrade message (no self-serve CTA)
@@ -123,10 +125,7 @@ test('cloud mode with Vision configured: Guest, Free personal, Free team non-own
     await memberCtx.close();
 
     // 4. Pro personal user sees Cloud AI Vision Enabled in AccountMenu
-    server.authStore.reconcileOwnerWorkspacePlans(
-      ownerSession.user.id,
-      new Set(['owner@example.com']),
-    );
+    adminUpdateUserPlan(server.authStore, 'owner@example.com', 'grant_30d', new Set());
     await ownerPage.reload();
     await expect(ownerPage.getByTestId('account-menu-btn')).toBeVisible();
     await ownerPage.getByTestId('account-menu-btn').click();
@@ -172,15 +171,10 @@ test('cloud mode without Vision configured: Free and Pro AccountMenu omit Cloud 
     await page.goto(server.url);
     await page.getByTestId('account-menu-btn').click();
     await expect(page.getByTestId('account-plan-badge')).toHaveText('Free');
-    await page.getByTestId('account-upgrade-pro-btn').click();
-    await expect(page.getByTestId('account-upgrade-notice')).toHaveText(
-      'Pro upgrades coming soon (100 boards, 5 GB assets).',
-    );
+    await expect(page.getByTestId('account-upgrade-pro-btn')).toHaveText('Upgrade to Pro');
+    await expect(page.getByTestId('account-upgrade-pro-btn')).toHaveAttribute('href', '/upgrade');
 
-    server.authStore.reconcileOwnerWorkspacePlans(
-      userSession.user.id,
-      new Set(['novision@example.com']),
-    );
+    adminUpdateUserPlan(server.authStore, 'novision@example.com', 'grant_30d', new Set());
     await page.reload();
     await page.getByTestId('account-menu-btn').click();
     await expect(page.getByTestId('account-plan-badge')).toHaveText('Pro');

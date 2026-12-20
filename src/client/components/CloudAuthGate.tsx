@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { App } from '../App.js';
 import { useAuth } from '../hooks/useAuth.js';
 import { useRuntimeConfig } from '../hooks/useRuntimeConfig.js';
+import { AdminDashboardPage } from './AdminDashboardPage.js';
 import { CloudSignInModal } from './CloudSignInModal.js';
 import { InviteAcceptScreen } from './InviteAcceptScreen.js';
 import { SharedBoardViewer } from './SharedBoardViewer.js';
@@ -96,6 +97,17 @@ export function CloudAuthGate() {
         <UpgradeProPage
           auth={auth}
           onBackToStudio={() => {
+            window.location.href = '/';
+          }}
+        />
+      );
+    }
+
+    if (isAdminPath) {
+      return (
+        <AdminDashboardPage
+          auth={auth}
+          onBackToWorkspace={() => {
             window.location.href = '/';
           }}
         />
