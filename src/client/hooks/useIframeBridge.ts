@@ -6,7 +6,6 @@ import {
   useEffect,
   useLayoutEffect,
   useRef,
-  useState,
 } from 'react';
 import type { Artboard, Comment, Flow } from '../../shared/types.js';
 import type { PendingCommentPick } from '../components/CommentsPanel.js';
@@ -126,11 +125,6 @@ export function syncIframeStateWithSignature(
   });
 }
 
-export interface ArtboardContentHeight {
-  scrollHeight: number;
-  viewportHeight: number;
-}
-
 export function useIframeBridge(options: UseIframeBridgeOptions) {
   const {
     iframeRefs,
@@ -171,9 +165,6 @@ export function useIframeBridge(options: UseIframeBridgeOptions) {
   } = options;
 
   const lastSyncSignatureRef = useRef<Map<string, IframeSyncSignature>>(new Map());
-  const [contentHeightByArtboard, setContentHeightByArtboard] = useState<
-    Record<string, ArtboardContentHeight>
-  >({});
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: refs are stable React RefObjects passed from App
   const isArtboardAnimating = useCallback((artboardId: string): boolean => {
@@ -452,34 +443,6 @@ export function useIframeBridge(options: UseIframeBridgeOptions) {
         }));
         return;
       }
-      if (
-        msg.type === 'oc:content-height' &&
-        typeof msg.scrollHeight === 'number' &&
-        Number.isFinite(msg.scrollHeight) &&
-        typeof msg.viewportHeight === 'number' &&
-        Number.isFinite(msg.viewportHeight)
-      ) {
-        const artboardId = msg.artboardId;
-        const nextScrollHeight = Math.ceil(msg.scrollHeight);
-        const nextViewportHeight = Math.round(msg.viewportHeight);
-        setContentHeightByArtboard((prev) => {
-          const existing = prev[artboardId];
-          if (
-            existing &&
-            existing.scrollHeight === nextScrollHeight &&
-            existing.viewportHeight === nextViewportHeight
-          ) {
-            return prev;
-          }
-          return {
-            ...prev,
-            [artboardId]: {
-              scrollHeight: nextScrollHeight,
-              viewportHeight: nextViewportHeight,
-            },
-          };
-        });
-      }
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
@@ -492,14 +455,6 @@ export function useIframeBridge(options: UseIframeBridgeOptions) {
     } else {
       iframeRefs.current.delete(artboardId);
       lastSyncSignatureRef.current.delete(artboardId);
-      setContentHeightByArtboard((prev) => {
-        if (!(artboardId in prev)) {
-          return prev;
-        }
-        const next = { ...prev };
-        delete next[artboardId];
-        return next;
-      });
     }
   }, []);
 
@@ -507,6 +462,5 @@ export function useIframeBridge(options: UseIframeBridgeOptions) {
     isArtboardAnimating,
     syncIframeState,
     registerIframe,
-    contentHeightByArtboard,
   };
 }

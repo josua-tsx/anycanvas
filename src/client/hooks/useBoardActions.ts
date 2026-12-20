@@ -782,51 +782,6 @@ export function useBoardActions(options: UseBoardActionsOptions) {
     [markLocalMutation, recordHistory, showToast],
   );
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: artboardsRef and setArtboards are stable
-  const handleFitArtboardHeight = useCallback(
-    async (artboardId: string, contentHeight: number) => {
-      const existing = artboardsRef.current.find((a) => a.id === artboardId);
-      if (!existing) {
-        return;
-      }
-      const nextHeight = Math.min(4000, Math.max(existing.height, Math.ceil(contentHeight)));
-      if (nextHeight <= existing.height) {
-        return;
-      }
-      setArtboards((prev) =>
-        prev.map((a) => (a.id === artboardId ? { ...a, height: nextHeight } : a)),
-      );
-      try {
-        markLocalMutation(artboardId);
-        const updated = await api.updateArtboard(artboardId, { height: nextHeight });
-        setArtboards((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
-        recordHistory({
-          type: 'resize',
-          label: 'Fit screen height',
-          artboardId,
-          before: {
-            width: existing.width,
-            height: existing.height,
-            viewportPreset: existing.viewportPreset,
-          },
-          after: {
-            width: updated.width,
-            height: updated.height,
-            viewportPreset: updated.viewportPreset,
-          },
-        });
-      } catch (err) {
-        setArtboards((prev) =>
-          prev.map((a) => (a.id === artboardId ? { ...a, height: existing.height } : a)),
-        );
-        showToast(err instanceof Error ? err.message : 'Failed to fit screen height', {
-          variant: 'error',
-        });
-      }
-    },
-    [markLocalMutation, recordHistory, showToast],
-  );
-
   const handleCreateBoard = useCallback(
     async (name: string) => {
       const created = await api.createBoard({ name });
@@ -962,7 +917,6 @@ export function useBoardActions(options: UseBoardActionsOptions) {
     handleTidyRow,
     handleGroupIntoSection,
     handleRenameArtboardTitle,
-    handleFitArtboardHeight,
     handleCreateBoard,
     handleRenameBoard,
     handleRequestDeleteBoard,

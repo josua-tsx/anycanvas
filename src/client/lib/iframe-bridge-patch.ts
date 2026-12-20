@@ -514,7 +514,6 @@ export function buildPatchBridgeHelpers(): string {
           return;
         }
         ocApplyHtmlDataAttrs(msg.dataAttrs);
-        scheduleContentHeightReport(40);
         resolvePins();
         post({ type: 'oc:patch-applied', artboardId: artboardId, patchId: patchId, ok: true });
         return;
@@ -564,7 +563,6 @@ export function buildPatchBridgeHelpers(): string {
           renderHotspots(true);
         }
         resolvePins();
-        scheduleContentHeightReport(40);
         post({ type: 'oc:patch-applied', artboardId: artboardId, patchId: patchId, ok: true });
         return;
       }

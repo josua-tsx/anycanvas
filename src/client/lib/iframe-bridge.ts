@@ -98,12 +98,6 @@ export type IframeBridgeEvent =
       positions: ResolvedPinPosition[];
     }
   | {
-      type: 'oc:content-height';
-      artboardId: string;
-      scrollHeight: number;
-      viewportHeight: number;
-    }
-  | {
       type: 'oc:wheel-zoom';
       artboardId: string;
       deltaY: number;
@@ -1033,189 +1027,6 @@ ${buildInspectBridgeKeydownBranch()}
     }
   });
 
-  var lastReportedSig = '';
-  var heightDebounceTimer = 0;
-
-  function isSkippedHeightTag(tag) {
-    return (
-      tag === 'script' ||
-      tag === 'style' ||
-      tag === 'meta' ||
-      tag === 'link' ||
-      tag === 'title' ||
-      tag === 'template' ||
-      tag === 'noscript' ||
-      tag === 'defs' ||
-      tag === 'clippath' ||
-      tag === 'mask'
-    );
-  }
-
-  function hasVisibleBoxDecoration(style) {
-    if (!style) return false;
-    var bg = style.backgroundColor;
-    if (bg && bg !== 'transparent' && bg !== 'rgba(0, 0, 0, 0)') {
-      return true;
-    }
-    if (style.backgroundImage && style.backgroundImage !== 'none') {
-      return true;
-    }
-    return (
-      parseFloat(style.borderTopWidth || '0') > 0 ||
-      parseFloat(style.borderBottomWidth || '0') > 0 ||
-      parseFloat(style.borderLeftWidth || '0') > 0 ||
-      parseFloat(style.borderRightWidth || '0') > 0
-    );
-  }
-
-  function hasDirectText(el) {
-    for (var i = 0; i < el.childNodes.length; i += 1) {
-      var child = el.childNodes[i];
-      if (child && child.nodeType === 3 && child.nodeValue && child.nodeValue.trim().length > 0) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  function isDecorativeLayer(el, style, tag) {
-    if (el.getAttribute('aria-hidden') === 'true') {
-      return true;
-    }
-    if (
-      style.position === 'absolute' &&
-      style.pointerEvents === 'none' &&
-      !hasDirectText(el) &&
-      tag !== 'img'
-    ) {
-      return true;
-    }
-    return false;
-  }
-
-  function measureContentHeight(viewH) {
-    var docEl = document.documentElement;
-    var body = document.body;
-    if (!body || viewH <= 0) {
-      return 0;
-    }
-    var docStyle = docEl ? window.getComputedStyle(docEl) : null;
-    var bodyStyle = window.getComputedStyle(body);
-    var docOverflowHidden =
-      docStyle && (docStyle.overflowY === 'hidden' || docStyle.overflowY === 'clip');
-    var bodyOverflowHidden =
-      bodyStyle && (bodyStyle.overflowY === 'hidden' || bodyStyle.overflowY === 'clip');
-    if (docOverflowHidden || bodyOverflowHidden) {
-      return viewH;
-    }
-
-    var scrollY = window.scrollY || window.pageYOffset || 0;
-    var maxBottom = 0;
-    var stack = [];
-    for (var c = body.children.length - 1; c >= 0; c -= 1) {
-      stack.push({ el: body.children[c], clipBottom: Infinity });
-    }
-
-    var visited = 0;
-    var MAX_NODES = 1500;
-    while (stack.length > 0 && visited < MAX_NODES) {
-      var item = stack.pop();
-      var el = item.el;
-      if (!el || el.nodeType !== 1) continue;
-      visited += 1;
-
-      var tag = (el.tagName || '').toLowerCase();
-      if (isSkippedHeightTag(tag)) continue;
-      if (el.hasAttribute('data-open-canvas-overlay')) continue;
-
-      var style = window.getComputedStyle(el);
-      if (style.display === 'none' || style.visibility === 'hidden') continue;
-      if (style.position === 'fixed') continue;
-      if (parseFloat(style.opacity || '1') === 0) continue;
-      if (isDecorativeLayer(el, style, tag)) continue;
-
-      var rect = el.getBoundingClientRect();
-      if (rect.width <= 0 && rect.height <= 0) continue;
-      var elBottom = rect.bottom + scrollY;
-      var clampedBottom = Math.min(elBottom, item.clipBottom);
-
-      var oy = style.overflowY;
-      var clipsChildren = oy === 'hidden' || oy === 'clip' || oy === 'scroll' || oy === 'auto';
-      var nextClipBottom = clipsChildren ? clampedBottom : item.clipBottom;
-
-      var hasChildren = el.children && el.children.length > 0;
-      var isMediaLeaf =
-        tag === 'img' ||
-        tag === 'svg' ||
-        tag === 'canvas' ||
-        tag === 'video' ||
-        tag === 'iframe' ||
-        tag === 'input' ||
-        tag === 'textarea' ||
-        tag === 'select' ||
-        tag === 'button';
-
-      var padBottom = parseFloat(style.paddingBottom || '0') || 0;
-      var borderBottom = parseFloat(style.borderBottomWidth || '0') || 0;
-      var contentBoxBottom = clampedBottom - padBottom - borderBottom;
-      var isViewportPaddingOverhang =
-        hasChildren && !isMediaLeaf && !clipsChildren && contentBoxBottom <= viewH + 2;
-
-      if (
-        !hasChildren ||
-        isMediaLeaf ||
-        hasDirectText(el) ||
-        (hasVisibleBoxDecoration(style) && !isViewportPaddingOverhang)
-      ) {
-        if (clampedBottom > maxBottom) {
-          maxBottom = clampedBottom;
-        }
-      }
-
-      if (clipsChildren || isMediaLeaf) {
-        continue;
-      }
-      for (var k = el.children.length - 1; k >= 0; k -= 1) {
-        stack.push({ el: el.children[k], clipBottom: nextClipBottom });
-      }
-    }
-
-    if (maxBottom <= 0) {
-      return 0;
-    }
-    return Math.ceil(maxBottom);
-  }
-
-  function reportContentHeight() {
-    var viewH = window.innerHeight || 0;
-    var scrollH = measureContentHeight(viewH);
-    if (scrollH <= 0 || viewH <= 0) {
-      return;
-    }
-    var rounded = Math.ceil(scrollH);
-    var sig = rounded + ':' + viewH;
-    if (sig === lastReportedSig) {
-      return;
-    }
-    lastReportedSig = sig;
-    post({
-      type: 'oc:content-height',
-      artboardId: artboardId,
-      scrollHeight: rounded,
-      viewportHeight: viewH
-    });
-  }
-
-  function scheduleContentHeightReport(delayMs) {
-    if (heightDebounceTimer) {
-      window.clearTimeout(heightDebounceTimer);
-    }
-    heightDebounceTimer = window.setTimeout(function () {
-      heightDebounceTimer = 0;
-      window.requestAnimationFrame(reportContentHeight);
-    }, delayMs);
-  }
-
   function handleViewportChange() {
     resolvePins();
     if (selectedTarget && selectedTarget.isConnected) {
@@ -1228,10 +1039,7 @@ ${buildInspectBridgeKeydownBranch()}
     }
   }
 
-  window.addEventListener('resize', function () {
-    handleViewportChange();
-    scheduleContentHeightReport(120);
-  });
+  window.addEventListener('resize', handleViewportChange);
   window.addEventListener('scroll', handleViewportChange);
 
   function notifyReady() {
@@ -1240,17 +1048,7 @@ ${buildInspectBridgeKeydownBranch()}
       artboardId: artboardId
     });
     resolvePins();
-    scheduleContentHeightReport(60);
-    if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === 'function') {
-      document.fonts.ready.then(function () {
-        scheduleContentHeightReport(40);
-      });
-    }
   }
-
-  window.addEventListener('load', function () {
-    scheduleContentHeightReport(40);
-  });
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', notifyReady);

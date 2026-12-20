@@ -514,7 +514,7 @@ export function App({
     cloudMotion: uiPrefs.cloudMotion,
   });
 
-  const { isArtboardAnimating, registerIframe, contentHeightByArtboard } = useIframeBridge({
+  const { isArtboardAnimating, registerIframe } = useIframeBridge({
     iframeRefs,
     pendingPngRequestsRef,
     cameraRef,
@@ -611,7 +611,6 @@ export function App({
     handleTidyRow,
     handleGroupIntoSection,
     handleRenameArtboardTitle,
-    handleFitArtboardHeight,
     handleCreateBoard,
     handleRenameBoard,
     handleRequestDeleteBoard,
@@ -1111,7 +1110,6 @@ export function App({
         activePinCommentId={effectivePinCommentId}
         highlightedCommentId={highlightedCommentId}
         runtimeErrors={runtimeErrors}
-        contentHeightByArtboard={contentHeightByArtboard}
         notes={notes}
         selectedNoteId={selectedNoteId}
         editingNoteId={editingNoteId}
@@ -1143,7 +1141,6 @@ export function App({
         onStartArtboardDrag={handleStartArtboardDrag}
         onStartArtboardResize={handleStartResize}
         onRenameArtboardTitle={handleRenameArtboardTitle}
-        onFitArtboardHeight={handleFitArtboardHeight}
         onOpenArtboardContextMenu={openArtboardContextMenu}
         onOpenSingleView={handleOpenSingleView}
         onOpenAudit={handleOpenAudit}
