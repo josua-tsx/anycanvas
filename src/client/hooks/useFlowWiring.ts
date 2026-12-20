@@ -138,7 +138,7 @@ export function useFlowWiring({
           prototypeStartArtboardId: nextStart ? artboardId : null,
         });
         if (!updated || !('prototypeStartArtboardId' in updated)) {
-          showToast('Local server may be outdated. Restart Open Canvas', { variant: 'error' });
+          showToast('Local server may be outdated. Restart AnyCanvas', { variant: 'error' });
           return;
         }
         setBoards((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));

@@ -29,9 +29,9 @@ function escapeHtml(value: string): string {
 export async function sendWorkspaceInviteEmail(
   input: SendWorkspaceInviteEmailInput,
 ): Promise<SendWorkspaceInviteEmailResult> {
-  const subject = `Join ${input.workspaceName} on Open Canvas`;
-  const text = `You're invited to ${input.workspaceName} on Open Canvas.\n\nOpen this link to join:\n${input.inviteUrl}\n`;
-  const html = `<p>You're invited to ${escapeHtml(input.workspaceName)} on Open Canvas.</p><p><a href="${escapeHtml(input.inviteUrl)}">Join workspace</a></p>`;
+  const subject = `Join ${input.workspaceName} on AnyCanvas`;
+  const text = `You're invited to ${input.workspaceName} on AnyCanvas.\n\nOpen this link to join:\n${input.inviteUrl}\n`;
+  const html = `<p>You're invited to ${escapeHtml(input.workspaceName)} on AnyCanvas.</p><p><a href="${escapeHtml(input.inviteUrl)}">Join workspace</a></p>`;
   const fetchImpl = input.fetchImpl ?? fetch;
 
   try {

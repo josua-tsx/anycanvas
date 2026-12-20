@@ -1,7 +1,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { describe, expect, it } from 'vitest';
-import { buildOpenCanvasSkillMd } from '../../src/client/lib/agent-snippets.js';
+import { buildAnyCanvasSkillMd } from '../../src/client/lib/agent-snippets.js';
 import { createCanvasMcpServer } from '../../src/server/mcp.js';
 import type { ScreenshotRenderer } from '../../src/server/screenshot-renderer.js';
 import { SqliteCanvasStore } from '../../src/server/store/sqlite-canvas-store.js';
@@ -66,7 +66,7 @@ describe('MCP token-budget guardrail (AC-1, AC-10)', () => {
         JSON.stringify(promptsRes.prompts).length;
       expect(schemaOverheadChars).toBeLessThanOrEqual(9_400);
 
-      const skillMd = buildOpenCanvasSkillMd('http://127.0.0.1:4321/mcp');
+      const skillMd = buildAnyCanvasSkillMd('http://127.0.0.1:4321/mcp');
       expect(skillMd.length).toBeLessThanOrEqual(2_800);
       expect(instructions).toBe(OPEN_CANVAS_MCP_INSTRUCTIONS);
       expect(instructions).toContain('export_handoff');

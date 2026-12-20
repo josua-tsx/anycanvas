@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildOpenCanvasSkillMd } from '../../src/client/lib/agent-snippets.js';
+import { buildAnyCanvasSkillMd } from '../../src/client/lib/agent-snippets.js';
 import {
   buildBriefPrompt,
   buildFeedbackPrompt,
@@ -217,7 +217,7 @@ describe('Canvas snap guides, scoped prompts, and undo stack helpers', () => {
     expect(prompt).not.toContain('LOREM_IPSUM');
     expect(prompt).not.toContain('HARDCODED_COLOR');
 
-    const skill = buildOpenCanvasSkillMd('http://127.0.0.1:4321/mcp');
+    const skill = buildAnyCanvasSkillMd('http://127.0.0.1:4321/mcp');
     expect(skill.length).toBeLessThanOrEqual(2_800);
     expect(skill).toContain('board_references');
     expect(skill).toContain('design_system');
@@ -430,7 +430,7 @@ describe('Canvas snap guides, scoped prompts, and undo stack helpers', () => {
     expect(OPEN_CANVAS_MCP_INSTRUCTIONS).toContain(':root[data-');
     expect(OPEN_CANVAS_MCP_INSTRUCTIONS).toContain('artboardTweakStates');
 
-    const skillMd = buildOpenCanvasSkillMd('http://127.0.0.1:4321/mcp');
+    const skillMd = buildAnyCanvasSkillMd('http://127.0.0.1:4321/mcp');
     expect(skillMd).toContain('tweakControls');
     expect(skillMd).toContain('artboardTweakStates');
 

@@ -130,7 +130,7 @@ export function buildImplementPrompt({
   }
 
   const lines: string[] = [
-    `Implement the Open Canvas design from board "${board.name}".`,
+    `Implement the AnyCanvas design from board "${board.name}".`,
     `Board ID: ${board.id}`,
   ];
   if (section) {
@@ -214,7 +214,7 @@ export function buildFeedbackPrompt({
       : `Open comments: ${scopedComments.length}`;
 
   const lines: string[] = [
-    `Apply Open Canvas feedback on board "${board.name}".`,
+    `Apply AnyCanvas feedback on board "${board.name}".`,
     `Board ID: ${board.id}`,
     openCommentsLine,
   ];
@@ -277,7 +277,7 @@ export function buildBriefPrompt(input: {
   targetArtboards?: Artboard[];
 }): string {
   const lines = [
-    `Execute this Open Canvas design brief on board "${input.board.name}".`,
+    `Execute this AnyCanvas design brief on board "${input.board.name}".`,
     `Board ID: ${input.board.id}`,
     `Intent: ${input.intent}`,
     `Fidelity: ${input.fidelity}`,
@@ -303,7 +303,7 @@ export function buildSingleCommentPrompt(
   comment: Comment,
 ): string {
   const lines: string[] = [
-    `Address this Open Canvas comment on board "${board.name}".`,
+    `Address this AnyCanvas comment on board "${board.name}".`,
     `Board ID: ${board.id}`,
     `Artboard: ${artboard ? `${artboard.title} (${artboard.id})` : comment.artboardId}`,
     `Comment ID: ${comment.id}`,

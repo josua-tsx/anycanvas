@@ -114,7 +114,7 @@ export function GuestSignInPopover({
             data-state={menuPresence.state}
             data-origin="top-right"
             role="dialog"
-            aria-label="Sign in to Open Canvas"
+            aria-label="Sign in to AnyCanvas"
             onPointerDown={(e) => e.stopPropagation()}
             className="oc-glass-panel oc-popover-surface oc-menu-frosted fixed z-[60] w-[min(300px,calc(100vw-24px))] rounded-[20px] p-[18px]"
             style={{
@@ -125,7 +125,7 @@ export function GuestSignInPopover({
           >
             <div className="mb-3.5">
               <div className="text-[14px] font-bold tracking-[-0.015em] mb-1">
-                Sign in to Open Canvas
+                Sign in to AnyCanvas
               </div>
               <p
                 className="m-0 text-[12px] leading-[1.45]"

@@ -33,7 +33,7 @@ export function CloudAuthGate() {
           color: 'var(--oc-text-muted)',
         }}
       >
-        Loading Open Canvas...
+        Loading AnyCanvas...
       </div>
     );
   }

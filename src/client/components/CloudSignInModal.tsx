@@ -52,7 +52,7 @@ export function CloudSignInModal({ providers, errorMessage = null }: CloudSignIn
           className="text-[19px] font-bold tracking-[-0.025em] mb-1.5"
           style={{ color: 'var(--oc-text)' }}
         >
-          Sign in to Open Canvas
+          Sign in to AnyCanvas
         </h1>
         <p className="text-[12.5px] leading-relaxed mb-4" style={{ color: 'var(--oc-text-muted)' }}>
           Access your boards and workspace-scoped MCP tokens.

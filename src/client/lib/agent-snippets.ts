@@ -3,8 +3,9 @@ import { OPEN_CANVAS_MCP_INSTRUCTIONS } from '../../shared/mcp-instructions.js';
 export interface AgentConfigs {
   mcpUrl: string;
   antigravity: string;
-  cursor: string;
+  grokBuild: string;
   claudeCode: string;
+  codex: string;
   stdio: string;
 }
 
@@ -20,20 +21,8 @@ function resolveMcpAuthParams(
   const mcpUrl = `${serverOrigin.replace(/\/+$/, '')}/mcp`;
   const trimmedToken = options.bearerToken?.trim() ?? '';
   const includeAuth = Boolean(options.requireAuth || trimmedToken);
-  const tokenValue = trimmedToken || 'YOUR_OPEN_CANVAS_TOKEN';
+  const tokenValue = trimmedToken || 'YOUR_ANYCANVAS_TOKEN';
   return { mcpUrl, includeAuth, tokenValue };
-}
-
-function encodeUtf8Base64(text: string): string {
-  if (typeof TextEncoder !== 'undefined' && typeof btoa === 'function') {
-    const bytes = new TextEncoder().encode(text);
-    let binary = '';
-    for (const byte of bytes) {
-      binary += String.fromCharCode(byte);
-    }
-    return btoa(binary);
-  }
-  return Buffer.from(text, 'utf8').toString('base64');
 }
 
 /**
@@ -48,7 +37,7 @@ export function buildAgentConfigs(
   const antigravity = JSON.stringify(
     {
       mcpServers: {
-        'open-canvas': {
+        anycanvas: {
           serverUrl: mcpUrl,
           ...(includeAuth ? { headers: { Authorization: `Bearer ${tokenValue}` } } : {}),
         },
@@ -58,10 +47,10 @@ export function buildAgentConfigs(
     2,
   );
 
-  const cursor = JSON.stringify(
+  const grokBuild = JSON.stringify(
     {
       mcpServers: {
-        'open-canvas': {
+        anycanvas: {
           url: mcpUrl,
           ...(includeAuth ? { headers: { Authorization: `Bearer ${tokenValue}` } } : {}),
         },
@@ -72,13 +61,17 @@ export function buildAgentConfigs(
   );
 
   const claudeCode = includeAuth
-    ? `claude mcp add --transport http open-canvas ${mcpUrl} --header "Authorization: Bearer ${tokenValue}"`
-    : `claude mcp add --transport http open-canvas ${mcpUrl}`;
+    ? `claude mcp add --transport http anycanvas ${mcpUrl} --header "Authorization: Bearer ${tokenValue}"`
+    : `claude mcp add --transport http anycanvas ${mcpUrl}`;
+
+  const codex = includeAuth
+    ? `[mcp_servers.anycanvas]\nurl = "${mcpUrl}"\n\n[mcp_servers.anycanvas.http_headers]\nAuthorization = "Bearer ${tokenValue}"`
+    : `[mcp_servers.anycanvas]\nurl = "${mcpUrl}"`;
 
   const stdio = JSON.stringify(
     {
       mcpServers: {
-        'open-canvas': {
+        anycanvas: {
           command: 'npx',
           args: [
             'tsx',
@@ -94,10 +87,10 @@ export function buildAgentConfigs(
     2,
   );
 
-  return { mcpUrl, antigravity, cursor, claudeCode, stdio };
+  return { mcpUrl, antigravity, grokBuild, claudeCode, codex, stdio };
 }
 
-export type SetupClientKey = 'antigravity' | 'cursor' | 'claudeCode';
+export type SetupClientKey = 'antigravity' | 'grokBuild' | 'claudeCode' | 'codex';
 
 export const CLIENT_SETUP_META: Record<
   SetupClientKey,
@@ -108,8 +101,8 @@ export const CLIENT_SETUP_META: Record<
     configPath: '~/.gemini/config/mcp_config.json',
     copyLabel: 'Copy JSON',
   },
-  cursor: {
-    label: 'Cursor',
+  grokBuild: {
+    label: 'Grok Build',
     configPath: '~/.cursor/mcp.json',
     copyLabel: 'Copy JSON',
   },
@@ -118,25 +111,15 @@ export const CLIENT_SETUP_META: Record<
     configPath: 'Terminal',
     copyLabel: 'Copy command',
   },
+  codex: {
+    label: 'Codex',
+    configPath: '~/.codex/config.toml',
+    copyLabel: 'Copy TOML',
+  },
 };
 
 /**
- * Generates a one-click Cursor MCP install deep link with base64-encoded server config.
- */
-export function buildCursorMcpDeepLink(
-  serverOrigin: string,
-  options: BuildAgentConfigsOptions = {},
-): string {
-  const { mcpUrl, includeAuth, tokenValue } = resolveMcpAuthParams(serverOrigin, options);
-  const payload = JSON.stringify({
-    url: mcpUrl,
-    ...(includeAuth ? { headers: { Authorization: `Bearer ${tokenValue}` } } : {}),
-  });
-  return `cursor://anysphere.cursor-deeplink/mcp/install?name=open-canvas&config=${encodeURIComponent(encodeUtf8Base64(payload))}`;
-}
-
-/**
- * Generates a ready-to-paste prompt telling an AI agent to configure Open Canvas MCP and start designing.
+ * Generates a ready-to-paste prompt telling an AI agent to configure AnyCanvas MCP and start designing.
  */
 export function buildAgentSetupPrompt(
   client: SetupClientKey,
@@ -146,27 +129,27 @@ export function buildAgentSetupPrompt(
 ): string {
   const targetBoard = boardName?.trim()
     ? `board "${boardName.trim()}"`
-    : 'the active Open Canvas board';
+    : 'the active AnyCanvas board';
   const guestNote = isGuest
     ? '\n\nNote: This is a Guest workspace (1 board, up to 8 screens, no binary image uploads). Reuse the existing board and design with HTML, Tailwind CSS, inline SVG, or CSS gradients instead of uploading image files.'
     : '';
   if (client === 'claudeCode') {
-    return `Run this command to add the Open Canvas MCP server, verify it connects, then inspect ${targetBoard} and design my first screen:\n\n${snippet}${guestNote}`;
+    return `Run this command to add the AnyCanvas MCP server, verify it connects, then inspect ${targetBoard} and design my first screen:\n\n${snippet}${guestNote}`;
   }
   const meta = CLIENT_SETUP_META[client];
-  return `Add this Open Canvas MCP server to my ${meta.label} config (${meta.configPath}), reload MCP if needed, then inspect ${targetBoard} and design my first screen:\n\n${snippet}${guestNote}`;
+  return `Add this AnyCanvas MCP server to my ${meta.label} config (${meta.configPath}), reload MCP if needed, then inspect ${targetBoard} and design my first screen:\n\n${snippet}${guestNote}`;
 }
 
 /**
- * Generates the bundled SKILL.md agent instructions referencing the live Open Canvas MCP endpoint.
+ * Generates the bundled SKILL.md agent instructions referencing the live AnyCanvas MCP endpoint.
  */
-export function buildOpenCanvasSkillMd(mcpUrl: string): string {
+export function buildAnyCanvasSkillMd(mcpUrl: string): string {
   return `---
-name: open-canvas
-description: Design, push, visually audit, and iterate HTML/Tailwind artboards on Open Canvas MCP without AI slop.
+name: anycanvas
+description: Design, push, visually audit, and iterate HTML/Tailwind artboards on AnyCanvas MCP without AI slop.
 ---
 
-# Open Canvas Workflow (v3.4)
+# AnyCanvas Workflow (v3.4)
 
 Connect to \`${mcpUrl}\`.
 

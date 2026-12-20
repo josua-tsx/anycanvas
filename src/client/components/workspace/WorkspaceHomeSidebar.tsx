@@ -84,7 +84,7 @@ export function WorkspaceHomeSidebar({
           <div className="flex items-center gap-2.5 min-w-0">
             <CloudEmblem variant="tile" size={32} />
             <span className="text-[15px] font-bold leading-tight tracking-[-0.02em] truncate">
-              Open Canvas
+              AnyCanvas
             </span>
           </div>
           {hasActiveBoard && (

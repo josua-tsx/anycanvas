@@ -213,22 +213,29 @@ test('auto-enters guest playground, supports 1-lifetime PAT, restricts binary up
   await expect(page.getByTestId('empty-stage-stepper')).toContainText('Generate token');
   await expect(page.getByTestId('empty-stage-copy-mcp-btn')).toHaveCount(0);
   await expect(page.getByTestId('empty-stage-mcp-snippet')).toContainText('"serverUrl"');
-  await page.getByTestId('empty-stage-tab-cursor').click();
+  await expect(page.getByTestId('empty-stage-mcp-snippet')).toContainText('"anycanvas"');
+  await page.getByTestId('empty-stage-tab-grok-build').click();
   await expect(page.getByTestId('empty-stage-mcp-snippet')).toContainText('"url"');
+  await expect(page.getByTestId('empty-stage-mcp-snippet')).toContainText('"anycanvas"');
   await page.getByTestId('empty-stage-tab-claude').click();
-  await expect(page.getByTestId('empty-stage-mcp-snippet')).toContainText('claude mcp add');
-  await page.getByTestId('empty-stage-tab-cursor').click();
+  await expect(page.getByTestId('empty-stage-mcp-snippet')).toContainText(
+    'claude mcp add --transport http anycanvas',
+  );
+  await page.getByTestId('empty-stage-tab-codex').click();
+  await expect(page.getByTestId('empty-stage-mcp-snippet')).toContainText(
+    '[mcp_servers.anycanvas]',
+  );
 
-  // State A -> State B: generate token flips stepper & CTA to Copy prompt + Add to Cursor + Copy JSON
+  // State A -> State B: generate token flips stepper & CTA to Copy prompt + Copy TOML/JSON
   await page.getByTestId('empty-stage-create-token-btn').click();
   await expect(page.getByTestId('empty-stage-stepper')).toContainText('Token ready');
   await expect(page.getByTestId('empty-stage-mcp-snippet')).toContainText('oc_pat_');
+  await expect(page.getByTestId('empty-stage-mcp-snippet')).toContainText(
+    '[mcp_servers.anycanvas.http_headers]',
+  );
   await expect(page.getByTestId('empty-stage-copy-mcp-btn')).toBeVisible();
   await expect(page.getByTestId('empty-stage-copy-prompt-btn')).toBeVisible();
-  await expect(page.getByTestId('empty-stage-add-to-cursor-btn')).toHaveAttribute(
-    'href',
-    /^cursor:\/\/anysphere\.cursor-deeplink\/mcp\/install\?name=open-canvas&config=/,
-  );
+  await expect(page.getByTestId('empty-stage-add-to-cursor-btn')).toHaveCount(0);
   await expect(page.getByTestId('empty-stage-create-token-btn')).toHaveCount(0);
 
   // State C: reloading after the 1 lifetime guest token shows the calm info callout instead of a 403 create button

@@ -421,7 +421,7 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
               border: '1px solid var(--oc-border)',
             }}
           >
-            Shared via Open Canvas
+            Shared via AnyCanvas
           </span>
         </div>
 

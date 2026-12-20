@@ -450,7 +450,7 @@ export function Sidebar({
                 <CloudEmblem variant="tile" size={34} />
                 <div className="min-w-0 flex flex-col">
                   <span className="text-[14px] font-bold leading-tight tracking-[-0.3px] truncate">
-                    Open Canvas
+                    AnyCanvas
                   </span>
                   <span
                     className="text-[11px] font-medium leading-tight mt-[1px] truncate"
@@ -465,7 +465,7 @@ export function Sidebar({
                 <CloudEmblem variant="tile" size={34} />
                 <div className="min-w-0 flex flex-col">
                   <span className="text-[14px] font-bold leading-tight tracking-[-0.3px] truncate">
-                    Open Canvas
+                    AnyCanvas
                   </span>
                   <span
                     className="text-[11px] font-medium leading-tight mt-[1px] truncate"

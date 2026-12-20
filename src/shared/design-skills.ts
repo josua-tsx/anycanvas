@@ -27,8 +27,7 @@ export const DESIGN_SKILLS: readonly DesignSkill[] = [
   skill({
     id: 'neutral',
     name: 'Neutral (Use My Own Skill)',
-    summary:
-      'Keep your own tokens, DESIGN.md, and agent skill. Open Canvas adds no aesthetic rules.',
+    summary: 'Keep your own tokens, DESIGN.md, and agent skill. AnyCanvas adds no aesthetic rules.',
     palettePreview: ['#111318', '#f7f8fa', '#0369a1'],
     fontPairing: 'Your fonts',
     defaultViewport: 'desktop',

@@ -9,26 +9,31 @@ import {
 } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import type { AgentActivitySnapshot, WorkspaceRole } from '../../shared/types.js';
-import { buildAgentConfigs, buildOpenCanvasSkillMd } from '../lib/agent-snippets.js';
+import { buildAgentConfigs, buildAnyCanvasSkillMd } from '../lib/agent-snippets.js';
 import * as api from '../lib/api.js';
 
-type ClientTab = 'antigravity' | 'cursor' | 'claudeCode' | 'stdio';
+type ClientTab = 'antigravity' | 'grokBuild' | 'claudeCode' | 'codex' | 'stdio';
 
 const CLIENT_OPTIONS: Array<{ id: ClientTab; label: string; instruction: string }> = [
   {
-    id: 'cursor',
-    label: 'Cursor',
-    instruction: 'In Cursor Settings, open Tools & MCP and add a custom MCP server.',
+    id: 'grokBuild',
+    label: 'Grok Build',
+    instruction: 'In Grok Build Settings, open Tools & MCP and add a custom MCP server.',
+  },
+  {
+    id: 'codex',
+    label: 'Codex',
+    instruction: 'Add AnyCanvas to ~/.codex/config.toml in Codex.',
   },
   {
     id: 'claudeCode',
     label: 'Claude Code',
-    instruction: 'Add Open Canvas as an HTTP MCP server in Claude Code.',
+    instruction: 'Add AnyCanvas as an HTTP MCP server in Claude Code.',
   },
   {
     id: 'antigravity',
     label: 'Antigravity',
-    instruction: 'Open Manage MCP Servers and add Open Canvas to your MCP configuration.',
+    instruction: 'Open Manage MCP Servers and add AnyCanvas to your MCP configuration.',
   },
   {
     id: 'stdio',
@@ -55,7 +60,7 @@ export function AgentHubSetupSteps({
   onVerified,
 }: AgentHubSetupStepsProps) {
   const [step, setStep] = useState<1 | 2 | 3>(1);
-  const [selectedClient, setSelectedClient] = useState<ClientTab>('cursor');
+  const [selectedClient, setSelectedClient] = useState<ClientTab>('grokBuild');
   const [verifying, setVerifying] = useState(false);
   const [verifyFailed, setVerifyFailed] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -70,7 +75,7 @@ export function AgentHubSetupSteps({
       }),
     [serverOrigin, cloudAuthEnabled, createdBearerToken],
   );
-  const skillMd = useMemo(() => buildOpenCanvasSkillMd(configs.mcpUrl), [configs.mcpUrl]);
+  const skillMd = useMemo(() => buildAnyCanvasSkillMd(configs.mcpUrl), [configs.mcpUrl]);
   const clientInfo = CLIENT_OPTIONS.find((c) => c.id === selectedClient) ?? CLIENT_OPTIONS[0]!;
   const activeSnippet = configs[selectedClient];
 
@@ -344,7 +349,7 @@ export function AgentHubSetupSteps({
           <div>
             <h3 className="text-[14px] font-semibold">Verify connection</h3>
             <p className="text-[12px] mt-0.5" style={{ color: 'var(--oc-text-muted)' }}>
-              Save your configuration and enable Open Canvas in {clientInfo.label}.
+              Save your configuration and enable AnyCanvas in {clientInfo.label}.
             </p>
           </div>
 
@@ -384,7 +389,7 @@ export function AgentHubSetupSteps({
             <summary className="font-medium cursor-pointer">Optional agent instructions</summary>
             <div className="mt-2 space-y-2">
               <p className="text-[11px]" style={{ color: 'var(--oc-text-muted)' }}>
-                Give your agent the Open Canvas board workflow.
+                Give your agent the AnyCanvas board workflow.
               </p>
               <div className="flex items-center gap-2">
                 <button

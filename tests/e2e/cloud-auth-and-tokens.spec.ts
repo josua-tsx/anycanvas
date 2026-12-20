@@ -220,7 +220,7 @@ test('supports full cloud OAuth sign-in, PAT creation/revocation, multi-tab 4401
   await page.getByTestId('agent-status-pill').click();
   const agentDrawer = page.getByTestId('connect-agent-drawer');
   await expect(agentDrawer).toBeVisible();
-  await agentDrawer.getByTestId('agent-hub-choose-cursor').click();
+  await agentDrawer.getByTestId('agent-hub-choose-grokBuild').click();
   await agentDrawer.locator('summary', { hasText: 'Advanced configuration' }).click();
   const snippetText = (await agentDrawer.getByTestId('connect-agent-snippet').textContent()) ?? '';
   expect(snippetText).toContain(`Authorization`);
