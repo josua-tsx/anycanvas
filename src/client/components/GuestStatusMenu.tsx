@@ -1,4 +1,4 @@
-import { ChevronDown, Clock, KeyRound, SlidersHorizontal } from 'lucide-react';
+import { ChevronDown, Clock, KeyRound, LifeBuoy, SlidersHorizontal } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { AuthWorkspace, WorkspaceUsage } from '../../shared/types.js';
@@ -10,6 +10,7 @@ export interface GuestStatusMenuProps {
   usage: WorkspaceUsage | null;
   onOpenPreferences?: (tab?: 'appearance' | 'account') => void;
   onOpenAgentTokens?: () => void;
+  onOpenHelpFeedback?: () => void;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   floatingMenuId?: ActiveFloatingMenu;
@@ -32,6 +33,7 @@ export function GuestStatusMenu({
   usage,
   onOpenPreferences,
   onOpenAgentTokens,
+  onOpenHelpFeedback,
   open: controlledOpen,
   onOpenChange,
   floatingMenuId = 'sidebar-guest',
@@ -249,6 +251,25 @@ export function GuestStatusMenu({
                     style={{ color: 'var(--oc-text-muted)' }}
                   />
                   <span>Access tokens</span>
+                </button>
+              )}
+
+              {onOpenHelpFeedback && (
+                <button
+                  type="button"
+                  data-testid="guest-menu-help-feedback-btn"
+                  onClick={() => {
+                    setOpen(false);
+                    onOpenHelpFeedback();
+                  }}
+                  className="h-8 px-2.5 rounded-[10px] text-left text-[12px] inline-flex items-center gap-2 cursor-pointer transition-colors hover:bg-[var(--oc-active)]"
+                  style={{ color: 'var(--oc-text)' }}
+                >
+                  <LifeBuoy
+                    className="w-3.5 h-3.5 shrink-0"
+                    style={{ color: 'var(--oc-text-muted)' }}
+                  />
+                  <span>Help &amp; Feedback</span>
                 </button>
               )}
             </div>

@@ -223,7 +223,7 @@ test('supports offline presets, token import, references, bundled & custom fonts
 
   // 7. Connect Agent drawer includes concise v3.4 SKILL.md
   await page.getByTestId('agent-status-pill').click();
-  await page.getByTestId('agent-hub-choose-cursor').click();
+  await page.getByTestId('agent-hub-choose-grokBuild').click();
   await page.getByTestId('agent-hub-setup-continue-btn').click();
   await page.locator('summary', { hasText: 'Optional agent instructions' }).click();
   await page.getByRole('button', { name: 'Copy SKILL.md' }).click();

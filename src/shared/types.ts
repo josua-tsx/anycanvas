@@ -58,6 +58,7 @@ export interface PublicRuntimeConfig {
   auth: PublicRuntimeAuthConfig;
   plans: PublicRuntimePlansConfig;
   invites: PublicRuntimeInvitesConfig;
+  supportEmail: string | null;
   teams?: {
     maxTeamsPerOwner: number;
   };
@@ -151,6 +152,28 @@ export interface AuthMeResponse {
   usage: WorkspaceUsage;
   role: WorkspaceRole;
   workspaces: WorkspaceSummary[];
+  isAdmin: boolean;
+}
+
+export type SupportFeedbackCategory = 'bug' | 'feature' | 'support';
+export type SupportFeedbackStatus = 'open' | 'resolved';
+
+export interface SupportFeedbackSummary {
+  id: string;
+  userId: string | null;
+  userEmail: string | null;
+  workspaceId: string | null;
+  workspaceKind: string | null;
+  workspaceRole: string | null;
+  boardId: string | null;
+  category: SupportFeedbackCategory;
+  message: string;
+  pageUrl: string | null;
+  userAgent: string | null;
+  hasScreenshot: boolean;
+  screenshotMime: string | null;
+  status: SupportFeedbackStatus;
+  createdAt: string;
 }
 
 export interface PersonalAccessTokenSummary {

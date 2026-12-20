@@ -1,4 +1,12 @@
-import { ChevronsUpDown, KeyRound, LogOut, Moon, SlidersHorizontal, Sun } from 'lucide-react';
+import {
+  ChevronsUpDown,
+  KeyRound,
+  LifeBuoy,
+  LogOut,
+  Moon,
+  SlidersHorizontal,
+  Sun,
+} from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { AuthState } from '../../hooks/useAuth.js';
@@ -15,6 +23,7 @@ export interface WorkspaceHomeAccountMenuProps {
   onToggleTheme?: () => void;
   onOpenPreferences?: (tab?: 'appearance' | 'account') => void;
   onOpenAgentTokens?: () => void;
+  onOpenHelpFeedback?: () => void;
   proUpgradeUrl?: string | null;
   chromiumVisionEnabled?: boolean;
   open: boolean;
@@ -36,6 +45,7 @@ export function WorkspaceHomeAccountMenu({
   onToggleTheme,
   onOpenPreferences,
   onOpenAgentTokens,
+  onOpenHelpFeedback,
   proUpgradeUrl = null,
   chromiumVisionEnabled = false,
   open,
@@ -274,6 +284,26 @@ export function WorkspaceHomeAccountMenu({
                     style={{ color: 'var(--oc-text-muted)' }}
                   />
                   <span>Access tokens</span>
+                </button>
+              )}
+
+              {onOpenHelpFeedback && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="workspace-account-help-feedback-btn"
+                  onClick={() => {
+                    onOpenChange(false);
+                    onOpenHelpFeedback();
+                  }}
+                  className="h-[34px] px-2.5 rounded-[10px] text-left text-[12.5px] font-medium flex items-center gap-2.5 cursor-pointer hover:bg-[var(--oc-surface-2)] transition-colors"
+                  style={{ color: 'var(--oc-text)' }}
+                >
+                  <LifeBuoy
+                    className="w-3.5 h-3.5 shrink-0"
+                    style={{ color: 'var(--oc-text-muted)' }}
+                  />
+                  <span>Help &amp; Feedback</span>
                 </button>
               )}
 

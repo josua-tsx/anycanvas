@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { unzipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
-import { buildOpenCanvasSkillMd } from '../../src/client/lib/agent-snippets.js';
+import { buildAnyCanvasSkillMd } from '../../src/client/lib/agent-snippets.js';
 import { buildFeedbackPrompt } from '../../src/client/lib/feedback-prompt.js';
 import {
   computeFlowArrowGeometry,
@@ -255,7 +255,7 @@ describe('flow-geometry, start screen, history, prompt & handoff (AC-2, AC-3, AC
     expect(OPEN_CANVAS_MCP_INSTRUCTIONS).toContain('boards');
     expect(OPEN_CANVAS_MCP_INSTRUCTIONS).toContain('data-flow');
 
-    const skill = buildOpenCanvasSkillMd('http://127.0.0.1:4321/mcp');
+    const skill = buildAnyCanvasSkillMd('http://127.0.0.1:4321/mcp');
     expect(skill).toContain('manage_flows');
     expect(skill).toContain('boards');
   });

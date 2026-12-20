@@ -158,7 +158,7 @@ export function CloudTokensSection({
             data-testid="pat-label-input"
             value={label}
             onChange={(e) => setLabel(e.target.value)}
-            placeholder="e.g. Antigravity, Cursor"
+            placeholder="e.g. Antigravity, Grok Build, Codex"
             maxLength={80}
             className="flex-1 min-w-0 h-8 px-2.5 rounded-lg text-[11.5px] outline-none"
             style={{

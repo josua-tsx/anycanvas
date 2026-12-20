@@ -52,6 +52,7 @@ import { useContextMenus } from './hooks/useContextMenus.js';
 import { useDesignSystemPanel } from './hooks/useDesignSystemPanel.js';
 import { useFlowWiring } from './hooks/useFlowWiring.js';
 import { useHandoffWorkspace } from './hooks/useHandoffWorkspace.js';
+import { useHelpFeedback } from './hooks/useHelpFeedback.js';
 import { useIframeBridge } from './hooks/useIframeBridge.js';
 import { useInspectDrawerState } from './hooks/useInspectDrawerState.js';
 import { useLiveAgentCursors } from './hooks/useLiveAgentCursors.js';
@@ -238,6 +239,7 @@ export function App({
     rightDrawerWrapperRef,
   } = useWorkspaceChrome({ workspaceMode, rightDrawer });
   const prefs = usePreferences({ uiPrefs, setUiPrefs, auth });
+  const helpFeedback = useHelpFeedback({ activeBoardId });
   const routeHomeCallbackRef = useRef<() => void>(() => {});
   const routeBackToBoardCallbackRef = useRef<() => void>(() => {});
   const workspaceHome = useWorkspaceHome({
@@ -1346,6 +1348,7 @@ export function App({
           runtimeConfig={runtimeConfig}
           onOpenPreferences={prefs.openPreferences}
           onOpenAgentTokens={prefs.openAccessTokens}
+          onOpenHelpFeedback={() => helpFeedback.openModal()}
           workspaceHome={workspaceHome}
           presenceUsers={presenceUsers}
           activeFloatingMenu={activeFloatingMenu}
@@ -1423,6 +1426,7 @@ export function App({
           onOpenHistory={() => handleOpenHistoryDrawer()}
           onOpenPreferences={prefs.openPreferences}
           onOpenAgentTokens={prefs.openAccessTokens}
+          onOpenHelpFeedback={() => helpFeedback.openModal()}
           onOpenCommandPalette={() => setShowCommandPalette(true)}
           onToggleConnectAgent={() =>
             guardedSetRightDrawer((c) => (c === 'connect-agent' ? null : 'connect-agent'))
@@ -1573,6 +1577,7 @@ export function App({
         setSelectedArtboardIds={setSelectedArtboardIds}
         fitArtboards={fitArtboards}
         prefs={prefs}
+        helpFeedback={helpFeedback}
         onSelectTheme={setThemePreference}
         auth={auth}
         agentActivity={agentActivity}

@@ -32,6 +32,7 @@ export interface WorkspaceHomeOverlayProps {
   preferencesOpen?: boolean;
   onOpenPreferences?: (tab?: 'appearance' | 'account') => void;
   onOpenAgentTokens?: () => void;
+  onOpenHelpFeedback?: () => void;
   resolvedTheme?: ResolvedUiTheme;
   onToggleTheme?: () => void;
   proUpgradeUrl?: string | null;
@@ -55,6 +56,7 @@ export function WorkspaceHomeOverlay({
   preferencesOpen = false,
   onOpenPreferences,
   onOpenAgentTokens,
+  onOpenHelpFeedback,
   resolvedTheme = 'dark',
   onToggleTheme,
   proUpgradeUrl = null,
@@ -177,6 +179,7 @@ export function WorkspaceHomeOverlay({
       onToggleTheme={onToggleTheme}
       onOpenPreferences={onOpenPreferences}
       onOpenAgentTokens={onOpenAgentTokens}
+      onOpenHelpFeedback={onOpenHelpFeedback}
       proUpgradeUrl={proUpgradeUrl}
       chromiumVisionEnabled={chromiumVisionEnabled}
       accountMenuOpen={accountMenuOpen}

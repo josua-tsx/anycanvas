@@ -13,6 +13,7 @@ import type { ApiRouteDeps } from './routes/context.js';
 import { mountFeedbackRoutes } from './routes/feedback.js';
 import { mountFlowRoutes } from './routes/flows.js';
 import { mountShareRoutes } from './routes/shares.js';
+import { mountSupportFeedbackRoutes } from './routes/support-feedback.js';
 import { mountThumbnailRoutes } from './routes/thumbnails.js';
 import { mountWorkspaceMemberRoutes } from './routes/workspace-members.js';
 import { mountWorkspaceRoutes } from './routes/workspaces.js';
@@ -42,6 +43,7 @@ export function mountApiRoutes(
   rateLimiter?: SlidingWindowRateLimiter,
   onWorkspaceMembersRevoked?: (sessionIds: readonly string[], workspaceName: string) => void,
   thumbnailService?: ThumbnailService,
+  feedbackRateLimiter?: SlidingWindowRateLimiter,
 ): void {
   const deps: ApiRouteDeps = {
     store,
@@ -54,6 +56,7 @@ export function mountApiRoutes(
     runtimeConfig,
     authStore,
     rateLimiter,
+    feedbackRateLimiter,
     startedAt: new Date().toISOString(),
     onWorkspaceSessionsChanged,
     onWorkspaceMembersRevoked,
@@ -108,4 +111,5 @@ export function mountApiRoutes(
   mountThumbnailRoutes(app, deps);
   mountWorkspaceRoutes(app, deps);
   mountWorkspaceMemberRoutes(app, deps);
+  mountSupportFeedbackRoutes(app, deps);
 }

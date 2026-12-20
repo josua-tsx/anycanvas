@@ -1,7 +1,6 @@
 import {
   Check,
   Copy,
-  ExternalLink,
   Info,
   KeyRound,
   MessageSquareCode,
@@ -14,7 +13,6 @@ import type { Board, WorkspaceRole } from '../../shared/types.js';
 import {
   buildAgentConfigs,
   buildAgentSetupPrompt,
-  buildCursorMcpDeepLink,
   CLIENT_SETUP_META,
   type SetupClientKey,
 } from '../lib/agent-snippets.js';
@@ -69,8 +67,9 @@ export interface EmptyBoardPromptStageProps {
 
 const LAUNCHPAD_TABS: Array<{ id: SetupClientKey; label: string; testId: string }> = [
   { id: 'antigravity', label: 'Antigravity', testId: 'empty-stage-tab-antigravity' },
-  { id: 'cursor', label: 'Cursor', testId: 'empty-stage-tab-cursor' },
+  { id: 'grokBuild', label: 'Grok Build', testId: 'empty-stage-tab-grok-build' },
   { id: 'claudeCode', label: 'Claude Code', testId: 'empty-stage-tab-claude' },
+  { id: 'codex', label: 'Codex', testId: 'empty-stage-tab-codex' },
 ];
 
 export function EmptyBoardPromptStage({
@@ -106,14 +105,6 @@ export function EmptyBoardPromptStage({
   const configs = useMemo(
     () =>
       buildAgentConfigs(serverOrigin, {
-        bearerToken: createdToken,
-        requireAuth: cloudAuthEnabled,
-      }),
-    [serverOrigin, createdToken, cloudAuthEnabled],
-  );
-  const cursorDeepLink = useMemo(
-    () =>
-      buildCursorMcpDeepLink(serverOrigin, {
         bearerToken: createdToken,
         requireAuth: cloudAuthEnabled,
       }),
@@ -266,7 +257,7 @@ export function EmptyBoardPromptStage({
         >
           {isViewer
             ? 'This board has no screens yet. Ask an editor or owner to push screens via MCP.'
-            : 'Paste this MCP config into Cursor, Codex, Antigravity, or any MCP agent and prompt your first screen.'}
+            : 'Paste this MCP config into Grok Build, Codex, Antigravity, or any MCP agent and prompt your first screen.'}
         </p>
 
         {isDisconnected && (
@@ -458,7 +449,7 @@ export function EmptyBoardPromptStage({
                 <div
                   role="tablist"
                   aria-label="MCP client"
-                  className="inline-flex items-center gap-[2px] sm:gap-[3px] p-[3px] rounded-[10px] min-w-0"
+                  className="inline-flex items-center gap-[2px] sm:gap-[3px] p-[3px] rounded-[10px] min-w-0 overflow-x-auto"
                   style={{
                     background: 'var(--oc-seg-track)',
                     border: '1px solid var(--oc-border)',
@@ -564,39 +555,19 @@ export function EmptyBoardPromptStage({
                         <span>{creatingToken ? 'Generating…' : '1. Generate access token'}</span>
                       </button>
                     ) : hasReadyConfig ? (
-                      <>
-                        <button
-                          type="button"
-                          data-testid="empty-stage-copy-prompt-btn"
-                          onClick={() => void handleCopyPrompt()}
-                          className="oc-sky-cta w-full sm:w-auto h-9 px-3.5 rounded-[10px] text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                        >
-                          {copiedPrompt ? (
-                            <Check className="w-3.5 h-3.5" />
-                          ) : (
-                            <MessageSquareCode className="w-3.5 h-3.5" />
-                          )}
-                          <span>{copiedPrompt ? 'Prompt copied' : 'Copy prompt for agent'}</span>
-                        </button>
-                        {selectedClient === 'cursor' && (
-                          <a
-                            href={cursorDeepLink}
-                            data-testid="empty-stage-add-to-cursor-btn"
-                            className="w-full sm:w-auto h-9 px-3 rounded-[10px] border text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors hover:opacity-90"
-                            style={{
-                              background: 'var(--oc-surface-2)',
-                              borderColor: 'var(--oc-border-strong)',
-                              color: 'var(--oc-text)',
-                            }}
-                          >
-                            <ExternalLink
-                              className="w-3.5 h-3.5"
-                              style={{ color: 'var(--oc-accent)' }}
-                            />
-                            <span>Add to Cursor</span>
-                          </a>
+                      <button
+                        type="button"
+                        data-testid="empty-stage-copy-prompt-btn"
+                        onClick={() => void handleCopyPrompt()}
+                        className="oc-sky-cta w-full sm:w-auto h-9 px-3.5 rounded-[10px] text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        {copiedPrompt ? (
+                          <Check className="w-3.5 h-3.5" />
+                        ) : (
+                          <MessageSquareCode className="w-3.5 h-3.5" />
                         )}
-                      </>
+                        <span>{copiedPrompt ? 'Prompt copied' : 'Copy prompt for agent'}</span>
+                      </button>
                     ) : null}
                   </div>
 

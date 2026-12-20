@@ -10,6 +10,7 @@ import type {
 import { isThumbnailWarmingEligible } from '../hooks/useArtboardThumbnails.js';
 import type { AuthState } from '../hooks/useAuth.js';
 import type { useDesignSystemPanel } from '../hooks/useDesignSystemPanel.js';
+import type { useHelpFeedback } from '../hooks/useHelpFeedback.js';
 import type { usePreferences } from '../hooks/usePreferences.js';
 import type { useWorkspaceHome } from '../hooks/useWorkspaceHome.js';
 import * as api from '../lib/api.js';
@@ -20,6 +21,7 @@ import { ArtboardVersionPopover } from './ArtboardVersionPopover.js';
 import { CanvasModals, type CanvasModalsProps } from './CanvasModals.js';
 import { CanvasToast, type ToastState } from './CanvasToast.js';
 import { DesignSystemPanel } from './DesignSystemPanel.js';
+import { HelpFeedbackModal } from './HelpFeedbackModal.js';
 import { PreferencesModal } from './PreferencesModal.js';
 import { WorkspaceHomeOverlay } from './WorkspaceHomeOverlay.js';
 import { CreateTeamModal } from './workspace/CreateTeamModal.js';
@@ -70,6 +72,7 @@ export interface AppOverlaysProps {
   setSelectedArtboardIds: Dispatch<SetStateAction<string[]>>;
   fitArtboards: (targets: Artboard[], animate?: boolean) => void;
   prefs: ReturnType<typeof usePreferences>;
+  helpFeedback?: ReturnType<typeof useHelpFeedback>;
   onSelectTheme: (theme: UiThemePreference) => void;
   auth?: AuthState;
   agentActivity: AgentActivitySnapshot;
@@ -132,6 +135,7 @@ export function AppOverlays({
   setSelectedArtboardIds,
   fitArtboards,
   prefs,
+  helpFeedback,
   onSelectTheme,
   auth,
   agentActivity,
@@ -324,6 +328,16 @@ export function AppOverlays({
         onRefreshAuth={auth?.refresh}
       />
 
+      {helpFeedback && (
+        <HelpFeedbackModal
+          feedback={helpFeedback}
+          supportEmail={runtimeConfig.supportEmail ?? null}
+          activeBoardId={activeBoardId}
+          workspaceKind={auth?.workspace?.kind ?? null}
+          workspaceRole={auth?.role ?? null}
+        />
+      )}
+
       {designSystemPanel && (
         <DesignSystemPanel
           panel={designSystemPanel}
@@ -371,6 +385,7 @@ export function AppOverlays({
             preferencesOpen={prefs.preferencesOpen}
             onOpenPreferences={(tab) => prefs.openPreferences(tab)}
             onOpenAgentTokens={() => prefs.openAccessTokens()}
+            onOpenHelpFeedback={helpFeedback ? () => helpFeedback.openModal() : undefined}
             resolvedTheme={resolvedTheme}
             onToggleTheme={() => onSelectTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
             proUpgradeUrl={proUpgradeUrl}

@@ -85,7 +85,7 @@ describe('invite returnTo, Resend config, and email helper', () => {
     expect(body).toMatchObject({
       from: 'invites@example.com',
       to: 'ada@example.com',
-      subject: 'Join Studio <A> on Open Canvas',
+      subject: 'Join Studio <A> on AnyCanvas',
     });
     expect(body.html).toContain('Studio &lt;A&gt;');
     expect(body.html).toContain('https://app.example.com/invite/tok');

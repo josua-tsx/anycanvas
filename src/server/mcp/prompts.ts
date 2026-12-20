@@ -87,7 +87,7 @@ export function registerMcpPrompts(server: McpServer, deps: ResolvedCanvasMcpDep
           : `- Bundled offline fonts: ${[...new Set(BUNDLED_FONT_FACES.map((f) => f.family))].join(', ')}`;
 
       const promptText = [
-        `# Open Canvas Design Brief — ${board.name} (${board.id})`,
+        `# AnyCanvas Design Brief — ${board.name} (${board.id})`,
         goal
           ? `Goal: ${goal}`
           : 'Goal: Design a high-craft UI mockup aligned to the board design system.',
