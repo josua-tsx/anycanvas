@@ -16,18 +16,30 @@ export interface DeriveBoardStageInput {
   activeBoardId: string | null;
   loadedBoardId: string | null;
   artboardCount: number;
+  boardCount?: number;
 }
 
 /**
  * Derives the primary board stage without any onboarding tour, first-visit tip, or brief queue.
  */
 export function deriveBoardStage(input: DeriveBoardStageInput): BoardStage {
-  const { boardsLoaded, boardLoadError, activeBoardId, loadedBoardId, artboardCount } = input;
+  const {
+    boardsLoaded,
+    boardLoadError,
+    activeBoardId,
+    loadedBoardId,
+    artboardCount,
+    boardCount = 0,
+  } = input;
   const boardUnloaded = !boardsLoaded || activeBoardId === null || loadedBoardId !== activeBoardId;
   if (boardLoadError !== null && boardUnloaded) {
     return 'load-error';
   }
-  if (!boardsLoaded || (activeBoardId !== null && loadedBoardId !== activeBoardId)) {
+  if (
+    !boardsLoaded ||
+    (activeBoardId !== null && loadedBoardId !== activeBoardId) ||
+    (activeBoardId === null && boardCount > 0)
+  ) {
     return 'loading';
   }
   if (activeBoardId === null || (loadedBoardId === activeBoardId && artboardCount === 0)) {
@@ -42,6 +54,7 @@ export interface UseBoardStageOptions {
   activeBoardId: string | null;
   loadedBoardId: string | null;
   artboardCount: number;
+  boardCount?: number;
   activeBoardIdRef: MutableRefObject<string | null>;
   setBoards: Dispatch<SetStateAction<Board[]>>;
   setActiveBoardId: Dispatch<SetStateAction<string | null>>;
@@ -55,6 +68,7 @@ export function useBoardStage({
   activeBoardId,
   loadedBoardId,
   artboardCount,
+  boardCount = 0,
   activeBoardIdRef,
   setBoards,
   setActiveBoardId,
@@ -87,8 +101,9 @@ export function useBoardStage({
         activeBoardId,
         loadedBoardId,
         artboardCount,
+        boardCount,
       }),
-    [boardsLoaded, boardLoadError, activeBoardId, loadedBoardId, artboardCount],
+    [boardsLoaded, boardLoadError, activeBoardId, loadedBoardId, artboardCount, boardCount],
   );
 
   return {

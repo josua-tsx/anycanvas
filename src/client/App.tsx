@@ -688,6 +688,7 @@ export function App({
     activeBoardId,
     loadedBoardId,
     artboardCount: artboards.length,
+    boardCount: boards.length,
     activeBoardIdRef,
     setBoards,
     setActiveBoardId,
@@ -1196,7 +1197,7 @@ export function App({
         />
       )}
 
-      {workspaceMode === 'design' && (
+      {workspaceMode === 'design' && showCanvasChrome && (
         <CanvasViewportOverlays
           activeBoard={activeBoard}
           readOnly={auth?.role === 'viewer'}
@@ -1274,7 +1275,7 @@ export function App({
         />
       )}
 
-      {workspaceMode === 'design' && (
+      {workspaceMode === 'design' && showCanvasChrome && (
         <CanvasDock
           hasActiveBoard={Boolean(activeBoard)}
           sidebarCollapsed={effectiveSidebarCollapsed}
@@ -1584,6 +1585,7 @@ export function App({
         designSystemPanel={designSystemPanel}
         workspaceHome={workspaceHome}
         boards={boards}
+        boardsLoaded={boardsLoaded}
         onSelectBoard={guardedSelectBoard}
         onCreateBoard={handleCreateBoard}
         onRenameBoard={handleRenameBoard}

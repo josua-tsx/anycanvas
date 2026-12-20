@@ -18,6 +18,7 @@ export interface WorkspaceHomeOverlayProps {
   workspaceHome: ReturnType<typeof useWorkspaceHome>;
   auth?: AuthState;
   boards: Board[];
+  boardsLoaded?: boolean;
   activeBoardId: string | null;
   maxTeamsPerOwner: number;
   emailEnabled: boolean;
@@ -43,6 +44,7 @@ export function WorkspaceHomeOverlay({
   workspaceHome,
   auth,
   boards,
+  boardsLoaded = true,
   activeBoardId,
   maxTeamsPerOwner,
   onSelectBoard,
@@ -274,6 +276,7 @@ export function WorkspaceHomeOverlay({
         isViewer={isViewer}
         canInviteTeammates={canInviteTeammates}
         boards={boards}
+        boardsLoaded={boardsLoaded}
         activeBoardId={activeBoardId}
         filter={workspaceHome.filter}
         onChangeFilter={workspaceHome.setFilter}

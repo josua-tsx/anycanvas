@@ -22,6 +22,17 @@ describe('deriveBoardStage (AC-1)', () => {
         artboardCount: 2,
       }),
     ).toBe('loading');
+
+    expect(
+      deriveBoardStage({
+        boardsLoaded: true,
+        boardLoadError: null,
+        activeBoardId: null,
+        loadedBoardId: null,
+        artboardCount: 0,
+        boardCount: 3,
+      }),
+    ).toBe('loading');
   });
 
   it('returns load-error when boardLoadError is present and board is unloaded', () => {

@@ -34,6 +34,7 @@ export interface WorkspaceBoardsViewProps {
   isViewer: boolean;
   canInviteTeammates: boolean;
   boards: Board[];
+  boardsLoaded?: boolean;
   activeBoardId: string | null;
   filter: GalleryFilter;
   onChangeFilter: (filter: GalleryFilter) => void;
@@ -133,6 +134,7 @@ export function WorkspaceBoardsView({
   isViewer,
   canInviteTeammates,
   boards,
+  boardsLoaded = true,
   activeBoardId,
   filter,
   onChangeFilter,
@@ -663,8 +665,42 @@ export function WorkspaceBoardsView({
             </div>
           )}
 
-          {/* Empty States */}
-          {visibleBoards.length === 0 ? (
+          {/* Empty / Loading States */}
+          {!boardsLoaded ? (
+            <div
+              data-testid="gallery-loading-state"
+              role="status"
+              aria-busy="true"
+              aria-label="Loading boards"
+              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5"
+            >
+              {[0, 1, 2, 3].map((idx) => (
+                <div
+                  key={idx}
+                  className="rounded-2xl border overflow-hidden flex flex-col"
+                  style={{
+                    background: 'var(--oc-surface)',
+                    borderColor: 'var(--oc-border)',
+                  }}
+                >
+                  <div
+                    className="aspect-[16/10] w-full animate-pulse"
+                    style={{ background: 'var(--oc-surface-2)' }}
+                  />
+                  <div className="p-3.5 space-y-2">
+                    <div
+                      className="h-3.5 w-2/3 rounded animate-pulse"
+                      style={{ background: 'var(--oc-surface-2)' }}
+                    />
+                    <div
+                      className="h-3 w-1/3 rounded animate-pulse"
+                      style={{ background: 'var(--oc-surface-2)' }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : visibleBoards.length === 0 ? (
             <div
               data-testid="gallery-empty-state"
               className={

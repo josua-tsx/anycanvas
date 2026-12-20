@@ -82,6 +82,7 @@ export interface AppOverlaysProps {
   designSystemPanel?: ReturnType<typeof useDesignSystemPanel>;
   workspaceHome?: ReturnType<typeof useWorkspaceHome>;
   boards?: Board[];
+  boardsLoaded?: boolean;
   onSelectBoard?: (boardId: string) => unknown;
   onCreateBoard?: (name: string) => Promise<void>;
   onRenameBoard?: (boardId: string, name: string) => Promise<void>;
@@ -145,6 +146,7 @@ export function AppOverlays({
   designSystemPanel,
   workspaceHome,
   boards = [],
+  boardsLoaded = true,
   onSelectBoard,
   onCreateBoard,
   onRenameBoard,
@@ -360,6 +362,7 @@ export function AppOverlays({
             workspaceHome={workspaceHome}
             auth={auth}
             boards={boards}
+            boardsLoaded={boardsLoaded}
             activeBoardId={activeBoardId}
             maxTeamsPerOwner={maxTeamsPerOwner}
             emailEnabled={emailEnabled}

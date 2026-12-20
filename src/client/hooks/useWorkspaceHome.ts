@@ -17,6 +17,7 @@ import {
   getStarredIds,
   toggleStarredBoard,
 } from '../lib/workspace-gallery.js';
+import { parseWorkspaceRoute } from '../lib/workspace-routes.js';
 
 export interface UseWorkspaceHomeInput {
   workspaceId: string | null | undefined;
@@ -45,7 +46,15 @@ export function useWorkspaceHome({
   onRouteHomeRef.current = onRouteHome;
   const onRouteBackToBoardRef = useRef(onRouteBackToBoard);
   onRouteBackToBoardRef.current = onRouteBackToBoard;
-  const [homeOpen, setHomeOpen] = useState(initialOpen);
+  const [homeOpen, setHomeOpen] = useState(() => {
+    if (initialOpen) {
+      return true;
+    }
+    if (typeof window === 'undefined' || workspaceKind === 'guest') {
+      return false;
+    }
+    return parseWorkspaceRoute(window.location)?.route.kind === 'boards';
+  });
   const [openingOut, setOpeningOut] = useState(false);
   const [filter, setFilter] = useState<GalleryFilter>('all');
   const [sort, setSort] = useState<GallerySort>('last-edited');
