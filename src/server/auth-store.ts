@@ -395,7 +395,7 @@ export class SqliteAuthStore {
     const ts = nowDate.toISOString();
     const normalizedEmail = normalizeEmail(input.email);
     const emailVerifiedInt = input.emailVerified ? 1 : 0;
-    const displayName = input.name.trim() || normalizedEmail || 'Open Canvas User';
+    const displayName = input.name.trim() || normalizedEmail || 'AnyCanvas User';
 
     return this.withTransaction(() => {
       const guestCtx = this.resolveIncomingGuestSessionTx(input.guestSessionToken, nowMs);

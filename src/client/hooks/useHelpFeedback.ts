@@ -140,6 +140,9 @@ export function useHelpFeedback({ activeBoardId }: UseHelpFeedbackOptions) {
         category: result.report.category,
         createdAt: result.report.createdAt,
       });
+      setCategory('bug');
+      setMessage('');
+      setScreenshot(null);
     } catch (err) {
       if (err instanceof ApiError) {
         if (err.status === 429) {

@@ -3,7 +3,7 @@ import type { CanvasStore } from './store/canvas-store.js';
 
 const STARTER_DESIGN_MD = `# Cloud Playground Starter
 
-A minimalist workspace for exploring Open Canvas live artboards, tweak controls, prototype flows, and MCP agent edits.
+A minimalist workspace for exploring AnyCanvas live artboards, tweak controls, prototype flows, and MCP agent edits.
 
 ## Palette & Tokens
 - **Surface:** \`--oc-bg\` (\`#f8fafc\`), \`--oc-card\` (\`#ffffff\`), \`--oc-border\` (\`#e2e8f0\`)
