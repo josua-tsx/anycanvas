@@ -254,8 +254,12 @@ describe('support feedback store, admin auth & /api/admin/feedback* (AC-6)', () 
     };
     expect(assetCount.cnt).toBe(0);
 
-    // Unauthenticated -> 401
-    expect((await rawReq(baseUrl, 'GET', '/api/admin/feedback', {})).status).toBe(401);
+    // Unauthenticated -> 401 UNAUTHORIZED (matches unknown /api/* routes, zero existence oracle)
+    const unauthUnknown = await rawReq(baseUrl, 'GET', '/api/does-not-exist', {});
+    expect(unauthUnknown.status).toBe(401);
+    const unauthFeedback = await rawReq(baseUrl, 'GET', '/api/admin/feedback', {});
+    expect(unauthFeedback.status).toBe(401);
+    expect(unauthFeedback.body.toString('utf8')).toBe(unauthUnknown.body.toString('utf8'));
     expect(
       (await rawReq(baseUrl, 'GET', `/api/admin/feedback/${r1.id}/screenshot`, {})).status,
     ).toBe(401);
@@ -264,19 +268,39 @@ describe('support feedback store, admin auth & /api/admin/feedback* (AC-6)', () 
         .status,
     ).toBe(401);
 
-    // Non-admin signed-in -> 403
-    expect((await rawReq(baseUrl, 'GET', '/api/admin/feedback', member.headers)).status).toBe(403);
-    expect(
-      (await rawReq(baseUrl, 'GET', `/api/admin/feedback/${r1.id}/screenshot`, member.headers))
-        .status,
-    ).toBe(403);
-    expect(
-      (
-        await rawReq(baseUrl, 'PATCH', `/api/admin/feedback/${r1.id}`, member.headers, {
-          status: 'resolved',
-        })
-      ).status,
-    ).toBe(403);
+    // Non-admin signed-in -> stealth Hono default 404 Not Found (text/plain parity)
+    const memberUnknown = await rawReq(baseUrl, 'GET', '/api/does-not-exist', member.headers);
+    expect(memberUnknown.status).toBe(404);
+    expect(memberUnknown.headers['content-type']).toBe('text/plain; charset=UTF-8');
+    expect(memberUnknown.body.toString('utf8')).toBe('404 Not Found');
+
+    const memberFeedback = await rawReq(baseUrl, 'GET', '/api/admin/feedback', member.headers);
+    expect(memberFeedback.status).toBe(404);
+    expect(memberFeedback.headers['content-type']).toBe('text/plain; charset=UTF-8');
+    expect(memberFeedback.body.toString('utf8')).toBe('404 Not Found');
+
+    const memberShot = await rawReq(
+      baseUrl,
+      'GET',
+      `/api/admin/feedback/${r1.id}/screenshot`,
+      member.headers,
+    );
+    expect(memberShot.status).toBe(404);
+    expect(memberShot.headers['content-type']).toBe('text/plain; charset=UTF-8');
+    expect(memberShot.body.toString('utf8')).toBe('404 Not Found');
+
+    const memberPatch = await rawReq(
+      baseUrl,
+      'PATCH',
+      `/api/admin/feedback/${r1.id}`,
+      member.headers,
+      {
+        status: 'resolved',
+      },
+    );
+    expect(memberPatch.status).toBe(404);
+    expect(memberPatch.headers['content-type']).toBe('text/plain; charset=UTF-8');
+    expect(memberPatch.body.toString('utf8')).toBe('404 Not Found');
 
     // Admin list -> 200 with bounded pagination
     const listRes = await rawReq(

@@ -1,55 +1,71 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
+import { matchSpaRoute } from '../../shared/routes.js';
 import { App } from '../App.js';
 import { useAuth } from '../hooks/useAuth.js';
 import { useRuntimeConfig } from '../hooks/useRuntimeConfig.js';
-import { AdminDashboardPage } from './AdminDashboardPage.js';
 import { CloudSignInModal } from './CloudSignInModal.js';
 import { InviteAcceptScreen } from './InviteAcceptScreen.js';
+import { NotFoundPage } from './NotFoundPage.js';
 import { SharedBoardViewer } from './SharedBoardViewer.js';
 import { UpgradeProPage } from './UpgradeProPage.js';
 
-const SHARE_PATH_RE = /^\/s\/([A-Za-z0-9_-]+)\/?$/;
-const INVITE_PATH_RE = /^\/invite\/([^/]+)\/?$/;
-const UPGRADE_PATH_RE = /^\/upgrade\/?$/;
-const ADMIN_PATH_RE = /^\/admin\/?$/;
+const LazyAdminDashboardPage = lazy(() =>
+  import('./AdminDashboardPage.js').then((mod) => ({ default: mod.AdminDashboardPage })),
+);
 
-function pathToken(pattern: RegExp): string | null {
-  if (typeof window === 'undefined') {
-    return null;
-  }
-  return pattern.exec(window.location.pathname)?.[1] ?? null;
+function LoadingScreen() {
+  return (
+    <div
+      data-testid="auth-loading"
+      className="min-h-screen w-full flex items-center justify-center text-[13px]"
+      style={{
+        background: 'var(--oc-bg)',
+        color: 'var(--oc-text-muted)',
+      }}
+    >
+      Loading AnyCanvas...
+    </div>
+  );
 }
 
-function matchesPath(pattern: RegExp): boolean {
-  if (typeof window === 'undefined') {
+function didServerReturn404(): boolean {
+  if (typeof performance === 'undefined' || typeof performance.getEntriesByType !== 'function') {
     return false;
   }
-  return pattern.test(window.location.pathname);
+  const entry = performance.getEntriesByType('navigation')[0] as
+    | PerformanceNavigationTiming
+    | undefined;
+  return entry?.responseStatus === 404;
 }
 
 export function CloudAuthGate() {
   const [inviteDismissed, setInviteDismissed] = useState(false);
-  const shareToken = pathToken(SHARE_PATH_RE);
-  const inviteToken = inviteDismissed ? null : pathToken(INVITE_PATH_RE);
-  const isUpgradePath = matchesPath(UPGRADE_PATH_RE);
-  const isAdminPath = matchesPath(ADMIN_PATH_RE);
-  const allowGuestBootstrap = !inviteToken && !isUpgradePath && !isAdminPath;
   const { config: runtimeConfig, ready: runtimeConfigReady } = useRuntimeConfig();
-  const auth = useAuth(runtimeConfig, runtimeConfigReady, !shareToken, allowGuestBootstrap);
+  const pathname = typeof window === 'undefined' ? '/' : window.location.pathname;
+  const route = matchSpaRoute(pathname, {
+    isCloud: runtimeConfigReady ? runtimeConfig.mode === 'cloud' : true,
+  });
+  const shareToken = route.kind === 'share' ? (route.token ?? null) : null;
+  const inviteToken = route.kind === 'invite' && !inviteDismissed ? (route.token ?? null) : null;
+  const isUpgradePath = route.kind === 'upgrade';
+  const isAdminPath = route.kind === 'admin';
+  const serverReturned404 = didServerReturn404();
+  const isNotFoundPath = (runtimeConfigReady && route.kind === 'not-found') || serverReturned404;
+  const allowGuestBootstrap =
+    runtimeConfigReady && !inviteToken && !isUpgradePath && !isAdminPath && !isNotFoundPath;
+  const auth = useAuth(
+    runtimeConfig,
+    runtimeConfigReady,
+    !shareToken && !isNotFoundPath,
+    allowGuestBootstrap,
+  );
+
+  if (isNotFoundPath) {
+    return <NotFoundPage />;
+  }
 
   if (!runtimeConfigReady || (!shareToken && auth.required && auth.status === 'loading')) {
-    return (
-      <div
-        data-testid="auth-loading"
-        className="min-h-screen w-full flex items-center justify-center text-[13px]"
-        style={{
-          background: 'var(--oc-bg)',
-          color: 'var(--oc-text-muted)',
-        }}
-      >
-        Loading AnyCanvas...
-      </div>
-    );
+    return <LoadingScreen />;
   }
 
   if (shareToken) {
@@ -76,43 +92,47 @@ export function CloudAuthGate() {
     );
   }
 
-  if (auth.required && (isUpgradePath || isAdminPath)) {
-    const returnTo = isUpgradePath ? '/upgrade' : '/admin';
+  if (isAdminPath) {
+    if (
+      auth.required &&
+      auth.status === 'authenticated' &&
+      auth.workspace?.kind !== 'guest' &&
+      auth.isAdmin
+    ) {
+      return (
+        <Suspense fallback={<LoadingScreen />}>
+          <LazyAdminDashboardPage
+            auth={auth}
+            onBackToWorkspace={() => {
+              window.location.href = '/';
+            }}
+          />
+        </Suspense>
+      );
+    }
+    return <NotFoundPage />;
+  }
+
+  if (auth.required && isUpgradePath) {
     if (auth.status === 'unauthenticated' || auth.workspace?.kind === 'guest') {
-      const subtitle = isUpgradePath
-        ? 'Sign in with GitHub or Google to upgrade your workspace to Pro.'
-        : 'Sign in with an authorized admin account to continue.';
       return (
         <CloudSignInModal
           providers={runtimeConfig.auth?.providers ?? []}
           errorMessage={auth.authNotice}
-          returnTo={returnTo}
-          subtitle={subtitle}
+          returnTo="/upgrade"
+          subtitle="Sign in with GitHub or Google to upgrade your workspace to Pro."
         />
       );
     }
 
-    if (isUpgradePath) {
-      return (
-        <UpgradeProPage
-          auth={auth}
-          onBackToStudio={() => {
-            window.location.href = '/';
-          }}
-        />
-      );
-    }
-
-    if (isAdminPath) {
-      return (
-        <AdminDashboardPage
-          auth={auth}
-          onBackToWorkspace={() => {
-            window.location.href = '/';
-          }}
-        />
-      );
-    }
+    return (
+      <UpgradeProPage
+        auth={auth}
+        onBackToStudio={() => {
+          window.location.href = '/';
+        }}
+      />
+    );
   }
 
   if (auth.required && auth.status === 'unauthenticated') {

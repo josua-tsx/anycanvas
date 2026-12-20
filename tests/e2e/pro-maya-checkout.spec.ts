@@ -47,14 +47,15 @@ async function startCloudServer(tempDir: string, adminEmail = 'admin@example.com
   return server;
 }
 
-test('unauthenticated and guest visitors see sign-in gate with returnTo on /upgrade and /admin without guest bootstrap (AC-2, AC-5)', async ({
+test('unauthenticated and guest visitors see sign-in gate on /upgrade and stealth 404 on /admin and unknown routes without guest bootstrap (AC-2, AC-5)', async ({
   browser,
 }) => {
   const tempDir = mkdtempSync(join(tmpdir(), 'oc-e2e-pro-gate-'));
   const server = await startCloudServer(tempDir);
 
   try {
-    for (const targetPath of ['/upgrade', '/admin']) {
+    // /upgrade still shows sign-in gate with returnTo=/upgrade without guest bootstrap
+    {
       const ctx = await browser.newContext();
       const page = await ctx.newPage();
       await blockExternalNetwork(page, server.url);
@@ -67,17 +68,56 @@ test('unauthenticated and guest visitors see sign-in gate with returnTo on /upgr
         }
       });
 
-      await page.goto(`${server.url}${targetPath}`);
+      await page.goto(`${server.url}/upgrade`);
       await expect(page.getByTestId('cloud-sign-in-modal')).toBeVisible();
       await expect(page.getByTestId('sign-in-github-btn')).toHaveAttribute(
         'href',
-        `/auth/github?returnTo=${encodeURIComponent(targetPath)}`,
+        '/auth/github?returnTo=%2Fupgrade',
       );
       expect(guestPostCalls).toEqual([]);
       await ctx.close();
     }
 
-    // Existing Guest session visiting /upgrade and /admin also sees sign-in gate
+    // /admin and /does-not-exist return identical stealth 404 without guest bootstrap, auth/me, or admin chunk
+    for (const targetPath of ['/admin', '/does-not-exist']) {
+      const ctx = await browser.newContext();
+      const page = await ctx.newPage();
+      await blockExternalNetwork(page, server.url);
+      await suppressQuickTour(page);
+
+      const guestPostCalls: string[] = [];
+      const authMeCalls: string[] = [];
+      const adminChunkCalls: string[] = [];
+      page.on('request', (req) => {
+        const url = req.url();
+        if (url.includes('/api/auth/guest')) {
+          guestPostCalls.push(url);
+        }
+        if (url.includes('/api/auth/me')) {
+          authMeCalls.push(url);
+        }
+        if (url.includes('AdminDashboardPage')) {
+          adminChunkCalls.push(url);
+        }
+      });
+
+      const response = await page.goto(`${server.url}${targetPath}`);
+      expect(response?.status()).toBe(404);
+      expect(response?.headers()['x-robots-tag']).toBe('noindex, nofollow');
+      expect(response?.headers()['cache-control']).toBe('private, no-store');
+      await expect(page.getByTestId('not-found-page')).toBeVisible();
+      await expect(page.getByTestId('not-found-home-btn')).toBeVisible();
+      await expect(page.getByTestId('cloud-sign-in-modal')).toHaveCount(0);
+      expect(guestPostCalls).toEqual([]);
+      expect(authMeCalls).toEqual([]);
+      expect(adminChunkCalls).toEqual([]);
+
+      await page.getByTestId('not-found-home-btn').click();
+      await expect(page).toHaveURL(new RegExp(`^${server.url}/`));
+      await ctx.close();
+    }
+
+    // Existing Guest session visiting /upgrade sees sign-in gate; /admin & /does-not-exist return 404
     const guestCtx = await browser.newContext();
     const guestPage = await guestCtx.newPage();
     await blockExternalNetwork(guestPage, server.url);
@@ -92,12 +132,11 @@ test('unauthenticated and guest visitors see sign-in gate with returnTo on /upgr
       '/auth/github?returnTo=%2Fupgrade',
     );
 
-    await guestPage.goto(`${server.url}/admin`);
-    await expect(guestPage.getByTestId('cloud-sign-in-modal')).toBeVisible();
-    await expect(guestPage.getByTestId('sign-in-github-btn')).toHaveAttribute(
-      'href',
-      '/auth/github?returnTo=%2Fadmin',
-    );
+    for (const targetPath of ['/admin', '/does-not-exist']) {
+      const res = await guestPage.goto(`${server.url}${targetPath}`);
+      expect(res?.status()).toBe(404);
+      await expect(guestPage.getByTestId('not-found-page')).toBeVisible();
+    }
     await guestCtx.close();
   } finally {
     await server.close();
@@ -128,15 +167,30 @@ test('full Maya QR Ph checkout flow: submit -> pending -> private receipt RBAC -
       name: 'Site Admin',
     });
 
-    // Non-admin visiting /admin sees 403 access denied screen
+    // Non-admin visiting /admin sees stealth 404 NotFoundPage (zero AdminDashboardPage chunk, zero /api/auth/me)
     const otherCtx = await browser.newContext();
     await otherCtx.addCookies([{ ...otherSession.cookie, url: server.url }]);
     const otherPage = await otherCtx.newPage();
     await blockExternalNetwork(otherPage, server.url);
     await suppressQuickTour(otherPage);
-    await otherPage.goto(`${server.url}/admin`);
-    await expect(otherPage.getByTestId('admin-access-denied')).toBeVisible();
-    await expect(otherPage.getByTestId('admin-back-to-workspace-btn')).toBeVisible();
+    const otherAdminChunkCalls: string[] = [];
+    const otherAuthMeCalls: string[] = [];
+    otherPage.on('request', (req) => {
+      if (req.url().includes('AdminDashboardPage')) {
+        otherAdminChunkCalls.push(req.url());
+      }
+      if (req.url().includes('/api/auth/me')) {
+        otherAuthMeCalls.push(req.url());
+      }
+    });
+    const otherAdminRes = await otherPage.goto(`${server.url}/admin`);
+    expect(otherAdminRes?.status()).toBe(404);
+    expect(otherAdminRes?.headers()['x-robots-tag']).toBe('noindex, nofollow');
+    expect(otherAdminRes?.headers()['cache-control']).toBe('private, no-store');
+    await expect(otherPage.getByTestId('not-found-page')).toBeVisible();
+    await expect(otherPage.getByTestId('not-found-home-btn')).toBeVisible();
+    expect(otherAdminChunkCalls).toEqual([]);
+    expect(otherAuthMeCalls).toEqual([]);
 
     // Buyer clicks Upgrade to Pro from Studio account menu
     const buyerCtx = await browser.newContext();
@@ -214,7 +268,10 @@ test('full Maya QR Ph checkout flow: submit -> pending -> private receipt RBAC -
     );
     expect(adminReceiptRes.status()).toBe(200);
 
-    await adminPage.goto(`${server.url}/admin`);
+    const adminPageRes = await adminPage.goto(`${server.url}/admin`);
+    expect(adminPageRes?.status()).toBe(200);
+    expect(adminPageRes?.headers()['x-robots-tag']).toBe('noindex, nofollow, noarchive');
+    expect(adminPageRes?.headers()['cache-control']).toBe('private, no-store');
     await expect(adminPage.getByTestId('admin-dashboard-page')).toBeVisible();
     await expect(adminPage.getByTestId(`admin-payment-item-${submissionId}`)).toBeVisible();
     await expect(adminPage.getByTestId('admin-receipt-preview-img')).toBeVisible();

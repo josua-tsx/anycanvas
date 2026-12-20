@@ -1,7 +1,6 @@
-import type { Context, Hono } from 'hono';
+import type { Hono } from 'hono';
 import type { PaymentSubmissionStatus } from '../../shared/types.js';
-import { isVerifiedAdminUser } from '../admin-auth.js';
-import { getRequestPrincipal } from '../auth-middleware.js';
+import { getRequestPrincipal, isAuthorizedAdminPrincipal } from '../auth-middleware.js';
 import {
   adminUpdateUserPlan,
   approvePaymentSubmission,
@@ -20,31 +19,11 @@ function parseStatusFilter(raw: string | undefined): PaymentSubmissionStatus | '
   return null;
 }
 
-function requireAdmin(
-  c: Context,
-  deps: ApiRouteDeps,
-  principal: ReturnType<typeof getRequestPrincipal>,
-): Response | null {
-  if (deps.runtimeConfig.mode !== 'cloud' || !deps.authStore) {
-    return c.json({ error: 'Not Found', code: 'NOT_FOUND' }, 404);
-  }
-  if (
-    principal.workspaceKind === 'guest' ||
-    !isVerifiedAdminUser(deps.authStore, principal.userId, deps.runtimeConfig.adminEmails)
-  ) {
-    return c.json({ error: 'Forbidden', code: 'FORBIDDEN' }, 403);
-  }
-  return null;
-}
-
 export function mountAdminBillingRoutes(app: Hono, deps: ApiRouteDeps): void {
   app.get('/api/admin/payments', (c) => {
-    const principal = getRequestPrincipal(c);
-    const guard = requireAdmin(c, deps, principal);
-    if (guard) {
-      return guard;
+    if (!isAuthorizedAdminPrincipal(deps.runtimeConfig, deps.authStore, getRequestPrincipal(c))) {
+      return c.text('404 Not Found', 404);
     }
-
     const status = parseStatusFilter(c.req.query('status'));
     if (!status) {
       return c.json(
@@ -62,10 +41,6 @@ export function mountAdminBillingRoutes(app: Hono, deps: ApiRouteDeps): void {
 
   app.post('/api/admin/payments/:id/approve', (c) => {
     const principal = getRequestPrincipal(c);
-    const guard = requireAdmin(c, deps, principal);
-    if (guard) {
-      return guard;
-    }
 
     try {
       const submission = approvePaymentSubmission(
@@ -81,10 +56,6 @@ export function mountAdminBillingRoutes(app: Hono, deps: ApiRouteDeps): void {
 
   app.post('/api/admin/payments/:id/reject', async (c) => {
     const principal = getRequestPrincipal(c);
-    const guard = requireAdmin(c, deps, principal);
-    if (guard) {
-      return guard;
-    }
 
     try {
       const body = await readJsonBody<{ reason?: unknown }>(c);
@@ -104,12 +75,9 @@ export function mountAdminBillingRoutes(app: Hono, deps: ApiRouteDeps): void {
   });
 
   app.post('/api/admin/users/plan', async (c) => {
-    const principal = getRequestPrincipal(c);
-    const guard = requireAdmin(c, deps, principal);
-    if (guard) {
-      return guard;
+    if (!isAuthorizedAdminPrincipal(deps.runtimeConfig, deps.authStore, getRequestPrincipal(c))) {
+      return c.text('404 Not Found', 404);
     }
-
     try {
       const body = await readJsonBody<{ email?: unknown; action?: unknown }>(c);
       if (typeof body.email !== 'string') {

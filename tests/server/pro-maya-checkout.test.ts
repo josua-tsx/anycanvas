@@ -617,36 +617,123 @@ describe('Slice 2: Billing submissions, private receipts, admin review queue, an
     expect(rateLimited.headers.get('retry-after')).toBeTruthy();
   });
 
-  it('AC-5: enforces admin RBAC in cloud mode and returns 404 in local mode', async () => {
+  it('AC-5: enforces stealth 404 admin RBAC on API and HTML routes in cloud and local modes', async () => {
     const regular = createUser(authStore, {
       providerUserId: 'gh-reg',
       email: 'regular@example.com',
       name: 'Regular',
     });
+    const admin = createUser(authStore, {
+      providerUserId: 'gh-admin-ac5',
+      email: 'admin@anycanvas.cloud',
+      name: 'Admin',
+    });
     const guest = authStore.createGuestWorkspace({ ttlHours: 24 });
+    const pat = authStore.createPersonalAccessToken({
+      userId: regular.user.id,
+      workspaceId: regular.workspace.id,
+      label: 'pat-ac5',
+      maxTokens: 3,
+    });
 
-    // Unauthenticated -> 401
+    const snapshot = async (res: Response) => ({
+      status: res.status,
+      contentType: res.headers.get('content-type'),
+      body: await res.text(),
+    });
+
+    // Unauthenticated & PAT (not valid session cookie) -> identical 401 UNAUTHORIZED across all /api/*
     expect((await req('/api/billing/status')).status).toBe(401);
-    expect((await req('/api/admin/payments')).status).toBe(401);
-    expect((await req('/api/admin/users/plan', { method: 'POST', bodyJson: {} })).status).toBe(401);
-
-    // Guest -> 403
-    expect((await req('/api/billing/status', { token: guest.sessionToken })).status).toBe(403);
-    expect((await req('/api/admin/payments', { token: guest.sessionToken })).status).toBe(403);
-
-    // Non-admin -> 403
-    expect((await req('/api/admin/payments', { token: regular.session.token })).status).toBe(403);
+    const unauthUnknown = await snapshot(await req('/api/does-not-exist'));
+    expect(unauthUnknown.status).toBe(401);
+    expect(await snapshot(await req('/api/admin/does-not-exist'))).toEqual(unauthUnknown);
+    expect(await snapshot(await req('/api/admin/payments'))).toEqual(unauthUnknown);
     expect(
-      (
+      await snapshot(await req('/api/admin/users/plan', { method: 'POST', bodyJson: {} })),
+    ).toEqual(unauthUnknown);
+
+    const patHeaders = {
+      host: new URL(CLOUD_ORIGIN).host,
+      authorization: `Bearer ${pat.token}`,
+    };
+    const patUnknown = await snapshot(
+      await app.request(`${CLOUD_ORIGIN}/api/does-not-exist`, { headers: patHeaders }),
+    );
+    expect(patUnknown.status).toBe(401);
+    expect(
+      await snapshot(
+        await app.request(`${CLOUD_ORIGIN}/api/admin/does-not-exist`, { headers: patHeaders }),
+      ),
+    ).toEqual(patUnknown);
+    expect(
+      await snapshot(
+        await app.request(`${CLOUD_ORIGIN}/api/admin/payments`, { headers: patHeaders }),
+      ),
+    ).toEqual(patUnknown);
+
+    // Guest -> 403 on billing, byte-for-byte Hono 404 parity on /api/admin/*
+    expect((await req('/api/billing/status', { token: guest.sessionToken })).status).toBe(403);
+    const guestUnknown = await snapshot(
+      await req('/api/does-not-exist', { token: guest.sessionToken }),
+    );
+    expect(guestUnknown).toEqual({
+      status: 404,
+      contentType: 'text/plain; charset=UTF-8',
+      body: '404 Not Found',
+    });
+    expect(
+      await snapshot(await req('/api/admin/does-not-exist', { token: guest.sessionToken })),
+    ).toEqual(guestUnknown);
+    expect(await snapshot(await req('/api/admin/payments', { token: guest.sessionToken }))).toEqual(
+      guestUnknown,
+    );
+
+    // Non-admin -> byte-for-byte Hono 404 parity on /api/admin/*
+    const regularUnknown = await snapshot(
+      await req('/api/does-not-exist', { token: regular.session.token }),
+    );
+    expect(regularUnknown).toEqual(guestUnknown);
+    expect(
+      await snapshot(await req('/api/admin/does-not-exist', { token: regular.session.token })),
+    ).toEqual(regularUnknown);
+    expect(
+      await snapshot(await req('/api/admin/payments', { token: regular.session.token })),
+    ).toEqual(regularUnknown);
+    expect(
+      await snapshot(
         await req('/api/admin/users/plan', {
           method: 'POST',
           token: regular.session.token,
           bodyJson: { email: 'regular@example.com', action: 'grant_30d' },
-        })
-      ).status,
-    ).toBe(403);
+        }),
+      ),
+    ).toEqual(regularUnknown);
 
-    // Local mode -> 404
+    // HTML routes: /admin, /does-not-exist, /index.html/, and /INDEX.HTML return identical stealth 404
+    for (const path of ['/admin', '/does-not-exist', '/index.html/', '/INDEX.HTML']) {
+      const unauthHtml = await req(path);
+      expect(unauthHtml.status).toBe(404);
+      expect(unauthHtml.headers.get('x-robots-tag')).toBe('noindex, nofollow');
+      expect(unauthHtml.headers.get('cache-control')).toBe('private, no-store');
+
+      const guestHtml = await req(path, { token: guest.sessionToken });
+      expect(guestHtml.status).toBe(404);
+      expect(guestHtml.headers.get('x-robots-tag')).toBe('noindex, nofollow');
+      expect(guestHtml.headers.get('cache-control')).toBe('private, no-store');
+
+      const regularHtml = await req(path, { token: regular.session.token });
+      expect(regularHtml.status).toBe(404);
+      expect(regularHtml.headers.get('x-robots-tag')).toBe('noindex, nofollow');
+      expect(regularHtml.headers.get('cache-control')).toBe('private, no-store');
+    }
+
+    // Verified admin gets 200 OK with noindex, nofollow, noarchive on /admin
+    const adminHtml = await req('/admin', { token: admin.session.token });
+    expect(adminHtml.status).toBe(200);
+    expect(adminHtml.headers.get('x-robots-tag')).toBe('noindex, nofollow, noarchive');
+    expect(adminHtml.headers.get('cache-control')).toBe('private, no-store');
+
+    // Local mode -> 404 on /api/billing/*, byte-for-byte Hono 404 on /api/admin/*, 404 on /upgrade, /admin, /index.html/, /INDEX.HTML
     const localOrigin = 'http://127.0.0.1:4321';
     const localApp = createCanvasApp({
       store,
@@ -659,13 +746,31 @@ describe('Slice 2: Billing submissions, private receipts, admin review queue, an
       }
       return localApp.request(`${localOrigin}${path}`, { method, headers });
     };
+    const localUnknown = await snapshot(await localReq('/api/does-not-exist'));
+    expect(localUnknown).toEqual({
+      status: 404,
+      contentType: 'text/plain; charset=UTF-8',
+      body: '404 Not Found',
+    });
     expect((await localReq('/api/billing/status')).status).toBe(404);
     expect((await localReq('/api/billing/submissions', 'POST')).status).toBe(404);
     expect((await localReq('/api/billing/submissions/abc/receipt')).status).toBe(404);
-    expect((await localReq('/api/admin/payments')).status).toBe(404);
-    expect((await localReq('/api/admin/payments/abc/approve', 'POST')).status).toBe(404);
-    expect((await localReq('/api/admin/payments/abc/reject', 'POST')).status).toBe(404);
-    expect((await localReq('/api/admin/users/plan', 'POST')).status).toBe(404);
+    expect(await snapshot(await localReq('/api/admin/does-not-exist'))).toEqual(localUnknown);
+    expect(await snapshot(await localReq('/api/admin/payments'))).toEqual(localUnknown);
+    expect(await snapshot(await localReq('/api/admin/payments/abc/approve', 'POST'))).toEqual(
+      localUnknown,
+    );
+    expect(await snapshot(await localReq('/api/admin/payments/abc/reject', 'POST'))).toEqual(
+      localUnknown,
+    );
+    expect(await snapshot(await localReq('/api/admin/users/plan', 'POST'))).toEqual(localUnknown);
+
+    expect((await localReq('/upgrade')).status).toBe(404);
+    expect((await localReq('/admin')).status).toBe(404);
+    expect((await localReq('/does-not-exist')).status).toBe(404);
+    expect((await localReq('/index.html/')).status).toBe(404);
+    expect((await localReq('/INDEX.HTML')).status).toBe(404);
+    expect((await localReq('/')).status).toBe(200);
   });
 
   it('AC-6 & AC-10: atomically approves submissions, stacks early renewals, hides env-Pro expiry, and guards concurrent reviews', async () => {

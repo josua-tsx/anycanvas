@@ -4,17 +4,24 @@ import { homedir } from 'node:os';
 import { dirname, extname, join, resolve, sep } from 'node:path';
 import { getRequestListener } from '@hono/node-server';
 import { Hono } from 'hono';
+import { matchSpaRoute } from '../shared/routes.js';
 import { DEFAULT_HOST, DEFAULT_PORT, type RuntimeMode } from '../shared/types.js';
+import { isVerifiedAdminUser } from './admin-auth.js';
 import { AgentActivityTracker } from './agent-activity.js';
 import { type AssetGcSweeperHandle, startAssetGcSweeper } from './asset-gc.js';
 import type { AssetStore } from './asset-store.js';
 import { mountAssetRoutes } from './assets.js';
-import { createApiAuthMiddleware } from './auth-middleware.js';
+import { createAdminApiMiddleware, createApiAuthMiddleware } from './auth-middleware.js';
 import { SqliteAuthStore } from './auth-store.js';
 import { createCompressionMiddleware } from './compression.js';
 import { type GuestSweeperHandle, startGuestSweeper } from './guest-sweeper.js';
 import { mountMcpRoutes } from './mcp.js';
-import { mountAuthRoutes, type OAuthEndpointsConfig } from './oauth.js';
+import {
+  mountAuthRoutes,
+  type OAuthEndpointsConfig,
+  parseCookieHeader,
+  SESSION_COOKIE_NAME,
+} from './oauth.js';
 import {
   createApiWriteRateLimitMiddleware,
   createAuthRateLimitMiddleware,
@@ -136,7 +143,33 @@ function findClientDistDir(): string {
   }
 }
 
-function mountStaticClientRoutes(app: Hono): void {
+function isVerifiedAdminRequest(
+  cookieHeader: string | undefined,
+  runtimeConfig: ServerRuntimeConfig,
+  authStore?: SqliteAuthStore,
+): boolean {
+  if (runtimeConfig.mode !== 'cloud' || !authStore) {
+    return false;
+  }
+  const cookies = parseCookieHeader(cookieHeader);
+  const sessionToken = cookies[SESSION_COOKIE_NAME] ?? '';
+  if (!sessionToken) {
+    return false;
+  }
+  const verified = authStore.verifySession(sessionToken, {
+    readOnly: true,
+    proEmails: runtimeConfig.plans.proEmails,
+  });
+  if (!verified || verified.workspace.kind === 'guest') {
+    return false;
+  }
+  return isVerifiedAdminUser(authStore, verified.user.id, runtimeConfig.adminEmails);
+}
+
+function mountStaticClientRoutes(
+  app: Hono,
+  options: { runtimeConfig: ServerRuntimeConfig; authStore?: SqliteAuthStore },
+): void {
   const clientDir = resolve(findClientDistDir());
   const clientDirPrefix = clientDir.endsWith(sep) ? clientDir : `${clientDir}${sep}`;
 
@@ -162,40 +195,95 @@ function mountStaticClientRoutes(app: Hono): void {
       return next();
     }
 
+    const indexFile = join(clientDir, 'index.html');
     const rel = reqPath === '/' ? 'index.html' : reqPath.replace(/^\/+/, '');
     const candidate = resolve(clientDir, rel);
     let targetFile: string | null = null;
+    let isStaticAsset = false;
 
-    if (candidate.startsWith(clientDirPrefix) && existsSync(candidate)) {
+    if (
+      !reqPath.endsWith('/') &&
+      candidate.startsWith(clientDirPrefix) &&
+      candidate !== indexFile &&
+      rel.toLowerCase() !== 'index.html' &&
+      existsSync(candidate)
+    ) {
       try {
         if (statSync(candidate).isFile()) {
           targetFile = candidate;
+          isStaticAsset = true;
         }
       } catch {
         targetFile = null;
       }
     }
 
-    if (!targetFile) {
-      const indexFile = join(clientDir, 'index.html');
-      if (existsSync(indexFile)) {
-        targetFile = indexFile;
-      }
+    if (isStaticAsset && targetFile) {
+      const content = readFileSync(targetFile);
+      const mime =
+        STATIC_MIME_TYPES[extname(targetFile).toLowerCase()] ?? 'application/octet-stream';
+      return new Response(new Uint8Array(content), {
+        status: 200,
+        headers: {
+          'Content-Type': mime,
+          'Content-Length': String(content.byteLength),
+          'X-Content-Type-Options': 'nosniff',
+        },
+      });
     }
 
-    if (!targetFile) {
+    if (!existsSync(indexFile)) {
       return next();
     }
 
-    const content = readFileSync(targetFile);
-    const mime = STATIC_MIME_TYPES[extname(targetFile).toLowerCase()] ?? 'application/octet-stream';
+    const content = readFileSync(indexFile);
+    const route = matchSpaRoute(reqPath, { isCloud: options.runtimeConfig.mode === 'cloud' });
+    const baseHeaders: Record<string, string> = {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Content-Length': String(content.byteLength),
+      'X-Content-Type-Options': 'nosniff',
+    };
+
+    if (route.kind === 'admin') {
+      const isAdmin = isVerifiedAdminRequest(
+        c.req.header('cookie'),
+        options.runtimeConfig,
+        options.authStore,
+      );
+      if (isAdmin) {
+        return new Response(new Uint8Array(content), {
+          status: 200,
+          headers: {
+            ...baseHeaders,
+            'X-Robots-Tag': 'noindex, nofollow, noarchive',
+            'Cache-Control': 'private, no-store',
+          },
+        });
+      }
+      return new Response(new Uint8Array(content), {
+        status: 404,
+        headers: {
+          ...baseHeaders,
+          'X-Robots-Tag': 'noindex, nofollow',
+          'Cache-Control': 'private, no-store',
+        },
+      });
+    }
+
+    if (route.kind === 'not-found') {
+      return new Response(new Uint8Array(content), {
+        status: 404,
+        headers: {
+          ...baseHeaders,
+          'X-Robots-Tag': 'noindex, nofollow',
+          'Cache-Control': 'private, no-store',
+        },
+      });
+    }
+
     return new Response(new Uint8Array(content), {
       status: 200,
-      headers: {
-        'Content-Type': mime,
-        'Content-Length': String(content.byteLength),
-        'X-Content-Type-Options': 'nosniff',
-      },
+      headers: baseHeaders,
     });
   });
 }
@@ -242,6 +330,8 @@ export function createCanvasApp(options: CreateCanvasAppOptions): Hono {
   app.use('*', createCompressionMiddleware());
   app.use('/auth/*', createAuthRateLimitMiddleware(runtimeConfig, rateLimiter));
   app.use('/api/*', createApiAuthMiddleware(runtimeConfig, options.authStore));
+  app.use('/api/admin', createAdminApiMiddleware(runtimeConfig, options.authStore));
+  app.use('/api/admin/*', createAdminApiMiddleware(runtimeConfig, options.authStore));
   app.use('/api/*', createApiWriteRateLimitMiddleware(runtimeConfig, rateLimiter));
   mountVendorRoutes(app, runtimeConfig);
   mountAssetRoutes(app, assetStore);
@@ -286,7 +376,7 @@ export function createCanvasApp(options: CreateCanvasAppOptions): Hono {
       runtimeConfig,
     });
   }
-  mountStaticClientRoutes(app);
+  mountStaticClientRoutes(app, { runtimeConfig, authStore: options.authStore });
   return app;
 }
 

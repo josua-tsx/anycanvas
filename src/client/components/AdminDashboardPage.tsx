@@ -1,4 +1,4 @@
-import { ArrowLeft, MessageSquare, Receipt, ShieldAlert } from 'lucide-react';
+import { ArrowLeft, MessageSquare, Receipt } from 'lucide-react';
 import { useState } from 'react';
 import type { AuthState } from '../hooks/useAuth.js';
 import { AdminFeedbackTab } from './AdminFeedbackTab.js';
@@ -27,62 +27,6 @@ export function AdminDashboardPage({ auth, onBackToWorkspace }: AdminDashboardPa
       window.location.href = '/';
     }
   };
-
-  if (!auth.isAdmin) {
-    return (
-      <div
-        data-testid="admin-access-denied"
-        className="min-h-screen w-full flex flex-col items-center justify-center p-6"
-        style={{ background: 'var(--oc-bg)', color: 'var(--oc-text)' }}
-      >
-        <div
-          className="max-w-[440px] w-full rounded-2xl border p-7 text-center space-y-4"
-          style={{
-            background: 'var(--oc-surface)',
-            borderColor: 'var(--oc-border-strong)',
-            boxShadow: 'var(--oc-shadow-lg)',
-          }}
-        >
-          <div
-            className="w-11 h-11 rounded-2xl mx-auto flex items-center justify-center border"
-            style={{
-              background: 'var(--oc-danger-bg)',
-              borderColor: 'color-mix(in srgb, var(--oc-danger) 30%, transparent)',
-              color: 'var(--oc-danger)',
-            }}
-          >
-            <ShieldAlert className="w-5 h-5" aria-hidden="true" />
-          </div>
-          <div className="space-y-1.5">
-            <div
-              className="oc-font-mono text-[11px] font-semibold uppercase tracking-[0.06em]"
-              style={{ color: 'var(--oc-danger)' }}
-            >
-              403 Access Denied
-            </div>
-            <h1 className="text-[20px] font-semibold tracking-[-0.02em]">Admin access required</h1>
-            <p className="text-[13px] leading-relaxed" style={{ color: 'var(--oc-text-muted)' }}>
-              Your account does not have permission to view the AnyCanvas admin dashboard.
-            </p>
-          </div>
-          <button
-            type="button"
-            data-testid="admin-back-to-workspace-btn"
-            onClick={handleBack}
-            className={`h-9 px-4 rounded-xl border text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:bg-[var(--oc-surface-2)] ${FOCUS_RING}`}
-            style={{
-              background: 'var(--oc-bg)',
-              borderColor: 'var(--oc-border-strong)',
-              color: 'var(--oc-text)',
-            }}
-          >
-            <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Back to workspace</span>
-          </button>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div

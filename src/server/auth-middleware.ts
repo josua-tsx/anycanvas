@@ -7,6 +7,7 @@ import {
   type WorkspacePlan,
   type WorkspaceRole,
 } from '../shared/types.js';
+import { isVerifiedAdminUser } from './admin-auth.js';
 import type { SqliteAuthStore } from './auth-store.js';
 import {
   buildCookieHeader,
@@ -133,6 +134,31 @@ export function createApiAuthMiddleware(
       expiresAt: verified.session.expiresAt,
     };
     c.set(PRINCIPAL_CONTEXT_KEY, principal);
+    await next();
+  };
+}
+
+export function isAuthorizedAdminPrincipal(
+  runtimeConfig: ServerRuntimeConfig,
+  authStore: SqliteAuthStore | undefined,
+  principal: RequestPrincipal,
+): boolean {
+  return (
+    runtimeConfig.mode === 'cloud' &&
+    Boolean(authStore) &&
+    principal.workspaceKind !== 'guest' &&
+    isVerifiedAdminUser(authStore!, principal.userId, runtimeConfig.adminEmails)
+  );
+}
+
+export function createAdminApiMiddleware(
+  runtimeConfig: ServerRuntimeConfig,
+  authStore?: SqliteAuthStore,
+): MiddlewareHandler {
+  return async (c, next) => {
+    if (!isAuthorizedAdminPrincipal(runtimeConfig, authStore, getRequestPrincipal(c))) {
+      return c.text('404 Not Found', 404);
+    }
     await next();
   };
 }

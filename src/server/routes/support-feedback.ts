@@ -1,9 +1,8 @@
-import type { Context, Hono } from 'hono';
+import type { Hono } from 'hono';
 import type { SupportFeedbackCategory, SupportFeedbackStatus } from '../../shared/types.js';
-import { isVerifiedAdminUser } from '../admin-auth.js';
 import { validateBinaryMagicBytes } from '../asset-store.js';
 import { decodeBase64DataUrl } from '../assets.js';
-import { getRequestPrincipal } from '../auth-middleware.js';
+import { getRequestPrincipal, isAuthorizedAdminPrincipal } from '../auth-middleware.js';
 import {
   extractClientIp,
   getRequestRemoteAddress,
@@ -79,26 +78,6 @@ function parseNonNegativeIntParam(raw: string | undefined, fallback: number): nu
     return null;
   }
   return value;
-}
-
-function requireAdmin(
-  c: Context,
-  deps: ApiRouteDeps,
-  principal: ReturnType<typeof getRequestPrincipal>,
-): Response | null {
-  if (deps.runtimeConfig.mode !== 'cloud') {
-    return c.json({ error: 'Not Found', code: 'NOT_FOUND' }, 404);
-  }
-  if (!deps.authStore) {
-    return c.json({ error: 'Unauthorized', code: 'UNAUTHORIZED' }, 401);
-  }
-  if (
-    principal.workspaceKind === 'guest' ||
-    !isVerifiedAdminUser(deps.authStore, principal.userId, deps.runtimeConfig.adminEmails)
-  ) {
-    return c.json({ error: 'Forbidden', code: 'FORBIDDEN' }, 403);
-  }
-  return null;
 }
 
 export function mountSupportFeedbackRoutes(app: Hono, deps: ApiRouteDeps): void {
@@ -261,11 +240,9 @@ export function mountSupportFeedbackRoutes(app: Hono, deps: ApiRouteDeps): void 
   });
 
   app.get('/api/admin/feedback', (c) => {
-    const guard = requireAdmin(c, deps, getRequestPrincipal(c));
-    if (guard) {
-      return guard;
+    if (!isAuthorizedAdminPrincipal(deps.runtimeConfig, deps.authStore, getRequestPrincipal(c))) {
+      return c.text('404 Not Found', 404);
     }
-
     const status = parseStatusFilter(c.req.query('status'));
     if (!status) {
       return c.json(
@@ -292,11 +269,9 @@ export function mountSupportFeedbackRoutes(app: Hono, deps: ApiRouteDeps): void 
   });
 
   app.get('/api/admin/feedback/:id/screenshot', (c) => {
-    const guard = requireAdmin(c, deps, getRequestPrincipal(c));
-    if (guard) {
-      return guard;
+    if (!isAuthorizedAdminPrincipal(deps.runtimeConfig, deps.authStore, getRequestPrincipal(c))) {
+      return c.text('404 Not Found', 404);
     }
-
     const id = c.req.param('id');
     const screenshot = getSupportFeedbackScreenshot(deps.authStore!.getDatabase(), id);
     if (!screenshot) {
@@ -314,11 +289,9 @@ export function mountSupportFeedbackRoutes(app: Hono, deps: ApiRouteDeps): void 
   });
 
   app.patch('/api/admin/feedback/:id', async (c) => {
-    const guard = requireAdmin(c, deps, getRequestPrincipal(c));
-    if (guard) {
-      return guard;
+    if (!isAuthorizedAdminPrincipal(deps.runtimeConfig, deps.authStore, getRequestPrincipal(c))) {
+      return c.text('404 Not Found', 404);
     }
-
     try {
       const body = await readJsonBody<{ status?: unknown }>(c);
       if (body.status !== 'open' && body.status !== 'resolved') {
