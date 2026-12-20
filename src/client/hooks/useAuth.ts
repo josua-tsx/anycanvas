@@ -3,6 +3,7 @@ import type {
   AuthMeResponse,
   AuthUser,
   AuthWorkspace,
+  LatestPaymentSubmission,
   PublicRuntimeConfig,
   WorkspaceRole,
   WorkspaceSummary,
@@ -25,6 +26,9 @@ export interface AuthState {
   usage: WorkspaceUsage | null;
   role: WorkspaceRole | null;
   workspaces: WorkspaceSummary[];
+  isAdmin: boolean;
+  proExpiresAt: string | null;
+  latestPaymentSubmission: LatestPaymentSubmission | null;
   authNotice: string | null;
   pendingAuthNotice: AuthNotice | null;
   clearAuthNotice: () => void;
@@ -106,6 +110,10 @@ export function useAuth(
   const [usage, setUsage] = useState<WorkspaceUsage | null>(null);
   const [role, setRole] = useState<WorkspaceRole | null>(null);
   const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([]);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [proExpiresAt, setProExpiresAt] = useState<string | null>(null);
+  const [latestPaymentSubmission, setLatestPaymentSubmission] =
+    useState<LatestPaymentSubmission | null>(null);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [pendingAuthNotice, setPendingAuthNotice] = useState<AuthNotice | null>(null);
 
@@ -130,6 +138,9 @@ export function useAuth(
       setUsage(me.usage);
       setRole(me.role);
       setWorkspaces(me.workspaces);
+      setIsAdmin(Boolean(me.isAdmin));
+      setProExpiresAt(me.proExpiresAt ?? null);
+      setLatestPaymentSubmission(me.latestPaymentSubmission ?? null);
       setAuthNotice(null);
       if (toastNotice) {
         setPendingAuthNotice(toastNotice);
@@ -146,6 +157,9 @@ export function useAuth(
     setUsage(null);
     setRole(null);
     setWorkspaces([]);
+    setIsAdmin(false);
+    setProExpiresAt(null);
+    setLatestPaymentSubmission(null);
     setAuthNotice(notice);
     setPendingAuthNotice(null);
     setStatus('unauthenticated');
@@ -300,6 +314,9 @@ export function useAuth(
     usage,
     role,
     workspaces,
+    isAdmin,
+    proExpiresAt,
+    latestPaymentSubmission,
     authNotice,
     pendingAuthNotice,
     clearAuthNotice,

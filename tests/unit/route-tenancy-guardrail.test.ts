@@ -95,6 +95,28 @@ describe('route-tenancy guardrail', () => {
     expect(violations).toEqual([]);
   });
 
+  it('ensures every /api/admin* route uses isAuthorizedAdminPrincipal and never defines a local requireAdmin helper', () => {
+    const adminHandlers = collectPrivateApiHandlers().filter(
+      ({ routePath }) => routePath === '/api/admin' || routePath.startsWith('/api/admin/'),
+    );
+    const missingCheck = adminHandlers
+      .filter((handler) => !handler.handlerSlice.includes('isAuthorizedAdminPrincipal('))
+      .map(
+        ({ label, method, routePath }) =>
+          `Route "${method} ${routePath}" in ${label} must call isAuthorizedAdminPrincipal(deps.runtimeConfig, deps.authStore, principal) (paired with central createAdminApiMiddleware in src/server/auth-middleware.ts) and return c.text('404 Not Found', 404) when unauthorized.`,
+      );
+
+    const localRequireAdmin = collectRouteFiles()
+      .filter((file) => /\bfunction\s+requireAdmin\b/.test(readFileSync(file.path, 'utf8')))
+      .map(
+        ({ label }) =>
+          `${label} defines a local requireAdmin helper. Remove it and use createAdminApiMiddleware + isAuthorizedAdminPrincipal from src/server/auth-middleware.ts so /api/admin/* stays stealth-parity 404 text/plain.`,
+      );
+
+    expect(adminHandlers.length).toBeGreaterThan(0);
+    expect([...missingCheck, ...localRequireAdmin]).toEqual([]);
+  });
+
   it('keeps src/server/routes.ts as a thin registrar and bounds domain route modules', () => {
     for (const file of collectRouteFiles()) {
       const lineCount = readFileSync(file.path, 'utf8').split('\n').length;

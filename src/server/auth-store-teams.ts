@@ -44,6 +44,7 @@ export interface CreateTeamWorkspaceInput {
   sessionId: string;
   name: string;
   maxTeams: number;
+  proEmails?: ReadonlySet<string>;
 }
 
 export interface CreateTeamWorkspaceResult {
@@ -95,6 +96,10 @@ interface AuthStoreTeamsContext {
   readonly db: DatabaseSyncType;
   withTransaction<T>(fn: () => T): T;
   nowIso(): string;
+  reconcileWorkspacePlanTx?: (
+    workspace: WorkspaceTableRow,
+    proEmails: ReadonlySet<string> | undefined,
+  ) => 'free' | 'pro';
 }
 
 interface SessionPointer {
@@ -273,7 +278,12 @@ export function createAuthStoreTeams(ctx: AuthStoreTeamsContext) {
     return ctx.withTransaction(() => {
       requireSession(input.sessionId, input.userId);
       const personal = loadPersonalWorkspace(db, input.userId);
-      if (personal?.plan !== 'pro') {
+      const effectivePlan = personal
+        ? ctx.reconcileWorkspacePlanTx
+          ? ctx.reconcileWorkspacePlanTx(personal, input.proEmails)
+          : personal.plan
+        : 'free';
+      if (effectivePlan !== 'pro') {
         throw new StoreError(
           'QUOTA_EXCEEDED',
           'A Pro plan is required to create a team workspace.',

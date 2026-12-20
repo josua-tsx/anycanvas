@@ -1,9 +1,11 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { Context, Hono } from 'hono';
+import { isSafeRelativeReturnTo } from '../shared/return-to.js';
 import { type AuthMeResponse, type OAuthProvider, StoreError } from '../shared/types.js';
 import { isVerifiedAdminUser } from './admin-auth.js';
 import { assertWorkspaceRole, getRequestPrincipal } from './auth-middleware.js';
 import type { SqliteAuthStore, VerifiedSessionResult } from './auth-store.js';
+import { getLatestPaymentSubmissionForUser, getUserActiveProExpiresAt } from './billing-store.js';
 import { seedGuestStarterBoard } from './guest-starter.js';
 import {
   extractClientIp,
@@ -16,40 +18,12 @@ import type { ServerRuntimeConfig } from './runtime-config.js';
 import type { CanvasStore } from './store/canvas-store.js';
 import { resolveWorkspaceLimits } from './workspace-quota.js';
 
+export { isSafeRelativeReturnTo };
+
 export const OAUTH_STATE_COOKIE_NAME = 'oc_oauth_state';
 export const SESSION_COOKIE_NAME = 'oc_session';
 export const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
 export const SESSION_MAX_AGE_SEC = 30 * 24 * 60 * 60;
-
-/**
- * Accepts a same-origin relative path. Rejects protocol-relative, absolute, and backslash URLs.
- */
-export function isSafeRelativeReturnTo(value: string): boolean {
-  if (value.length === 0 || value.length > 512) {
-    return false;
-  }
-  if (
-    !value.startsWith('/') ||
-    value.startsWith('//') ||
-    value.includes('\\') ||
-    value.includes('//')
-  ) {
-    return false;
-  }
-  for (let index = 0; index < value.length; index += 1) {
-    const code = value.charCodeAt(index);
-    if (code <= 31 || code === 127) {
-      return false;
-    }
-  }
-  let parsed: URL;
-  try {
-    parsed = new URL(value, 'http://localhost');
-  } catch {
-    return false;
-  }
-  return parsed.origin === 'http://localhost' && parsed.pathname.startsWith('/');
-}
 
 export interface GitHubOAuthEndpoints {
   authorizeUrl: string;
@@ -391,6 +365,14 @@ function authMePayload(
     isAdmin:
       verified.workspace.kind !== 'guest' &&
       isVerifiedAdminUser(authStore, verified.user.id, runtimeConfig.adminEmails),
+    proExpiresAt:
+      verified.workspace.kind !== 'guest'
+        ? getUserActiveProExpiresAt(authStore, verified.user.id, runtimeConfig.plans.proEmails)
+        : null,
+    latestPaymentSubmission:
+      verified.workspace.kind !== 'guest'
+        ? getLatestPaymentSubmissionForUser(authStore, verified.user.id)
+        : null,
   };
 }
 
@@ -572,7 +554,9 @@ export function mountAuthRoutes(app: Hono, deps: MountAuthRoutesDeps): void {
 
     const cookies = parseCookieHeader(c.req.header('cookie'));
     const existingToken = cookies[SESSION_COOKIE_NAME] ?? '';
-    const existingVerified = authStore.verifySession(existingToken);
+    const existingVerified = authStore.verifySession(existingToken, {
+      proEmails: runtimeConfig.plans.proEmails,
+    });
     if (existingVerified) {
       return c.json(authMePayload(authStore, runtimeConfig, existingVerified), 200);
     }
@@ -603,7 +587,9 @@ export function mountAuthRoutes(app: Hono, deps: MountAuthRoutesDeps): void {
       }),
     );
 
-    const verified = authStore.verifySession(created.sessionToken);
+    const verified = authStore.verifySession(created.sessionToken, {
+      proEmails: runtimeConfig.plans.proEmails,
+    });
     if (!verified) {
       return c.json({ error: 'Failed to initialize guest workspace', code: 'INTERNAL_ERROR' }, 500);
     }
@@ -613,7 +599,9 @@ export function mountAuthRoutes(app: Hono, deps: MountAuthRoutesDeps): void {
   app.get('/api/auth/me', (c) => {
     const cookies = parseCookieHeader(c.req.header('cookie'));
     const token = cookies[SESSION_COOKIE_NAME] ?? '';
-    const verified = authStore.verifySession(token);
+    const verified = authStore.verifySession(token, {
+      proEmails: runtimeConfig.plans.proEmails,
+    });
     if (!verified) {
       return c.json({ error: 'Unauthorized', code: 'UNAUTHORIZED' }, 401);
     }

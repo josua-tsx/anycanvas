@@ -218,6 +218,8 @@ export function WorkspaceHomeAccountMenu({
               userId={user.id}
               usage={usage}
               proUpgradeUrl={proUpgradeUrl}
+              proExpiresAt={auth?.proExpiresAt ?? null}
+              latestPaymentSubmission={auth?.latestPaymentSubmission ?? null}
               chromiumVisionEnabled={chromiumVisionEnabled}
               testIdPrefix="workspace-account"
             />
