@@ -4,6 +4,7 @@ import { type AuthMeResponse, type OAuthProvider, StoreError } from '../shared/t
 import { isVerifiedAdminUser } from './admin-auth.js';
 import { assertWorkspaceRole, getRequestPrincipal } from './auth-middleware.js';
 import type { SqliteAuthStore, VerifiedSessionResult } from './auth-store.js';
+import { getLatestPaymentSubmissionForUser, getUserActiveProExpiresAt } from './billing-store.js';
 import { seedGuestStarterBoard } from './guest-starter.js';
 import {
   extractClientIp,
@@ -391,6 +392,14 @@ function authMePayload(
     isAdmin:
       verified.workspace.kind !== 'guest' &&
       isVerifiedAdminUser(authStore, verified.user.id, runtimeConfig.adminEmails),
+    proExpiresAt:
+      verified.workspace.kind !== 'guest'
+        ? getUserActiveProExpiresAt(authStore, verified.user.id, runtimeConfig.plans.proEmails)
+        : null,
+    latestPaymentSubmission:
+      verified.workspace.kind !== 'guest'
+        ? getLatestPaymentSubmissionForUser(authStore, verified.user.id)
+        : null,
   };
 }
 

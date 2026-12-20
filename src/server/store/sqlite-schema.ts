@@ -746,6 +746,39 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
 
     CREATE INDEX IF NOT EXISTS idx_support_feedback_status_created
       ON support_feedback_reports(status, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS pro_payment_submissions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      user_email TEXT,
+      plan_code TEXT NOT NULL DEFAULT 'pro_monthly_php',
+      amount_php INTEGER NOT NULL DEFAULT 499,
+      sender_name TEXT NOT NULL,
+      payment_channel TEXT NOT NULL,
+      reference_number TEXT NOT NULL,
+      reference_number_norm TEXT NOT NULL,
+      note TEXT,
+      receipt_mime TEXT NOT NULL,
+      receipt_bytes BLOB NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      rejection_reason TEXT,
+      reviewed_by_user_id TEXT,
+      reviewed_at TEXT,
+      granted_until TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_pro_payment_submissions_user_created
+      ON pro_payment_submissions(user_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_pro_payment_submissions_status_created
+      ON pro_payment_submissions(status, created_at DESC);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_pro_payment_submissions_ref_active
+      ON pro_payment_submissions(reference_number_norm)
+      WHERE status IN ('pending', 'approved');
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_pro_payment_submissions_user_pending
+      ON pro_payment_submissions(user_id)
+      WHERE status = 'pending';
   `);
 
   const boardCols = db.prepare('PRAGMA table_info(boards)').all() as Array<{ name: string }>;

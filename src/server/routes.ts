@@ -6,8 +6,10 @@ import { type AssetStore, LocalDiskAssetStore } from './asset-store.js';
 import { getRequestPrincipal } from './auth-middleware.js';
 import type { SqliteAuthStore } from './auth-store.js';
 import type { SlidingWindowRateLimiter } from './rate-limit.js';
+import { mountAdminBillingRoutes } from './routes/admin-billing.js';
 import { mountArtboardRoutes } from './routes/artboards.js';
 import { mountAssetRoutes } from './routes/assets.js';
+import { mountBillingRoutes } from './routes/billing.js';
 import { mountBoardRoutes } from './routes/boards.js';
 import type { ApiRouteDeps } from './routes/context.js';
 import { mountFeedbackRoutes } from './routes/feedback.js';
@@ -44,6 +46,7 @@ export function mountApiRoutes(
   onWorkspaceMembersRevoked?: (sessionIds: readonly string[], workspaceName: string) => void,
   thumbnailService?: ThumbnailService,
   feedbackRateLimiter?: SlidingWindowRateLimiter,
+  billingRateLimiter?: SlidingWindowRateLimiter,
 ): void {
   const deps: ApiRouteDeps = {
     store,
@@ -57,6 +60,7 @@ export function mountApiRoutes(
     authStore,
     rateLimiter,
     feedbackRateLimiter,
+    billingRateLimiter,
     startedAt: new Date().toISOString(),
     onWorkspaceSessionsChanged,
     onWorkspaceMembersRevoked,
@@ -112,4 +116,6 @@ export function mountApiRoutes(
   mountWorkspaceRoutes(app, deps);
   mountWorkspaceMemberRoutes(app, deps);
   mountSupportFeedbackRoutes(app, deps);
+  mountBillingRoutes(app, deps);
+  mountAdminBillingRoutes(app, deps);
 }

@@ -99,6 +99,7 @@ export interface CreateCanvasAppOptions {
   thumbnailService?: ThumbnailService;
   rateLimiter?: SlidingWindowRateLimiter;
   feedbackRateLimiter?: SlidingWindowRateLimiter;
+  billingRateLimiter?: SlidingWindowRateLimiter;
   agentActivity?: AgentActivityTracker;
   getPort?: () => number;
   getBaseUrl?: () => string;
@@ -219,6 +220,8 @@ export function createCanvasApp(options: CreateCanvasAppOptions): Hono {
   const rateLimiter = options.rateLimiter ?? new SlidingWindowRateLimiter();
   const feedbackRateLimiter =
     options.feedbackRateLimiter ?? new SlidingWindowRateLimiter({ windowMs: 15 * 60_000 });
+  const billingRateLimiter =
+    options.billingRateLimiter ?? new SlidingWindowRateLimiter({ windowMs: 3_600_000 });
   const guestIpLimiter =
     options.guestIpLimiter ?? new SlidingWindowRateLimiter({ windowMs: 3_600_000 });
   const getBaseUrl = options.getBaseUrl ?? (() => `http://${DEFAULT_HOST}:${getPort()}`);
@@ -266,6 +269,7 @@ export function createCanvasApp(options: CreateCanvasAppOptions): Hono {
     options.onWorkspaceMembersRevoked,
     thumbnailService,
     feedbackRateLimiter,
+    billingRateLimiter,
   );
   if (options.mountMcp) {
     options.mountMcp(app);
@@ -296,6 +300,7 @@ export interface StartCanvasServerOptions {
   oauthEndpoints?: OAuthEndpointsConfig;
   guestIpLimiter?: SlidingWindowRateLimiter;
   feedbackRateLimiter?: SlidingWindowRateLimiter;
+  billingRateLimiter?: SlidingWindowRateLimiter;
   seedGuestBoard?: (store: CanvasStore, workspaceId: string) => Promise<unknown>;
   assetStore?: AssetStore;
   screenshotRenderer?: ScreenshotRenderer;
@@ -366,6 +371,7 @@ export async function startCanvasServer(
     oauthEndpoints: options.oauthEndpoints,
     guestIpLimiter: options.guestIpLimiter,
     feedbackRateLimiter: options.feedbackRateLimiter,
+    billingRateLimiter: options.billingRateLimiter,
     seedGuestBoard: options.seedGuestBoard,
     onSessionRevoked: (sessionId) => wsHandle?.closeSessionSockets(sessionId),
     onWorkspaceSessionsChanged: (sessionIds) =>
