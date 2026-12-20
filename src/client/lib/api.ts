@@ -31,6 +31,8 @@ import type {
   PromotedSystemPreview,
   PublicRuntimeConfig,
   SharedBoardPayload,
+  SupportFeedbackCategory,
+  SupportFeedbackStatus,
   UpdateArtboardInput,
   UpdateArtboardLayoutInput,
   UpdateBoardInput,
@@ -925,4 +927,31 @@ export async function createSharedComment(
     },
   );
   return data.comment;
+}
+
+export interface SubmitSupportFeedbackInput {
+  category: SupportFeedbackCategory;
+  message: string;
+  boardId?: string | null;
+  pageUrl?: string | null;
+  screenshotDataUrl?: string | null;
+}
+
+export interface SubmitSupportFeedbackResponse {
+  report: {
+    id: string;
+    category: SupportFeedbackCategory;
+    status: SupportFeedbackStatus;
+    hasScreenshot: boolean;
+    createdAt: string;
+  };
+}
+
+export async function submitSupportFeedback(
+  input: SubmitSupportFeedbackInput,
+): Promise<SubmitSupportFeedbackResponse> {
+  return requestJson<SubmitSupportFeedbackResponse>('/api/support-feedback', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
 }

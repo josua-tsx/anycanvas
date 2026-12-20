@@ -1,4 +1,4 @@
-import { ArrowLeft, Plus, Star, Users } from 'lucide-react';
+import { ArrowLeft, LifeBuoy, Plus, Star, Users } from 'lucide-react';
 import type { Board } from '../../../shared/types.js';
 import type { AuthState } from '../../hooks/useAuth.js';
 import type { ResolvedUiTheme } from '../../lib/ui-prefs.js';
@@ -23,6 +23,7 @@ export interface WorkspaceHomeSidebarProps {
   onToggleTheme?: () => void;
   onOpenPreferences?: (tab?: 'appearance' | 'account') => void;
   onOpenAgentTokens?: () => void;
+  onOpenHelpFeedback?: () => void;
   proUpgradeUrl?: string | null;
   chromiumVisionEnabled?: boolean;
   accountMenuOpen: boolean;
@@ -44,6 +45,7 @@ export function WorkspaceHomeSidebar({
   onToggleTheme,
   onOpenPreferences,
   onOpenAgentTokens,
+  onOpenHelpFeedback,
   proUpgradeUrl = null,
   chromiumVisionEnabled = false,
   accountMenuOpen,
@@ -214,6 +216,21 @@ export function WorkspaceHomeSidebar({
 
       {starredBoards.length === 0 && <div className="flex-1" />}
 
+      {onOpenHelpFeedback && (
+        <div className="relative z-10 px-3 pb-1">
+          <button
+            type="button"
+            data-testid="workspace-sidebar-help-feedback-btn"
+            onClick={onOpenHelpFeedback}
+            className="oc-tactile w-full h-9 px-3 rounded-xl flex items-center gap-2.5 text-[12.5px] font-medium cursor-pointer hover:bg-[var(--oc-orb)] transition-colors"
+            style={{ color: 'var(--oc-text-muted)' }}
+          >
+            <LifeBuoy className="w-4 h-4 shrink-0" />
+            <span>Help &amp; Feedback</span>
+          </button>
+        </div>
+      )}
+
       {/* Interactive bottom-left frosted user card & upward Cloud account menu */}
       <WorkspaceHomeAccountMenu
         isCloudUser={isCloudUser}
@@ -224,6 +241,7 @@ export function WorkspaceHomeSidebar({
         onToggleTheme={onToggleTheme}
         onOpenPreferences={onOpenPreferences}
         onOpenAgentTokens={onOpenAgentTokens}
+        onOpenHelpFeedback={onOpenHelpFeedback}
         proUpgradeUrl={proUpgradeUrl}
         chromiumVisionEnabled={chromiumVisionEnabled}
         open={accountMenuOpen}

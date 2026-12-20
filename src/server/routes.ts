@@ -43,6 +43,7 @@ export function mountApiRoutes(
   rateLimiter?: SlidingWindowRateLimiter,
   onWorkspaceMembersRevoked?: (sessionIds: readonly string[], workspaceName: string) => void,
   thumbnailService?: ThumbnailService,
+  feedbackRateLimiter?: SlidingWindowRateLimiter,
 ): void {
   const deps: ApiRouteDeps = {
     store,
@@ -55,6 +56,7 @@ export function mountApiRoutes(
     runtimeConfig,
     authStore,
     rateLimiter,
+    feedbackRateLimiter,
     startedAt: new Date().toISOString(),
     onWorkspaceSessionsChanged,
     onWorkspaceMembersRevoked,

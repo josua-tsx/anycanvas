@@ -1,4 +1,4 @@
-import { KeyRound, LogOut, Plus, SlidersHorizontal } from 'lucide-react';
+import { KeyRound, LifeBuoy, LogOut, Plus, SlidersHorizontal } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { AuthUser, AuthWorkspace, WorkspaceUsage } from '../../shared/types.js';
 import { useAnimatedPresence } from '../hooks/useAnimatedPresence.js';
@@ -14,6 +14,7 @@ export interface AccountMenuProps {
   onOpenPreferences?: (tab?: 'appearance' | 'account') => void;
   onOpenAgentTokens: () => void;
   onOpenCreateTeam?: () => void;
+  onOpenHelpFeedback?: () => void;
   onLogout: () => Promise<void>;
   canManageTokens?: boolean;
   open?: boolean;
@@ -30,6 +31,7 @@ export function AccountMenu({
   onOpenPreferences,
   onOpenAgentTokens,
   onOpenCreateTeam,
+  onOpenHelpFeedback,
   onLogout,
   canManageTokens = true,
   open: controlledOpen,
@@ -178,6 +180,22 @@ export function AccountMenu({
               >
                 <KeyRound className="w-3.5 h-3.5" />
                 <span>Access tokens</span>
+              </button>
+            )}
+
+            {onOpenHelpFeedback && (
+              <button
+                type="button"
+                data-testid="account-menu-help-feedback-btn"
+                onClick={() => {
+                  setOpen(false);
+                  onOpenHelpFeedback();
+                }}
+                className="h-8 px-2.5 rounded-xl text-left text-[12px] inline-flex items-center gap-2 cursor-pointer transition-colors"
+                style={{ color: 'var(--oc-text)' }}
+              >
+                <LifeBuoy className="w-3.5 h-3.5" />
+                <span>Help &amp; Feedback</span>
               </button>
             )}
 

@@ -54,6 +54,7 @@ export interface CanvasTopBarProps {
   runtimeConfig?: PublicRuntimeConfig;
   onOpenPreferences?: (tab?: 'appearance' | 'account', trigger?: HTMLElement | null) => void;
   onOpenAgentTokens?: (trigger?: HTMLElement | null) => void;
+  onOpenHelpFeedback?: () => void;
   workspaceHome?: Pick<
     ReturnType<typeof useWorkspaceHome>,
     'openHome' | 'openCreateTeam' | 'openTeamSettings'
@@ -89,6 +90,7 @@ export function CanvasTopBar({
   runtimeConfig,
   onOpenPreferences,
   onOpenAgentTokens,
+  onOpenHelpFeedback,
   workspaceHome,
   presenceUsers = [],
   localDisplayName = '',
@@ -460,6 +462,7 @@ export function CanvasTopBar({
               onOpenPreferences={onOpenPreferences}
               onOpenAgentTokens={() => onOpenAgentTokens()}
               onOpenCreateTeam={workspaceHome ? () => workspaceHome.openCreateTeam() : undefined}
+              onOpenHelpFeedback={onOpenHelpFeedback}
               canManageTokens={auth.role !== 'viewer'}
               onLogout={auth.logout}
               open={isControlled ? activeFloatingMenu === 'topbar-account' : undefined}

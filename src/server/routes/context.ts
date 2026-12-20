@@ -40,6 +40,7 @@ export interface ApiRouteDeps {
   runtimeConfig: ServerRuntimeConfig;
   authStore?: SqliteAuthStore;
   rateLimiter?: SlidingWindowRateLimiter;
+  feedbackRateLimiter?: SlidingWindowRateLimiter;
   startedAt: string;
   onWorkspaceSessionsChanged?: (sessionIds: readonly string[]) => void;
   onWorkspaceMembersRevoked?: (sessionIds: readonly string[], workspaceName: string) => void;

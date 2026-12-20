@@ -8,6 +8,7 @@ import {
   GitBranch,
   History,
   Layers,
+  LifeBuoy,
   Loader2,
   Lock,
   MessageSquare,
@@ -79,6 +80,7 @@ export interface SidebarProps {
   onOpenHistory?: () => void;
   onOpenPreferences?: (tab?: 'appearance' | 'account') => void;
   onOpenAgentTokens?: () => void;
+  onOpenHelpFeedback?: () => void;
   onOpenCommandPalette: () => void;
   onToggleConnectAgent: () => void;
   onDeleteSection?: (section: CanvasSection) => void;
@@ -130,6 +132,7 @@ export function Sidebar({
   onOpenHistory,
   onOpenPreferences,
   onOpenAgentTokens,
+  onOpenHelpFeedback,
   onToggleConnectAgent,
   onDeleteSection,
   onOpenSectionHandoff,
@@ -500,6 +503,7 @@ export function Sidebar({
                 usage={auth.usage}
                 onOpenPreferences={onOpenPreferences}
                 onOpenAgentTokens={onOpenAgentTokens}
+                onOpenHelpFeedback={onOpenHelpFeedback}
                 open={onSetActiveFloatingMenu ? activeFloatingMenu === 'sidebar-guest' : undefined}
                 onOpenChange={
                   onSetActiveFloatingMenu
@@ -837,6 +841,18 @@ export function Sidebar({
               >
                 <History className="w-[17px] h-[17px] shrink-0" />
                 <span>History</span>
+              </button>
+            )}
+            {onOpenHelpFeedback && (
+              <button
+                type="button"
+                data-testid="sidebar-help-feedback-btn"
+                onClick={() => onOpenHelpFeedback()}
+                className="w-full px-[9px] py-[9px] rounded-[10px] flex items-center gap-3 text-[13px] font-medium cursor-pointer transition-colors hover:bg-[var(--oc-active)]"
+                style={{ color: 'var(--oc-text-muted)' }}
+              >
+                <LifeBuoy className="w-[17px] h-[17px] shrink-0" />
+                <span>Help &amp; Feedback</span>
               </button>
             )}
           </nav>

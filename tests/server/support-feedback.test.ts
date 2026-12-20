@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { isVerifiedAdminUser } from '../../src/server/admin-auth.js';
+import { SlidingWindowRateLimiter } from '../../src/server/rate-limit.js';
 import { type CanvasServerHandle, startCanvasServer } from '../../src/server/server.js';
 import {
   getSupportFeedbackScreenshot,
@@ -372,5 +373,399 @@ describe('support feedback store, admin auth & /api/admin/feedback* (AC-6)', () 
       (await rawReq(localUrl, 'PATCH', '/api/admin/feedback/abc', {}, { status: 'resolved' }, opts))
         .status,
     ).toBe(404);
+  });
+});
+
+const JPEG_BYTES = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00]);
+const WEBP_BYTES = Buffer.from('RIFF\x10\x00\x00\x00WEBP\x00\x00\x00\x00', 'binary');
+const GIF_BYTES = Buffer.from('GIF89a\x01\x00\x01\x00\x00\x00\x00;', 'binary');
+const SVG_BYTES = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>', 'utf8');
+
+function toDataUrl(mime: string, bytes: Buffer): string {
+  return `data:${mime};base64,${bytes.toString('base64')}`;
+}
+
+function getCookieHeader(res: RawResponse): string {
+  const setCookie = res.headers['set-cookie'];
+  if (!setCookie) return '';
+  const list = Array.isArray(setCookie) ? setCookie : [setCookie];
+  return list.map((c) => c.split(';')[0]).join('; ');
+}
+
+describe('POST /api/support-feedback (AC-3, AC-4, AC-5, AC-7)', () => {
+  let tempDir: string;
+  const handles: CanvasServerHandle[] = [];
+
+  beforeEach(() => {
+    tempDir = mkdtempSync(join(tmpdir(), 'oc-support-feedback-post-'));
+  });
+
+  afterEach(async () => {
+    while (handles.length > 0) {
+      await handles.pop()!.close();
+    }
+    rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  it('persists valid reports from signed-in users and guests with private SQLite BLOBs (AC-3)', async () => {
+    const dbPath = join(tempDir, 'cloud-post.db');
+    const server = await startCanvasServer({
+      port: 0,
+      host: '127.0.0.1',
+      dbPath,
+      env: {
+        OPEN_CANVAS_MODE: 'cloud',
+        OPEN_CANVAS_PUBLIC_URL: ORIGIN,
+        OPEN_CANVAS_SUPPORT_EMAIL: 'support@anycanvas.cloud',
+        OPEN_CANVAS_ADMIN_EMAILS: 'admin@anycanvas.cloud',
+        ...CLOUD_TEST_OAUTH_ENV,
+      },
+    });
+    handles.push(server);
+
+    const member = createCloudTestSession(server.authStore, {
+      providerUserId: 'gh-member',
+      email: 'member@example.com',
+      name: 'Member',
+    });
+    const baseUrl = `http://127.0.0.1:${server.port}`;
+
+    // Signed-in user with PNG screenshot
+    const memberRes = await rawReq(
+      baseUrl,
+      'POST',
+      '/api/support-feedback',
+      {
+        ...member.headers,
+        'User-Agent': 'AnyCanvasTest/1.0',
+      },
+      {
+        category: 'bug',
+        message: '  Frame offset bug when cloning  ',
+        boardId: 'board-abc',
+        pageUrl: 'https://app.example.com/boards/board-abc',
+        screenshotDataUrl: toDataUrl('image/png', PNG_BYTES),
+      },
+    );
+    expect(memberRes.status).toBe(201);
+    const memberJson = parseJson<{
+      report: {
+        id: string;
+        category: string;
+        status: string;
+        hasScreenshot: boolean;
+        createdAt: string;
+      };
+    }>(memberRes);
+    expect(memberJson.report.category).toBe('bug');
+    expect(memberJson.report.status).toBe('open');
+    expect(memberJson.report.hasScreenshot).toBe(true);
+    expect(typeof memberJson.report.createdAt).toBe('string');
+
+    // Guest user with JPEG screenshot
+    const guestInit = await rawReq(baseUrl, 'POST', '/api/auth/guest', {});
+    expect(guestInit.status).toBe(201);
+    const guestCookie = getCookieHeader(guestInit);
+    const guestRes = await rawReq(
+      baseUrl,
+      'POST',
+      '/api/support-feedback',
+      { Cookie: guestCookie },
+      {
+        category: 'feature',
+        message: 'Please add keyboard shortcuts cheat sheet',
+        screenshotDataUrl: toDataUrl('image/jpeg', JPEG_BYTES),
+      },
+    );
+    expect(guestRes.status).toBe(201);
+    const guestJson = parseJson<{
+      report: { id: string; category: string; status: string; hasScreenshot: boolean };
+    }>(guestRes);
+    expect(guestJson.report.category).toBe('feature');
+    expect(guestJson.report.hasScreenshot).toBe(true);
+
+    // WebP screenshot without boardId/pageUrl
+    const webpRes = await rawReq(baseUrl, 'POST', '/api/support-feedback', member.headers, {
+      category: 'support',
+      message: 'Need help connecting Codex',
+      screenshotDataUrl: toDataUrl('image/webp', WEBP_BYTES),
+    });
+    expect(webpRes.status).toBe(201);
+
+    // Inspect DB rows directly
+    const db = server.authStore.getDatabase();
+    const rows = listSupportFeedbackReports(db, { status: 'all', limit: 10, offset: 0 });
+    expect(rows.total).toBe(3);
+
+    const memberRow = rows.reports.find((r) => r.id === memberJson.report.id)!;
+    expect(memberRow.userId).toBe(member.user.id);
+    expect(memberRow.userEmail).toBe('member@example.com');
+    expect(memberRow.workspaceId).toBe(member.workspace.id);
+    expect(memberRow.workspaceKind).toBe('personal');
+    expect(memberRow.workspaceRole).toBe('owner');
+    expect(memberRow.boardId).toBe('board-abc');
+    expect(memberRow.pageUrl).toBe('https://app.example.com/boards/board-abc');
+    expect(memberRow.userAgent).toBe('AnyCanvasTest/1.0');
+    expect(memberRow.message).toBe('Frame offset bug when cloning');
+    expect(getSupportFeedbackScreenshot(db, memberRow.id)).toEqual({
+      mimeType: 'image/png',
+      bytes: PNG_BYTES,
+    });
+
+    const guestRow = rows.reports.find((r) => r.id === guestJson.report.id)!;
+    expect(guestRow.userEmail).toBeNull();
+    expect(guestRow.workspaceKind).toBe('guest');
+    expect(getSupportFeedbackScreenshot(db, guestRow.id)?.mimeType).toBe('image/jpeg');
+
+    // Never writes to workspace_assets (/oc-assets/*)
+    const assetCount = db.prepare('SELECT COUNT(*) AS cnt FROM workspace_assets').get() as {
+      cnt: number;
+    };
+    expect(assetCount.cnt).toBe(0);
+  });
+
+  it('rejects invalid payloads with 400/413 and persists nothing (AC-4)', async () => {
+    const dbPath = join(tempDir, 'cloud-invalid.db');
+    const server = await startCanvasServer({
+      port: 0,
+      host: '127.0.0.1',
+      dbPath,
+      env: {
+        OPEN_CANVAS_MODE: 'cloud',
+        OPEN_CANVAS_PUBLIC_URL: ORIGIN,
+        ...CLOUD_TEST_OAUTH_ENV,
+      },
+    });
+    handles.push(server);
+
+    const baseUrl = `http://127.0.0.1:${server.port}`;
+
+    const cases: Array<{ name: string; body: Record<string, unknown>; expectedStatus: number }> = [
+      { name: 'empty message', body: { category: 'bug', message: '' }, expectedStatus: 400 },
+      {
+        name: 'whitespace message',
+        body: { category: 'bug', message: '   \n\t  ' },
+        expectedStatus: 400,
+      },
+      {
+        name: 'message > 4000 chars',
+        body: { category: 'bug', message: 'a'.repeat(4001) },
+        expectedStatus: 400,
+      },
+      {
+        name: 'invalid category',
+        body: { category: 'billing', message: 'Valid text' },
+        expectedStatus: 400,
+      },
+      {
+        name: 'GIF rejected',
+        body: {
+          category: 'bug',
+          message: 'GIF test',
+          screenshotDataUrl: toDataUrl('image/gif', GIF_BYTES),
+        },
+        expectedStatus: 400,
+      },
+      {
+        name: 'SVG rejected',
+        body: {
+          category: 'bug',
+          message: 'SVG test',
+          screenshotDataUrl: toDataUrl('image/svg+xml', SVG_BYTES),
+        },
+        expectedStatus: 400,
+      },
+      {
+        name: 'non-image MIME rejected',
+        body: {
+          category: 'bug',
+          message: 'PDF test',
+          screenshotDataUrl: toDataUrl('application/pdf', Buffer.from('%PDF-1.4')),
+        },
+        expectedStatus: 400,
+      },
+      {
+        name: 'corrupt magic bytes rejected',
+        body: {
+          category: 'bug',
+          message: 'Corrupt PNG',
+          screenshotDataUrl: toDataUrl('image/png', Buffer.from('not-a-real-png')),
+        },
+        expectedStatus: 400,
+      },
+      {
+        name: 'screenshot > 5 MiB rejected',
+        body: {
+          category: 'bug',
+          message: 'Too big',
+          screenshotDataUrl: toDataUrl(
+            'image/png',
+            Buffer.concat([PNG_BYTES, Buffer.alloc(5 * 1024 * 1024 + 1)]),
+          ),
+        },
+        expectedStatus: 413,
+      },
+    ];
+
+    for (const [idx, tc] of cases.entries()) {
+      const session = createCloudTestSession(server.authStore, {
+        providerUserId: `gh-val-${idx}`,
+        email: `val-${idx}@example.com`,
+        name: `Val ${idx}`,
+      });
+      const res = await rawReq(
+        baseUrl,
+        'POST',
+        '/api/support-feedback',
+        { ...session.headers, 'X-Forwarded-For': `198.51.100.${idx + 1}` },
+        tc.body,
+      );
+      expect(res.status, tc.name).toBe(tc.expectedStatus);
+      const errJson = parseJson<{ error?: string; code?: string }>(res);
+      expect(errJson.code, `${tc.name} code`).toBeTruthy();
+      expect(errJson.error, `${tc.name} error`).toBeTruthy();
+    }
+
+    const db = server.authStore.getDatabase();
+    const countRow = db.prepare('SELECT COUNT(*) AS cnt FROM support_feedback_reports').get() as {
+      cnt: number;
+    };
+    expect(countRow.cnt).toBe(0);
+  });
+
+  it('enforces dual IP + user rate limit (5 / 15m) with Retry-After and window recovery (AC-5)', async () => {
+    let nowMs = 1_700_000_000_000;
+    const feedbackRateLimiter = new SlidingWindowRateLimiter({
+      windowMs: 15 * 60_000,
+      now: () => nowMs,
+    });
+    const dbPath = join(tempDir, 'cloud-rl.db');
+    const server = await startCanvasServer({
+      port: 0,
+      host: '127.0.0.1',
+      dbPath,
+      feedbackRateLimiter,
+      env: {
+        OPEN_CANVAS_MODE: 'cloud',
+        OPEN_CANVAS_PUBLIC_URL: ORIGIN,
+        ...CLOUD_TEST_OAUTH_ENV,
+      },
+    });
+    handles.push(server);
+
+    const userA = createCloudTestSession(server.authStore, {
+      providerUserId: 'gh-rla',
+      email: 'a@example.com',
+      name: 'User A',
+    });
+    const userB = createCloudTestSession(server.authStore, {
+      providerUserId: 'gh-rlb',
+      email: 'b@example.com',
+      name: 'User B',
+    });
+    const baseUrl = `http://127.0.0.1:${server.port}`;
+
+    // Send 5 allowed requests from userA at IP 203.0.113.10
+    for (let i = 0; i < 5; i++) {
+      const res = await rawReq(
+        baseUrl,
+        'POST',
+        '/api/support-feedback',
+        { ...userA.headers, 'X-Forwarded-For': '203.0.113.10' },
+        { category: 'bug', message: `Report ${i + 1}` },
+      );
+      expect(res.status).toBe(201);
+    }
+
+    // 6th request from userA on a DIFFERENT IP hits user bucket -> 429
+    const userLimited = await rawReq(
+      baseUrl,
+      'POST',
+      '/api/support-feedback',
+      { ...userA.headers, 'X-Forwarded-For': '203.0.113.20' },
+      { category: 'bug', message: 'User bucket exceeded' },
+    );
+    expect(userLimited.status).toBe(429);
+    expect(Number(userLimited.headers['retry-after'])).toBeGreaterThan(0);
+
+    // Request from userB on the SAME IP (203.0.113.10) hits IP bucket -> 429
+    const ipLimited = await rawReq(
+      baseUrl,
+      'POST',
+      '/api/support-feedback',
+      { ...userB.headers, 'X-Forwarded-For': '203.0.113.10' },
+      { category: 'bug', message: 'IP bucket exceeded' },
+    );
+    expect(ipLimited.status).toBe(429);
+    expect(Number(ipLimited.headers['retry-after'])).toBeGreaterThan(0);
+
+    // Nothing extra persisted
+    const db = server.authStore.getDatabase();
+    const beforeExpiry = db
+      .prepare('SELECT COUNT(*) AS cnt FROM support_feedback_reports')
+      .get() as { cnt: number };
+    expect(beforeExpiry.cnt).toBe(5);
+
+    // Advance past 15-minute window -> both buckets recover
+    nowMs += 15 * 60_000 + 1000;
+    const recovered = await rawReq(
+      baseUrl,
+      'POST',
+      '/api/support-feedback',
+      { ...userA.headers, 'X-Forwarded-For': '203.0.113.10' },
+      { category: 'support', message: 'After cooldown' },
+    );
+    expect(recovered.status).toBe(201);
+  });
+
+  it('allows unauthenticated feedback submission in local mode with NULL user_email (AC-7)', async () => {
+    const dbPath = join(tempDir, 'local-post.db');
+    const server = await startCanvasServer({
+      port: 0,
+      host: '127.0.0.1',
+      dbPath,
+      env: {
+        OPEN_CANVAS_MODE: 'local',
+        OPEN_CANVAS_SUPPORT_EMAIL: 'help@anycanvas.cloud',
+      },
+    });
+    handles.push(server);
+
+    const localUrl = `http://127.0.0.1:${server.port}`;
+    const opts = { host: `127.0.0.1:${server.port}`, origin: localUrl };
+
+    const runtimeRes = await rawReq(localUrl, 'GET', '/api/runtime', {}, undefined, opts);
+    expect(runtimeRes.status).toBe(200);
+    expect(parseJson<{ supportEmail: string | null }>(runtimeRes).supportEmail).toBe(
+      'help@anycanvas.cloud',
+    );
+
+    const res = await rawReq(
+      localUrl,
+      'POST',
+      '/api/support-feedback',
+      {},
+      {
+        category: 'bug',
+        message: 'Local mode feedback report',
+        boardId: 'local-board-1',
+        pageUrl: `${localUrl}/boards/local-board-1`,
+        screenshotDataUrl: toDataUrl('image/png', PNG_BYTES),
+      },
+      opts,
+    );
+    expect(res.status).toBe(201);
+    const json = parseJson<{
+      report: { id: string; category: string; status: string; hasScreenshot: boolean };
+    }>(res);
+    expect(json.report.category).toBe('bug');
+    expect(json.report.hasScreenshot).toBe(true);
+
+    const db = server.authStore.getDatabase();
+    const list = listSupportFeedbackReports(db);
+    expect(list.total).toBe(1);
+    expect(list.reports[0]?.userEmail).toBeNull();
+    expect(list.reports[0]?.boardId).toBe('local-board-1');
+    expect(getSupportFeedbackScreenshot(db, json.report.id)?.mimeType).toBe('image/png');
   });
 });
