@@ -11,3 +11,7 @@ test-results/
 .DS_Store
 .env
 .env.local
+.env.cloud
+marketing/*/work/
+marketing/*/*.mp4
+
