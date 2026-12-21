@@ -150,6 +150,7 @@ describe('Cloud runtime config, healthcheck, and mode-aware security (AC-1, AC-7
         required: false,
         providers: [],
         guestEnabled: false,
+        guestMode: 'standard',
       },
       plans: {
         proUpgradeUrl: null,
@@ -232,6 +233,7 @@ describe('Cloud runtime config, healthcheck, and mode-aware security (AC-1, AC-7
         required: true,
         providers: ['github'],
         guestEnabled: true,
+        guestMode: 'standard',
       },
       plans: {
         proUpgradeUrl: null,

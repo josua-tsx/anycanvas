@@ -43,6 +43,10 @@ export const PAT_LAST_USED_THROTTLE_MS = 60 * 1000;
 export const MAX_PAT_LABEL_LENGTH = 80;
 export const MAX_USER_DISPLAY_NAME_LENGTH = 28;
 
+export function isGuestWorkspaceExpired(expiresAt: string | null, nowMs: number): boolean {
+  return expiresAt !== null && Date.parse(expiresAt) <= nowMs;
+}
+
 interface UserRow {
   id: string;
   email: string | null;
@@ -400,8 +404,7 @@ export class SqliteAuthStore {
 
     const isActive =
       Date.parse(row.session_expires_at) > nowMs &&
-      row.workspace_expires_at !== null &&
-      Date.parse(row.workspace_expires_at) > nowMs;
+      !isGuestWorkspaceExpired(row.workspace_expires_at, nowMs);
 
     return {
       sessionId: row.session_id,
@@ -666,11 +669,14 @@ export class SqliteAuthStore {
     });
   }
 
-  createGuestWorkspace(options: { ttlHours?: number } = {}): CreateGuestWorkspaceResult {
-    const ttlHours = options.ttlHours ?? GUEST_SESSION_TTL_HOURS;
+  createGuestWorkspace(options: { ttlHours?: number | null } = {}): CreateGuestWorkspaceResult {
+    const ttlHours = options.ttlHours === undefined ? GUEST_SESSION_TTL_HOURS : options.ttlHours;
     const nowDate = this.now();
+    const nowMs = nowDate.getTime();
     const nowIso = nowDate.toISOString();
-    const expiresAt = new Date(nowDate.getTime() + ttlHours * 60 * 60 * 1000).toISOString();
+    const workspaceExpiresAt =
+      ttlHours === null ? null : new Date(nowMs + ttlHours * 60 * 60 * 1000).toISOString();
+    const sessionExpiresAt = workspaceExpiresAt ?? new Date(nowMs + SESSION_TTL_MS).toISOString();
 
     const userId = randomUUID();
     const workspaceId = randomUUID();
@@ -691,14 +697,14 @@ export class SqliteAuthStore {
           `INSERT INTO workspaces (id, owner_user_id, name, kind, expires_at, created_at, updated_at)
            VALUES (?, ?, 'Guest Workspace', 'guest', ?, ?, ?)`,
         )
-        .run(workspaceId, userId, expiresAt, nowIso, nowIso);
+        .run(workspaceId, userId, workspaceExpiresAt, nowIso, nowIso);
 
       this.db
         .prepare(
           `INSERT INTO sessions (id, user_id, workspace_id, token_hash, expires_at, last_refreshed_at, created_at)
            VALUES (?, ?, ?, ?, ?, ?, ?)`,
         )
-        .run(sessionId, userId, workspaceId, tokenHash, expiresAt, nowIso, nowIso);
+        .run(sessionId, userId, workspaceId, tokenHash, sessionExpiresAt, nowIso, nowIso);
 
       const userRow = this.db
         .prepare('SELECT * FROM users WHERE id = ?')
@@ -810,10 +816,7 @@ export class SqliteAuthStore {
       return null;
     }
 
-    if (
-      workspaceRow.kind === 'guest' &&
-      (workspaceRow.expires_at === null || Date.parse(workspaceRow.expires_at) <= nowMs)
-    ) {
+    if (workspaceRow.kind === 'guest' && isGuestWorkspaceExpired(workspaceRow.expires_at, nowMs)) {
       if (!readOnly) {
         this.db.prepare('DELETE FROM sessions WHERE id = ?').run(row.id);
       }
@@ -870,9 +873,10 @@ export class SqliteAuthStore {
     }
 
     const isGuest = resolvedWorkspaceRow.kind === 'guest';
+    const canSlideSession = !isGuest || resolvedWorkspaceRow.expires_at === null;
     let activeRow = sessionRow;
     let refreshed = false;
-    if (!isGuest && !readOnly) {
+    if (canSlideSession && !readOnly) {
       const lastRefreshedMs = Date.parse(row.last_refreshed_at);
       if (nowMs - lastRefreshedMs > SESSION_REFRESH_INTERVAL_MS) {
         const nextExpiresAt = new Date(nowMs + SESSION_TTL_MS).toISOString();
@@ -932,6 +936,7 @@ export class SqliteAuthStore {
     workspaceId: string;
     label: string;
     maxTokens: number;
+    countMode?: 'active' | 'lifetime';
   }): { token: string; summary: PersonalAccessTokenSummary } {
     const label = input.label.trim();
     if (label.length === 0) {
@@ -960,11 +965,16 @@ export class SqliteAuthStore {
         throw new StoreError('NOT_FOUND', 'Workspace not found.');
       }
 
+      const countMode = input.countMode ?? (workspaceRow.kind === 'guest' ? 'lifetime' : 'active');
       let expiresAt: string | null = null;
       if (workspaceRow.kind === 'guest') {
-        if (workspaceRow.expires_at === null || Date.parse(workspaceRow.expires_at) <= nowMs) {
+        if (isGuestWorkspaceExpired(workspaceRow.expires_at, nowMs)) {
           throw new StoreError('VALIDATION_ERROR', 'Guest workspace has expired.');
         }
+        expiresAt = workspaceRow.expires_at;
+      }
+
+      if (countMode === 'lifetime') {
         const lifetimeRow = this.db
           .prepare(
             `SELECT COUNT(*) AS cnt FROM personal_access_tokens
@@ -977,7 +987,6 @@ export class SqliteAuthStore {
             'Guest workspaces include 1 lifetime MCP token. Sign in with GitHub or Google for unlimited workspace tokens.',
           );
         }
-        expiresAt = workspaceRow.expires_at;
       } else {
         const countRow = this.db
           .prepare(
@@ -1098,10 +1107,7 @@ export class SqliteAuthStore {
         nowIso,
       );
     }
-    if (
-      workspaceKind === 'guest' &&
-      (workspaceRow.expires_at === null || Date.parse(workspaceRow.expires_at) <= nowMs)
-    ) {
+    if (workspaceKind === 'guest' && isGuestWorkspaceExpired(workspaceRow.expires_at, nowMs)) {
       return null;
     }
     if (workspaceKind === 'team') {
@@ -1199,7 +1205,7 @@ export class SqliteAuthStore {
       const revokedSessionIds: string[] = [];
 
       for (const ws of guestRows) {
-        if (ws.expires_at !== null && Date.parse(ws.expires_at) > nowMs) {
+        if (!isGuestWorkspaceExpired(ws.expires_at, nowMs)) {
           continue;
         }
         const sessionRows = this.db

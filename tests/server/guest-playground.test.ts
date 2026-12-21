@@ -761,3 +761,531 @@ describe('Cloud Guest Playground (AC-1, AC-4, AC-5)', () => {
     }
   });
 });
+
+describe('Cloud Open Guest Mode lifecycle & flip-back safety (AC-2, AC-4)', () => {
+  it('sets 30-day Max-Age, enforces 5/IP/hr cap, slides session past 24h across REST/WS/PATs, and rejects after 30d idle (AC-2)', async () => {
+    let nowMs = Date.parse('2026-12-12T00:00:00.000Z');
+    const dbPath = join(tempDir, 'open-lifecycle.db');
+    const authStore = new SqliteAuthStore(dbPath, { now: () => new Date(nowMs) });
+    const handle = await startCanvasServer({
+      port: 0,
+      host: '127.0.0.1',
+      dbPath,
+      authStore,
+      env: {
+        OPEN_CANVAS_MODE: 'cloud',
+        OPEN_CANVAS_GUEST_MODE: 'open',
+        OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com',
+        OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
+        OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
+      },
+    });
+    handles.push(handle);
+
+    // /api/runtime advertises guestMode: 'open'
+    const runtimeRes = await rawRequest(handle.port, {
+      method: 'GET',
+      path: '/api/runtime',
+      headers: { Host: 'app.example.com' },
+    });
+    expect(runtimeRes.status).toBe(200);
+    expect(JSON.parse(runtimeRes.body).auth).toEqual({
+      required: true,
+      providers: ['github'],
+      guestEnabled: true,
+      guestMode: 'open',
+    });
+
+    // POST /api/auth/guest creates expiresAt: null workspace + 30d Max-Age cookie
+    const createRes = await rawRequest(handle.port, {
+      method: 'POST',
+      path: '/api/auth/guest',
+      headers: { Host: 'app.example.com', Origin: 'https://app.example.com' },
+    });
+    expect(createRes.status).toBe(201);
+    const createCookies = getSetCookies(createRes.headers);
+    const guestCookie = extractCookieValue(createCookies, 'oc_session')!;
+    expect(guestCookie).toBeTruthy();
+    expect(createCookies.join(';')).toContain('Max-Age=2592000');
+
+    const me = JSON.parse(createRes.body) as AuthMeResponse;
+    expect(me.workspace.kind).toBe('guest');
+    expect(me.workspace.expiresAt).toBeNull();
+    expect(me.usage).toEqual({
+      boards: 1,
+      maxBoards: 20,
+      maxArtboards: 40,
+      assetBytes: 0,
+      maxAssetBytes: 52_428_800,
+      activeTokens: 0,
+      maxTokens: 3,
+      lifetimeTokensCreated: 0,
+    });
+
+    // Default 5/IP/hr creation cap remains enforced in open mode (1 already created above + 4 more = 5, 6th -> 429)
+    for (let i = 0; i < 4; i++) {
+      const extra = await rawRequest(handle.port, {
+        method: 'POST',
+        path: '/api/auth/guest',
+        headers: { Host: 'app.example.com', Origin: 'https://app.example.com' },
+      });
+      expect(extra.status).toBe(201);
+    }
+    const capped = await rawRequest(handle.port, {
+      method: 'POST',
+      path: '/api/auth/guest',
+      headers: { Host: 'app.example.com', Origin: 'https://app.example.com' },
+    });
+    expect(capped.status).toBe(429);
+    expect(Number(capped.headers['retry-after'])).toBeGreaterThanOrEqual(1);
+
+    // Mint 3 active non-expiring PATs, reject 4th, revoke 1, re-mint 4th
+    const mintedIds: string[] = [];
+    const mintedTokens: string[] = [];
+    for (const label of ['Agent A', 'Agent B', 'Agent C']) {
+      const patRes = await rawRequest(handle.port, {
+        method: 'POST',
+        path: '/api/auth/tokens',
+        headers: {
+          Host: 'app.example.com',
+          Origin: 'https://app.example.com',
+          Cookie: `oc_session=${guestCookie}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ label }),
+      });
+      expect(patRes.status).toBe(201);
+      const payload = JSON.parse(patRes.body) as {
+        token: string;
+        summary: { id: string; expiresAt: string | null };
+      };
+      expect(payload.summary.expiresAt).toBeNull();
+      mintedIds.push(payload.summary.id);
+      mintedTokens.push(payload.token);
+    }
+
+    const fourthBlocked = await rawRequest(handle.port, {
+      method: 'POST',
+      path: '/api/auth/tokens',
+      headers: {
+        Host: 'app.example.com',
+        Origin: 'https://app.example.com',
+        Cookie: `oc_session=${guestCookie}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ label: 'Agent D' }),
+    });
+    expect(fourthBlocked.status).toBe(403);
+    expect(JSON.parse(fourthBlocked.body).code).toBe('QUOTA_EXCEEDED');
+
+    const revokeRes = await rawRequest(handle.port, {
+      method: 'DELETE',
+      path: `/api/auth/tokens/${mintedIds[0]}`,
+      headers: {
+        Host: 'app.example.com',
+        Origin: 'https://app.example.com',
+        Cookie: `oc_session=${guestCookie}`,
+      },
+    });
+    expect(revokeRes.status).toBe(200);
+
+    const remintedRes = await rawRequest(handle.port, {
+      method: 'POST',
+      path: '/api/auth/tokens',
+      headers: {
+        Host: 'app.example.com',
+        Origin: 'https://app.example.com',
+        Cookie: `oc_session=${guestCookie}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ label: 'Agent D Replacement' }),
+    });
+    expect(remintedRes.status).toBe(201);
+    const reminted = JSON.parse(remintedRes.body) as {
+      token: string;
+      summary: { expiresAt: string | null };
+    };
+    expect(reminted.summary.expiresAt).toBeNull();
+
+    // Open live WebSocket as open guest
+    const ws = new WebSocket(`ws://127.0.0.1:${handle.port}/ws`, {
+      headers: {
+        Host: 'app.example.com',
+        Origin: 'https://app.example.com',
+        Cookie: `oc_session=${guestCookie}`,
+      },
+    });
+    await new Promise<void>((resolve, reject) => {
+      ws.once('open', () => resolve());
+      ws.once('error', reject);
+    });
+    const receivedEvents: string[] = [];
+    ws.on('message', (data) => {
+      receivedEvents.push(data.toString('utf8'));
+    });
+    const wsClosePromise = new Promise<{ code: number }>((resolve) => {
+      ws.once('close', (code) => resolve({ code }));
+    });
+
+    // Advance 25h (> 24h): GET /api/auth/me stays 200 and slides 30-day cookie
+    nowMs += 25 * 60 * 60 * 1000;
+    const me25h = await rawRequest(handle.port, {
+      method: 'GET',
+      path: '/api/auth/me',
+      headers: { Host: 'app.example.com', Cookie: `oc_session=${guestCookie}` },
+    });
+    expect(me25h.status).toBe(200);
+    expect(getSetCookies(me25h.headers).join(';')).toContain('Max-Age=2592000');
+    expect((JSON.parse(me25h.body) as AuthMeResponse).workspace.expiresAt).toBeNull();
+
+    // Advance another 25h (T=50h): authenticated API middleware also slides cookie & WS stays open
+    nowMs += 25 * 60 * 60 * 1000;
+    const createBoard50h = await rawRequest(handle.port, {
+      method: 'POST',
+      path: '/api/boards',
+      headers: {
+        Host: 'app.example.com',
+        Origin: 'https://app.example.com',
+        Cookie: `oc_session=${guestCookie}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ name: 'Second Open Board' }),
+    });
+    expect(createBoard50h.status).toBe(201);
+    expect(getSetCookies(createBoard50h.headers).join(';')).toContain('Max-Age=2592000');
+
+    // Wait briefly for WS broadcast delivery past 24h
+    await new Promise<void>((resolve) => setTimeout(resolve, 50));
+    expect(ws.readyState).toBe(WebSocket.OPEN);
+    expect(receivedEvents.some((msg) => msg.includes('board:changed'))).toBe(true);
+
+    // Active PATs still work past 24h
+    expect(authStore.verifyPersonalAccessToken(mintedTokens[1]!)?.workspaceId).toBe(
+      me.workspace.id,
+    );
+    expect(authStore.verifyPersonalAccessToken(reminted.token)?.workspaceId).toBe(me.workspace.id);
+
+    // Advance 31d idle without refresh: WS closes with 4401 on next workspace event and REST returns 401
+    nowMs += 31 * 24 * 60 * 60 * 1000;
+    await handle.store.createBoard({
+      name: 'Trigger Idle Expiry Check',
+      workspaceId: me.workspace.id,
+    });
+    expect((await wsClosePromise).code).toBe(4401);
+
+    const meIdleExpired = await rawRequest(handle.port, {
+      method: 'GET',
+      path: '/api/auth/me',
+      headers: { Host: 'app.example.com', Cookie: `oc_session=${guestCookie}` },
+    });
+    expect(meIdleExpired.status).toBe(401);
+
+    const boardsIdleExpired = await rawRequest(handle.port, {
+      method: 'GET',
+      path: '/api/boards',
+      headers: { Host: 'app.example.com', Cookie: `oc_session=${guestCookie}` },
+    });
+    expect(boardsIdleExpired.status).toBe(401);
+  });
+
+  it('preserves open-mode guest workspaces across flip-back to standard mode while purging expired 24h guests (AC-2)', async () => {
+    let nowMs = Date.parse('2026-12-13T00:00:00.000Z');
+    const dbPath = join(tempDir, 'flip-back.db');
+
+    // 1. Boot in open mode and create a non-expiring guest workspace with 2 boards
+    const openAuthStore = new SqliteAuthStore(dbPath, { now: () => new Date(nowMs) });
+    const openHandle = await startCanvasServer({
+      port: 0,
+      host: '127.0.0.1',
+      dbPath,
+      authStore: openAuthStore,
+      env: {
+        OPEN_CANVAS_MODE: 'cloud',
+        OPEN_CANVAS_GUEST_MODE: 'open',
+        OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com',
+        OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
+        OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
+      },
+    });
+    handles.push(openHandle);
+
+    const openCreateRes = await rawRequest(openHandle.port, {
+      method: 'POST',
+      path: '/api/auth/guest',
+      headers: { Host: 'app.example.com', Origin: 'https://app.example.com' },
+    });
+    expect(openCreateRes.status).toBe(201);
+    const openCookie = extractCookieValue(getSetCookies(openCreateRes.headers), 'oc_session')!;
+    const openMe = JSON.parse(openCreateRes.body) as AuthMeResponse;
+    expect(openMe.workspace.expiresAt).toBeNull();
+
+    const secondBoardRes = await rawRequest(openHandle.port, {
+      method: 'POST',
+      path: '/api/boards',
+      headers: {
+        Host: 'app.example.com',
+        Origin: 'https://app.example.com',
+        Cookie: `oc_session=${openCookie}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ name: 'Open Second Board' }),
+    });
+    expect(secondBoardRes.status).toBe(201);
+
+    await openHandle.close();
+    handles.pop();
+
+    // 2. Restart same DB in standard mode
+    const stdAuthStore = new SqliteAuthStore(dbPath, { now: () => new Date(nowMs) });
+    const stdHandle = await startCanvasServer({
+      port: 0,
+      host: '127.0.0.1',
+      dbPath,
+      authStore: stdAuthStore,
+      env: {
+        OPEN_CANVAS_MODE: 'cloud',
+        OPEN_CANVAS_GUEST_MODE: 'standard',
+        OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com',
+        OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
+        OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
+      },
+    });
+    handles.push(stdHandle);
+
+    // New visitor in standard mode gets a 24h workspace
+    const stdCreateRes = await rawRequest(stdHandle.port, {
+      method: 'POST',
+      path: '/api/auth/guest',
+      headers: { Host: 'app.example.com', Origin: 'https://app.example.com' },
+    });
+    expect(stdCreateRes.status).toBe(201);
+    expect(getSetCookies(stdCreateRes.headers).join(';')).toContain('Max-Age=86400');
+    const stdMe = JSON.parse(stdCreateRes.body) as AuthMeResponse;
+    expect(stdMe.workspace.expiresAt).not.toBeNull();
+
+    // Advance 25h and run sweeper: purges expired 24h standard guest, keeps open guest untouched
+    nowMs += 25 * 60 * 60 * 1000;
+    const sweep = stdHandle.guestSweeper!.runSweep();
+    expect(sweep.purgedWorkspaceIds).toEqual([stdMe.workspace.id]);
+
+    // Prior open guest still works, keeps both boards, and now enforces standard quotas on new writes
+    const openMeAfterFlip = await rawRequest(stdHandle.port, {
+      method: 'GET',
+      path: '/api/auth/me',
+      headers: { Host: 'app.example.com', Cookie: `oc_session=${openCookie}` },
+    });
+    expect(openMeAfterFlip.status).toBe(200);
+    const flippedMe = JSON.parse(openMeAfterFlip.body) as AuthMeResponse;
+    expect(flippedMe.workspace.id).toBe(openMe.workspace.id);
+    expect(flippedMe.workspace.expiresAt).toBeNull();
+    expect(flippedMe.usage.boards).toBe(2);
+    expect(flippedMe.usage.maxBoards).toBe(1);
+
+    const blockedBoardCreate = await rawRequest(stdHandle.port, {
+      method: 'POST',
+      path: '/api/boards',
+      headers: {
+        Host: 'app.example.com',
+        Origin: 'https://app.example.com',
+        Cookie: `oc_session=${openCookie}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ name: 'Should Be Blocked In Standard' }),
+    });
+    expect(blockedBoardCreate.status).toBe(403);
+    expect(JSON.parse(blockedBoardCreate.body).code).toBe('QUOTA_EXCEEDED');
+  });
+
+  it('upgrades open-mode guest workspace in-place on first-time OAuth without quota downgrade and keeps returning users separate (AC-4)', async () => {
+    const idp = await startMockOAuthIdp();
+    let nowMs = Date.parse('2026-12-14T00:00:00.000Z');
+    const dbPath = join(tempDir, 'open-oauth-upgrade.db');
+    const authStore = new SqliteAuthStore(dbPath, { now: () => new Date(nowMs) });
+    try {
+      const handle = await startCanvasServer({
+        port: 0,
+        host: '127.0.0.1',
+        dbPath,
+        authStore,
+        oauthEndpoints: idp.endpoints,
+        env: {
+          OPEN_CANVAS_MODE: 'cloud',
+          OPEN_CANVAS_GUEST_MODE: 'open',
+          OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com',
+          OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
+          OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
+          OPEN_CANVAS_GOOGLE_CLIENT_ID: 'g-id',
+          OPEN_CANVAS_GOOGLE_CLIENT_SECRET: 'g-secret',
+        },
+      });
+      handles.push(handle);
+
+      // 1. Create open guest, add 2nd board, record asset, mint 2 active PATs, open WS
+      const guestRes = await rawRequest(handle.port, {
+        method: 'POST',
+        path: '/api/auth/guest',
+        headers: { Host: 'app.example.com', Origin: 'https://app.example.com' },
+      });
+      expect(guestRes.status).toBe(201);
+      const guestCookie = extractCookieValue(getSetCookies(guestRes.headers), 'oc_session')!;
+      const guestMe = JSON.parse(guestRes.body) as AuthMeResponse;
+      expect(guestMe.workspace.expiresAt).toBeNull();
+
+      const board2Res = await rawRequest(handle.port, {
+        method: 'POST',
+        path: '/api/boards',
+        headers: {
+          Host: 'app.example.com',
+          Origin: 'https://app.example.com',
+          Cookie: `oc_session=${guestCookie}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ name: 'Open Guest Board 2' }),
+      });
+      expect(board2Res.status).toBe(201);
+      authStore.recordWorkspaceAsset(guestMe.workspace.id, 'open-upgrade-asset.png', 4096);
+
+      const pat1Res = await rawRequest(handle.port, {
+        method: 'POST',
+        path: '/api/auth/tokens',
+        headers: {
+          Host: 'app.example.com',
+          Origin: 'https://app.example.com',
+          Cookie: `oc_session=${guestCookie}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ label: 'Open Agent 1' }),
+      });
+      expect(pat1Res.status).toBe(201);
+      const { token: pat1 } = JSON.parse(pat1Res.body) as { token: string };
+
+      const pat2Res = await rawRequest(handle.port, {
+        method: 'POST',
+        path: '/api/auth/tokens',
+        headers: {
+          Host: 'app.example.com',
+          Origin: 'https://app.example.com',
+          Cookie: `oc_session=${guestCookie}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ label: 'Open Agent 2' }),
+      });
+      expect(pat2Res.status).toBe(201);
+      const { token: pat2 } = JSON.parse(pat2Res.body) as { token: string };
+
+      const ws = new WebSocket(`ws://127.0.0.1:${handle.port}/ws`, {
+        headers: {
+          Host: 'app.example.com',
+          Origin: 'https://app.example.com',
+          Cookie: `oc_session=${guestCookie}`,
+        },
+      });
+      await new Promise<void>((resolve, reject) => {
+        ws.once('open', () => resolve());
+        ws.once('error', reject);
+      });
+      const wsClosePromise = new Promise<{ code: number }>((resolve) => {
+        ws.once('close', (code) => resolve({ code }));
+      });
+
+      // Advance 30h (> 24h) before upgrading: open guest is still active
+      nowMs += 30 * 60 * 60 * 1000;
+
+      // Brand-new user upgrades open guest workspace in-place
+      const upgradeRes = await runOAuthFlow(
+        handle.port,
+        idp,
+        'github',
+        `oc_session=${guestCookie}`,
+      );
+      expect(upgradeRes.status).toBe(302);
+      const personalCookie = extractCookieValue(getSetCookies(upgradeRes.headers), 'oc_session')!;
+      expect(personalCookie).toBeTruthy();
+
+      expect((await wsClosePromise).code).toBe(4401);
+      expect(
+        (
+          await rawRequest(handle.port, {
+            method: 'GET',
+            path: '/api/auth/me',
+            headers: { Host: 'app.example.com', Cookie: `oc_session=${guestCookie}` },
+          })
+        ).status,
+      ).toBe(401);
+
+      const upgradedMe = JSON.parse(
+        (
+          await rawRequest(handle.port, {
+            method: 'GET',
+            path: '/api/auth/me',
+            headers: { Host: 'app.example.com', Cookie: `oc_session=${personalCookie}` },
+          })
+        ).body,
+      ) as AuthMeResponse;
+      expect(upgradedMe.workspace.id).toBe(guestMe.workspace.id);
+      expect(upgradedMe.workspace.kind).toBe('personal');
+      expect(upgradedMe.workspace.plan).toBe('free');
+      expect(upgradedMe.workspace.expiresAt).toBeNull();
+      expect(upgradedMe.usage).toEqual({
+        boards: 2,
+        maxBoards: 20,
+        maxArtboards: 40,
+        assetBytes: 4096,
+        maxAssetBytes: 157_286_400,
+        activeTokens: 2,
+        maxTokens: 3,
+        lifetimeTokensCreated: 2,
+      });
+
+      // Both active PATs stay alive past 48h under upgraded personal workspace
+      nowMs += 48 * 60 * 60 * 1000;
+      expect(authStore.verifyPersonalAccessToken(pat1)?.workspaceKind).toBe('personal');
+      expect(authStore.verifyPersonalAccessToken(pat2)?.workspaceKind).toBe('personal');
+
+      // 2. Returning user with a new open-guest session signs into existing personal workspace without merging guest boards
+      const guest2Res = await rawRequest(handle.port, {
+        method: 'POST',
+        path: '/api/auth/guest',
+        headers: { Host: 'app.example.com', Origin: 'https://app.example.com' },
+      });
+      expect(guest2Res.status).toBe(201);
+      const guest2Cookie = extractCookieValue(getSetCookies(guest2Res.headers), 'oc_session')!;
+      const guest2Me = JSON.parse(guest2Res.body) as AuthMeResponse;
+
+      const returningRes = await runOAuthFlow(
+        handle.port,
+        idp,
+        'github',
+        `oc_session=${guest2Cookie}`,
+      );
+      expect(returningRes.status).toBe(302);
+      const returningCookie = extractCookieValue(
+        getSetCookies(returningRes.headers),
+        'oc_session',
+      )!;
+      const returningMe = JSON.parse(
+        (
+          await rawRequest(handle.port, {
+            method: 'GET',
+            path: '/api/auth/me',
+            headers: { Host: 'app.example.com', Cookie: `oc_session=${returningCookie}` },
+          })
+        ).body,
+      ) as AuthMeResponse;
+      expect(returningMe.workspace.id).toBe(guestMe.workspace.id);
+      expect(returningMe.workspace.id).not.toBe(guest2Me.workspace.id);
+      expect(returningMe.usage.boards).toBe(2);
+      expect(
+        (
+          await rawRequest(handle.port, {
+            method: 'GET',
+            path: '/api/auth/me',
+            headers: { Host: 'app.example.com', Cookie: `oc_session=${guest2Cookie}` },
+          })
+        ).status,
+      ).toBe(401);
+    } finally {
+      await idp.close();
+    }
+  });
+});

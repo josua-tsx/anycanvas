@@ -14,7 +14,7 @@ import {
   SlidingWindowRateLimiter,
 } from './rate-limit.js';
 import { handleError, readJsonBody } from './routes/context.js';
-import { DEFAULT_GUEST_TTL_HOURS, type ServerRuntimeConfig } from './runtime-config.js';
+import type { ServerRuntimeConfig } from './runtime-config.js';
 import type { CanvasStore } from './store/canvas-store.js';
 import { resolveWorkspaceLimits } from './workspace-quota.js';
 
@@ -558,6 +558,16 @@ export function mountAuthRoutes(app: Hono, deps: MountAuthRoutesDeps): void {
       proEmails: runtimeConfig.plans.proEmails,
     });
     if (existingVerified) {
+      if (existingVerified.refreshed) {
+        c.header(
+          'Set-Cookie',
+          buildCookieHeader(SESSION_COOKIE_NAME, existingToken, {
+            path: '/',
+            maxAgeSec: SESSION_MAX_AGE_SEC,
+            secure: secureCookie,
+          }),
+        );
+      }
       return c.json(authMePayload(authStore, runtimeConfig, existingVerified), 200);
     }
 
@@ -570,7 +580,7 @@ export function mountAuthRoutes(app: Hono, deps: MountAuthRoutesDeps): void {
       return rateLimitExceededResponse(c, rate.retryAfterSec);
     }
 
-    const guestTtlHours = runtimeConfig.guest.ttlHours ?? DEFAULT_GUEST_TTL_HOURS;
+    const guestTtlHours = runtimeConfig.guest.ttlHours;
     const created = authStore.createGuestWorkspace({ ttlHours: guestTtlHours });
     try {
       await seedGuestBoard(store, created.workspace.id);
@@ -583,7 +593,7 @@ export function mountAuthRoutes(app: Hono, deps: MountAuthRoutesDeps): void {
       'Set-Cookie',
       buildCookieHeader(SESSION_COOKIE_NAME, created.sessionToken, {
         path: '/',
-        maxAgeSec: guestTtlHours * 3600,
+        maxAgeSec: guestTtlHours === null ? SESSION_MAX_AGE_SEC : guestTtlHours * 3600,
         secure: secureCookie,
       }),
     );
@@ -606,7 +616,7 @@ export function mountAuthRoutes(app: Hono, deps: MountAuthRoutesDeps): void {
     if (!verified) {
       return c.json({ error: 'Unauthorized', code: 'UNAUTHORIZED' }, 401);
     }
-    if (verified.refreshed && verified.workspace.kind !== 'guest') {
+    if (verified.refreshed) {
       c.header(
         'Set-Cookie',
         buildCookieHeader(SESSION_COOKIE_NAME, token, {
@@ -696,6 +706,8 @@ export function mountAuthRoutes(app: Hono, deps: MountAuthRoutesDeps): void {
         workspaceId: principal.workspaceId,
         label: body.label,
         maxTokens: maxPats,
+        countMode:
+          principal.workspaceKind === 'guest' ? runtimeConfig.guest.patCountMode : 'active',
       });
       return c.json(created, 201);
     } catch (err) {
