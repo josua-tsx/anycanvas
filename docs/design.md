@@ -245,4 +245,4 @@ For the concise cross-release overview, see [docs/features.md](features.md).
 - [Canvas Clarity, Preview Polish & Dock Number Shortcuts](specs/canvas-preview-polish/spec.md) — `status: shipped`
 - [AnyCanvas Rebrand, Grok Build & Codex Launchpad, and In-App Support & Bug Feedback](specs/anycanvas-rebrand-clients-support/spec.md) — `status: shipped`
 - [Finalized Guest/Free/Pro Quotas, Hidden Maya QR Ph Pro Checkout, and Admin Approval Queue](specs/pro-tiers-maya-checkout/spec.md) — `status: shipped`
-- [Cloud Open Guest Mode](specs/cloud-open-guest-mode/spec.md) — `status: ready`
+- [Cloud Open Guest Mode](specs/cloud-open-guest-mode/spec.md) — `status: shipped`

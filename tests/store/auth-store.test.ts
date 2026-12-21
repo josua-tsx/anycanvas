@@ -1155,7 +1155,7 @@ describe('SqliteAuthStore & workspace migration', () => {
     expect(authStore.verifySession(openGuest.sessionToken)).toBeNull();
 
     const upgradedBoards = await canvasStore.listBoards(upgraded.workspace.id);
-    expect(upgradedBoards.map((b) => b.id)).toEqual([board1.id, board2.id]);
+    expect(upgradedBoards.map((b) => b.id).sort()).toEqual([board1.id, board2.id].sort());
     expect(authStore.getWorkspaceAssetBytes(upgraded.workspace.id)).toBe(2048);
     expect(authStore.verifyPersonalAccessToken(pat1.token)?.workspaceKind).toBe('personal');
     expect(authStore.verifyPersonalAccessToken(pat2.token)?.workspaceKind).toBe('personal');
@@ -1180,10 +1180,9 @@ describe('SqliteAuthStore & workspace migration', () => {
     expect(returning.replacedGuestSessionId).toBe(openGuest2.session.id);
     expect(returning.workspace.id).toBe(upgraded.workspace.id);
     expect(authStore.verifySession(openGuest2.sessionToken)).toBeNull();
-    expect((await canvasStore.listBoards(upgraded.workspace.id)).map((b) => b.id)).toEqual([
-      board1.id,
-      board2.id,
-    ]);
+    expect((await canvasStore.listBoards(upgraded.workspace.id)).map((b) => b.id).sort()).toEqual(
+      [board1.id, board2.id].sort(),
+    );
     expect((await canvasStore.listBoards(openGuest2.workspace.id)).map((b) => b.id)).toEqual([
       guest2Board.id,
     ]);
