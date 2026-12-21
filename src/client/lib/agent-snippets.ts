@@ -1,4 +1,5 @@
 import { OPEN_CANVAS_MCP_INSTRUCTIONS } from '../../shared/mcp-instructions.js';
+import type { GuestMode } from '../../shared/types.js';
 
 export interface AgentConfigs {
   mcpUrl: string;
@@ -126,13 +127,15 @@ export function buildAgentSetupPrompt(
   snippet: string,
   boardName?: string | null,
   isGuest = false,
+  guestMode: GuestMode = 'standard',
 ): string {
   const targetBoard = boardName?.trim()
     ? `board "${boardName.trim()}"`
     : 'the active AnyCanvas board';
-  const guestNote = isGuest
-    ? '\n\nNote: This is a Guest workspace (1 board, up to 8 screens, no binary image uploads). Reuse the existing board and design with HTML, Tailwind CSS, inline SVG, or CSS gradients instead of uploading image files.'
-    : '';
+  const guestNote =
+    isGuest && guestMode !== 'open'
+      ? '\n\nNote: This is a Guest workspace (1 board, up to 8 screens, no binary image uploads). Reuse the existing board and design with HTML, Tailwind CSS, inline SVG, or CSS gradients instead of uploading image files.'
+      : '';
   if (client === 'claudeCode') {
     return `Run this command to add the AnyCanvas MCP server, verify it connects, then inspect ${targetBoard} and design my first screen:\n\n${snippet}${guestNote}`;
   }

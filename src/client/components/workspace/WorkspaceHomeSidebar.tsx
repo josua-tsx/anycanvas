@@ -1,5 +1,5 @@
 import { ArrowLeft, LifeBuoy, Plus, Star, Users } from 'lucide-react';
-import type { Board } from '../../../shared/types.js';
+import type { Board, OAuthProvider } from '../../../shared/types.js';
 import type { AuthState } from '../../hooks/useAuth.js';
 import type { ResolvedUiTheme } from '../../lib/ui-prefs.js';
 import { workspaceInitials } from '../../lib/workspace-gallery.js';
@@ -26,6 +26,7 @@ export interface WorkspaceHomeSidebarProps {
   onOpenHelpFeedback?: () => void;
   proUpgradeUrl?: string | null;
   chromiumVisionEnabled?: boolean;
+  oauthProviders?: OAuthProvider[];
   accountMenuOpen: boolean;
   onAccountMenuOpenChange: (open: boolean) => void;
 }
@@ -48,11 +49,12 @@ export function WorkspaceHomeSidebar({
   onOpenHelpFeedback,
   proUpgradeUrl = null,
   chromiumVisionEnabled = false,
+  oauthProviders = [],
   accountMenuOpen,
   onAccountMenuOpenChange,
 }: WorkspaceHomeSidebarProps) {
-  const isCloudUser =
-    Boolean(auth?.required) && Boolean(auth?.user) && auth?.workspace?.kind !== 'guest';
+  const isGuest = Boolean(auth?.required) && auth?.workspace?.kind === 'guest';
+  const isCloudUser = Boolean(auth?.required) && Boolean(auth?.user) && !isGuest;
   const isTeam = isCloudUser && auth?.workspace?.kind === 'team';
   const teamCount = (auth?.workspaces ?? []).filter((w) => w.kind === 'team').length;
   const showTeamChrome = shouldShowTeamChrome({
@@ -60,7 +62,11 @@ export function WorkspaceHomeSidebar({
     workspaceKind: auth?.workspace?.kind,
     teamCount,
   });
-  const workspaceName = isCloudUser ? (auth?.workspace?.name ?? 'Personal') : 'Local Workspace';
+  const workspaceName = isCloudUser
+    ? (auth?.workspace?.name ?? 'Personal')
+    : isGuest
+      ? 'Guest Workspace'
+      : 'Local Workspace';
   const roleLabel = isTeam
     ? auth?.role === 'owner'
       ? 'Workspace owner'
@@ -69,8 +75,14 @@ export function WorkspaceHomeSidebar({
         : 'Editor'
     : isCloudUser
       ? 'Personal account'
-      : 'Local studio';
-  const userName = isCloudUser ? (auth?.user?.name ?? 'Designer') : 'Local mode';
+      : isGuest
+        ? 'Guest session'
+        : 'Local studio';
+  const userName = isCloudUser
+    ? (auth?.user?.name ?? 'Designer')
+    : isGuest
+      ? 'Guest'
+      : 'Local mode';
 
   return (
     <aside
@@ -112,7 +124,7 @@ export function WorkspaceHomeSidebar({
           />
         ) : (
           <div
-            data-testid="workspace-home-local-badge"
+            data-testid={isGuest ? 'workspace-home-guest-badge' : 'workspace-home-local-badge'}
             className="w-full h-10 px-2.5 rounded-xl flex items-center gap-2.5 text-[12.5px] font-medium truncate"
             style={{
               background: 'color-mix(in srgb, var(--oc-surface) 78%, transparent)',
@@ -130,7 +142,7 @@ export function WorkspaceHomeSidebar({
                 {workspaceName}
               </div>
               <div className="text-[11px] leading-tight" style={{ color: 'var(--oc-text-subtle)' }}>
-                Local studio
+                {isGuest ? 'Guest session' : 'Local studio'}
               </div>
             </div>
           </div>
@@ -234,6 +246,8 @@ export function WorkspaceHomeSidebar({
       {/* Interactive bottom-left frosted user card & upward Cloud account menu */}
       <WorkspaceHomeAccountMenu
         isCloudUser={isCloudUser}
+        isGuest={isGuest}
+        oauthProviders={oauthProviders}
         auth={auth}
         userName={userName}
         roleLabel={roleLabel}

@@ -9,13 +9,17 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import type { OAuthProvider } from '../../../shared/types.js';
 import type { AuthState } from '../../hooks/useAuth.js';
 import type { ResolvedUiTheme } from '../../lib/ui-prefs.js';
 import { workspaceInitials } from '../../lib/workspace-gallery.js';
+import { OAuthProviderButtons } from '../OAuthProviderButtons.js';
 import { WorkspacePlanUsageSection } from '../WorkspacePlanUsageSection.js';
 
 export interface WorkspaceHomeAccountMenuProps {
   isCloudUser: boolean;
+  isGuest?: boolean;
+  oauthProviders?: OAuthProvider[];
   auth?: AuthState;
   userName: string;
   roleLabel: string;
@@ -38,6 +42,8 @@ interface PopoverCoords {
 
 export function WorkspaceHomeAccountMenu({
   isCloudUser,
+  isGuest = false,
+  oauthProviders = [],
   auth,
   userName,
   roleLabel,
@@ -61,6 +67,7 @@ export function WorkspaceHomeAccountMenu({
   const usage = auth?.usage ?? null;
   const plan = workspace?.plan === 'pro' ? 'pro' : 'free';
   const canManageTokens = auth?.role !== 'viewer';
+  const hasMenu = isCloudUser || isGuest;
 
   const updateCoords = useCallback(() => {
     const el = triggerRef.current;
@@ -77,7 +84,7 @@ export function WorkspaceHomeAccountMenu({
   }, []);
 
   useLayoutEffect(() => {
-    if (!open || !isCloudUser) {
+    if (!open || !hasMenu) {
       setCoords(null);
       return;
     }
@@ -88,10 +95,10 @@ export function WorkspaceHomeAccountMenu({
       window.removeEventListener('resize', updateCoords);
       window.removeEventListener('scroll', updateCoords, true);
     };
-  }, [open, isCloudUser, updateCoords]);
+  }, [open, hasMenu, updateCoords]);
 
   useEffect(() => {
-    if (!open || !isCloudUser || !coords) {
+    if (!open || !hasMenu || !coords) {
       return;
     }
     const handlePointerDown = (event: PointerEvent) => {
@@ -117,10 +124,10 @@ export function WorkspaceHomeAccountMenu({
       window.removeEventListener('pointerdown', handlePointerDown);
       window.removeEventListener('keydown', handleKeyDown, true);
     };
-  }, [open, isCloudUser, coords, onOpenChange]);
+  }, [open, hasMenu, coords, onOpenChange]);
 
   const handleTriggerClick = () => {
-    if (!isCloudUser) {
+    if (!hasMenu) {
       onOpenPreferences?.('appearance');
       return;
     }
@@ -133,14 +140,14 @@ export function WorkspaceHomeAccountMenu({
         ref={triggerRef}
         type="button"
         data-testid="workspace-home-account-btn"
-        aria-label={isCloudUser ? `Account menu (${userName})` : 'Open preferences'}
-        aria-haspopup={isCloudUser ? 'menu' : undefined}
-        aria-expanded={isCloudUser ? open : undefined}
+        aria-label={hasMenu ? `Account menu (${userName})` : 'Open preferences'}
+        aria-haspopup={hasMenu ? 'menu' : undefined}
+        aria-expanded={hasMenu ? open : undefined}
         onClick={handleTriggerClick}
         className="oc-tactile w-full px-3 py-2.5 rounded-2xl flex items-center gap-2.5 text-left backdrop-blur-md cursor-pointer border transition-colors"
         style={{
-          background: open && isCloudUser ? 'var(--oc-surface)' : 'var(--oc-glass)',
-          borderColor: open && isCloudUser ? 'var(--oc-border-strong)' : 'var(--oc-border)',
+          background: open && hasMenu ? 'var(--oc-surface)' : 'var(--oc-glass)',
+          borderColor: open && hasMenu ? 'var(--oc-border-strong)' : 'var(--oc-border)',
           boxShadow: 'var(--oc-depth)',
           color: 'var(--oc-text)',
         }}
@@ -160,7 +167,7 @@ export function WorkspaceHomeAccountMenu({
             {roleLabel}
           </div>
         </div>
-        {isCloudUser && (
+        {hasMenu && (
           <ChevronsUpDown
             aria-hidden="true"
             className="w-3.5 h-3.5 shrink-0"
@@ -169,15 +176,15 @@ export function WorkspaceHomeAccountMenu({
         )}
       </button>
 
-      {isCloudUser &&
+      {hasMenu &&
         open &&
         coords &&
-        user &&
+        (isGuest || Boolean(user)) &&
         createPortal(
           <div
             ref={popoverRef}
             role="menu"
-            aria-label="Account menu"
+            aria-label={isGuest ? 'Guest session menu' : 'Account menu'}
             data-testid="workspace-home-account-menu"
             className="oc-glass-panel oc-popover-surface oc-menu-frosted fixed z-[82] rounded-[18px] p-3 space-y-2.5"
             style={{
@@ -190,39 +197,69 @@ export function WorkspaceHomeAccountMenu({
               color: 'var(--oc-text)',
             }}
           >
-            <div className="pb-2.5" style={{ borderBottom: '1px solid var(--oc-border)' }}>
-              <div className="flex items-center justify-between gap-2 mb-0.5">
-                <span className="text-[13px] font-semibold truncate">{user.name}</span>
-                <span
-                  data-testid="workspace-account-plan-badge"
-                  className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold shrink-0"
-                  style={{
-                    background: plan === 'pro' ? 'var(--oc-soft)' : 'var(--oc-surface-2)',
-                    color: plan === 'pro' ? 'var(--oc-accent)' : 'var(--oc-text-muted)',
-                    border: '1px solid var(--oc-border)',
-                  }}
-                >
-                  {plan === 'pro' ? 'Pro' : 'Free'}
-                </span>
-              </div>
-              {user.email && (
-                <div className="text-[11.5px] truncate" style={{ color: 'var(--oc-text-muted)' }}>
-                  {user.email}
+            {isGuest ? (
+              <>
+                <div className="pb-2" style={{ borderBottom: '1px solid var(--oc-border)' }}>
+                  <div className="text-[13px] font-semibold">Guest session</div>
+                  <p
+                    className="m-0 mt-1 text-[11.5px] leading-[1.45]"
+                    style={{ color: 'var(--oc-text-muted)' }}
+                  >
+                    Sign in free to save across devices and share public links.
+                  </p>
                 </div>
-              )}
-            </div>
 
-            <WorkspacePlanUsageSection
-              plan={plan}
-              workspace={workspace}
-              userId={user.id}
-              usage={usage}
-              proUpgradeUrl={proUpgradeUrl}
-              proExpiresAt={auth?.proExpiresAt ?? null}
-              latestPaymentSubmission={auth?.latestPaymentSubmission ?? null}
-              chromiumVisionEnabled={chromiumVisionEnabled}
-              testIdPrefix="workspace-account"
-            />
+                {oauthProviders.length > 0 && (
+                  <OAuthProviderButtons
+                    providers={oauthProviders}
+                    returnTo="/boards"
+                    githubTestId="workspace-guest-signin-github-btn"
+                    googleTestId="workspace-guest-signin-google-btn"
+                  />
+                )}
+
+                <div className="h-px my-1 mx-0.5" style={{ background: 'var(--oc-border)' }} />
+              </>
+            ) : user ? (
+              <>
+                <div className="pb-2.5" style={{ borderBottom: '1px solid var(--oc-border)' }}>
+                  <div className="flex items-center justify-between gap-2 mb-0.5">
+                    <span className="text-[13px] font-semibold truncate">{user.name}</span>
+                    <span
+                      data-testid="workspace-account-plan-badge"
+                      className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold shrink-0"
+                      style={{
+                        background: plan === 'pro' ? 'var(--oc-soft)' : 'var(--oc-surface-2)',
+                        color: plan === 'pro' ? 'var(--oc-accent)' : 'var(--oc-text-muted)',
+                        border: '1px solid var(--oc-border)',
+                      }}
+                    >
+                      {plan === 'pro' ? 'Pro' : 'Free'}
+                    </span>
+                  </div>
+                  {user.email && (
+                    <div
+                      className="text-[11.5px] truncate"
+                      style={{ color: 'var(--oc-text-muted)' }}
+                    >
+                      {user.email}
+                    </div>
+                  )}
+                </div>
+
+                <WorkspacePlanUsageSection
+                  plan={plan}
+                  workspace={workspace}
+                  userId={user.id}
+                  usage={usage}
+                  proUpgradeUrl={proUpgradeUrl}
+                  proExpiresAt={auth?.proExpiresAt ?? null}
+                  latestPaymentSubmission={auth?.latestPaymentSubmission ?? null}
+                  chromiumVisionEnabled={chromiumVisionEnabled}
+                  testIdPrefix="workspace-account"
+                />
+              </>
+            ) : null}
 
             <div className="oc-menu-cascade flex flex-col gap-0.5">
               {onOpenPreferences && (
@@ -269,7 +306,7 @@ export function WorkspaceHomeAccountMenu({
                 </button>
               )}
 
-              {canManageTokens && onOpenAgentTokens && (
+              {(isGuest || canManageTokens) && onOpenAgentTokens && (
                 <button
                   type="button"
                   role="menuitem"
@@ -309,28 +346,32 @@ export function WorkspaceHomeAccountMenu({
                 </button>
               )}
 
-              <div className="h-px my-1 mx-0.5" style={{ background: 'var(--oc-border)' }} />
+              {isCloudUser && (
+                <>
+                  <div className="h-px my-1 mx-0.5" style={{ background: 'var(--oc-border)' }} />
 
-              <button
-                type="button"
-                role="menuitem"
-                data-testid="workspace-account-logout-btn"
-                disabled={signingOut}
-                onClick={async () => {
-                  setSigningOut(true);
-                  try {
-                    onOpenChange(false);
-                    await auth?.logout();
-                  } finally {
-                    setSigningOut(false);
-                  }
-                }}
-                className="h-[34px] px-2.5 rounded-[10px] text-left text-[12.5px] font-medium flex items-center gap-2.5 cursor-pointer hover:bg-[var(--oc-surface-2)] transition-colors disabled:opacity-50"
-                style={{ color: 'var(--oc-danger)' }}
-              >
-                <LogOut className="w-3.5 h-3.5 shrink-0" />
-                <span>{signingOut ? 'Signing out...' : 'Sign out'}</span>
-              </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="workspace-account-logout-btn"
+                    disabled={signingOut}
+                    onClick={async () => {
+                      setSigningOut(true);
+                      try {
+                        onOpenChange(false);
+                        await auth?.logout();
+                      } finally {
+                        setSigningOut(false);
+                      }
+                    }}
+                    className="h-[34px] px-2.5 rounded-[10px] text-left text-[12.5px] font-medium flex items-center gap-2.5 cursor-pointer hover:bg-[var(--oc-surface-2)] transition-colors disabled:opacity-50"
+                    style={{ color: 'var(--oc-danger)' }}
+                  >
+                    <LogOut className="w-3.5 h-3.5 shrink-0" />
+                    <span>{signingOut ? 'Signing out...' : 'Sign out'}</span>
+                  </button>
+                </>
+              )}
             </div>
           </div>,
           document.body,

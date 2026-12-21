@@ -1,7 +1,7 @@
 import { Menu, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { Board } from '../../shared/types.js';
+import type { Board, OAuthProvider } from '../../shared/types.js';
 import { useAnimatedPresence } from '../hooks/useAnimatedPresence.js';
 import type { AuthState } from '../hooks/useAuth.js';
 import type { useWorkspaceHome } from '../hooks/useWorkspaceHome.js';
@@ -22,6 +22,7 @@ export interface WorkspaceHomeOverlayProps {
   activeBoardId: string | null;
   maxTeamsPerOwner: number;
   emailEnabled: boolean;
+  oauthProviders?: OAuthProvider[];
   onSelectBoard: (boardId: string) => unknown;
   onCreateBoard: (name: string) => Promise<void>;
   onRenameBoard: (boardId: string, name: string) => Promise<void>;
@@ -47,6 +48,7 @@ export function WorkspaceHomeOverlay({
   boardsLoaded = true,
   activeBoardId,
   maxTeamsPerOwner,
+  oauthProviders = [],
   onSelectBoard,
   onCreateBoard,
   onRenameBoard,
@@ -71,12 +73,16 @@ export function WorkspaceHomeOverlay({
   const overlayPresence = useAnimatedPresence(workspaceHome.homeOpen, 140);
   const { openingOut, setOpeningOut } = workspaceHome;
 
-  const isCloudUser =
-    Boolean(auth?.required) && Boolean(auth?.user) && auth?.workspace?.kind !== 'guest';
+  const isGuest = Boolean(auth?.required) && auth?.workspace?.kind === 'guest';
+  const isCloudUser = Boolean(auth?.required) && Boolean(auth?.user) && !isGuest;
   const isTeam = isCloudUser && auth?.workspace?.kind === 'team';
   const isViewer = isTeam && auth?.role === 'viewer';
   const canInviteTeammates = isTeam && auth?.role === 'owner';
-  const workspaceName = isCloudUser ? (auth?.workspace?.name ?? 'Personal') : 'Local Workspace';
+  const workspaceName = isCloudUser
+    ? (auth?.workspace?.name ?? 'Personal')
+    : isGuest
+      ? 'Guest Workspace'
+      : 'Local Workspace';
   const currentSummary = isCloudUser
     ? auth?.workspaces.find((ws) => ws.id === auth.workspace?.id)
     : undefined;
@@ -184,6 +190,7 @@ export function WorkspaceHomeOverlay({
       onOpenHelpFeedback={onOpenHelpFeedback}
       proUpgradeUrl={proUpgradeUrl}
       chromiumVisionEnabled={chromiumVisionEnabled}
+      oauthProviders={oauthProviders}
       accountMenuOpen={accountMenuOpen}
       onAccountMenuOpenChange={setAccountMenuOpen}
     />

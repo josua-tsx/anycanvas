@@ -13,6 +13,7 @@ export interface UseWorkspaceRoutingOptions {
   setActiveBoardId: Dispatch<SetStateAction<string | null>>;
   workspaceId: string | null;
   isGuest: boolean;
+  guestHomeEnabled?: boolean;
   isTeam: boolean;
   homeOpen: boolean;
   setHomeOpenState: Dispatch<SetStateAction<boolean>>;
@@ -30,6 +31,7 @@ export function useWorkspaceRouting({
   setActiveBoardId,
   workspaceId,
   isGuest,
+  guestHomeEnabled = false,
   isTeam,
   homeOpen,
   setHomeOpenState,
@@ -39,6 +41,7 @@ export function useWorkspaceRouting({
   const prevWorkspaceIdRef = useRef<string | null>(workspaceId);
   const homeOpenRef = useRef(homeOpen);
   homeOpenRef.current = homeOpen;
+  const lockToSingleBoard = isGuest && !guestHomeEnabled;
 
   const navigate = useCallback((route: WorkspaceRoute, replace = false) => {
     const target = formatWorkspacePath(route);
@@ -92,7 +95,7 @@ export function useWorkspaceRouting({
           return;
         }
         showToast('Board not found', { variant: 'error' });
-        if (isGuest) {
+        if (lockToSingleBoard) {
           const first = boards[0];
           if (first) {
             setHomeOpenState(false);
@@ -112,7 +115,7 @@ export function useWorkspaceRouting({
       }
 
       if (route.kind === 'boards' && route.openTeamSettings) {
-        if (isGuest) {
+        if (lockToSingleBoard) {
           const first = boards[0];
           setHomeOpenState(false);
           setActiveBoardId(first ? first.id : null);
@@ -129,7 +132,7 @@ export function useWorkspaceRouting({
       }
 
       if (route.kind === 'boards') {
-        if (isGuest) {
+        if (lockToSingleBoard) {
           const first = boards[0];
           setHomeOpenState(false);
           setActiveBoardId(first ? first.id : null);
@@ -150,7 +153,7 @@ export function useWorkspaceRouting({
         return;
       }
 
-      if (isGuest || boards.length === 1) {
+      if (lockToSingleBoard || boards.length === 1) {
         const first = boards[0]!;
         setHomeOpenState(false);
         setActiveBoardId(first.id);
@@ -170,7 +173,7 @@ export function useWorkspaceRouting({
       boards,
       boardsLoaded,
       homeOpen,
-      isGuest,
+      lockToSingleBoard,
       isTeam,
       navigate,
       setActiveBoardId,

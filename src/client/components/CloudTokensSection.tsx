@@ -1,11 +1,14 @@
 import { Check, ClipboardCopy, Code2, KeyRound, LogIn, Plus, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
-import type { OAuthProvider, PersonalAccessTokenSummary } from '../../shared/types.js';
+import type { GuestMode, OAuthProvider, PersonalAccessTokenSummary } from '../../shared/types.js';
 import * as api from '../lib/api.js';
 import { ConfirmDialog } from './ConfirmDialog.js';
 
 export interface CloudTokensSectionProps {
   isGuest?: boolean;
+  guestMode?: GuestMode;
+  activeTokens?: number;
+  maxTokens?: number;
   lifetimeTokensCreated?: number;
   providers?: OAuthProvider[];
   onTokenCreated: (token: string, tokenId?: string) => void;
@@ -15,6 +18,9 @@ export interface CloudTokensSectionProps {
 
 export function CloudTokensSection({
   isGuest = false,
+  guestMode = 'standard',
+  activeTokens = 0,
+  maxTokens,
   lifetimeTokensCreated = 0,
   providers = [],
   onTokenCreated,
@@ -90,6 +96,16 @@ export function CloudTokensSection({
     window.setTimeout(() => setCopied(false), 2000);
   };
 
+  const resolvedMaxTokens = maxTokens ?? (guestMode === 'open' ? 3 : 1);
+  const activeCount = loading ? activeTokens : tokens.length;
+  const standardGuestLimitReached =
+    isGuest &&
+    guestMode !== 'open' &&
+    resolvedMaxTokens > 0 &&
+    (lifetimeTokensCreated >= resolvedMaxTokens || tokens.length >= resolvedMaxTokens);
+  const openGuestLimitReached =
+    isGuest && guestMode === 'open' && resolvedMaxTokens > 0 && activeCount >= resolvedMaxTokens;
+
   return (
     <section
       data-testid="cloud-tokens-section"
@@ -108,7 +124,7 @@ export function CloudTokensSection({
         Create a workspace-scoped token to authenticate remote MCP agents. Tokens are shown once.
       </p>
 
-      {isGuest && (lifetimeTokensCreated >= 1 || tokens.length >= 1) ? (
+      {standardGuestLimitReached ? (
         <div
           data-testid="guest-pat-signin-cta"
           className="rounded-lg p-2.5 space-y-2 text-[11px]"
@@ -118,7 +134,8 @@ export function CloudTokensSection({
           }}
         >
           <p className="leading-relaxed" style={{ color: 'var(--oc-text-muted)' }}>
-            Guest workspaces include 1 lifetime MCP token. Sign in free with GitHub or Google for
+            Guest workspaces include {resolvedMaxTokens} lifetime MCP{' '}
+            {resolvedMaxTokens === 1 ? 'token' : 'tokens'}. Sign in free with GitHub or Google for
             unlimited workspace tokens.
           </p>
           <div className="flex flex-wrap gap-1.5">
@@ -150,6 +167,20 @@ export function CloudTokensSection({
               </a>
             )}
           </div>
+        </div>
+      ) : openGuestLimitReached ? (
+        <div
+          data-testid="guest-pat-active-limit-notice"
+          className="rounded-lg p-2.5 space-y-1.5 text-[11px]"
+          style={{
+            background: 'var(--oc-surface)',
+            border: '1px solid var(--oc-border)',
+          }}
+        >
+          <p className="leading-relaxed" style={{ color: 'var(--oc-text-muted)' }}>
+            Active token limit reached ({activeCount}/{resolvedMaxTokens}). Revoke an existing token
+            below to create a new one, or sign in free for the full workspace.
+          </p>
         </div>
       ) : (
         <div className="flex items-center gap-1.5">

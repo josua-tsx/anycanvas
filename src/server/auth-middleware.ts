@@ -109,7 +109,7 @@ export function createApiAuthMiddleware(
       return c.json({ error: 'Unauthorized', code: 'UNAUTHORIZED' }, 401);
     }
 
-    if (verified.refreshed && verified.workspace.kind !== 'guest') {
+    if (verified.refreshed) {
       c.header(
         'Set-Cookie',
         buildCookieHeader(SESSION_COOKIE_NAME, sessionToken, {

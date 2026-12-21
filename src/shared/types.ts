@@ -23,6 +23,7 @@ export const DEFAULT_HOST = '127.0.0.1';
 export const LOCAL_WORKSPACE_ID = 'local';
 
 export type RuntimeMode = 'local' | 'cloud';
+export type GuestMode = 'standard' | 'open';
 export type OAuthProvider = 'github' | 'google';
 export type WorkspaceKind = 'personal' | 'guest' | 'team';
 export type WorkspacePlan = 'free' | 'pro';
@@ -34,6 +35,7 @@ export interface PublicRuntimeAuthConfig {
   required: boolean;
   providers: OAuthProvider[];
   guestEnabled: boolean;
+  guestMode: GuestMode;
 }
 
 export interface PublicRuntimePlansConfig {

@@ -9,6 +9,7 @@ import type {
 
 export interface DesignSystemAssetsTabProps {
   isGuest?: boolean;
+  maxAssetBytes?: number;
   readOnly?: boolean;
   references: BoardReference[];
   fonts: BoardFont[];
@@ -30,6 +31,7 @@ export interface DesignSystemAssetsTabProps {
 
 export function DesignSystemAssetsTab({
   isGuest = false,
+  maxAssetBytes = 0,
   readOnly = false,
   references,
   fonts,
@@ -50,6 +52,7 @@ export function DesignSystemAssetsTab({
 }: DesignSystemAssetsTabProps) {
   const [segment, setSegment] = useState<'references' | 'fonts'>('references');
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
+  const uploadsBlocked = isGuest && (maxAssetBytes ?? 0) === 0;
 
   return (
     <div data-testid="ds-panel-assets" className="space-y-4">
@@ -102,7 +105,7 @@ export function DesignSystemAssetsTab({
 
       {segment === 'references' ? (
         <div data-testid="board-references-section" className="space-y-3">
-          {isGuest && !readOnly && (
+          {uploadsBlocked && !readOnly && (
             <p
               data-testid="guest-binary-upload-notice"
               className="rounded-xl border px-3 py-2 text-[11px] leading-snug"
@@ -202,7 +205,7 @@ export function DesignSystemAssetsTab({
                   data-testid="upload-reference-file"
                   type="file"
                   accept={
-                    isGuest
+                    uploadsBlocked
                       ? '.md,.txt,.css,.json,.svg'
                       : '.png,.jpg,.jpeg,.webp,.gif,.pdf,.md,.txt,.css,.json,.svg'
                   }
@@ -280,7 +283,7 @@ export function DesignSystemAssetsTab({
 
           {hasUploadFont &&
             !readOnly &&
-            (isGuest ? (
+            (uploadsBlocked ? (
               <p
                 data-testid="guest-font-signin-prompt"
                 className="rounded-xl border px-3 py-2 text-[11px] leading-snug"

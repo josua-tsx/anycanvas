@@ -1,6 +1,12 @@
 import { Activity, AlertTriangle, Check, ClipboardCopy, Info, Plug, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { AgentActivitySnapshot, Artboard, WorkspaceRole } from '../../shared/types.js';
+import type {
+  AgentActivitySnapshot,
+  Artboard,
+  GuestMode,
+  WorkspaceRole,
+  WorkspaceUsage,
+} from '../../shared/types.js';
 import {
   describeGuestLimitError,
   formatAgentActionLabel,
@@ -21,6 +27,8 @@ export interface ConnectAgentDrawerProps {
   onVerifiedActivity?: (snapshot: AgentActivitySnapshot) => void;
   onClose: () => void;
   workspaceRole?: WorkspaceRole | null;
+  guestMode?: GuestMode;
+  usage?: WorkspaceUsage | null;
   onGuestSignIn?: () => void;
 }
 
@@ -48,6 +56,8 @@ export function ConnectAgentDrawer({
   onVerifiedActivity,
   onClose,
   workspaceRole = null,
+  guestMode = 'standard',
+  usage = null,
   onGuestSignIn,
 }: ConnectAgentDrawerProps) {
   const [hubTab, setHubTab] = useState<HubTab>(
@@ -133,7 +143,7 @@ export function ConnectAgentDrawer({
 
   const guestLimitNotice =
     hasActiveError && onGuestSignIn && agentActivity.lastError
-      ? describeGuestLimitError(agentActivity.lastError)
+      ? describeGuestLimitError(agentActivity.lastError, { guestMode, usage })
       : null;
 
   const statusBadge = guestLimitNotice

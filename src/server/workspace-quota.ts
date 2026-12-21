@@ -29,7 +29,7 @@ export function resolveWorkspaceLimits(
     return {
       maxBoards: runtimeConfig.guest.maxBoards,
       maxArtboards: runtimeConfig.guest.maxArtboards,
-      maxAssetBytes: 0,
+      maxAssetBytes: runtimeConfig.guest.maxAssetBytes,
       maxPats: runtimeConfig.guest.maxPats,
       writesPerMin: runtimeConfig.guest.writesPerMin,
     };
@@ -41,6 +41,30 @@ export function resolveWorkspaceLimits(
       maxAssetBytes: runtimeConfig.proQuotas.maxAssetBytesPerWorkspace,
       maxPats: runtimeConfig.proQuotas.maxPatsPerUser,
       writesPerMin: runtimeConfig.proQuotas.writesPerMin,
+    };
+  }
+  if (
+    (workspaceKind === 'personal' || workspaceKind === 'team') &&
+    runtimeConfig.guest.mode === 'open'
+  ) {
+    return {
+      maxBoards: Math.max(
+        runtimeConfig.quotas.maxBoardsPerWorkspace,
+        runtimeConfig.guest.maxBoards,
+      ),
+      maxArtboards: Math.max(
+        runtimeConfig.quotas.maxArtboardsPerBoard,
+        runtimeConfig.guest.maxArtboards,
+      ),
+      maxAssetBytes: Math.max(
+        runtimeConfig.quotas.maxAssetBytesPerWorkspace,
+        runtimeConfig.guest.maxAssetBytes,
+      ),
+      maxPats: Math.max(runtimeConfig.quotas.maxPatsPerUser, runtimeConfig.guest.maxPats),
+      writesPerMin: Math.max(
+        runtimeConfig.rateLimits.writesPerMin,
+        runtimeConfig.guest.writesPerMin,
+      ),
     };
   }
   return {

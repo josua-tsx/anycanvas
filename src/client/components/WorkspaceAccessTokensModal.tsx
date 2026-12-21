@@ -1,6 +1,6 @@
 import { KeyRound, X } from 'lucide-react';
 import { useEffect } from 'react';
-import type { OAuthProvider, WorkspaceRole } from '../../shared/types.js';
+import type { GuestMode, OAuthProvider, WorkspaceRole } from '../../shared/types.js';
 import { CloudTokensSection } from './CloudTokensSection.js';
 
 export interface WorkspaceAccessTokensModalProps {
@@ -8,6 +8,9 @@ export interface WorkspaceAccessTokensModalProps {
   onClose: () => void;
   cloudAuthEnabled: boolean;
   isGuest?: boolean;
+  guestMode?: GuestMode;
+  activeTokens?: number;
+  maxTokens?: number;
   lifetimeTokensCreated?: number;
   oauthProviders?: OAuthProvider[];
   workspaceName?: string | null;
@@ -22,6 +25,9 @@ export function WorkspaceAccessTokensModal({
   onClose,
   cloudAuthEnabled,
   isGuest = false,
+  guestMode = 'standard',
+  activeTokens = 0,
+  maxTokens,
   lifetimeTokensCreated = 0,
   oauthProviders = [],
   workspaceName = null,
@@ -117,6 +123,9 @@ export function WorkspaceAccessTokensModal({
           ) : (
             <CloudTokensSection
               isGuest={isGuest}
+              guestMode={guestMode}
+              activeTokens={activeTokens}
+              maxTokens={maxTokens}
               lifetimeTokensCreated={lifetimeTokensCreated}
               providers={oauthProviders}
               onTokenCreated={onTokenCreated}

@@ -1,13 +1,14 @@
 import { ChevronDown, Clock, KeyRound, LifeBuoy, SlidersHorizontal } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { AuthWorkspace, WorkspaceUsage } from '../../shared/types.js';
+import type { AuthWorkspace, GuestMode, WorkspaceUsage } from '../../shared/types.js';
 import { useAnimatedPresence } from '../hooks/useAnimatedPresence.js';
 import type { ActiveFloatingMenu } from '../lib/canvas-menus.js';
 
 export interface GuestStatusMenuProps {
   workspace: AuthWorkspace;
   usage: WorkspaceUsage | null;
+  guestMode?: GuestMode;
   onOpenPreferences?: (tab?: 'appearance' | 'account') => void;
   onOpenAgentTokens?: () => void;
   onOpenHelpFeedback?: () => void;
@@ -28,9 +29,17 @@ function formatRemainingTime(expiresAt: string | null): string {
   return `${hours}h left`;
 }
 
+function formatMiB(bytes: number): string {
+  const mib = bytes / (1024 * 1024);
+  return mib >= 10 || mib === 0 || Number.isInteger(mib)
+    ? `${Math.round(mib)} MiB`
+    : `${mib.toFixed(1)} MiB`;
+}
+
 export function GuestStatusMenu({
   workspace,
   usage,
+  guestMode = 'standard',
   onOpenPreferences,
   onOpenAgentTokens,
   onOpenHelpFeedback,
@@ -108,7 +117,11 @@ export function GuestStatusMenu({
     };
   }, [open, isControlled, updateMenuPosition]);
 
-  const remainingLabel = formatRemainingTime(workspace.expiresAt);
+  const showExpiryBadge = workspace.expiresAt !== null;
+  const remainingLabel = workspace.expiresAt ? formatRemainingTime(workspace.expiresAt) : null;
+  const isOpenGuest = guestMode === 'open' || !showExpiryBadge;
+  const hasAssetStorage = Boolean(usage && usage.maxAssetBytes > 0);
+  const title = isOpenGuest ? 'Guest Workspace' : 'Guest Playground';
 
   return (
     <div ref={containerRef} data-floating-menu={floatingMenuId} className="relative w-full">
@@ -133,12 +146,15 @@ export function GuestStatusMenu({
           </span>
         </span>
         <span className="inline-flex items-center gap-1 shrink-0">
-          <span
-            className="oc-font-mono tabular-nums text-[11px]"
-            style={{ color: 'var(--oc-text-subtle)' }}
-          >
-            {remainingLabel}
-          </span>
+          {showExpiryBadge && remainingLabel && (
+            <span
+              data-testid="guest-status-expiry"
+              className="oc-font-mono tabular-nums text-[11px]"
+              style={{ color: 'var(--oc-text-subtle)' }}
+            >
+              {remainingLabel}
+            </span>
+          )}
           <ChevronDown
             className={`w-3 h-3 shrink-0 transition-transform duration-150 ${open ? 'rotate-180' : ''}`}
             style={{ color: 'var(--oc-text-subtle)' }}
@@ -156,7 +172,7 @@ export function GuestStatusMenu({
             data-state={menuPresence.state}
             data-origin="top-left"
             role="dialog"
-            aria-label="Guest Playground"
+            aria-label={title}
             onPointerDown={(e) => e.stopPropagation()}
             className="oc-glass-panel oc-popover-surface oc-menu-frosted fixed rounded-[18px] p-[15px] z-[60] flex flex-col gap-3"
             style={{
@@ -172,19 +188,23 @@ export function GuestStatusMenu({
               style={{ borderBottom: '1px solid var(--oc-border)' }}
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[13px] font-semibold">Guest Playground</span>
-                <span
-                  className="oc-font-mono tabular-nums text-[11px] px-2 py-0.5 rounded-full shrink-0"
-                  style={{ background: 'var(--oc-soft)', color: 'var(--oc-accent)' }}
-                >
-                  {remainingLabel}
-                </span>
+                <span className="text-[13px] font-semibold">{title}</span>
+                {showExpiryBadge && remainingLabel && (
+                  <span
+                    className="oc-font-mono tabular-nums text-[11px] px-2 py-0.5 rounded-full shrink-0"
+                    style={{ background: 'var(--oc-soft)', color: 'var(--oc-accent)' }}
+                  >
+                    {remainingLabel}
+                  </span>
+                )}
               </div>
               <p
                 className="m-0 text-[11.5px] leading-[1.45]"
                 style={{ color: 'var(--oc-text-muted)' }}
               >
-                Sign in free to keep your boards, upload assets, and mint unlimited MCP tokens.
+                {guestMode === 'open'
+                  ? 'Sign in free to save across devices, triple storage to 150 MiB, and share public links.'
+                  : 'Sign in free to keep your boards, upload assets, and mint unlimited MCP tokens.'}
               </p>
             </div>
 
@@ -204,13 +224,21 @@ export function GuestStatusMenu({
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-2">
-                  <span style={{ color: 'var(--oc-text-muted)' }}>Uploads</span>
-                  <span
-                    className="oc-font-mono text-[11px]"
-                    style={{ color: 'var(--oc-text-subtle)' }}
-                  >
-                    Sign in required
+                  <span style={{ color: 'var(--oc-text-muted)' }}>
+                    {hasAssetStorage ? 'Storage' : 'Uploads'}
                   </span>
+                  {hasAssetStorage ? (
+                    <span className="oc-font-mono tabular-nums font-semibold">
+                      {formatMiB(usage.assetBytes)} / {formatMiB(usage.maxAssetBytes)}
+                    </span>
+                  ) : (
+                    <span
+                      className="oc-font-mono text-[11px]"
+                      style={{ color: 'var(--oc-text-subtle)' }}
+                    >
+                      Sign in required
+                    </span>
+                  )}
                 </div>
               </div>
             )}

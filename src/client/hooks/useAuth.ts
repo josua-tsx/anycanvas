@@ -3,6 +3,7 @@ import type {
   AuthMeResponse,
   AuthUser,
   AuthWorkspace,
+  GuestMode,
   LatestPaymentSubmission,
   PublicRuntimeConfig,
   WorkspaceRole,
@@ -20,6 +21,7 @@ export interface AuthNotice {
 
 export interface AuthState {
   required: boolean;
+  guestMode: GuestMode;
   status: AuthStatus;
   user: AuthUser | null;
   workspace: AuthWorkspace | null;
@@ -48,6 +50,10 @@ const GUEST_EXPIRY_RECOVERY_TEXT =
   'Your 24-hour guest session expired. A fresh guest workspace has been started.';
 const GUEST_EXPIRY_BLOCKED_TEXT =
   'Your 24-hour guest session expired. Sign in to save your work or start a new guest session.';
+const OPEN_GUEST_EXPIRY_RECOVERY_TEXT =
+  'Your guest session expired. A fresh guest workspace has been started.';
+const OPEN_GUEST_EXPIRY_BLOCKED_TEXT =
+  'Your guest session expired. Sign in to save your work or start a new guest session.';
 const GUEST_RATE_LIMIT_TEXT =
   'Too many guest sessions from your network. Sign in with GitHub or Google to continue.';
 
@@ -102,6 +108,7 @@ export function useAuth(
 ): AuthState {
   const required = runtimeConfig.auth?.required === true;
   const guestEnabled = runtimeConfig.auth?.guestEnabled === true;
+  const guestMode = runtimeConfig.auth?.guestMode ?? 'standard';
   const canBootstrapGuest = allowGuestBootstrap && guestEnabled;
 
   const [status, setStatus] = useState<AuthStatus>('loading');
@@ -189,9 +196,16 @@ export function useAuth(
       return;
     }
     const priorKind = workspaceKindRef.current;
+    const isOpenGuest = guestMode === 'open';
     if (!canBootstrapGuest) {
       suppressAutoGuestRef.current = true;
-      applyUnauthenticated(priorKind === 'guest' ? GUEST_EXPIRY_BLOCKED_TEXT : null);
+      applyUnauthenticated(
+        priorKind === 'guest'
+          ? isOpenGuest
+            ? OPEN_GUEST_EXPIRY_BLOCKED_TEXT
+            : GUEST_EXPIRY_BLOCKED_TEXT
+          : null,
+      );
       return;
     }
     if (suppressAutoGuestRef.current || expiryRecoveryInFlightRef.current) {
@@ -202,11 +216,16 @@ export function useAuth(
     setStatus('loading');
     resetUrlToRoot();
     const toastNotice: AuthNotice | null =
-      priorKind === 'guest' ? { text: GUEST_EXPIRY_RECOVERY_TEXT, variant: 'info' } : null;
+      priorKind === 'guest'
+        ? {
+            text: isOpenGuest ? OPEN_GUEST_EXPIRY_RECOVERY_TEXT : GUEST_EXPIRY_RECOVERY_TEXT,
+            variant: 'info',
+          }
+        : null;
     void bootstrapGuestOrBlock(toastNotice).finally(() => {
       expiryRecoveryInFlightRef.current = false;
     });
-  }, [canBootstrapGuest, applyUnauthenticated, bootstrapGuestOrBlock]);
+  }, [canBootstrapGuest, guestMode, applyUnauthenticated, bootstrapGuestOrBlock]);
 
   const markUnauthenticated = handleMidSessionUnauthorized;
 
@@ -308,6 +327,7 @@ export function useAuth(
 
   return {
     required,
+    guestMode,
     status,
     user,
     workspace,

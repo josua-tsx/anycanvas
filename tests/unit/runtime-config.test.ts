@@ -7,6 +7,11 @@ import {
   DEFAULT_MAX_ASSET_BYTES_PER_WORKSPACE,
   DEFAULT_MAX_BOARDS_PER_WORKSPACE,
   DEFAULT_MAX_PATS_PER_USER,
+  DEFAULT_OPEN_GUEST_MAX_ARTBOARDS,
+  DEFAULT_OPEN_GUEST_MAX_ASSET_BYTES,
+  DEFAULT_OPEN_GUEST_MAX_BOARDS,
+  DEFAULT_OPEN_GUEST_MAX_PATS,
+  DEFAULT_OPEN_GUEST_WRITES_PER_MIN,
   DEFAULT_RATE_LIMIT_AUTH_PER_MIN,
   DEFAULT_RATE_LIMIT_WRITES_PER_MIN,
   DEFAULT_THUMBNAIL_RATE_LIMIT_PER_MIN,
@@ -251,6 +256,7 @@ describe('parseRuntimeConfig', () => {
       required: false,
       providers: [],
       guestEnabled: false,
+      guestMode: 'standard',
     });
 
     // Local mode with OAuth env vars still sets auth.required=false and providers=[]
@@ -262,6 +268,7 @@ describe('parseRuntimeConfig', () => {
       required: false,
       providers: [],
       guestEnabled: false,
+      guestMode: 'standard',
     });
 
     // Cloud mode with GitHub only
@@ -276,6 +283,7 @@ describe('parseRuntimeConfig', () => {
       required: true,
       providers: ['github'],
       guestEnabled: true,
+      guestMode: 'standard',
     });
 
     // Cloud mode with Google only
@@ -290,6 +298,7 @@ describe('parseRuntimeConfig', () => {
       required: true,
       providers: ['google'],
       guestEnabled: true,
+      guestMode: 'standard',
     });
 
     // Cloud mode with both
@@ -306,6 +315,7 @@ describe('parseRuntimeConfig', () => {
       required: true,
       providers: ['github', 'google'],
       guestEnabled: true,
+      guestMode: 'standard',
     });
   });
 
@@ -409,10 +419,13 @@ describe('parseRuntimeConfig', () => {
     const defaults = parseRuntimeConfig({});
     expect(defaults.guest).toEqual({
       enabled: false,
+      mode: 'standard',
       ttlHours: 24,
       maxBoards: 1,
       maxArtboards: 8,
+      maxAssetBytes: 0,
       maxPats: 1,
+      patCountMode: 'lifetime',
       writesPerMin: 60,
       createsPerIpPerHour: 5,
     });
@@ -425,15 +438,20 @@ describe('parseRuntimeConfig', () => {
       OPEN_CANVAS_GUEST_TTL_HOURS: '12',
       OPEN_CANVAS_GUEST_MAX_BOARDS: '2',
       OPEN_CANVAS_GUEST_MAX_ARTBOARDS: '12',
+      OPEN_CANVAS_GUEST_MAX_ASSET_BYTES: '1048576',
+      OPEN_CANVAS_GUEST_MAX_PATS: '2',
       OPEN_CANVAS_GUEST_WRITES_PER_MIN: '30',
       OPEN_CANVAS_GUEST_CREATES_PER_IP_PER_HOUR: '10',
     });
     expect(custom.guest).toEqual({
       enabled: true,
+      mode: 'standard',
       ttlHours: 12,
       maxBoards: 2,
       maxArtboards: 12,
-      maxPats: 1,
+      maxAssetBytes: 1_048_576,
+      maxPats: 2,
+      patCountMode: 'lifetime',
       writesPerMin: 30,
       createsPerIpPerHour: 10,
     });
@@ -442,13 +460,149 @@ describe('parseRuntimeConfig', () => {
       'OPEN_CANVAS_GUEST_TTL_HOURS',
       'OPEN_CANVAS_GUEST_MAX_BOARDS',
       'OPEN_CANVAS_GUEST_MAX_ARTBOARDS',
+      'OPEN_CANVAS_GUEST_MAX_PATS',
       'OPEN_CANVAS_GUEST_WRITES_PER_MIN',
       'OPEN_CANVAS_GUEST_CREATES_PER_IP_PER_HOUR',
     ]) {
       expect(() => parseRuntimeConfig({ [envVar]: '0' })).toThrow(ConfigError);
       expect(() => parseRuntimeConfig({ [envVar]: '-1' })).toThrow(ConfigError);
+      expect(() => parseRuntimeConfig({ [envVar]: '1.5' })).toThrow(ConfigError);
       expect(() => parseRuntimeConfig({ [envVar]: 'abc' })).toThrow(ConfigError);
     }
+
+    // OPEN_CANVAS_GUEST_MAX_ASSET_BYTES accepts 0 (non-negative integer) and rejects negative/non-integers
+    expect(parseRuntimeConfig({ OPEN_CANVAS_GUEST_MAX_ASSET_BYTES: '0' }).guest.maxAssetBytes).toBe(
+      0,
+    );
+    for (const invalid of ['-1', '1.5', 'abc', '10mb']) {
+      expect(() => parseRuntimeConfig({ OPEN_CANVAS_GUEST_MAX_ASSET_BYTES: invalid })).toThrow(
+        ConfigError,
+      );
+    }
+  });
+
+  it('parses OPEN_CANVAS_GUEST_MODE presets, local clamping, overrides, public config, and invalid values', () => {
+    const cloudBase = {
+      OPEN_CANVAS_MODE: 'cloud',
+      OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com',
+      OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
+      OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
+    };
+
+    // Unset and explicit standard (case-insensitive) preserve standard defaults
+    for (const modeValue of [undefined, '', '   ', 'standard', 'STANDARD', ' Standard ']) {
+      const env =
+        modeValue === undefined ? cloudBase : { ...cloudBase, OPEN_CANVAS_GUEST_MODE: modeValue };
+      const cfg = parseRuntimeConfig(env);
+      expect(cfg.guest).toEqual({
+        enabled: true,
+        mode: 'standard',
+        ttlHours: 24,
+        maxBoards: 1,
+        maxArtboards: 8,
+        maxAssetBytes: 0,
+        maxPats: 1,
+        patCountMode: 'lifetime',
+        writesPerMin: 60,
+        createsPerIpPerHour: 5,
+      });
+      expect(toPublicRuntimeConfig(cfg).auth.guestMode).toBe('standard');
+    }
+
+    // Cloud + open (case-insensitive) activates open preset defaults
+    for (const modeValue of ['open', 'OPEN', ' Open ']) {
+      const cfg = parseRuntimeConfig({ ...cloudBase, OPEN_CANVAS_GUEST_MODE: modeValue });
+      expect(cfg.guest).toEqual({
+        enabled: true,
+        mode: 'open',
+        ttlHours: null,
+        maxBoards: DEFAULT_OPEN_GUEST_MAX_BOARDS,
+        maxArtboards: DEFAULT_OPEN_GUEST_MAX_ARTBOARDS,
+        maxAssetBytes: DEFAULT_OPEN_GUEST_MAX_ASSET_BYTES,
+        maxPats: DEFAULT_OPEN_GUEST_MAX_PATS,
+        patCountMode: 'active',
+        writesPerMin: DEFAULT_OPEN_GUEST_WRITES_PER_MIN,
+        createsPerIpPerHour: 5,
+      });
+      expect(cfg.guest.maxBoards).toBe(20);
+      expect(cfg.guest.maxArtboards).toBe(40);
+      expect(cfg.guest.maxAssetBytes).toBe(52_428_800);
+      expect(cfg.guest.maxPats).toBe(3);
+      expect(cfg.guest.writesPerMin).toBe(240);
+      expect(toPublicRuntimeConfig(cfg).auth).toEqual({
+        required: true,
+        providers: ['github'],
+        guestEnabled: true,
+        guestMode: 'open',
+      });
+    }
+
+    // Explicit per-limit overrides take precedence over open preset (including 0 asset bytes & explicit TTL)
+    const openOverridden = parseRuntimeConfig({
+      ...cloudBase,
+      OPEN_CANVAS_GUEST_MODE: 'open',
+      OPEN_CANVAS_GUEST_MAX_BOARDS: '15',
+      OPEN_CANVAS_GUEST_MAX_ARTBOARDS: '25',
+      OPEN_CANVAS_GUEST_MAX_ASSET_BYTES: '0',
+      OPEN_CANVAS_GUEST_MAX_PATS: '5',
+      OPEN_CANVAS_GUEST_WRITES_PER_MIN: '180',
+      OPEN_CANVAS_GUEST_TTL_HOURS: '72',
+    });
+    expect(openOverridden.guest).toEqual({
+      enabled: true,
+      mode: 'open',
+      ttlHours: 72,
+      maxBoards: 15,
+      maxArtboards: 25,
+      maxAssetBytes: 0,
+      maxPats: 5,
+      patCountMode: 'active',
+      writesPerMin: 180,
+      createsPerIpPerHour: 5,
+    });
+
+    // Local mode clamps guest.mode and public auth.guestMode to standard even if OPEN_CANVAS_GUEST_MODE=open
+    const localWithOpen = parseRuntimeConfig({ OPEN_CANVAS_GUEST_MODE: 'open' });
+    expect(localWithOpen.guest.mode).toBe('standard');
+    expect(localWithOpen.guest.ttlHours).toBe(24);
+    expect(localWithOpen.guest.maxBoards).toBe(1);
+    expect(localWithOpen.guest.maxArtboards).toBe(8);
+    expect(localWithOpen.guest.maxAssetBytes).toBe(0);
+    expect(localWithOpen.guest.maxPats).toBe(1);
+    expect(localWithOpen.guest.patCountMode).toBe('lifetime');
+    expect(localWithOpen.guest.writesPerMin).toBe(60);
+    expect(toPublicRuntimeConfig(localWithOpen).auth.guestMode).toBe('standard');
+
+    // Invalid OPEN_CANVAS_GUEST_MODE aborts startup with ConfigError in both local and cloud modes
+    for (const invalid of ['unlimited', 'true', '1', 'guest', 'free']) {
+      expect(() => parseRuntimeConfig({ OPEN_CANVAS_GUEST_MODE: invalid })).toThrow(ConfigError);
+      expect(() => parseRuntimeConfig({ ...cloudBase, OPEN_CANVAS_GUEST_MODE: invalid })).toThrow(
+        ConfigError,
+      );
+    }
+
+    // Invalid overrides also throw ConfigError in open mode
+    expect(() =>
+      parseRuntimeConfig({
+        ...cloudBase,
+        OPEN_CANVAS_GUEST_MODE: 'open',
+        OPEN_CANVAS_GUEST_TTL_HOURS: '0',
+      }),
+    ).toThrow(ConfigError);
+    expect(() =>
+      parseRuntimeConfig({
+        ...cloudBase,
+        OPEN_CANVAS_GUEST_MODE: 'open',
+        OPEN_CANVAS_GUEST_MAX_ASSET_BYTES: '-5',
+      }),
+    ).toThrow(ConfigError);
+    expect(() =>
+      parseRuntimeConfig({
+        ...cloudBase,
+        OPEN_CANVAS_GUEST_MODE: 'open',
+        OPEN_CANVAS_GUEST_MAX_PATS: '0',
+      }),
+    ).toThrow(ConfigError);
   });
 
   it('parses Pro quota defaults/overrides, OPEN_CANVAS_PRO_EMAILS, OPEN_CANVAS_PRO_UPGRADE_URL, and OPEN_CANVAS_MAYA_QR_URL', () => {

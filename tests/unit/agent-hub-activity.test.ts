@@ -142,6 +142,107 @@ describe('agent-hub-activity', () => {
     ).toBeNull();
   });
 
+  it('formats open-mode guest quota notices using active usage limits', () => {
+    const openUsage = {
+      boards: 20,
+      maxBoards: 20,
+      maxArtboards: 40,
+      assetBytes: 50 * 1024 * 1024,
+      maxAssetBytes: 50 * 1024 * 1024,
+      activeTokens: 3,
+      maxTokens: 3,
+      lifetimeTokensCreated: 3,
+    };
+
+    expect(
+      describeGuestLimitError(
+        JSON.stringify({
+          error: 'Workspace board limit reached (20 boards max).',
+          code: 'QUOTA_EXCEEDED',
+        }),
+        { guestMode: 'open', usage: openUsage },
+      ),
+    ).toMatchObject({
+      title: 'Guest workspaces include 20 boards',
+      detail: expect.stringContaining('150 MiB'),
+    });
+
+    expect(
+      describeGuestLimitError(
+        JSON.stringify({
+          error: 'Board artboard limit reached (40 artboards max).',
+          code: 'QUOTA_EXCEEDED',
+        }),
+        { guestMode: 'open', usage: openUsage },
+      ),
+    ).toMatchObject({
+      title: 'Guest boards include up to 40 screens',
+      detail: expect.stringContaining('150 MiB'),
+    });
+
+    expect(
+      describeGuestLimitError(
+        JSON.stringify({
+          error:
+            'Board artboard limit is 40 artboards on this plan, and this workspace already has 42. Existing content stays editable; remove some artboards or raise the plan limit to add more.',
+          code: 'QUOTA_EXCEEDED',
+        }),
+        { guestMode: 'open', usage: openUsage },
+      ),
+    ).toMatchObject({
+      title: 'Guest boards include up to 40 screens',
+      detail: expect.stringContaining('150 MiB'),
+    });
+
+    expect(
+      describeGuestLimitError(
+        JSON.stringify({
+          error: 'Board artboard limit reached (8 artboards max).',
+          code: 'QUOTA_EXCEEDED',
+        }),
+      ),
+    ).toMatchObject({
+      title: 'Guest boards include up to 8 screens',
+    });
+
+    expect(
+      describeGuestLimitError(
+        JSON.stringify({
+          error: 'Workspace board limit reached (1 boards max).',
+          code: 'QUOTA_EXCEEDED',
+        }),
+      ),
+    ).toMatchObject({
+      title: 'Guest workspaces include 1 board',
+    });
+
+    expect(
+      describeGuestLimitError(
+        JSON.stringify({
+          error: 'Asset storage limit exceeded (50 MiB).',
+          code: 'QUOTA_EXCEEDED',
+        }),
+        { guestMode: 'open', usage: openUsage },
+      ),
+    ).toMatchObject({
+      title: 'Storage limit reached (50 MiB)',
+      detail: expect.stringContaining('150 MiB'),
+    });
+
+    expect(
+      describeGuestLimitError(
+        JSON.stringify({
+          error: 'Guest workspace limit reached.',
+          code: 'QUOTA_EXCEEDED',
+        }),
+        { guestMode: 'open', usage: openUsage },
+      ),
+    ).toMatchObject({
+      title: 'Guest workspace limit reached',
+      detail: expect.stringContaining('20 boards, 40 screens per board, and 50 MiB'),
+    });
+  });
+
   it('groups events by sessionId preserving newest-first order and falling back for null sessions', () => {
     const events: AgentActivityEvent[] = [
       makeEvent({

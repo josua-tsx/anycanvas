@@ -140,6 +140,7 @@ describe('compiled server smoke test (node dist/server/index.js)', () => {
           required: true,
           providers: ['github'],
           guestEnabled: true,
+          guestMode: 'standard',
         },
         plans: {
           proUpgradeUrl: null,
