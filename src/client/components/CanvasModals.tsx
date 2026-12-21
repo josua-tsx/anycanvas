@@ -1,5 +1,12 @@
-import type { Artboard, Board, BoardFont, PromotedSystemPreview } from '../../shared/types.js';
+import type {
+  Artboard,
+  Board,
+  BoardFont,
+  BoardPage,
+  PromotedSystemPreview,
+} from '../../shared/types.js';
 import { useAnimatedPresence, useRetainedValue } from '../hooks/useAnimatedPresence.js';
+import { buildPageDeleteConfirmTitle } from '../hooks/useBoardPages.js';
 import { CommandPalette, type CommandPaletteAction } from './CommandPalette.js';
 import { CompareModal } from './CompareModal.js';
 import { ConfirmDialog } from './ConfirmDialog.js';
@@ -10,7 +17,8 @@ import { SingleViewModal } from './SingleViewModal.js';
 
 export type ConfirmDeleteTarget =
   | { type: 'board'; board: Board }
-  | { type: 'artboards'; artboards: Artboard[] };
+  | { type: 'artboards'; artboards: Artboard[] }
+  | { type: 'page'; page: BoardPage; screenCount: number };
 
 export interface DecidedPromotePreviewState {
   boardId: string;
@@ -143,21 +151,30 @@ export function CanvasModals({
           title={
             retainedConfirm.type === 'board'
               ? `Delete board "${retainedConfirm.board.name}"?`
-              : retainedConfirm.artboards.length === 1
-                ? `Delete "${retainedConfirm.artboards[0]!.title}"?`
-                : `Delete ${retainedConfirm.artboards.length} screens?`
+              : retainedConfirm.type === 'page'
+                ? buildPageDeleteConfirmTitle(
+                    retainedConfirm.page.name,
+                    retainedConfirm.screenCount,
+                  )
+                : retainedConfirm.artboards.length === 1
+                  ? `Delete "${retainedConfirm.artboards[0]!.title}"?`
+                  : `Delete ${retainedConfirm.artboards.length} screens?`
           }
           description={
             retainedConfirm.type === 'board'
               ? 'This permanently removes the board, its screens, version history, and comments.'
-              : 'You can restore deleted screens afterward with Undo (⌘Z).'
+              : retainedConfirm.type === 'page'
+                ? 'This permanently removes the page along with its screens, sections, notes, and attached flows.'
+                : 'You can restore deleted screens afterward with Undo (⌘Z).'
           }
           confirmLabel={
             retainedConfirm.type === 'board'
               ? 'Delete Board'
-              : retainedConfirm.artboards.length === 1
-                ? 'Delete Screen'
-                : `Delete ${retainedConfirm.artboards.length} Screens`
+              : retainedConfirm.type === 'page'
+                ? 'Delete Page'
+                : retainedConfirm.artboards.length === 1
+                  ? 'Delete Screen'
+                  : `Delete ${retainedConfirm.artboards.length} Screens`
           }
           presenceState={confirmPresence.state}
           onCancel={onCancelDelete}

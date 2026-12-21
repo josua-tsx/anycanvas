@@ -35,6 +35,7 @@ import type {
 } from '../../shared/types.js';
 import { useAnimatedPresence } from '../hooks/useAnimatedPresence.js';
 import type { AuthState } from '../hooks/useAuth.js';
+import type { SidebarPagesControl } from '../hooks/useBoardPages.js';
 import type { useWorkspaceHome } from '../hooks/useWorkspaceHome.js';
 import type { CanvasSection } from '../lib/board-meta.js';
 import type { ActiveFloatingMenu, RightDrawerKind } from '../lib/canvas-menus.js';
@@ -45,6 +46,7 @@ import { BoardSwitcherMenu } from './BoardSwitcherMenu.js';
 import { CloudEmblem } from './CloudEmblem.js';
 import { GuestStatusMenu } from './GuestStatusMenu.js';
 import { SidebarAddMenu } from './SidebarAddMenu.js';
+import { SidebarPagesSection } from './SidebarPagesSection.js';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher.js';
 
 export interface SidebarProps {
@@ -99,6 +101,7 @@ export interface SidebarProps {
   onTriggerUploadImage?: () => void;
   onAddNoteAtCenter?: () => void;
   onAddSectionAtCenter?: () => void;
+  pagesControl?: SidebarPagesControl;
 }
 
 export function Sidebar({
@@ -148,6 +151,7 @@ export function Sidebar({
   onTriggerUploadImage,
   onAddNoteAtCenter,
   onAddSectionAtCenter,
+  pagesControl,
 }: SidebarProps) {
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
   const [filterQuery, setFilterQuery] = useState('');
@@ -555,7 +559,7 @@ export function Sidebar({
               onCreateBoard={onCreateBoard}
               onRenameBoard={onRenameBoard}
               onDeleteBoard={onDeleteBoard}
-              screenCount={artboards.length}
+              screenCount={pagesControl?.totalBoardScreenCount ?? artboards.length}
               v5Title
               readOnly={auth?.role === 'viewer'}
               open={onSetActiveFloatingMenu ? activeFloatingMenu === 'sidebar-board' : undefined}
@@ -568,8 +572,17 @@ export function Sidebar({
             />
           </div>
 
+          {pagesControl && pagesControl.pages.length > 0 && (
+            <SidebarPagesSection
+              control={pagesControl}
+              selectedArtboardIds={selectedArtboardIds}
+              disabled={!activeBoard}
+              readOnly={auth?.role === 'viewer'}
+            />
+          )}
+
           {/* Row 4: Screens List */}
-          <div className="oc-thin-scroll oc-cloud-fade-list relative z-10 flex-1 min-h-0 overflow-y-auto mt-[26px] pb-4 flex flex-col gap-3">
+          <div className="oc-thin-scroll oc-cloud-fade-list relative z-10 flex-1 min-h-0 overflow-y-auto mt-3.5 pb-4 flex flex-col gap-3">
             <div className="flex items-center justify-between px-[7px]">
               <span className="text-[12px] font-semibold" style={{ color: 'var(--oc-text-muted)' }}>
                 {artboards.length > 0 ? `Screens (${artboards.length})` : 'Screens'}

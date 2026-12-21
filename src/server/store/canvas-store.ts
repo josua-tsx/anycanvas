@@ -5,6 +5,7 @@ import {
   type BoardBrief,
   type BoardFont,
   type BoardNote,
+  type BoardPage,
   type BoardPreviewPayload,
   type BoardReference,
   type BoardSection,
@@ -20,6 +21,7 @@ import {
   type CreateBoardFontInput,
   type CreateBoardInput,
   type CreateBoardNoteInput,
+  type CreateBoardPageInput,
   type CreateBoardReferenceInput,
   type CreateBoardSectionInput,
   type CreateCommentInput,
@@ -34,6 +36,7 @@ import {
   type UpdateBoardBriefInput,
   type UpdateBoardInput,
   type UpdateBoardNoteInput,
+  type UpdateBoardPageInput,
   type UpdateBoardSectionInput,
   type UpdateBoardShareInput,
   type UpdateFlowInput,
@@ -50,7 +53,8 @@ export type ScopedEntityKind =
   | 'font'
   | 'flow'
   | 'note'
-  | 'section';
+  | 'section'
+  | 'page';
 
 export interface ListCommentsOptions {
   artboardId?: string;
@@ -124,6 +128,13 @@ export interface CanvasStore {
   updateBoardSection(sectionId: string, input: UpdateBoardSectionInput): Promise<BoardSection>;
   deleteBoardSection(sectionId: string): Promise<void>;
 
+  listBoardPages(boardId: string): Promise<BoardPage[]>;
+  getBoardPage(pageId: string): Promise<BoardPage | null>;
+  createBoardPage(input: CreateBoardPageInput): Promise<BoardPage>;
+  updateBoardPage(pageId: string, input: UpdateBoardPageInput): Promise<BoardPage>;
+  reorderBoardPages(boardId: string, pageIds: string[]): Promise<BoardPage[]>;
+  deleteBoardPage(pageId: string): Promise<void>;
+
   getBoardShare(boardId: string): Promise<BoardShare | null>;
   getBoardShareByToken(token: string): Promise<BoardShare | null>;
   upsertBoardShare(boardId: string, input: UpdateBoardShareInput): Promise<BoardShare>;
@@ -134,6 +145,7 @@ export interface CanvasStore {
   getBoardWorkspaceId(boardId: string): Promise<string | null>;
   collectBoardAssetKeys(boardId: string): Promise<string[]>;
   collectArtboardAssetKeys(artboardId: string): Promise<string[]>;
+  collectPageAssetKeys(pageId: string): Promise<string[]>;
   assertEntityInWorkspace(
     kind: ScopedEntityKind,
     entityId: string,

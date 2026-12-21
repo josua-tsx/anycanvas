@@ -4,9 +4,11 @@ import {
   type CreateBoardNoteInput,
   DEFAULT_NOTE_HEIGHT,
   DEFAULT_NOTE_WIDTH,
+  LOCAL_WORKSPACE_ID,
   StoreError,
   type UpdateBoardNoteInput,
 } from '../../shared/types.js';
+import { resolveBoardPageId } from './sqlite-pages.js';
 import { type BoardNoteRow, mapBoardNote } from './sqlite-schema.js';
 import type { SqliteStoreContext } from './sqlite-store-context.js';
 import {
@@ -54,17 +56,24 @@ export function createNotesOps(ctx: SqliteStoreContext) {
       const ts = nowIso();
 
       const note = withTransaction(() => {
-        const board = db.prepare('SELECT id FROM boards WHERE id = ?').get(input.boardId) as
-          | { id: string }
-          | undefined;
+        const board = db
+          .prepare('SELECT id, workspace_id FROM boards WHERE id = ?')
+          .get(input.boardId) as { id: string; workspace_id: string } | undefined;
         if (!board) {
           throw new StoreError('NOT_FOUND', `Board not found: ${input.boardId}`);
         }
+        const pageId = resolveBoardPageId(
+          db,
+          input.boardId,
+          board.workspace_id ?? LOCAL_WORKSPACE_ID,
+          input.pageId,
+          ts,
+        );
         db.prepare(
           `INSERT INTO board_notes (
-             id, board_id, title, body, x, y, width, height, color, font_size, created_at, updated_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        ).run(id, input.boardId, title, body, x, y, width, height, color, fontSize, ts, ts);
+             id, board_id, page_id, title, body, x, y, width, height, color, font_size, created_at, updated_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(id, input.boardId, pageId, title, body, x, y, width, height, color, fontSize, ts, ts);
         const row = db
           .prepare('SELECT * FROM board_notes WHERE id = ?')
           .get(id) as unknown as BoardNoteRow;
@@ -99,12 +108,25 @@ export function createNotesOps(ctx: SqliteStoreContext) {
         const color = input.color !== undefined ? validateNoteColor(input.color) : existing.color;
         const fontSize =
           input.fontSize !== undefined ? validateNoteFontSize(input.fontSize) : existing.font_size;
+        let nextPageId = existing.page_id ?? null;
+        if (input.pageId !== undefined) {
+          const boardRow = db
+            .prepare('SELECT workspace_id FROM boards WHERE id = ?')
+            .get(existing.board_id) as { workspace_id: string } | undefined;
+          nextPageId = resolveBoardPageId(
+            db,
+            existing.board_id,
+            boardRow?.workspace_id ?? LOCAL_WORKSPACE_ID,
+            input.pageId,
+            ts,
+          );
+        }
 
         db.prepare(
           `UPDATE board_notes
-           SET title = ?, body = ?, x = ?, y = ?, width = ?, height = ?, color = ?, font_size = ?, updated_at = ?
+           SET page_id = ?, title = ?, body = ?, x = ?, y = ?, width = ?, height = ?, color = ?, font_size = ?, updated_at = ?
            WHERE id = ?`,
-        ).run(title, body, x, y, width, height, color, fontSize, ts, noteId);
+        ).run(nextPageId, title, body, x, y, width, height, color, fontSize, ts, noteId);
 
         const row = db
           .prepare('SELECT * FROM board_notes WHERE id = ?')

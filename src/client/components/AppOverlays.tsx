@@ -4,6 +4,7 @@ import type {
   Artboard,
   Board,
   BoardFont,
+  BoardPage,
   BoardReference,
   PublicRuntimeConfig,
 } from '../../shared/types.js';
@@ -58,6 +59,7 @@ export interface AppOverlaysProps {
   setConfirmDelete: Dispatch<SetStateAction<CanvasModalsProps['confirmDelete']>>;
   loadBoards: (preferredBoardId?: string | null) => Promise<unknown>;
   executeDeleteArtboards: (targets: Artboard[]) => Promise<void>;
+  onExecuteDeletePage?: (page: BoardPage) => Promise<void>;
   setShowCommandPalette: Dispatch<SetStateAction<boolean>>;
   setShowShortcutsModal: Dispatch<SetStateAction<boolean>>;
   setDecidedPromotePreview: Dispatch<SetStateAction<CanvasModalsProps['decidedPromotePreview']>>;
@@ -122,6 +124,7 @@ export function AppOverlays({
   setConfirmDelete,
   loadBoards,
   executeDeleteArtboards,
+  onExecuteDeletePage,
   setShowCommandPalette,
   setShowShortcutsModal,
   setDecidedPromotePreview,
@@ -226,6 +229,8 @@ export function AppOverlays({
                 window.history.replaceState(null, '', '/');
               }
             }
+          } else if (target.type === 'page') {
+            await onExecuteDeletePage?.(target.page);
           } else {
             await executeDeleteArtboards(target.artboards);
           }

@@ -17,6 +17,7 @@ import type {
 import type { CanvasSection, CanvasTextNote } from './board-meta.js';
 
 export interface NoteSnapshot {
+  pageId?: string;
   title: string;
   body: string;
   x: number;
@@ -29,6 +30,7 @@ export interface NoteSnapshot {
 
 export function snapshotBoardNote(note: BoardNote): NoteSnapshot {
   return {
+    ...(note.pageId !== undefined ? { pageId: note.pageId } : {}),
     title: note.title,
     body: note.body,
     x: note.x,
@@ -44,6 +46,7 @@ export function noteSnapshotToCreateInput(
   snap: NoteSnapshot,
 ): Omit<CreateBoardNoteInput, 'boardId'> {
   return {
+    ...(snap.pageId !== undefined ? { pageId: snap.pageId } : {}),
     title: snap.title,
     body: snap.body,
     x: snap.x,
@@ -56,6 +59,7 @@ export function noteSnapshotToCreateInput(
 }
 
 export interface SectionSnapshot {
+  pageId?: string;
   title: string;
   x: number;
   y: number;
@@ -66,6 +70,7 @@ export interface SectionSnapshot {
 
 export function snapshotBoardSection(section: BoardSection): SectionSnapshot {
   return {
+    ...(section.pageId !== undefined ? { pageId: section.pageId } : {}),
     title: section.title,
     x: section.x,
     y: section.y,
@@ -79,6 +84,7 @@ export function sectionSnapshotToCreateInput(
   snap: SectionSnapshot,
 ): Omit<CreateBoardSectionInput, 'boardId'> {
   return {
+    ...(snap.pageId !== undefined ? { pageId: snap.pageId } : {}),
     title: snap.title,
     x: snap.x,
     y: snap.y,
@@ -120,6 +126,7 @@ export function flowSnapshotToCreateInput(snap: FlowSnapshot): Omit<CreateFlowIn
 }
 
 export interface ArtboardSnapshot {
+  pageId?: string;
   title: string;
   html: string;
   tokensCss: string | null;
@@ -134,6 +141,7 @@ export interface ArtboardSnapshot {
 
 export function snapshotArtboard(artboard: Artboard): ArtboardSnapshot {
   return {
+    ...(artboard.pageId !== undefined ? { pageId: artboard.pageId } : {}),
     title: artboard.title,
     html: artboard.html,
     tokensCss: artboard.tokensCss,
@@ -152,6 +160,7 @@ export function artboardSnapshotToCreateInput(
   overrides?: Partial<Omit<CreateArtboardInput, 'boardId'>>,
 ): Omit<CreateArtboardInput, 'boardId'> {
   return {
+    ...(snap.pageId !== undefined ? { pageId: snap.pageId } : {}),
     title: snap.title,
     html: snap.html,
     tokensCss: snap.tokensCss,
@@ -295,6 +304,11 @@ export type HistoryCommand = (
       sectionId: string;
       snapshot: SectionSnapshot;
     }
+  | {
+      type: 'page-move';
+      label: string;
+      moves: Array<{ artboardId: string; beforePageId: string; afterPageId: string }>;
+    }
 ) & { entryId?: number };
 
 export interface HistoryStack {
@@ -407,6 +421,11 @@ export function remapHistoryArtboardId(
             fromArtboardId: cmd.after.fromArtboardId === oldId ? newId : cmd.after.fromArtboardId,
             toArtboardId: cmd.after.toArtboardId === oldId ? newId : cmd.after.toArtboardId,
           },
+        };
+      case 'page-move':
+        return {
+          ...cmd,
+          moves: cmd.moves.map((m) => (m.artboardId === oldId ? { ...m, artboardId: newId } : m)),
         };
       case 'text-notes':
       case 'note-create':

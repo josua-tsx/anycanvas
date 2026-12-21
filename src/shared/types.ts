@@ -13,6 +13,7 @@ export const MIN_SECTION_HEIGHT = 200;
 export const DEFAULT_SECTION_WIDTH = 640;
 export const DEFAULT_SECTION_HEIGHT = 520;
 export const MAX_SECTION_TITLE_LENGTH = 200;
+export const MAX_PAGE_NAME_LENGTH = 120;
 export const SECTION_COLORS = ['#0ea5e9', '#0369a1', '#10b981', '#a855f7', '#f59e0b'] as const;
 export const MAX_FLOWS_PER_BOARD = 100;
 export const MAX_BINARY_ASSET_BYTES = 10 * 1024 * 1024;
@@ -340,6 +341,7 @@ export type TweakControl =
 export interface Artboard {
   id: string;
   boardId: string;
+  pageId?: string;
   idempotencyKey: string | null;
   title: string;
   html: string;
@@ -460,7 +462,10 @@ export type StoreChangeEventType =
   | 'note:deleted'
   | 'section:created'
   | 'section:updated'
-  | 'section:deleted';
+  | 'section:deleted'
+  | 'page:created'
+  | 'page:updated'
+  | 'page:deleted';
 
 export interface ArtboardLayoutDelta {
   x: number;
@@ -582,6 +587,7 @@ export interface UpdateBoardInput {
 
 export interface CreateArtboardInput {
   boardId: string;
+  pageId?: string;
   title: string;
   html: string;
   idempotencyKey?: string | null;
@@ -629,6 +635,7 @@ export interface CreateArtboardsBatchFlowInput {
 
 export interface CreateArtboardsBatchInput {
   boardId: string;
+  pageId?: string;
   screens: CreateArtboardsBatchScreenInput[];
   flows?: CreateArtboardsBatchFlowInput[];
   prototypeStartRef?: string;
@@ -645,6 +652,7 @@ export interface CreateArtboardsBatchResult {
 
 export interface UpdateArtboardInput {
   title?: string;
+  pageId?: string;
   html?: string;
   edits?: Array<{ oldText: string; newText: string; replaceAll?: boolean }>;
   tokensCss?: string | null;
@@ -987,6 +995,7 @@ export type NoteFontSize = 'sm' | 'md' | 'lg';
 export interface BoardNote {
   id: string;
   boardId: string;
+  pageId?: string;
   title: string;
   body: string;
   x: number;
@@ -1001,6 +1010,7 @@ export interface BoardNote {
 
 export interface CreateBoardNoteInput {
   boardId: string;
+  pageId?: string;
   title?: string;
   body?: string;
   x: number;
@@ -1012,6 +1022,7 @@ export interface CreateBoardNoteInput {
 }
 
 export interface UpdateBoardNoteInput {
+  pageId?: string;
   title?: string;
   body?: string;
   x?: number;
@@ -1025,6 +1036,7 @@ export interface UpdateBoardNoteInput {
 export interface BoardSection {
   id: string;
   boardId: string;
+  pageId?: string;
   title: string;
   x: number;
   y: number;
@@ -1038,6 +1050,7 @@ export interface BoardSection {
 export interface CreateBoardSectionInput {
   id?: string;
   boardId: string;
+  pageId?: string;
   title: string;
   x: number;
   y: number;
@@ -1047,12 +1060,33 @@ export interface CreateBoardSectionInput {
 }
 
 export interface UpdateBoardSectionInput {
+  pageId?: string;
   title?: string;
   x?: number;
   y?: number;
   width?: number;
   height?: number;
   color?: string;
+}
+
+export interface BoardPage {
+  id: string;
+  boardId: string;
+  name: string;
+  position: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateBoardPageInput {
+  boardId: string;
+  name: string;
+  position?: number;
+}
+
+export interface UpdateBoardPageInput {
+  name?: string;
+  position?: number;
 }
 
 export interface BoardShare {

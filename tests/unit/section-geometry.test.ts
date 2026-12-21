@@ -54,6 +54,25 @@ describe('section-geometry (Spec B: AC-1, AC-2)', () => {
     expect(isArtboardInSection(makeArtboard('a2', 900, 100, 390, 800), sec1)).toBe(false);
   });
 
+  it('requires matching pageId whenever both artboard and section carry pageId', () => {
+    const aPage1 = { ...makeArtboard('a1', 100, 100), pageId: 'page-1' };
+    const aPage2 = { ...makeArtboard('a2', 100, 100), pageId: 'page-2' };
+    const aNoPage = makeArtboard('a3', 100, 100);
+    const secPage1: CanvasSection = { ...sec1, pageId: 'page-1' };
+    const secPage2: CanvasSection = { ...sec1, id: 'sec-1-p2', pageId: 'page-2' };
+
+    expect(isArtboardInSection(aPage1, secPage1)).toBe(true);
+    expect(isArtboardInSection(aPage2, secPage1)).toBe(false);
+    expect(isArtboardInSection(aPage1, secPage2)).toBe(false);
+    expect(isArtboardInSection(aNoPage, secPage1)).toBe(true);
+    expect(isArtboardInSection(aPage1, sec1)).toBe(true);
+
+    expect(findSharedSectionForSelection(['a1'], [aPage1, aPage2], [secPage2, secPage1])?.id).toBe(
+      'sec-1',
+    );
+    expect(findSharedSectionForSelection(['a1', 'a2'], [aPage1, aPage2], [secPage1])).toBeNull();
+  });
+
   it('finds shared section only when all selected artboards belong to the same section', () => {
     const a1 = makeArtboard('a1', 50, 50);
     const a2 = makeArtboard('a2', 500, 50);

@@ -5,9 +5,16 @@ export const SECTION_PADDING_TOP = 64;
 export const SECTION_PADDING_BOTTOM = 48;
 
 export function isArtboardInSection(
-  artboard: Pick<Artboard, 'x' | 'y' | 'width' | 'height'>,
-  section: Pick<BoardSection, 'x' | 'y' | 'width' | 'height'>,
+  artboard: Pick<Artboard, 'x' | 'y' | 'width' | 'height' | 'pageId'>,
+  section: Pick<BoardSection, 'x' | 'y' | 'width' | 'height' | 'pageId'>,
 ): boolean {
+  if (
+    artboard.pageId !== undefined &&
+    section.pageId !== undefined &&
+    artboard.pageId !== section.pageId
+  ) {
+    return false;
+  }
   const cx = artboard.x + artboard.width / 2;
   const cy = artboard.y + artboard.height / 2;
   return (

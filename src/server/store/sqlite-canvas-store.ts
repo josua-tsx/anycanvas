@@ -13,6 +13,7 @@ import { createAssetsFlowsOps } from './sqlite-assets-flows.js';
 import { createBoardsArtboardsOps } from './sqlite-boards-artboards.js';
 import { createFeedbackOps } from './sqlite-feedback.js';
 import { createNotesOps } from './sqlite-notes.js';
+import { createPagesOps } from './sqlite-pages.js';
 import { initializeSqliteSchema } from './sqlite-schema.js';
 import { createSectionsOps } from './sqlite-sections.js';
 import { createShareOps } from './sqlite-shares.js';
@@ -31,6 +32,7 @@ export class SqliteCanvasStore implements CanvasStore {
   private readonly assetsFlows: ReturnType<typeof createAssetsFlowsOps>;
   private readonly notes: ReturnType<typeof createNotesOps>;
   private readonly sections: ReturnType<typeof createSectionsOps>;
+  private readonly pages: ReturnType<typeof createPagesOps>;
   private readonly shares: ReturnType<typeof createShareOps>;
 
   listBoards: CanvasStore['listBoards'];
@@ -95,6 +97,13 @@ export class SqliteCanvasStore implements CanvasStore {
   updateBoardSection: CanvasStore['updateBoardSection'];
   deleteBoardSection: CanvasStore['deleteBoardSection'];
 
+  listBoardPages: CanvasStore['listBoardPages'];
+  getBoardPage: CanvasStore['getBoardPage'];
+  createBoardPage: CanvasStore['createBoardPage'];
+  updateBoardPage: CanvasStore['updateBoardPage'];
+  reorderBoardPages: CanvasStore['reorderBoardPages'];
+  deleteBoardPage: CanvasStore['deleteBoardPage'];
+
   getBoardShare: CanvasStore['getBoardShare'];
   getBoardShareByToken: CanvasStore['getBoardShareByToken'];
   upsertBoardShare: CanvasStore['upsertBoardShare'];
@@ -123,6 +132,7 @@ export class SqliteCanvasStore implements CanvasStore {
     this.assetsFlows = createAssetsFlowsOps(ctx);
     this.notes = createNotesOps(ctx);
     this.sections = createSectionsOps(ctx);
+    this.pages = createPagesOps(ctx);
     this.shares = createShareOps(ctx);
 
     this.listBoards = this.boardsArtboards.listBoards;
@@ -186,6 +196,13 @@ export class SqliteCanvasStore implements CanvasStore {
     this.createBoardSection = this.sections.createBoardSection;
     this.updateBoardSection = this.sections.updateBoardSection;
     this.deleteBoardSection = this.sections.deleteBoardSection;
+
+    this.listBoardPages = this.pages.listBoardPages;
+    this.getBoardPage = this.pages.getBoardPage;
+    this.createBoardPage = this.pages.createBoardPage;
+    this.updateBoardPage = this.pages.updateBoardPage;
+    this.reorderBoardPages = this.pages.reorderBoardPages;
+    this.deleteBoardPage = this.pages.deleteBoardPage;
 
     this.getBoardShare = this.shares.getBoardShare;
     this.getBoardShareByToken = this.shares.getBoardShareByToken;
@@ -337,6 +354,15 @@ export class SqliteCanvasStore implements CanvasStore {
           )
           .get(entityId) as { workspace_id: string } | undefined;
         break;
+      case 'page':
+        row = this.db
+          .prepare(
+            `SELECT b.workspace_id AS workspace_id
+             FROM board_pages p JOIN boards b ON b.id = p.board_id
+             WHERE p.id = ?`,
+          )
+          .get(entityId) as { workspace_id: string } | undefined;
+        break;
     }
 
     const ownerWorkspace = row?.workspace_id;
@@ -421,6 +447,34 @@ export class SqliteCanvasStore implements CanvasStore {
     const versionRows = this.db
       .prepare('SELECT html FROM artboard_versions WHERE artboard_id = ?')
       .all(artboardId) as Array<{ html: string }>;
+    for (const v of versionRows) {
+      for (const k of extractOcAssetKeysFromText(v.html)) {
+        keys.add(k);
+      }
+    }
+    return Array.from(keys);
+  }
+
+  async collectPageAssetKeys(pageId: string): Promise<string[]> {
+    const keys = new Set<string>();
+    const artboardRows = this.db
+      .prepare('SELECT html, tokens_css FROM artboards WHERE page_id = ?')
+      .all(pageId) as Array<{ html: string; tokens_css: string | null }>;
+    for (const a of artboardRows) {
+      for (const k of extractOcAssetKeysFromText(a.html)) {
+        keys.add(k);
+      }
+      for (const k of extractOcAssetKeysFromText(a.tokens_css)) {
+        keys.add(k);
+      }
+    }
+    const versionRows = this.db
+      .prepare(
+        `SELECT av.html FROM artboard_versions av
+         INNER JOIN artboards a ON a.id = av.artboard_id
+         WHERE a.page_id = ?`,
+      )
+      .all(pageId) as Array<{ html: string }>;
     for (const v of versionRows) {
       for (const k of extractOcAssetKeysFromText(v.html)) {
         keys.add(k);

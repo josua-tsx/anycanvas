@@ -144,6 +144,9 @@ export function mountFeedbackRoutes(app: Hono, deps: ApiRouteDeps): void {
       const boardId = c.req.param('boardId');
       await store.assertEntityInWorkspace('board', boardId, workspaceId);
       const body = await readJsonBody<Omit<CreateBoardNoteInput, 'boardId'>>(c);
+      if (typeof body.pageId === 'string' && body.pageId.trim().length > 0) {
+        await store.assertEntityInWorkspace('page', body.pageId.trim(), workspaceId);
+      }
       const note = await store.createBoardNote({
         ...(body as Omit<CreateBoardNoteInput, 'boardId'>),
         boardId,
@@ -161,6 +164,9 @@ export function mountFeedbackRoutes(app: Hono, deps: ApiRouteDeps): void {
       const noteId = c.req.param('noteId');
       await store.assertEntityInWorkspace('note', noteId, workspaceId);
       const body = await readJsonBody<Record<string, unknown>>(c);
+      if (typeof body.pageId === 'string' && body.pageId.trim().length > 0) {
+        await store.assertEntityInWorkspace('page', body.pageId.trim(), workspaceId);
+      }
       const note = await store.updateBoardNote(noteId, body as unknown as UpdateBoardNoteInput);
       return c.json({ note });
     } catch (err) {
@@ -206,6 +212,9 @@ export function mountFeedbackRoutes(app: Hono, deps: ApiRouteDeps): void {
           await store.assertEntityInWorkspace('section', existingSection.id, workspaceId);
         }
       }
+      if (typeof body.pageId === 'string' && body.pageId.trim().length > 0) {
+        await store.assertEntityInWorkspace('page', body.pageId.trim(), workspaceId);
+      }
       const section = await store.createBoardSection({
         ...(body as Omit<CreateBoardSectionInput, 'boardId'>),
         boardId,
@@ -223,6 +232,9 @@ export function mountFeedbackRoutes(app: Hono, deps: ApiRouteDeps): void {
       const sectionId = c.req.param('sectionId');
       await store.assertEntityInWorkspace('section', sectionId, workspaceId);
       const body = await readJsonBody<Record<string, unknown>>(c);
+      if (typeof body.pageId === 'string' && body.pageId.trim().length > 0) {
+        await store.assertEntityInWorkspace('page', body.pageId.trim(), workspaceId);
+      }
       const section = await store.updateBoardSection(
         sectionId,
         body as unknown as UpdateBoardSectionInput,

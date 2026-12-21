@@ -14,6 +14,7 @@ import {
   buildCanvasContextMenuEntries,
 } from '../lib/canvas-menus.js';
 import { type ArtboardSnapshot, snapshotArtboard } from '../lib/history.js';
+import type { SidebarPagesControl } from './useBoardPages.js';
 import type { CameraState } from './useCamera.js';
 
 export interface UseContextMenusOptions {
@@ -55,6 +56,7 @@ export interface UseContextMenusOptions {
   setHistoryArtboardId: Dispatch<SetStateAction<string | null>>;
   onOpenHistoryDrawer: (artboardId?: string) => void;
   setShowShortcutsModal: Dispatch<SetStateAction<boolean>>;
+  pagesControl?: Pick<SidebarPagesControl, 'pages' | 'activePageId' | 'onMoveArtboardsToPage'>;
 }
 
 export function useContextMenus(options: UseContextMenusOptions) {
@@ -91,12 +93,15 @@ export function useContextMenus(options: UseContextMenusOptions) {
     setClipboardSnapshots,
     onOpenHistoryDrawer,
     setShowShortcutsModal,
+    pagesControl,
   } = options;
 
   const prototypeStartIdRef = useRef(prototypeStartArtboardId);
   prototypeStartIdRef.current = prototypeStartArtboardId;
   const onOpenHistoryDrawerRef = useRef(onOpenHistoryDrawer);
   onOpenHistoryDrawerRef.current = onOpenHistoryDrawer;
+  const pagesControlRef = useRef(pagesControl);
+  pagesControlRef.current = pagesControl;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: refs and React state setters are stable
   const openArtboardContextMenu = useCallback(
@@ -162,6 +167,12 @@ export function useContextMenus(options: UseContextMenusOptions) {
             onOpenHistoryDrawerRef.current(id);
           },
           onDelete: requestDeleteArtboards,
+          otherPages: (pagesControlRef.current?.pages ?? []).filter(
+            (p) => p.id !== pagesControlRef.current?.activePageId,
+          ),
+          onMoveToPage: pagesControlRef.current
+            ? (ids, pageId) => void pagesControlRef.current?.onMoveArtboardsToPage(ids, pageId)
+            : undefined,
         }),
       });
     },

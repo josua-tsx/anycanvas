@@ -1,4 +1,5 @@
 import {
+  ArrowRightLeft,
   Clipboard,
   ClipboardCopy,
   Copy,
@@ -20,7 +21,7 @@ import {
   Type,
   Unlock,
 } from 'lucide-react';
-import type { Artboard, Board, ViewportPreset } from '../../shared/types.js';
+import type { Artboard, Board, BoardPage, ViewportPreset } from '../../shared/types.js';
 import type { CommandPaletteAction } from '../components/CommandPalette.js';
 import type { ContextMenuEntry } from '../components/ContextMenu.js';
 
@@ -72,6 +73,8 @@ export interface ArtboardContextMenuParams {
   onCopyAgentPrompt: (targetIds: string[]) => void;
   onOpenHistory: (artboardId: string) => void;
   onDelete: (targets: Artboard[]) => void;
+  otherPages?: BoardPage[];
+  onMoveToPage?: (targetIds: string[], targetPageId: string) => void;
 }
 
 export function buildArtboardContextMenuEntries(
@@ -98,6 +101,8 @@ export function buildArtboardContextMenuEntries(
     onCopyAgentPrompt,
     onOpenHistory,
     onDelete,
+    otherPages = [],
+    onMoveToPage,
   } = params;
 
   return [
@@ -161,6 +166,20 @@ export function buildArtboardContextMenuEntries(
       icon: allLocked ? <Unlock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />,
       onSelect: () => onToggleLock(targetIds),
     },
+    ...(onMoveToPage && otherPages.length > 0
+      ? [
+          { type: 'separator', id: 'ctx-sep-move-page' } satisfies ContextMenuEntry,
+          ...otherPages.map(
+            (page) =>
+              ({
+                id: `ctx-move-page-${page.id}`,
+                label: `Move to page: ${page.name}`,
+                icon: <ArrowRightLeft className="w-3.5 h-3.5" />,
+                onSelect: () => onMoveToPage(targetIds, page.id),
+              }) satisfies ContextMenuEntry,
+          ),
+        ]
+      : []),
     { type: 'separator', id: 'ctx-sep-2' },
     {
       id: 'ctx-html',

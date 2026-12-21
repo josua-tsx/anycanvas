@@ -34,6 +34,7 @@ import {
   type ViewportPreset,
 } from '../../shared/types.js';
 import { quotaLimitMessage } from '../quota-messages.js';
+import { resolveBoardPageId } from './sqlite-pages.js';
 import {
   type ArtboardRow,
   type ArtboardVersionRow,
@@ -140,6 +141,10 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
           ts,
           ts,
         );
+        db.prepare(
+          `INSERT INTO board_pages (id, board_id, name, position, created_at, updated_at)
+           VALUES (?, ?, 'Page 1', 0, ?, ?)`,
+        ).run(randomUUID(), id, ts, ts);
         const row = db.prepare('SELECT * FROM boards WHERE id = ?').get(id) as unknown as BoardRow;
         return mapBoard(row);
       });
@@ -369,6 +374,7 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
 
         let x: number;
         let y: number;
+        let pageId: string;
         let expandedSecId: string | null = null;
 
         if (sectionId !== null) {
@@ -386,13 +392,32 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
               `Section ${sectionId} does not belong to board ${input.boardId}`,
             );
           }
+          const sectionPageId =
+            secRow.page_id ??
+            resolveBoardPageId(db, input.boardId, boardExists.workspace_id, undefined, ts);
+          if (input.pageId !== undefined) {
+            const explicitPageId = resolveBoardPageId(
+              db,
+              input.boardId,
+              boardExists.workspace_id,
+              input.pageId,
+              ts,
+            );
+            if (explicitPageId !== sectionPageId) {
+              throw new StoreError(
+                'VALIDATION_ERROR',
+                `pageId ${explicitPageId} conflicts with section ${sectionId} on page ${sectionPageId}`,
+              );
+            }
+          }
+          pageId = sectionPageId;
           const section = mapBoardSection(secRow);
           const boardArtboards = (
             db
               .prepare(
-                'SELECT * FROM artboards WHERE board_id = ? ORDER BY created_at ASC, rowid ASC',
+                'SELECT * FROM artboards WHERE board_id = ? AND page_id = ? ORDER BY created_at ASC, rowid ASC',
               )
-              .all(input.boardId) as unknown as ArtboardRow[]
+              .all(input.boardId, pageId) as unknown as ArtboardRow[]
           ).map(mapArtboard);
           const inSection = boardArtboards.filter((a) => isArtboardInSection(a, section));
 
@@ -430,12 +455,21 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
             expandedSecId = section.id;
           }
         } else {
+          pageId = resolveBoardPageId(
+            db,
+            input.boardId,
+            boardExists.workspace_id,
+            input.pageId,
+            ts,
+          );
           if (input.x !== undefined) {
             x = validateFinite(input.x, 'x');
           } else {
             const rightRow = db
-              .prepare('SELECT MAX(x + width) AS max_right FROM artboards WHERE board_id = ?')
-              .get(input.boardId) as { max_right: number | null } | undefined;
+              .prepare(
+                'SELECT MAX(x + width) AS max_right FROM artboards WHERE board_id = ? AND page_id = ?',
+              )
+              .get(input.boardId, pageId) as { max_right: number | null } | undefined;
             x =
               rightRow && rightRow.max_right !== null
                 ? rightRow.max_right + AUTO_STAGGER_GAP_PX
@@ -450,13 +484,14 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
 
         db.prepare(
           `INSERT INTO artboards (
-             id, board_id, idempotency_key, title, html, tokens_css, tweak_controls_json,
+             id, board_id, page_id, idempotency_key, title, html, tokens_css, tweak_controls_json,
              x, y, width, height, viewport_preset, status, source_json,
              current_version_id, created_at, updated_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).run(
           artboardId,
           input.boardId,
+          pageId,
           idempotencyKey,
           title,
           input.html,
@@ -557,6 +592,13 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
         if (!boardRow) {
           throw new StoreError('NOT_FOUND', `Board not found: ${input.boardId}`);
         }
+        const batchPageId = resolveBoardPageId(
+          db,
+          input.boardId,
+          boardRow.workspace_id ?? LOCAL_WORKSPACE_ID,
+          input.pageId,
+          ts,
+        );
 
         const countRow = db
           .prepare('SELECT COUNT(*) AS cnt FROM artboards WHERE board_id = ?')
@@ -665,8 +707,10 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
             x = validateFinite(insertInput.x, 'x');
           } else {
             const rightRow = db
-              .prepare('SELECT MAX(x + width) AS max_right FROM artboards WHERE board_id = ?')
-              .get(input.boardId) as { max_right: number | null } | undefined;
+              .prepare(
+                'SELECT MAX(x + width) AS max_right FROM artboards WHERE board_id = ? AND page_id = ?',
+              )
+              .get(input.boardId, batchPageId) as { max_right: number | null } | undefined;
             x =
               rightRow && rightRow.max_right !== null
                 ? rightRow.max_right + AUTO_STAGGER_GAP_PX
@@ -678,13 +722,14 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
           const versionId = randomUUID();
           db.prepare(
             `INSERT INTO artboards (
-               id, board_id, idempotency_key, title, html, tokens_css, tweak_controls_json,
+               id, board_id, page_id, idempotency_key, title, html, tokens_css, tweak_controls_json,
                x, y, width, height, viewport_preset, status, source_json,
                current_version_id, created_at, updated_at
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           ).run(
             artboardId,
             input.boardId,
+            batchPageId,
             idempotencyKey,
             title,
             insertInput.html,
@@ -906,6 +951,19 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
 
         const title =
           input.title !== undefined ? validateNonEmpty(input.title, 'title') : existing.title;
+        let nextPageId = existing.page_id ?? null;
+        if (input.pageId !== undefined) {
+          const boardRow = db
+            .prepare('SELECT workspace_id FROM boards WHERE id = ?')
+            .get(existing.board_id) as { workspace_id: string } | undefined;
+          nextPageId = resolveBoardPageId(
+            db,
+            existing.board_id,
+            boardRow?.workspace_id ?? LOCAL_WORKSPACE_ID,
+            input.pageId,
+            ts,
+          );
+        }
         const viewportPreset =
           input.viewportPreset !== undefined
             ? validateViewportPreset(input.viewportPreset)
@@ -972,11 +1030,12 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
 
         db.prepare(
           `UPDATE artboards
-           SET title = ?, html = ?, tokens_css = ?, tweak_controls_json = ?, width = ?, height = ?,
+           SET title = ?, page_id = ?, html = ?, tokens_css = ?, tweak_controls_json = ?, width = ?, height = ?,
                viewport_preset = ?, status = ?, source_json = ?, current_version_id = ?, updated_at = ?
            WHERE id = ?`,
         ).run(
           title,
+          nextPageId,
           html,
           tokensCss,
           tweakControlsJson,

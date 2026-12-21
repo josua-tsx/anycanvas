@@ -9,6 +9,7 @@ import type {
   Board,
   BoardFont,
   BoardFontStyle,
+  BoardPage,
   BoardPreviewPayload,
   BoardReference,
   BoardReferenceRole,
@@ -18,6 +19,7 @@ import type {
   Comment,
   CreateArtboardInput,
   CreateBoardInput,
+  CreateBoardPageInput,
   CreateCommentInput,
   CreateFlowInput,
   CreatePersonalAccessTokenResponse,
@@ -39,6 +41,7 @@ import type {
   UpdateArtboardInput,
   UpdateArtboardLayoutInput,
   UpdateBoardInput,
+  UpdateBoardPageInput,
   UpdateBoardShareInput,
   UpdateFlowInput,
   WorkspaceInvite,
@@ -775,6 +778,55 @@ export async function updateBoardSection(
 
 export async function deleteBoardSection(sectionId: string): Promise<void> {
   await requestJson<void>(`/api/sections/${encodeURIComponent(sectionId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function listBoardPages(boardId: string): Promise<BoardPage[]> {
+  const data = await requestJson<{ pages: BoardPage[] }>(
+    `/api/boards/${encodeURIComponent(boardId)}/pages`,
+  );
+  return data.pages;
+}
+
+export async function createBoardPage(
+  boardId: string,
+  input: Omit<CreateBoardPageInput, 'boardId'>,
+): Promise<BoardPage> {
+  const data = await requestJson<{ page: BoardPage }>(
+    `/api/boards/${encodeURIComponent(boardId)}/pages`,
+    {
+      method: 'POST',
+      body: JSON.stringify(input),
+    },
+  );
+  return data.page;
+}
+
+export async function updateBoardPage(
+  pageId: string,
+  input: UpdateBoardPageInput,
+): Promise<BoardPage> {
+  const data = await requestJson<{ page: BoardPage }>(`/api/pages/${encodeURIComponent(pageId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+  return data.page;
+}
+
+export async function reorderBoardPages(boardId: string, pageIds: string[]): Promise<BoardPage[]> {
+  const data = await requestJson<{ pages: BoardPage[] }>(
+    `/api/boards/${encodeURIComponent(boardId)}/pages/reorder`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({ pageIds }),
+    },
+  );
+  return data.pages;
+}
+
+export async function deleteBoardPage(pageId: string): Promise<void> {
+  await requestJson<{ deleted: boolean }>(`/api/pages/${encodeURIComponent(pageId)}`, {
     method: 'DELETE',
   });
 }

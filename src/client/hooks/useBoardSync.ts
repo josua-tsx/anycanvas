@@ -14,6 +14,7 @@ import type {
   Board,
   BoardFont,
   BoardNote,
+  BoardPage,
   BoardPresenceUser,
   BoardReference,
   BoardSection,
@@ -78,6 +79,7 @@ export interface UseBoardSyncOptions {
   setFlows: Dispatch<SetStateAction<Flow[]>>;
   setNotes: Dispatch<SetStateAction<BoardNote[]>>;
   setSections: Dispatch<SetStateAction<BoardSection[]>>;
+  setPages?: Dispatch<SetStateAction<BoardPage[]>>;
   setLoadedBoardId: Dispatch<SetStateAction<string | null>>;
   setAgentActivity: Dispatch<SetStateAction<AgentActivitySnapshot>>;
   setBoardReferences: Dispatch<SetStateAction<BoardReference[]>>;
@@ -129,6 +131,7 @@ export function useBoardSync(options: UseBoardSyncOptions) {
     setFlows,
     setNotes,
     setSections,
+    setPages,
     setLoadedBoardId,
     setAgentActivity,
     setBoardReferences,
@@ -333,6 +336,25 @@ export function useBoardSync(options: UseBoardSyncOptions) {
   }, []);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: React state setters are stable
+  const loadPages = useCallback(async (boardId: string | null) => {
+    if (!boardId) {
+      setPages?.([]);
+      return;
+    }
+    try {
+      const next = await api.listBoardPages(boardId);
+      if (activeBoardIdRef.current !== boardId) {
+        return;
+      }
+      setPages?.(next);
+    } catch {
+      if (activeBoardIdRef.current === boardId) {
+        setPages?.([]);
+      }
+    }
+  }, []);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: React state setters are stable
   const loadBoardReferences = useCallback(async (boardId: string | null) => {
     if (!boardId) {
       setBoardReferences([]);
@@ -433,6 +455,29 @@ export function useBoardSync(options: UseBoardSyncOptions) {
     }
   }, []);
 
+  const reloadBoardEntities = useCallback(
+    (boardId: string) => {
+      void loadPages(boardId);
+      void loadArtboards(boardId);
+      void loadFlows(boardId);
+      void loadNotes(boardId);
+      void loadSections(boardId);
+      void loadComments(boardId);
+      void loadBoardReferences(boardId);
+      void loadBoardFonts(boardId);
+    },
+    [
+      loadPages,
+      loadArtboards,
+      loadFlows,
+      loadNotes,
+      loadSections,
+      loadComments,
+      loadBoardReferences,
+      loadBoardFonts,
+    ],
+  );
+
   // biome-ignore lint/correctness/useExhaustiveDependencies: refs and React state setters are stable
   useEffect(() => {
     artboardFetchSeqRef.current.clear();
@@ -447,6 +492,7 @@ export function useBoardSync(options: UseBoardSyncOptions) {
     setLoadedBoardId(null);
     void Promise.all([
       loadArtboards(activeBoardId),
+      loadPages(activeBoardId),
       loadFlows(activeBoardId),
       loadNotes(activeBoardId),
       loadSections(activeBoardId),
@@ -461,6 +507,7 @@ export function useBoardSync(options: UseBoardSyncOptions) {
   }, [
     activeBoardId,
     loadArtboards,
+    loadPages,
     loadFlows,
     loadNotes,
     loadSections,
@@ -685,6 +732,7 @@ export function useBoardSync(options: UseBoardSyncOptions) {
       onMembershipRevoked: (workspaceName) => {
         setBoards([]);
         setArtboards([]);
+        setPages?.([]);
         setActiveBoardId(null);
         onMembershipRevokedRef.current?.(workspaceName);
         onWorkspaceChangedRef.current?.();
@@ -821,6 +869,17 @@ export function useBoardSync(options: UseBoardSyncOptions) {
         ) {
           void loadSections(event.boardId);
         }
+        if (
+          (event.type === 'page:created' || event.type === 'page:updated') &&
+          event.boardId === activeBoardIdRef.current
+        ) {
+          void loadPages(event.boardId);
+        }
+        if (event.type === 'page:deleted' && event.boardId === activeBoardIdRef.current) {
+          artboardFetchSeqRef.current.clear();
+          coalescer.clear();
+          reloadBoardEntities(event.boardId);
+        }
       },
       onReconnect: () => {
         onWorkspaceChangedRef.current?.();
@@ -829,13 +888,7 @@ export function useBoardSync(options: UseBoardSyncOptions) {
         void loadBoards();
         void loadAgentActivity();
         if (activeBoardIdRef.current) {
-          void loadArtboards(activeBoardIdRef.current);
-          void loadFlows(activeBoardIdRef.current);
-          void loadNotes(activeBoardIdRef.current);
-          void loadSections(activeBoardIdRef.current);
-          void loadComments(activeBoardIdRef.current);
-          void loadBoardReferences(activeBoardIdRef.current);
-          void loadBoardFonts(activeBoardIdRef.current);
+          reloadBoardEntities(activeBoardIdRef.current);
         }
       },
     });
@@ -852,6 +905,7 @@ export function useBoardSync(options: UseBoardSyncOptions) {
     };
   }, [
     loadBoards,
+    loadPages,
     loadArtboards,
     loadFlows,
     loadNotes,
@@ -860,6 +914,7 @@ export function useBoardSync(options: UseBoardSyncOptions) {
     loadVersions,
     loadBoardReferences,
     loadBoardFonts,
+    reloadBoardEntities,
     markLocalMutation,
     showToast,
     cloudMode,
@@ -920,6 +975,7 @@ export function useBoardSync(options: UseBoardSyncOptions) {
         if (ok && activeBoardIdRef.current === targetBoardId) {
           setLoadedBoardId(targetBoardId);
           void Promise.all([
+            loadPages(targetBoardId),
             loadFlows(targetBoardId),
             loadNotes(targetBoardId),
             loadSections(targetBoardId),
@@ -934,6 +990,7 @@ export function useBoardSync(options: UseBoardSyncOptions) {
     boardsLoaded,
     loadArtboards,
     loadBoards,
+    loadPages,
     loadFlows,
     loadNotes,
     loadSections,
@@ -947,6 +1004,7 @@ export function useBoardSync(options: UseBoardSyncOptions) {
     wsStatus,
     reconnectWs,
     loadBoards,
+    loadPages,
     loadArtboards,
     loadFlows,
     loadNotes,
@@ -956,6 +1014,7 @@ export function useBoardSync(options: UseBoardSyncOptions) {
     loadBoardReferences,
     loadBoardFonts,
     loadVersions,
+    reloadBoardEntities,
     presenceUsers,
     setPresenceEditing,
   };

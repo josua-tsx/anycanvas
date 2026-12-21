@@ -18,6 +18,7 @@ import {
   VIEWPORT_WIDTHS,
   type ViewportPreset,
 } from '../../shared/types.js';
+import type { ConfirmDeleteTarget } from '../components/CanvasModals.js';
 import * as api from '../lib/api.js';
 import {
   type BoardMeta,
@@ -53,6 +54,7 @@ export interface UseBoardActionsOptions {
     Map<string, (result: { dataUrl?: string; error?: string }) => void>
   >;
   activeBoardIdRef: MutableRefObject<string | null>;
+  activePageIdRef?: MutableRefObject<string | null>;
   artboardsRef: MutableRefObject<Artboard[]>;
   commentsRef: MutableRefObject<Comment[]>;
   flowsRef: MutableRefObject<Flow[]>;
@@ -101,11 +103,7 @@ export interface UseBoardActionsOptions {
   setHistoryArtboardId: Dispatch<SetStateAction<string | null>>;
   onOpenHistoryDrawer: (artboardId?: string) => void;
   setRuntimeErrors: Dispatch<SetStateAction<Record<string, string>>>;
-  setConfirmDelete: Dispatch<
-    SetStateAction<
-      { type: 'board'; board: Board } | { type: 'artboards'; artboards: Artboard[] } | null
-    >
-  >;
+  setConfirmDelete: Dispatch<SetStateAction<ConfirmDeleteTarget | null>>;
 }
 
 export function useBoardActions(options: UseBoardActionsOptions) {
@@ -114,6 +112,7 @@ export function useBoardActions(options: UseBoardActionsOptions) {
     iframeRefs,
     pendingPngRequestsRef,
     activeBoardIdRef,
+    activePageIdRef,
     artboardsRef,
     commentsRef,
     flowsRef,
@@ -285,9 +284,11 @@ export function useBoardActions(options: UseBoardActionsOptions) {
       for (const snap of snapshots) {
         pendingLocalCreateCountRef.current += 1;
         try {
+          const targetPageId = activePageIdRef?.current ?? snap.pageId ?? undefined;
           const created = await api.createArtboard(
             boardId,
             artboardSnapshotToCreateInput(snap, {
+              ...(targetPageId ? { pageId: targetPageId } : {}),
               title: `${snap.title} copy`,
               x: Math.round(snap.x + offset),
               y: Math.round(snap.y + offset),
@@ -392,7 +393,9 @@ export function useBoardActions(options: UseBoardActionsOptions) {
       pendingLocalCreateCountRef.current += 1;
       let created: Artboard;
       try {
+        const pageId = activePageIdRef?.current ?? undefined;
         created = await api.createArtboard(boardId, {
+          ...(pageId ? { pageId } : {}),
           title,
           html: blankArtboardHtml(title),
           viewportPreset: preset,
@@ -504,7 +507,9 @@ export function useBoardActions(options: UseBoardActionsOptions) {
       pendingLocalCreateCountRef.current += 1;
       let created: Artboard;
       try {
+        const pageId = activePageIdRef?.current ?? undefined;
         created = await api.createArtboard(boardId, {
+          ...(pageId ? { pageId } : {}),
           title,
           html,
           viewportPreset: preset,

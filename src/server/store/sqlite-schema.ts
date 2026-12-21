@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { DatabaseSync as DatabaseSyncType } from 'node:sqlite';
 import { isDesignSkillId } from '../../shared/design-skills.js';
 import {
@@ -11,6 +12,7 @@ import {
   type BoardFontFormat,
   type BoardFontStyle,
   type BoardNote,
+  type BoardPage,
   type BoardReference,
   type BoardReferenceKind,
   type BoardReferenceRole,
@@ -53,6 +55,7 @@ export interface BoardRow {
 export interface ArtboardRow {
   id: string;
   board_id: string;
+  page_id?: string | null;
   idempotency_key: string | null;
   title: string;
   html: string;
@@ -221,6 +224,7 @@ export function mapArtboard(row: ArtboardRow): Artboard {
   return {
     id: row.id,
     boardId: row.board_id,
+    ...(row.page_id ? { pageId: row.page_id } : {}),
     idempotencyKey: row.idempotency_key,
     title: row.title,
     html: row.html,
@@ -375,6 +379,7 @@ export function mapFlow(row: FlowRow): Flow {
 export interface BoardNoteRow {
   id: string;
   board_id: string;
+  page_id?: string | null;
   title: string;
   body: string;
   x: number;
@@ -391,6 +396,7 @@ export function mapBoardNote(row: BoardNoteRow): BoardNote {
   return {
     id: row.id,
     boardId: row.board_id,
+    ...(row.page_id ? { pageId: row.page_id } : {}),
     title: row.title,
     body: row.body,
     x: row.x,
@@ -407,6 +413,7 @@ export function mapBoardNote(row: BoardNoteRow): BoardNote {
 export interface BoardSectionRow {
   id: string;
   board_id: string;
+  page_id?: string | null;
   title: string;
   x: number;
   y: number;
@@ -421,12 +428,33 @@ export function mapBoardSection(row: BoardSectionRow): BoardSection {
   return {
     id: row.id,
     boardId: row.board_id,
+    ...(row.page_id ? { pageId: row.page_id } : {}),
     title: row.title,
     x: row.x,
     y: row.y,
     width: row.width,
     height: row.height,
     color: row.color,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export interface BoardPageRow {
+  id: string;
+  board_id: string;
+  name: string;
+  position: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export function mapBoardPage(row: BoardPageRow): BoardPage {
+  return {
+    id: row.id,
+    boardId: row.board_id,
+    name: row.name,
+    position: Number(row.position),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -452,9 +480,19 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
       updated_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS board_pages (
+      id TEXT PRIMARY KEY,
+      board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      position INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS artboards (
       id TEXT PRIMARY KEY,
       board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+      page_id TEXT REFERENCES board_pages(id) ON DELETE CASCADE,
       idempotency_key TEXT,
       title TEXT NOT NULL,
       html TEXT NOT NULL,
@@ -557,6 +595,7 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
     CREATE TABLE IF NOT EXISTS board_notes (
       id TEXT PRIMARY KEY,
       board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+      page_id TEXT REFERENCES board_pages(id) ON DELETE CASCADE,
       title TEXT NOT NULL DEFAULT '',
       body TEXT NOT NULL DEFAULT '',
       x REAL NOT NULL,
@@ -572,6 +611,7 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
     CREATE TABLE IF NOT EXISTS board_sections (
       id TEXT PRIMARY KEY,
       board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+      page_id TEXT REFERENCES board_pages(id) ON DELETE CASCADE,
       title TEXT NOT NULL,
       x REAL NOT NULL,
       y REAL NOT NULL,
@@ -582,6 +622,8 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
       updated_at TEXT NOT NULL
     );
 
+    CREATE INDEX IF NOT EXISTS idx_board_pages_board_pos
+      ON board_pages(board_id, position, created_at);
     CREATE INDEX IF NOT EXISTS idx_board_references_board ON board_references(board_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_board_fonts_board ON board_fonts(board_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_board_briefs_board_created ON board_briefs(board_id, created_at DESC);
@@ -863,5 +905,86 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
   }
   if (!userCols.some((c) => c.name === 'pro_source')) {
     db.exec('ALTER TABLE users ADD COLUMN pro_source TEXT;');
+  }
+
+  // Board Pages migration (idempotent): add nullable page_id columns, create Page 1 per board, backfill NULLs.
+  if (!artboardCols.some((c) => c.name === 'page_id')) {
+    db.exec(
+      'ALTER TABLE artboards ADD COLUMN page_id TEXT REFERENCES board_pages(id) ON DELETE CASCADE;',
+    );
+  }
+  const sectionCols = db.prepare('PRAGMA table_info(board_sections)').all() as Array<{
+    name: string;
+  }>;
+  if (!sectionCols.some((c) => c.name === 'page_id')) {
+    db.exec(
+      'ALTER TABLE board_sections ADD COLUMN page_id TEXT REFERENCES board_pages(id) ON DELETE CASCADE;',
+    );
+  }
+  const noteCols = db.prepare('PRAGMA table_info(board_notes)').all() as Array<{ name: string }>;
+  if (!noteCols.some((c) => c.name === 'page_id')) {
+    db.exec(
+      'ALTER TABLE board_notes ADD COLUMN page_id TEXT REFERENCES board_pages(id) ON DELETE CASCADE;',
+    );
+  }
+
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_artboards_board_page ON artboards(board_id, page_id);
+    CREATE INDEX IF NOT EXISTS idx_board_sections_board_page ON board_sections(board_id, page_id);
+    CREATE INDEX IF NOT EXISTS idx_board_notes_board_page ON board_notes(board_id, page_id);
+  `);
+
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const boardsWithoutPages = db
+      .prepare(
+        `SELECT id, created_at, updated_at FROM boards
+         WHERE id NOT IN (SELECT DISTINCT board_id FROM board_pages)`,
+      )
+      .all() as Array<{ id: string; created_at: string; updated_at: string }>;
+    const insertPageStmt = db.prepare(
+      `INSERT INTO board_pages (id, board_id, name, position, created_at, updated_at)
+       VALUES (?, ?, 'Page 1', 0, ?, ?)`,
+    );
+    for (const board of boardsWithoutPages) {
+      insertPageStmt.run(randomUUID(), board.id, board.created_at, board.updated_at);
+    }
+
+    db.exec(`
+      UPDATE artboards
+      SET page_id = (
+        SELECT bp.id FROM board_pages bp
+        WHERE bp.board_id = artboards.board_id
+        ORDER BY bp.position ASC, bp.created_at ASC, bp.rowid ASC
+        LIMIT 1
+      )
+      WHERE page_id IS NULL;
+
+      UPDATE board_sections
+      SET page_id = (
+        SELECT bp.id FROM board_pages bp
+        WHERE bp.board_id = board_sections.board_id
+        ORDER BY bp.position ASC, bp.created_at ASC, bp.rowid ASC
+        LIMIT 1
+      )
+      WHERE page_id IS NULL;
+
+      UPDATE board_notes
+      SET page_id = (
+        SELECT bp.id FROM board_pages bp
+        WHERE bp.board_id = board_notes.board_id
+        ORDER BY bp.position ASC, bp.created_at ASC, bp.rowid ASC
+        LIMIT 1
+      )
+      WHERE page_id IS NULL;
+    `);
+    db.exec('COMMIT');
+  } catch (err) {
+    try {
+      db.exec('ROLLBACK');
+    } catch {
+      // Ignore rollback failure.
+    }
+    throw err;
   }
 }

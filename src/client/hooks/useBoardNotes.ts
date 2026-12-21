@@ -21,6 +21,7 @@ import { allocateHistoryEntryId, type HistoryCommand, snapshotBoardNote } from '
 
 export interface UseBoardNotesOptions {
   activeBoardId: string | null;
+  activePageIdRef?: MutableRefObject<string | null>;
   loadedBoardId: string | null;
   notes: BoardNote[];
   setNotes: Dispatch<SetStateAction<BoardNote[]>>;
@@ -51,6 +52,7 @@ function upsertNotes(prev: BoardNote[], incoming: BoardNote[]): BoardNote[] {
 
 export function useBoardNotes({
   activeBoardId,
+  activePageIdRef,
   loadedBoardId,
   notes,
   setNotes,
@@ -126,7 +128,9 @@ export function useBoardNotes({
       if (!activeBoardId) return null;
       const entryId = allocateHistoryEntryId();
       try {
+        const pageId = (activePageIdRef ? activePageIdRef.current : null) ?? undefined;
         const created = await api.createBoardNote(activeBoardId, {
+          ...(pageId ? { pageId } : {}),
           title: '',
           body: '',
           x: Math.round(worldX),
@@ -155,7 +159,7 @@ export function useBoardNotes({
         return null;
       }
     },
-    [activeBoardId, recordHistory, setNotes, showToast],
+    [activeBoardId, activePageIdRef, recordHistory, setNotes, showToast],
   );
 
   const commitNotePatch = useCallback(
@@ -219,7 +223,10 @@ export function useBoardNotes({
       if (!activeBoardId) return;
       const entryId = allocateHistoryEntryId();
       try {
+        const pageId =
+          note.pageId ?? (activePageIdRef ? activePageIdRef.current : null) ?? undefined;
         const created = await api.createBoardNote(activeBoardId, {
+          ...(pageId ? { pageId } : {}),
           title: note.title,
           body: note.body,
           x: Math.round(note.x + 28),
@@ -245,7 +252,7 @@ export function useBoardNotes({
         });
       }
     },
-    [activeBoardId, recordHistory, setNotes, showToast],
+    [activeBoardId, activePageIdRef, recordHistory, setNotes, showToast],
   );
 
   const deleteNote = useCallback(

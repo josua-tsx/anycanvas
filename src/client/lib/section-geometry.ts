@@ -3,6 +3,7 @@ import type { Artboard } from '../../shared/types.js';
 
 export interface CanvasSection {
   id: string;
+  pageId?: string;
   title: string;
   x: number;
   y: number;
