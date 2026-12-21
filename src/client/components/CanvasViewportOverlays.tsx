@@ -186,7 +186,7 @@ export function CanvasViewportOverlays({
     guestTokenLimitReachedProp ??
     (guestMode === 'open'
       ? (resolvedUsage?.activeTokens ?? 0) >= (resolvedUsage?.maxTokens ?? 3)
-      : (resolvedUsage?.lifetimeTokensCreated ?? 0) >= 1);
+      : (resolvedUsage?.lifetimeTokensCreated ?? 0) >= (resolvedUsage?.maxTokens ?? 1));
 
   return (
     <>

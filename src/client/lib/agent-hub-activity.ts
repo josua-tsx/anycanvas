@@ -280,18 +280,18 @@ export function describeGuestLimitError(
         detail: `Guest workspaces include ${maxAssetMiB} MiB of asset storage. Delete unused assets or sign in free for 150 MiB and public share links—your boards and MCP tokens carry over.`,
       };
     }
-    if (/board limit|\d+\s+boards?|max.*board/i.test(parsed)) {
-      return {
-        title: `Guest workspaces include ${maxBoards} boards`,
-        detail:
-          'Remove an unused board, or sign in free for 150 MiB of storage and public share links—your boards and MCP tokens carry over.',
-      };
-    }
     if (/artboard|screen/i.test(parsed)) {
       return {
         title: `Guest boards include up to ${maxArtboards} screens`,
         detail:
           'Trim unused screens on this board, or sign in free for 150 MiB of storage and public share links—your boards and MCP tokens carry over.',
+      };
+    }
+    if (/\bboard limit\b|\d+\s+boards?\b|\bmax\b.*\bboards?\b/i.test(parsed)) {
+      return {
+        title: `Guest workspaces include ${maxBoards} boards`,
+        detail:
+          'Remove an unused board, or sign in free for 150 MiB of storage and public share links—your boards and MCP tokens carry over.',
       };
     }
     return {
@@ -306,18 +306,18 @@ export function describeGuestLimitError(
         'Guest workspaces include 1 board (up to 8 screens) with HTML & CSS. Sign in free to upload images, references, or fonts—your current board and MCP token carry over.',
     };
   }
-  if (/board limit|1 board|max.*board/i.test(parsed)) {
-    return {
-      title: 'Guest workspaces include 1 board',
-      detail:
-        'Design on your current board, or sign in free for 5 boards and 150 MB of image uploads—your current board and MCP token carry over.',
-    };
-  }
   if (/artboard|screen/i.test(parsed)) {
     return {
       title: 'Guest boards include up to 8 screens',
       detail:
         'Sign in free for 30 screens per board, 5 boards, and 150 MB of image uploads—your current board and MCP token carry over.',
+    };
+  }
+  if (/\bboard limit\b|\b1 board\b|\bmax\b.*\bboards?\b/i.test(parsed)) {
+    return {
+      title: 'Guest workspaces include 1 board',
+      detail:
+        'Design on your current board, or sign in free for 5 boards and 150 MB of image uploads—your current board and MCP token carry over.',
     };
   }
   return {

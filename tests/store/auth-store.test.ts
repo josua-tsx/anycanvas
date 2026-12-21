@@ -1245,4 +1245,26 @@ describe('SqliteAuthStore & workspace migration', () => {
     expect(await canvasStore.getBoard(openBoard.id)).not.toBeNull();
     expect(authStore.getWorkspaceAssetBytes(openGuest.workspace.id)).toBe(512);
   });
+
+  it('respects maxTokens override in lifetime mode and interpolates the limit in the error message', () => {
+    const guest = authStore.createGuestWorkspace({ ttlHours: 24 });
+    for (let i = 1; i <= 3; i += 1) {
+      authStore.createPersonalAccessToken({
+        userId: guest.user.id,
+        workspaceId: guest.workspace.id,
+        label: `Lifetime ${i}`,
+        maxTokens: 3,
+        countMode: 'lifetime',
+      });
+    }
+    expect(() =>
+      authStore.createPersonalAccessToken({
+        userId: guest.user.id,
+        workspaceId: guest.workspace.id,
+        label: 'Lifetime 4',
+        maxTokens: 3,
+        countMode: 'lifetime',
+      }),
+    ).toThrow(/Guest workspaces include 3 lifetime MCP tokens\./);
+  });
 });

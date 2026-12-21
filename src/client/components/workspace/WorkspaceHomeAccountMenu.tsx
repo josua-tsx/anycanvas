@@ -176,14 +176,15 @@ export function WorkspaceHomeAccountMenu({
         )}
       </button>
 
-      {isGuest &&
+      {hasMenu &&
         open &&
         coords &&
+        (isGuest || Boolean(user)) &&
         createPortal(
           <div
             ref={popoverRef}
             role="menu"
-            aria-label="Guest session menu"
+            aria-label={isGuest ? 'Guest session menu' : 'Account menu'}
             data-testid="workspace-home-account-menu"
             className="oc-glass-panel oc-popover-surface oc-menu-frosted fixed z-[82] rounded-[18px] p-3 space-y-2.5"
             style={{
@@ -196,170 +197,69 @@ export function WorkspaceHomeAccountMenu({
               color: 'var(--oc-text)',
             }}
           >
-            <div className="pb-2" style={{ borderBottom: '1px solid var(--oc-border)' }}>
-              <div className="text-[13px] font-semibold">Guest session</div>
-              <p
-                className="m-0 mt-1 text-[11.5px] leading-[1.45]"
-                style={{ color: 'var(--oc-text-muted)' }}
-              >
-                Sign in free to save across devices and share public links.
-              </p>
-            </div>
-
-            {oauthProviders.length > 0 && (
-              <OAuthProviderButtons
-                providers={oauthProviders}
-                returnTo="/boards"
-                githubTestId="workspace-guest-signin-github-btn"
-                googleTestId="workspace-guest-signin-google-btn"
-              />
-            )}
-
-            <div className="h-px my-1 mx-0.5" style={{ background: 'var(--oc-border)' }} />
-
-            <div className="oc-menu-cascade flex flex-col gap-0.5">
-              {onOpenPreferences && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  data-testid="workspace-account-preferences-btn"
-                  onClick={() => {
-                    onOpenChange(false);
-                    onOpenPreferences('appearance');
-                  }}
-                  className="h-[34px] px-2.5 rounded-[10px] text-left text-[12.5px] font-medium flex items-center gap-2.5 cursor-pointer hover:bg-[var(--oc-surface-2)] transition-colors"
-                  style={{ color: 'var(--oc-text)' }}
-                >
-                  <SlidersHorizontal
-                    className="w-3.5 h-3.5 shrink-0"
+            {isGuest ? (
+              <>
+                <div className="pb-2" style={{ borderBottom: '1px solid var(--oc-border)' }}>
+                  <div className="text-[13px] font-semibold">Guest session</div>
+                  <p
+                    className="m-0 mt-1 text-[11.5px] leading-[1.45]"
                     style={{ color: 'var(--oc-text-muted)' }}
-                  />
-                  <span>Preferences</span>
-                </button>
-              )}
-
-              {onToggleTheme && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  data-testid="workspace-account-theme-btn"
-                  onClick={onToggleTheme}
-                  className="h-[34px] px-2.5 rounded-[10px] text-left text-[12.5px] font-medium flex items-center gap-2.5 cursor-pointer hover:bg-[var(--oc-surface-2)] transition-colors"
-                  style={{ color: 'var(--oc-text)' }}
-                >
-                  {resolvedTheme === 'dark' ? (
-                    <Sun
-                      className="w-3.5 h-3.5 shrink-0"
-                      style={{ color: 'var(--oc-text-muted)' }}
-                    />
-                  ) : (
-                    <Moon
-                      className="w-3.5 h-3.5 shrink-0"
-                      style={{ color: 'var(--oc-text-muted)' }}
-                    />
-                  )}
-                  <span>{resolvedTheme === 'dark' ? 'Light theme' : 'Dark theme'}</span>
-                </button>
-              )}
-
-              {onOpenAgentTokens && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  data-testid="workspace-account-tokens-btn"
-                  onClick={() => {
-                    onOpenChange(false);
-                    onOpenAgentTokens();
-                  }}
-                  className="h-[34px] px-2.5 rounded-[10px] text-left text-[12.5px] font-medium flex items-center gap-2.5 cursor-pointer hover:bg-[var(--oc-surface-2)] transition-colors"
-                  style={{ color: 'var(--oc-text)' }}
-                >
-                  <KeyRound
-                    className="w-3.5 h-3.5 shrink-0"
-                    style={{ color: 'var(--oc-text-muted)' }}
-                  />
-                  <span>Access tokens</span>
-                </button>
-              )}
-
-              {onOpenHelpFeedback && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  data-testid="workspace-account-help-feedback-btn"
-                  onClick={() => {
-                    onOpenChange(false);
-                    onOpenHelpFeedback();
-                  }}
-                  className="h-[34px] px-2.5 rounded-[10px] text-left text-[12.5px] font-medium flex items-center gap-2.5 cursor-pointer hover:bg-[var(--oc-surface-2)] transition-colors"
-                  style={{ color: 'var(--oc-text)' }}
-                >
-                  <LifeBuoy
-                    className="w-3.5 h-3.5 shrink-0"
-                    style={{ color: 'var(--oc-text-muted)' }}
-                  />
-                  <span>Help &amp; Feedback</span>
-                </button>
-              )}
-            </div>
-          </div>,
-          document.body,
-        )}
-
-      {isCloudUser &&
-        open &&
-        coords &&
-        user &&
-        createPortal(
-          <div
-            ref={popoverRef}
-            role="menu"
-            aria-label="Account menu"
-            data-testid="workspace-home-account-menu"
-            className="oc-glass-panel oc-popover-surface oc-menu-frosted fixed z-[82] rounded-[18px] p-3 space-y-2.5"
-            style={{
-              left: `${coords.left}px`,
-              bottom: `${coords.bottom}px`,
-              width: `${coords.width}px`,
-              background: 'var(--oc-surface)',
-              border: '1px solid var(--oc-border-strong)',
-              boxShadow: 'var(--oc-shadow-lg)',
-              color: 'var(--oc-text)',
-            }}
-          >
-            <div className="pb-2.5" style={{ borderBottom: '1px solid var(--oc-border)' }}>
-              <div className="flex items-center justify-between gap-2 mb-0.5">
-                <span className="text-[13px] font-semibold truncate">{user.name}</span>
-                <span
-                  data-testid="workspace-account-plan-badge"
-                  className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold shrink-0"
-                  style={{
-                    background: plan === 'pro' ? 'var(--oc-soft)' : 'var(--oc-surface-2)',
-                    color: plan === 'pro' ? 'var(--oc-accent)' : 'var(--oc-text-muted)',
-                    border: '1px solid var(--oc-border)',
-                  }}
-                >
-                  {plan === 'pro' ? 'Pro' : 'Free'}
-                </span>
-              </div>
-              {user.email && (
-                <div className="text-[11.5px] truncate" style={{ color: 'var(--oc-text-muted)' }}>
-                  {user.email}
+                  >
+                    Sign in free to save across devices and share public links.
+                  </p>
                 </div>
-              )}
-            </div>
 
-            <WorkspacePlanUsageSection
-              plan={plan}
-              workspace={workspace}
-              userId={user.id}
-              usage={usage}
-              proUpgradeUrl={proUpgradeUrl}
-              proExpiresAt={auth?.proExpiresAt ?? null}
-              latestPaymentSubmission={auth?.latestPaymentSubmission ?? null}
-              chromiumVisionEnabled={chromiumVisionEnabled}
-              testIdPrefix="workspace-account"
-            />
+                {oauthProviders.length > 0 && (
+                  <OAuthProviderButtons
+                    providers={oauthProviders}
+                    returnTo="/boards"
+                    githubTestId="workspace-guest-signin-github-btn"
+                    googleTestId="workspace-guest-signin-google-btn"
+                  />
+                )}
+
+                <div className="h-px my-1 mx-0.5" style={{ background: 'var(--oc-border)' }} />
+              </>
+            ) : user ? (
+              <>
+                <div className="pb-2.5" style={{ borderBottom: '1px solid var(--oc-border)' }}>
+                  <div className="flex items-center justify-between gap-2 mb-0.5">
+                    <span className="text-[13px] font-semibold truncate">{user.name}</span>
+                    <span
+                      data-testid="workspace-account-plan-badge"
+                      className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold shrink-0"
+                      style={{
+                        background: plan === 'pro' ? 'var(--oc-soft)' : 'var(--oc-surface-2)',
+                        color: plan === 'pro' ? 'var(--oc-accent)' : 'var(--oc-text-muted)',
+                        border: '1px solid var(--oc-border)',
+                      }}
+                    >
+                      {plan === 'pro' ? 'Pro' : 'Free'}
+                    </span>
+                  </div>
+                  {user.email && (
+                    <div
+                      className="text-[11.5px] truncate"
+                      style={{ color: 'var(--oc-text-muted)' }}
+                    >
+                      {user.email}
+                    </div>
+                  )}
+                </div>
+
+                <WorkspacePlanUsageSection
+                  plan={plan}
+                  workspace={workspace}
+                  userId={user.id}
+                  usage={usage}
+                  proUpgradeUrl={proUpgradeUrl}
+                  proExpiresAt={auth?.proExpiresAt ?? null}
+                  latestPaymentSubmission={auth?.latestPaymentSubmission ?? null}
+                  chromiumVisionEnabled={chromiumVisionEnabled}
+                  testIdPrefix="workspace-account"
+                />
+              </>
+            ) : null}
 
             <div className="oc-menu-cascade flex flex-col gap-0.5">
               {onOpenPreferences && (
@@ -406,7 +306,7 @@ export function WorkspaceHomeAccountMenu({
                 </button>
               )}
 
-              {canManageTokens && onOpenAgentTokens && (
+              {(isGuest || canManageTokens) && onOpenAgentTokens && (
                 <button
                   type="button"
                   role="menuitem"
@@ -446,28 +346,32 @@ export function WorkspaceHomeAccountMenu({
                 </button>
               )}
 
-              <div className="h-px my-1 mx-0.5" style={{ background: 'var(--oc-border)' }} />
+              {isCloudUser && (
+                <>
+                  <div className="h-px my-1 mx-0.5" style={{ background: 'var(--oc-border)' }} />
 
-              <button
-                type="button"
-                role="menuitem"
-                data-testid="workspace-account-logout-btn"
-                disabled={signingOut}
-                onClick={async () => {
-                  setSigningOut(true);
-                  try {
-                    onOpenChange(false);
-                    await auth?.logout();
-                  } finally {
-                    setSigningOut(false);
-                  }
-                }}
-                className="h-[34px] px-2.5 rounded-[10px] text-left text-[12.5px] font-medium flex items-center gap-2.5 cursor-pointer hover:bg-[var(--oc-surface-2)] transition-colors disabled:opacity-50"
-                style={{ color: 'var(--oc-danger)' }}
-              >
-                <LogOut className="w-3.5 h-3.5 shrink-0" />
-                <span>{signingOut ? 'Signing out...' : 'Sign out'}</span>
-              </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="workspace-account-logout-btn"
+                    disabled={signingOut}
+                    onClick={async () => {
+                      setSigningOut(true);
+                      try {
+                        onOpenChange(false);
+                        await auth?.logout();
+                      } finally {
+                        setSigningOut(false);
+                      }
+                    }}
+                    className="h-[34px] px-2.5 rounded-[10px] text-left text-[12.5px] font-medium flex items-center gap-2.5 cursor-pointer hover:bg-[var(--oc-surface-2)] transition-colors disabled:opacity-50"
+                    style={{ color: 'var(--oc-danger)' }}
+                  >
+                    <LogOut className="w-3.5 h-3.5 shrink-0" />
+                    <span>{signingOut ? 'Signing out...' : 'Sign out'}</span>
+                  </button>
+                </>
+              )}
             </div>
           </div>,
           document.body,

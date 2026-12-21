@@ -984,7 +984,7 @@ export class SqliteAuthStore {
         if (lifetimeRow.cnt >= input.maxTokens) {
           throw new StoreError(
             'QUOTA_EXCEEDED',
-            'Guest workspaces include 1 lifetime MCP token. Sign in with GitHub or Google for unlimited workspace tokens.',
+            `Guest workspaces include ${input.maxTokens} lifetime MCP ${input.maxTokens === 1 ? 'token' : 'tokens'}. Sign in with GitHub or Google for unlimited workspace tokens.`,
           );
         }
       } else {

@@ -99,7 +99,10 @@ export function CloudTokensSection({
   const resolvedMaxTokens = maxTokens ?? (guestMode === 'open' ? 3 : 1);
   const activeCount = loading ? activeTokens : tokens.length;
   const standardGuestLimitReached =
-    isGuest && guestMode !== 'open' && (lifetimeTokensCreated >= 1 || tokens.length >= 1);
+    isGuest &&
+    guestMode !== 'open' &&
+    resolvedMaxTokens > 0 &&
+    (lifetimeTokensCreated >= resolvedMaxTokens || tokens.length >= resolvedMaxTokens);
   const openGuestLimitReached =
     isGuest && guestMode === 'open' && resolvedMaxTokens > 0 && activeCount >= resolvedMaxTokens;
 
@@ -131,7 +134,8 @@ export function CloudTokensSection({
           }}
         >
           <p className="leading-relaxed" style={{ color: 'var(--oc-text-muted)' }}>
-            Guest workspaces include 1 lifetime MCP token. Sign in free with GitHub or Google for
+            Guest workspaces include {resolvedMaxTokens} lifetime MCP{' '}
+            {resolvedMaxTokens === 1 ? 'token' : 'tokens'}. Sign in free with GitHub or Google for
             unlimited workspace tokens.
           </p>
           <div className="flex flex-wrap gap-1.5">
