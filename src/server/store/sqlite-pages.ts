@@ -6,6 +6,10 @@ import {
   StoreError,
   type UpdateBoardPageInput,
 } from '../../shared/types.js';
+import {
+  normalizeFlowStartPositions,
+  syncLegacyPrototypeStartFromFlowStarts,
+} from './sqlite-flow-starts.js';
 import { type BoardPageRow, mapBoardPage } from './sqlite-schema.js';
 import type { SqliteStoreContext } from './sqlite-store-context.js';
 import { validateNonEmpty, validatePageName, validatePagePosition } from './store-validators.js';
@@ -221,7 +225,7 @@ export function createPagesOps(ctx: SqliteStoreContext) {
 
     async deleteBoardPage(pageId: string): Promise<void> {
       const ts = nowIso();
-      const { boardId, clearedBoardRef } = withTransaction(() => {
+      const { boardId, clearedBoardRef, deletedFlowStartIds } = withTransaction(() => {
         const existing = db
           .prepare('SELECT id, board_id FROM board_pages WHERE id = ?')
           .get(pageId) as { id: string; board_id: string } | undefined;
@@ -238,6 +242,14 @@ export function createPagesOps(ctx: SqliteStoreContext) {
             'Cannot delete the last remaining page on a board',
           );
         }
+
+        const flowStartRows = db
+          .prepare(
+            `SELECT bfs.id FROM board_flow_starts bfs
+             INNER JOIN artboards a ON a.id = bfs.artboard_id
+             WHERE a.page_id = ?`,
+          )
+          .all(pageId) as Array<{ id: string }>;
 
         const clearDecidedRes = db
           .prepare(
@@ -256,6 +268,9 @@ export function createPagesOps(ctx: SqliteStoreContext) {
 
         db.prepare('DELETE FROM board_pages WHERE id = ?').run(pageId);
 
+        normalizeFlowStartPositions(db, existing.board_id);
+        const syncedStart = syncLegacyPrototypeStartFromFlowStarts(db, existing.board_id, ts);
+
         // Normalize remaining page positions to 0..N-1
         const remaining = db
           .prepare(
@@ -273,11 +288,16 @@ export function createPagesOps(ctx: SqliteStoreContext) {
 
         return {
           boardId: existing.board_id,
-          clearedBoardRef: Number(clearDecidedRes.changes) > 0 || Number(clearStartRes.changes) > 0,
+          clearedBoardRef:
+            Number(clearDecidedRes.changes) > 0 || Number(clearStartRes.changes) > 0 || syncedStart,
+          deletedFlowStartIds: flowStartRows.map((r) => r.id),
         };
       });
 
       emit('page:deleted', boardId, pageId, ts);
+      for (const flowStartId of deletedFlowStartIds) {
+        emit('flow-start:deleted', boardId, flowStartId, ts);
+      }
       if (clearedBoardRef) {
         emit('board:changed', boardId, boardId, ts);
       }

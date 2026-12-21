@@ -1,0 +1,755 @@
+import {
+  AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  Flag,
+  Layers,
+  MousePointerClick,
+  PanelLeftClose,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Star,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { type FormEvent, useEffect, useState } from 'react';
+import type { Artboard, Board, BoardPage, Flow, FlowTransition } from '../../shared/types.js';
+import type { BoardFlowStartsControl } from '../hooks/useBoardFlowStarts.js';
+import type { ClusteredPrototypeFlows, PrototypeNamedFlow } from '../lib/prototype-flows.js';
+import { CloudEmblem } from './CloudEmblem.js';
+
+export interface PrototypeSidebarProps {
+  board: Board;
+  pages: BoardPage[];
+  activePageId: string | null;
+  pageArtboards: Artboard[];
+  currentArtboard: Artboard | null;
+  clustered: ClusteredPrototypeFlows;
+  activeFlowId: string | null;
+  outgoingFlows: Flow[];
+  artboardTitleById: Map<string, string>;
+  selectorStatusByFlowId: Record<string, boolean>;
+  historyLength: number;
+  isPinnedStart: boolean;
+  readOnly: boolean;
+  presenceState: string;
+  sidebarToggled: boolean;
+  flowStartsControl?: BoardFlowStartsControl;
+  onSelectPage?: (pageId: string) => void;
+  onSelectFlow: (flow: PrototypeNamedFlow) => void;
+  onNavigateTo: (targetId: string, transition?: FlowTransition, pushCurrent?: boolean) => void;
+  onBack: () => void;
+  onRestart: () => void;
+  onToggleSidebar: () => void;
+  onTogglePrototypeStart: (artboardId: string, nextStart: boolean) => void;
+  onWireFlows: (artboardId: string) => void;
+}
+
+export function PrototypeSidebar({
+  board,
+  pages,
+  activePageId,
+  pageArtboards,
+  currentArtboard,
+  clustered,
+  activeFlowId,
+  outgoingFlows,
+  artboardTitleById,
+  selectorStatusByFlowId,
+  historyLength,
+  isPinnedStart,
+  readOnly,
+  presenceState,
+  sidebarToggled,
+  flowStartsControl,
+  onSelectPage,
+  onSelectFlow,
+  onNavigateTo,
+  onBack,
+  onRestart,
+  onToggleSidebar,
+  onTogglePrototypeStart,
+  onWireFlows,
+}: PrototypeSidebarProps) {
+  const [addingStart, setAddingStart] = useState(false);
+  const [newStartArtboardId, setNewStartArtboardId] = useState('');
+  const [newStartName, setNewStartName] = useState('');
+  const [submittingStart, setSubmittingStart] = useState(false);
+
+  const [renamingFlowStartId, setRenamingFlowStartId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
+
+  const pinnedArtboardIds = new Set(
+    (flowStartsControl?.flowStarts ?? []).map((fs) => fs.artboardId),
+  );
+  const unpinnedPageScreens = pageArtboards.filter((a) => !pinnedArtboardIds.has(a.id));
+
+  useEffect(() => {
+    void activePageId;
+    void board.id;
+    setAddingStart(false);
+    setRenamingFlowStartId(null);
+  }, [activePageId, board.id]);
+
+  const handleOpenAddStart = () => {
+    const preferred =
+      (currentArtboard && !pinnedArtboardIds.has(currentArtboard.id)
+        ? currentArtboard
+        : unpinnedPageScreens[0]) ?? null;
+    if (!preferred) {
+      return;
+    }
+    setNewStartArtboardId(preferred.id);
+    setNewStartName(preferred.title);
+    setAddingStart((v) => !v);
+  };
+
+  const handleCreateStartSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!flowStartsControl || !newStartArtboardId || submittingStart) {
+      return;
+    }
+    setSubmittingStart(true);
+    try {
+      const created = await flowStartsControl.onCreateFlowStart(
+        newStartArtboardId,
+        newStartName.trim() || undefined,
+      );
+      if (created) {
+        setAddingStart(false);
+        setNewStartName('');
+      }
+    } finally {
+      setSubmittingStart(false);
+    }
+  };
+
+  const handleBeginRename = (flow: PrototypeNamedFlow) => {
+    if (!flow.flowStartId) return;
+    setRenamingFlowStartId(flow.flowStartId);
+    setRenameDraft(flow.name);
+  };
+
+  const handleCommitRename = async (flowStartId: string) => {
+    const trimmed = renameDraft.trim();
+    setRenamingFlowStartId(null);
+    if (!trimmed || !flowStartsControl) {
+      return;
+    }
+    await flowStartsControl.onRenameFlowStart(flowStartId, trimmed);
+  };
+
+  const seenScreenIds = new Set<string>();
+
+  return (
+    <aside
+      data-testid="proto-screens-drawer"
+      data-state={presenceState}
+      data-morph={sidebarToggled ? 'true' : 'false'}
+      className="oc-glass-panel oc-sidebar-morph hidden sm:block fixed top-4 left-4 z-35 rounded-[22px] overflow-hidden select-none"
+    >
+      <div className="oc-sidebar-morph-inner flex flex-col">
+        {/* Cloud Crest Header + Optional Page Switcher */}
+        <div className="oc-cloud-crest px-3.5 pt-3.5 pb-3 shrink-0">
+          <div className="relative z-10 flex flex-col gap-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <CloudEmblem variant="tile" size={34} />
+                <div className="min-w-0 flex flex-col">
+                  <span
+                    className="text-[13px] font-bold leading-tight tracking-[-0.015em] truncate"
+                    style={{ color: 'var(--oc-text)' }}
+                  >
+                    Prototype
+                  </span>
+                  <span
+                    className="text-[10.5px] font-medium leading-tight truncate"
+                    style={{ color: 'var(--oc-text-subtle)' }}
+                  >
+                    {board.name}
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label="Collapse sidebar"
+                title="Collapse sidebar"
+                onClick={onToggleSidebar}
+                className="oc-icon-orb"
+              >
+                <PanelLeftClose className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {pages.length > 1 && onSelectPage && (
+              <label className="flex items-center gap-1.5">
+                <Layers
+                  className="w-3.5 h-3.5 shrink-0"
+                  style={{ color: 'var(--oc-text-subtle)' }}
+                />
+                <select
+                  data-testid="proto-page-switcher"
+                  aria-label="Prototype page"
+                  value={activePageId ?? pages[0]?.id ?? ''}
+                  onChange={(e) => onSelectPage(e.target.value)}
+                  className="flex-1 min-w-0 h-7 px-2 rounded-lg text-[11.5px] font-medium border outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)] cursor-pointer"
+                  style={{
+                    background: 'var(--oc-surface)',
+                    borderColor: 'var(--oc-border)',
+                    color: 'var(--oc-text)',
+                  }}
+                >
+                  {pages.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
+        </div>
+
+        {/* Scrollable Named Flows + Unlinked Screens + Links from this screen */}
+        <div className="flex-1 min-h-0 overflow-y-auto px-3 py-3 flex flex-col gap-4">
+          {/* Named Flows Section */}
+          <div data-testid="proto-named-flows-section" className="flex flex-col gap-1.5">
+            <div className="px-1.5 flex items-center justify-between gap-1.5">
+              <span
+                className="text-[10.5px] font-bold uppercase tracking-[0.06em]"
+                style={{ color: 'var(--oc-text-subtle)' }}
+              >
+                Flows
+              </span>
+              <div className="flex items-center gap-1.5">
+                <span
+                  className="oc-font-mono text-[10.5px] tabular-nums"
+                  style={{ color: 'var(--oc-text-subtle)' }}
+                >
+                  {clustered.namedFlows.length}
+                </span>
+                {!readOnly && flowStartsControl && unpinnedPageScreens.length > 0 && (
+                  <button
+                    type="button"
+                    data-testid="proto-add-flow-start-btn"
+                    aria-label="Add flow starting point"
+                    title="Add named flow starting point"
+                    onClick={handleOpenAddStart}
+                    className="w-5 h-5 rounded inline-flex items-center justify-center cursor-pointer transition-colors hover:bg-white/10"
+                    style={{ color: 'var(--oc-text-muted)' }}
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {addingStart && !readOnly && flowStartsControl && (
+              <form
+                data-testid="proto-add-flow-start-form"
+                onSubmit={handleCreateStartSubmit}
+                className="p-2 rounded-xl border flex flex-col gap-1.5"
+                style={{
+                  background: 'var(--oc-surface)',
+                  borderColor: 'var(--oc-border-strong)',
+                }}
+              >
+                <label className="flex flex-col gap-0.5">
+                  <span
+                    className="text-[10px] font-medium"
+                    style={{ color: 'var(--oc-text-subtle)' }}
+                  >
+                    Start screen
+                  </span>
+                  <select
+                    aria-label="Start screen"
+                    value={newStartArtboardId}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setNewStartArtboardId(nextId);
+                      const art = unpinnedPageScreens.find((a) => a.id === nextId);
+                      if (art) {
+                        setNewStartName(art.title);
+                      }
+                    }}
+                    className="h-7 px-1.5 rounded text-[11px] border outline-none"
+                    style={{
+                      background: 'var(--oc-bg)',
+                      borderColor: 'var(--oc-border)',
+                      color: 'var(--oc-text)',
+                    }}
+                  >
+                    {unpinnedPageScreens.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="flex flex-col gap-0.5">
+                  <span
+                    className="text-[10px] font-medium"
+                    style={{ color: 'var(--oc-text-subtle)' }}
+                  >
+                    Flow name
+                  </span>
+                  <input
+                    type="text"
+                    aria-label="Flow name"
+                    value={newStartName}
+                    placeholder="e.g. Onboarding"
+                    onChange={(e) => setNewStartName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') {
+                        e.stopPropagation();
+                        setAddingStart(false);
+                      }
+                    }}
+                    className="h-7 px-2 rounded text-[11px] border outline-none"
+                    style={{
+                      background: 'var(--oc-bg)',
+                      borderColor: 'var(--oc-border)',
+                      color: 'var(--oc-text)',
+                    }}
+                  />
+                </label>
+                <div className="flex items-center justify-end gap-1 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setAddingStart(false)}
+                    className="h-6 px-2 rounded text-[10.5px] border cursor-pointer"
+                    style={{ borderColor: 'var(--oc-border)', color: 'var(--oc-text-muted)' }}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={submittingStart || !newStartArtboardId}
+                    className="h-6 px-2.5 rounded text-[10.5px] font-semibold text-white disabled:opacity-40 cursor-pointer"
+                    style={{ background: 'var(--oc-brand)' }}
+                  >
+                    Add
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {clustered.namedFlows.length === 0 ? (
+              <p
+                className="px-1.5 py-1 text-[11.5px] leading-relaxed"
+                style={{ color: 'var(--oc-text-subtle)' }}
+              >
+                {pageArtboards.length === 0
+                  ? 'No screens on this page yet.'
+                  : 'No wired flows on this page yet.'}
+              </p>
+            ) : (
+              <div className="flex flex-col gap-2">
+                {clustered.namedFlows.map((flow) => {
+                  const isActiveFlow = flow.id === activeFlowId;
+                  const isRenaming =
+                    flow.flowStartId !== null && renamingFlowStartId === flow.flowStartId;
+
+                  return (
+                    <div
+                      key={flow.id}
+                      data-testid={`proto-flow-group-${flow.id}`}
+                      data-active={isActiveFlow ? 'true' : 'false'}
+                      className="rounded-xl border p-1.5 flex flex-col gap-1"
+                      style={{
+                        background: isActiveFlow ? 'var(--oc-surface)' : 'transparent',
+                        borderColor: isActiveFlow ? 'var(--oc-border-strong)' : 'var(--oc-border)',
+                      }}
+                    >
+                      {isRenaming && flow.flowStartId ? (
+                        <div className="flex items-center gap-1 px-1 py-0.5">
+                          <input
+                            type="text"
+                            autoFocus
+                            data-testid={`proto-flow-rename-input-${flow.flowStartId}`}
+                            aria-label="Rename flow"
+                            value={renameDraft}
+                            onChange={(e) => setRenameDraft(e.target.value)}
+                            onBlur={() => void handleCommitRename(flow.flowStartId!)}
+                            onKeyDown={(e) => {
+                              e.stopPropagation();
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                void handleCommitRename(flow.flowStartId!);
+                              } else if (e.key === 'Escape') {
+                                e.preventDefault();
+                                setRenamingFlowStartId(null);
+                              }
+                            }}
+                            className="flex-1 min-w-0 h-6 px-1.5 rounded text-[11.5px] border outline-none"
+                            style={{
+                              background: 'var(--oc-bg)',
+                              borderColor: 'var(--oc-brand)',
+                              color: 'var(--oc-text)',
+                            }}
+                          />
+                          <button
+                            type="button"
+                            aria-label="Save flow name"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => void handleCommitRename(flow.flowStartId!)}
+                            className="w-5 h-5 rounded inline-flex items-center justify-center cursor-pointer"
+                            style={{ color: 'var(--oc-accent)' }}
+                          >
+                            <Check className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="Cancel rename"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => setRenamingFlowStartId(null)}
+                            className="w-5 h-5 rounded inline-flex items-center justify-center cursor-pointer"
+                            style={{ color: 'var(--oc-text-subtle)' }}
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-between gap-1 px-1">
+                          <button
+                            type="button"
+                            data-testid={`proto-flow-select-${flow.id}`}
+                            data-active={isActiveFlow ? 'true' : 'false'}
+                            onClick={() => onSelectFlow(flow)}
+                            className="flex-1 min-w-0 flex items-center gap-1.5 py-0.5 text-left cursor-pointer"
+                          >
+                            <Flag
+                              className="w-3 h-3 shrink-0"
+                              style={{
+                                color: flow.isPinned ? 'var(--oc-accent)' : 'var(--oc-text-subtle)',
+                              }}
+                            />
+                            <span
+                              className="text-[11.5px] font-semibold truncate"
+                              style={{ color: 'var(--oc-text)' }}
+                            >
+                              {flow.name}
+                            </span>
+                            <span
+                              className="oc-font-mono text-[10px] tabular-nums shrink-0"
+                              style={{ color: 'var(--oc-text-subtle)' }}
+                            >
+                              {flow.screens.length}
+                            </span>
+                          </button>
+                          {!readOnly && flowStartsControl && (
+                            <div className="flex items-center gap-0.5 shrink-0">
+                              {flow.flowStartId ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    data-testid={`proto-flow-rename-btn-${flow.flowStartId}`}
+                                    aria-label={`Rename flow ${flow.name}`}
+                                    title="Rename flow"
+                                    onClick={() => handleBeginRename(flow)}
+                                    className="w-5 h-5 rounded inline-flex items-center justify-center cursor-pointer hover:bg-white/10"
+                                    style={{ color: 'var(--oc-text-muted)' }}
+                                  >
+                                    <Pencil className="w-2.5 h-2.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    data-testid={`proto-flow-remove-btn-${flow.flowStartId}`}
+                                    aria-label={`Remove flow ${flow.name}`}
+                                    title="Remove flow start"
+                                    onClick={() =>
+                                      void flowStartsControl.onDeleteFlowStart(flow.flowStartId!)
+                                    }
+                                    className="w-5 h-5 rounded inline-flex items-center justify-center cursor-pointer hover:bg-white/10"
+                                    style={{ color: 'var(--oc-text-muted)' }}
+                                  >
+                                    <Trash2 className="w-2.5 h-2.5" />
+                                  </button>
+                                </>
+                              ) : (
+                                <button
+                                  type="button"
+                                  data-testid={`proto-flow-pin-btn-${flow.startArtboardId}`}
+                                  aria-label={`Pin flow ${flow.name}`}
+                                  title="Pin as named flow start"
+                                  onClick={() =>
+                                    void flowStartsControl.onCreateFlowStart(
+                                      flow.startArtboardId,
+                                      flow.name,
+                                    )
+                                  }
+                                  className="w-5 h-5 rounded inline-flex items-center justify-center cursor-pointer hover:bg-white/10"
+                                  style={{ color: 'var(--oc-text-subtle)' }}
+                                >
+                                  <Star className="w-2.5 h-2.5" />
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="flex flex-col gap-0.5">
+                        {flow.screens.map((a) => {
+                          const isActive = currentArtboard?.id === a.id;
+                          const isFlowStart = flow.startArtboardId === a.id;
+                          const isFirstOccurrence = !seenScreenIds.has(a.id);
+                          seenScreenIds.add(a.id);
+                          return (
+                            <button
+                              key={`${flow.id}-${a.id}`}
+                              type="button"
+                              data-testid={
+                                isFirstOccurrence
+                                  ? `proto-drawer-screen-${a.id}`
+                                  : `proto-flow-screen-${flow.id}-${a.id}`
+                              }
+                              data-screen-id={a.id}
+                              data-active={isActive ? 'true' : 'false'}
+                              onClick={() => onNavigateTo(a.id, 'fade', true)}
+                              className="oc-tree-row !px-2 text-left text-[12px] cursor-pointer"
+                              style={{
+                                color: isActive ? 'var(--oc-text)' : 'var(--oc-text-muted)',
+                                fontWeight: isActive ? 600 : 400,
+                              }}
+                            >
+                              <span className="truncate">{a.title}</span>
+                              {isFlowStart && flow.isPinned && (
+                                <span
+                                  className="oc-font-mono px-1.5 py-0.5 rounded text-[9px] font-semibold uppercase shrink-0"
+                                  style={{
+                                    background: 'var(--oc-accent-soft)',
+                                    color: 'var(--oc-accent)',
+                                  }}
+                                >
+                                  START
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Unlinked Screens Section */}
+          {clustered.unlinked.length > 0 && (
+            <div
+              data-testid="proto-unlinked-section"
+              className="pt-3 flex flex-col gap-1"
+              style={{ borderTop: '1px solid var(--oc-border)' }}
+            >
+              <div className="px-1.5 flex items-center justify-between">
+                <span
+                  className="text-[10.5px] font-bold uppercase tracking-[0.06em]"
+                  style={{ color: 'var(--oc-text-subtle)' }}
+                >
+                  Unlinked screens
+                </span>
+                <span
+                  className="oc-font-mono text-[10.5px] tabular-nums"
+                  style={{ color: 'var(--oc-text-subtle)' }}
+                >
+                  {clustered.unlinked.length}
+                </span>
+              </div>
+              <div className="flex flex-col gap-0.5">
+                {clustered.unlinked.map((a) => {
+                  const isActive = currentArtboard?.id === a.id;
+                  const isFirstOccurrence = !seenScreenIds.has(a.id);
+                  seenScreenIds.add(a.id);
+                  return (
+                    <button
+                      key={a.id}
+                      type="button"
+                      data-testid={
+                        isFirstOccurrence
+                          ? `proto-drawer-screen-${a.id}`
+                          : `proto-unlinked-screen-${a.id}`
+                      }
+                      data-screen-id={a.id}
+                      data-active={isActive ? 'true' : 'false'}
+                      onClick={() => onNavigateTo(a.id, 'fade', true)}
+                      className="oc-tree-row !px-2.5 text-left text-[12px] cursor-pointer"
+                      style={{
+                        color: isActive ? 'var(--oc-text)' : 'var(--oc-text-muted)',
+                        fontWeight: isActive ? 600 : 400,
+                      }}
+                    >
+                      <span className="truncate">{a.title}</span>
+                      <span
+                        className="oc-font-mono text-[9px] font-medium uppercase shrink-0"
+                        style={{ color: 'var(--oc-text-subtle)' }}
+                      >
+                        UNLINKED
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Links from this screen (AC-8) */}
+          {currentArtboard && (
+            <div
+              data-testid="proto-outgoing-links-section"
+              className="pt-3 flex flex-col gap-1.5"
+              style={{ borderTop: '1px solid var(--oc-border)' }}
+            >
+              <div className="px-1.5 flex items-center justify-between">
+                <span
+                  className="text-[10.5px] font-bold uppercase tracking-[0.06em]"
+                  style={{ color: 'var(--oc-text-subtle)' }}
+                >
+                  Links from this screen
+                </span>
+                <span
+                  className="oc-font-mono text-[10.5px] tabular-nums"
+                  style={{ color: 'var(--oc-text-subtle)' }}
+                >
+                  {outgoingFlows.length}
+                </span>
+              </div>
+
+              {outgoingFlows.length === 0 ? (
+                <div className="px-1.5 flex flex-col gap-1.5">
+                  <p
+                    className="text-[11.5px] leading-relaxed"
+                    style={{ color: 'var(--oc-text-subtle)' }}
+                  >
+                    No outgoing links on this screen.
+                  </p>
+                  {!readOnly && (
+                    <button
+                      type="button"
+                      onClick={() => onWireFlows(currentArtboard.id)}
+                      className="self-start text-[11.5px] font-semibold cursor-pointer inline-flex items-center gap-1"
+                      style={{ color: 'var(--oc-accent)' }}
+                    >
+                      <span>Wire elements in Flow (F)</span>
+                      <ArrowRight className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="flex flex-col gap-1">
+                  {outgoingFlows.map((f) => {
+                    const targetTitle = artboardTitleById.get(f.toArtboardId) ?? 'Next';
+                    const triggerLabel =
+                      f.label.trim() ||
+                      f.triggerSnippet?.trim() ||
+                      (f.triggerSelector ? f.triggerSelector : 'Screen click');
+                    const isStale =
+                      f.triggerSelector !== null && selectorStatusByFlowId[f.id] === false;
+                    return (
+                      <button
+                        key={f.id}
+                        type="button"
+                        data-testid={`proto-outgoing-link-${f.id}`}
+                        onClick={() => onNavigateTo(f.toArtboardId, f.transition, true)}
+                        className="p-2 rounded-lg border text-left flex flex-col gap-1 cursor-pointer transition-colors"
+                        style={{
+                          background: 'var(--oc-surface)',
+                          borderColor: isStale ? 'var(--oc-warning)' : 'var(--oc-border)',
+                        }}
+                      >
+                        <div className="flex items-start gap-1.5 text-[11.5px] font-medium leading-snug">
+                          {f.triggerSelector ? (
+                            <MousePointerClick
+                              className="w-3 h-3 mt-0.5 shrink-0"
+                              style={{ color: 'var(--oc-accent)' }}
+                            />
+                          ) : (
+                            <ArrowRight
+                              className="w-3 h-3 mt-0.5 shrink-0"
+                              style={{ color: 'var(--oc-accent)' }}
+                            />
+                          )}
+                          <span className="min-w-0 break-words">
+                            <span>"{triggerLabel}"</span>{' '}
+                            <span style={{ color: 'var(--oc-text-muted)' }}>→ {targetTitle}</span>
+                          </span>
+                        </div>
+                        {isStale && (
+                          <span
+                            data-testid={`proto-outgoing-stale-${f.id}`}
+                            className="self-start inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] font-semibold uppercase"
+                            style={{
+                              background: 'var(--oc-warning-bg)',
+                              color: 'var(--oc-warning)',
+                            }}
+                          >
+                            <AlertTriangle className="w-2.5 h-2.5" />
+                            MISSING TRIGGER
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Footer: Back / Restart (R) / Set Start */}
+        <div
+          className="px-3 py-2.5 border-t flex items-center justify-between gap-1.5 shrink-0"
+          style={{ borderColor: 'var(--oc-border)' }}
+        >
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              data-testid="proto-back-btn"
+              aria-label="Back"
+              title="Back (Backspace / Alt+←)"
+              disabled={historyLength === 0}
+              onClick={onBack}
+              className="w-7 h-7 rounded-full inline-flex items-center justify-center disabled:opacity-35 cursor-pointer transition-colors"
+              style={{ background: 'var(--oc-orb)', color: 'var(--oc-text-muted)' }}
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              data-testid="proto-restart-btn"
+              aria-label="Restart"
+              title="Restart prototype (R)"
+              disabled={!currentArtboard}
+              onClick={onRestart}
+              className="h-7 px-2.5 rounded-full text-[11px] font-medium inline-flex items-center gap-1 disabled:opacity-35 cursor-pointer transition-colors"
+              style={{ background: 'var(--oc-orb)', color: 'var(--oc-text)' }}
+            >
+              <RotateCcw className="w-3 h-3" />
+              <span>Restart (R)</span>
+            </button>
+          </div>
+          {!readOnly && currentArtboard && (
+            <button
+              type="button"
+              data-testid="proto-pin-start-btn"
+              aria-label={isPinnedStart ? 'Clear Start Screen' : 'Set Start'}
+              title={isPinnedStart ? 'Clear Start Screen' : 'Set current screen as Start Screen'}
+              onClick={() => onTogglePrototypeStart(currentArtboard.id, !isPinnedStart)}
+              className="h-7 px-2.5 rounded-full text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer shrink-0 transition-colors"
+              style={{
+                background: isPinnedStart ? 'var(--oc-accent-soft)' : 'var(--oc-orb)',
+                color: isPinnedStart ? 'var(--oc-accent)' : 'var(--oc-text)',
+              }}
+            >
+              <Star className="w-3 h-3" fill={isPinnedStart ? 'currentColor' : 'none'} />
+              <span>{isPinnedStart ? 'Start' : 'Set Start'}</span>
+            </button>
+          )}
+        </div>
+      </div>
+    </aside>
+  );
+}

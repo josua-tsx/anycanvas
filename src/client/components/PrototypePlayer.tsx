@@ -1,34 +1,34 @@
-import {
-  AlertTriangle,
-  ArrowLeft,
-  ArrowRight,
-  ChevronLeft,
-  ChevronRight,
-  Eye,
-  GitBranch,
-  MousePointerClick,
-  PanelLeftClose,
-  RotateCcw,
-  Star,
-} from 'lucide-react';
+import { ChevronLeft, ChevronRight, Eye, GitBranch, Layers } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { renderArtboardDocument } from '../../shared/html-runtime.js';
-import type { Artboard, Board, BoardFont, Flow, FlowTransition } from '../../shared/types.js';
+import type {
+  Artboard,
+  Board,
+  BoardFont,
+  BoardPage,
+  Flow,
+  FlowTransition,
+} from '../../shared/types.js';
 import { useAnimatedPresence } from '../hooks/useAnimatedPresence.js';
-import { resolvePrototypeStartArtboardId } from '../lib/flow-geometry.js';
+import type { BoardFlowStartsControl } from '../hooks/useBoardFlowStarts.js';
+import {
+  filterEntitiesByPage,
+  resolveFallbackPageId,
+  type SidebarPagesControl,
+} from '../hooks/useBoardPages.js';
 import {
   buildIframeBridgeScript,
   type IframeBridgeEvent,
   postToIframe,
 } from '../lib/iframe-bridge.js';
 import {
-  classifyPrototypeScreens,
-  type PrototypeScreenTab,
-  resolveDefaultPrototypeTab,
-} from '../lib/prototype-filter.js';
+  clusterPrototypeFlows,
+  type PrototypeNamedFlow,
+  resolveInitialPrototypeScreen,
+} from '../lib/prototype-flows.js';
 import { computeSingleViewStageMetrics } from '../lib/single-view-layout.js';
 import { CanvasAtmosphere } from './CanvasAtmosphere.js';
-import { CloudEmblem } from './CloudEmblem.js';
+import { PrototypeSidebar } from './PrototypeSidebar.js';
 import { PrototypeWatchOverlay } from './PrototypeWatchOverlay.js';
 
 export interface PrototypePlayerProps {
@@ -46,10 +46,17 @@ export interface PrototypePlayerProps {
   onTogglePrototypeStart: (artboardId: string, nextStart: boolean) => void;
   onWireFlows: (artboardId: string) => void;
   onExit: () => void;
+  pages?: BoardPage[];
+  activePageId?: string | null;
+  onSelectPage?: (pageId: string) => void;
+  pagesControl?: Pick<SidebarPagesControl, 'pages' | 'activePageId' | 'onSelectPage'>;
+  flowStartsControl?: BoardFlowStartsControl;
   commentMode?: boolean;
   readOnly?: boolean;
   reduceMotion?: boolean;
 }
+
+const EMPTY_PAGES: BoardPage[] = [];
 
 export function PrototypePlayer({
   board,
@@ -66,16 +73,54 @@ export function PrototypePlayer({
   onTogglePrototypeStart,
   onWireFlows,
   onExit,
+  pages: pagesProp,
+  activePageId: activePageIdProp,
+  onSelectPage: onSelectPageProp,
+  pagesControl,
+  flowStartsControl,
   commentMode = false,
   readOnly = false,
   reduceMotion = false,
 }: PrototypePlayerProps) {
+  const pages = pagesProp ?? pagesControl?.pages ?? EMPTY_PAGES;
+  const activePageId =
+    activePageIdProp !== undefined ? activePageIdProp : pagesControl?.activePageId;
+  const onSelectPage = onSelectPageProp ?? pagesControl?.onSelectPage;
+  const [internalPageId, setInternalPageId] = useState<string | null>(activePageId ?? null);
+  const effectivePageId = useMemo(
+    () =>
+      pages.length > 0
+        ? resolveFallbackPageId(pages, activePageId !== undefined ? activePageId : internalPageId)
+        : null,
+    [pages, activePageId, internalPageId],
+  );
+  const activePage = useMemo(
+    () => (effectivePageId ? (pages.find((p) => p.id === effectivePageId) ?? null) : null),
+    [pages, effectivePageId],
+  );
+  const pageArtboards = useMemo(
+    () => (pages.length > 0 ? filterEntitiesByPage(artboards, pages, effectivePageId) : artboards),
+    [artboards, pages, effectivePageId],
+  );
+
+  const flowStarts = flowStartsControl?.flowStarts ?? [];
+  const clustered = useMemo(
+    () =>
+      clusterPrototypeFlows({
+        pageArtboards,
+        flows,
+        flowStarts,
+        legacyStartArtboardId: board.prototypeStartArtboardId ?? null,
+      }),
+    [pageArtboards, flows, flowStarts, board.prototypeStartArtboardId],
+  );
+
   const [playerMode, setPlayerMode] = useState<'play' | 'watch'>('play');
   const [currentArtboardId, setCurrentArtboardId] = useState<string | null>(() =>
-    resolvePrototypeStartArtboardId({ board, artboards, selectedArtboardIds, flows }),
+    resolveInitialPrototypeScreen({ clustered, selectedArtboardIds }),
   );
-  const [activeTab, setActiveTab] = useState<PrototypeScreenTab>(() =>
-    resolveDefaultPrototypeTab(flows),
+  const [selectedFlowId, setSelectedFlowId] = useState<string | null>(
+    () => clustered.namedFlows[0]?.id ?? null,
   );
   const [historyStack, setHistoryStack] = useState<string[]>([]);
   const [showHotspots, setShowHotspots] = useState(false);
@@ -99,6 +144,7 @@ export function PrototypePlayer({
   const hotspotsPopoverRef = useRef<HTMLDivElement | null>(null);
   const transitionTimerRef = useRef<number | null>(null);
   const lastBoardIdRef = useRef<string>(board.id);
+  const lastPageIdRef = useRef<string | null>(effectivePageId);
 
   // Measure stage for Fit | 100% scaling
   useEffect(() => {
@@ -142,7 +188,7 @@ export function PrototypePlayer({
     };
   }, [hotspotsPopoverOpen]);
 
-  // Handle board switches & external WS deletions gated on loadedBoardId === board.id
+  // Handle board switches, page switches & external WS deletions gated on loadedBoardId === board.id
   useEffect(() => {
     if (loadedBoardId !== board.id) return;
     if (artboards.length === 0) {
@@ -150,17 +196,12 @@ export function PrototypePlayer({
       return;
     }
 
-    const validIds = new Set(artboards.map((a) => a.id));
     if (lastBoardIdRef.current !== board.id) {
       lastBoardIdRef.current = board.id;
-      const startId = resolvePrototypeStartArtboardId({
-        board,
-        artboards,
-        selectedArtboardIds,
-        flows,
-      });
+      lastPageIdRef.current = effectivePageId;
+      const startId = resolveInitialPrototypeScreen({ clustered, selectedArtboardIds });
       setCurrentArtboardId(startId);
-      setActiveTab(resolveDefaultPrototypeTab(flows));
+      setSelectedFlowId(clustered.namedFlows[0]?.id ?? null);
       setHistoryStack([]);
       setActiveTransition('instant');
       setSelectorStatusByFlowId({});
@@ -168,25 +209,49 @@ export function PrototypePlayer({
       return;
     }
 
-    if (!currentArtboardId || !validIds.has(currentArtboardId)) {
-      const cleanedHistory = historyStack.filter((id) => validIds.has(id));
+    if (lastPageIdRef.current !== effectivePageId) {
+      lastPageIdRef.current = effectivePageId;
+      const currentOnNewPage =
+        currentArtboardId !== null && pageArtboards.some((a) => a.id === currentArtboardId);
+      if (!currentOnNewPage) {
+        const startId = resolveInitialPrototypeScreen({ clustered, selectedArtboardIds });
+        setCurrentArtboardId(startId);
+        setSelectedFlowId(clustered.namedFlows[0]?.id ?? null);
+        setHistoryStack([]);
+        setActiveTransition('instant');
+        setSelectorStatusByFlowId({});
+        setHotspotsPopoverOpen(false);
+      }
+      return;
+    }
+
+    if (pageArtboards.length === 0) {
+      if (currentArtboardId !== null) {
+        setCurrentArtboardId(null);
+      }
+      return;
+    }
+
+    const validBoardIds = new Set(artboards.map((a) => a.id));
+    if (!currentArtboardId || !validBoardIds.has(currentArtboardId)) {
+      const cleanedHistory = historyStack.filter((id) => validBoardIds.has(id));
       if (cleanedHistory.length > 0) {
         const fallbackId = cleanedHistory[cleanedHistory.length - 1]!;
         setHistoryStack(cleanedHistory.slice(0, -1));
         setCurrentArtboardId(fallbackId);
       } else {
         setHistoryStack([]);
-        setCurrentArtboardId(
-          resolvePrototypeStartArtboardId({ board, artboards, selectedArtboardIds, flows }),
-        );
+        setCurrentArtboardId(resolveInitialPrototypeScreen({ clustered, selectedArtboardIds }));
       }
       setActiveTransition('instant');
     }
   }, [
     loadedBoardId,
-    board,
+    board.id,
     artboards,
-    flows,
+    pageArtboards,
+    effectivePageId,
+    clustered,
     selectedArtboardIds,
     currentArtboardId,
     historyStack,
@@ -198,18 +263,41 @@ export function PrototypePlayer({
     [artboards, currentArtboardId],
   );
 
-  const classified = useMemo(
-    () => classifyPrototypeScreens(artboards, flows, board.prototypeStartArtboardId ?? null),
-    [artboards, flows, board.prototypeStartArtboardId],
-  );
+  // Resolve the active Named Flow for the sidebar highlight and Restart/Stepper
+  const activeFlow = useMemo(() => {
+    if (clustered.namedFlows.length === 0) return null;
+    if (selectedFlowId) {
+      const explicit = clustered.namedFlows.find((f) => f.id === selectedFlowId);
+      if (
+        explicit &&
+        (!currentArtboardId || explicit.screens.some((s) => s.id === currentArtboardId))
+      ) {
+        return explicit;
+      }
+    }
+    if (currentArtboardId) {
+      const exactStart = clustered.namedFlows.find((f) => f.startArtboardId === currentArtboardId);
+      if (exactStart) return exactStart;
+      const containing = clustered.namedFlows.find((f) =>
+        f.screens.some((s) => s.id === currentArtboardId),
+      );
+      if (containing) return containing;
+    }
+    return clustered.namedFlows[0] ?? null;
+  }, [clustered.namedFlows, selectedFlowId, currentArtboardId]);
 
-  const visibleScreens = useMemo(() => {
-    if (activeTab === 'connected') return classified.connected;
-    if (activeTab === 'explorations') return classified.explorations;
-    return classified.all;
-  }, [activeTab, classified]);
+  const stepperList = useMemo(() => {
+    if (
+      activeFlow &&
+      activeFlow.screens.length > 1 &&
+      currentArtboard &&
+      activeFlow.screens.some((s) => s.id === currentArtboard.id)
+    ) {
+      return activeFlow.screens;
+    }
+    return clustered.allPageScreens;
+  }, [activeFlow, currentArtboard, clustered.allPageScreens]);
 
-  const stepperList = visibleScreens.length > 0 ? visibleScreens : classified.all;
   const stepperIndex = currentArtboard
     ? stepperList.findIndex((a) => a.id === currentArtboard.id)
     : -1;
@@ -232,9 +320,21 @@ export function PrototypePlayer({
     [artboards],
   );
 
+  const handleSelectPage = useCallback(
+    (nextPageId: string) => {
+      if (onSelectPage) {
+        onSelectPage(nextPageId);
+      } else {
+        setInternalPageId(nextPageId);
+      }
+    },
+    [onSelectPage],
+  );
+
   const navigateTo = useCallback(
     (targetId: string, transition: FlowTransition = 'fade', pushCurrent = true) => {
-      if (!artboards.some((a) => a.id === targetId)) return;
+      const targetArt = artboards.find((a) => a.id === targetId);
+      if (!targetArt) return;
       if (transitionTimerRef.current !== null) {
         window.clearTimeout(transitionTimerRef.current);
         transitionTimerRef.current = null;
@@ -247,6 +347,9 @@ export function PrototypePlayer({
       setTransitionKey((k) => k + 1);
       setCurrentArtboardId(targetId);
       setSelectorStatusByFlowId({});
+      if (pages.length > 1 && targetArt.pageId && targetArt.pageId !== effectivePageId) {
+        handleSelectPage(targetArt.pageId);
+      }
       if (transition !== 'instant') {
         transitionTimerRef.current = window.setTimeout(() => {
           transitionTimerRef.current = null;
@@ -254,7 +357,17 @@ export function PrototypePlayer({
         }, 200);
       }
     },
-    [artboards, currentArtboardId],
+    [artboards, currentArtboardId, effectivePageId, handleSelectPage, pages.length],
+  );
+
+  const handleSelectFlow = useCallback(
+    (flow: PrototypeNamedFlow) => {
+      setSelectedFlowId(flow.id);
+      if (flow.startArtboardId !== currentArtboardId) {
+        navigateTo(flow.startArtboardId, 'fade', true);
+      }
+    },
+    [currentArtboardId, navigateTo],
   );
 
   const handleBack = useCallback(() => {
@@ -263,24 +376,25 @@ export function PrototypePlayer({
     while (nextStack.length > 0) {
       const prevId = nextStack.pop()!;
       if (validIds.has(prevId)) {
+        const prevArt = artboards.find((a) => a.id === prevId);
         setHistoryStack(nextStack);
         setHotspotsPopoverOpen(false);
         setActiveTransition('fade');
         setTransitionKey((k) => k + 1);
         setCurrentArtboardId(prevId);
         setSelectorStatusByFlowId({});
+        if (pages.length > 1 && prevArt?.pageId && prevArt.pageId !== effectivePageId) {
+          handleSelectPage(prevArt.pageId);
+        }
         return;
       }
     }
-  }, [artboards, historyStack]);
+  }, [artboards, effectivePageId, handleSelectPage, historyStack, pages.length]);
 
   const handleRestart = useCallback(() => {
-    const startId = resolvePrototypeStartArtboardId({
-      board,
-      artboards,
-      selectedArtboardIds,
-      flows,
-    });
+    const startId =
+      activeFlow?.startArtboardId ??
+      resolveInitialPrototypeScreen({ clustered, selectedArtboardIds });
     if (!startId) return;
     setHistoryStack([]);
     setHotspotsPopoverOpen(false);
@@ -288,7 +402,7 @@ export function PrototypePlayer({
     setTransitionKey((k) => k + 1);
     setCurrentArtboardId(startId);
     setSelectorStatusByFlowId({});
-  }, [board, artboards, selectedArtboardIds, flows]);
+  }, [activeFlow, clustered, selectedArtboardIds]);
 
   const handleStep = useCallback(
     (delta: -1 | 1) => {
@@ -309,7 +423,11 @@ export function PrototypePlayer({
       if (!win || !currentArtboard) return;
       const wired = outgoingFlows
         .filter((f) => f.triggerSelector !== null)
-        .map((f) => ({ id: f.id, triggerSelector: f.triggerSelector }));
+        .map((f) => ({
+          id: f.id,
+          triggerSelector: f.triggerSelector,
+          targetTitle: artboardTitleById.get(f.toArtboardId) ?? 'Next',
+        }));
       postToIframe(win, { type: 'oc:set-mode', mode: commentMode ? 'comment' : 'prototype' });
       postToIframe(win, { type: 'oc:set-flows', flows: wired });
       postToIframe(win, {
@@ -318,7 +436,14 @@ export function PrototypePlayer({
       });
       postToIframe(win, { type: 'oc:check-flow-selectors', flows: wired });
     },
-    [clickableAreaCount, commentMode, currentArtboard, outgoingFlows, showHotspots],
+    [
+      artboardTitleById,
+      clickableAreaCount,
+      commentMode,
+      currentArtboard,
+      outgoingFlows,
+      showHotspots,
+    ],
   );
 
   useEffect(() => {
@@ -465,36 +590,62 @@ export function PrototypePlayer({
     });
   }, [currentArtboard, board.tokensCss, boardFonts, vendorBaseUrl, assetBaseUrl, cloudCsp]);
 
-  const connectedIdSet = useMemo(
-    () => new Set(classified.connected.map((a) => a.id)),
-    [classified.connected],
-  );
+  const firstPopulatedOtherPage = useMemo(() => {
+    if (pages.length <= 1) return null;
+    for (const p of pages) {
+      if (p.id === effectivePageId) continue;
+      if (filterEntitiesByPage(artboards, pages, p.id).length > 0) {
+        return p;
+      }
+    }
+    return null;
+  }, [artboards, effectivePageId, pages]);
 
-  if (!currentArtboard) return null;
+  const isEmptyPage = pageArtboards.length === 0;
+  if (!currentArtboard && !isEmptyPage) {
+    return null;
+  }
 
   const stagePaddingX = sidebarOpen ? 296 : 48;
   const stagePaddingY = 146;
-  const fitScale = Math.min(
-    1,
-    Math.max(0.2, (stageSize.width - stagePaddingX) / currentArtboard.width),
-    Math.max(0.2, (stageSize.height - 168) / currentArtboard.height),
-  );
-  const fullMetrics = computeSingleViewStageMetrics({
-    artboardWidth: currentArtboard.width,
-    artboardHeight: currentArtboard.height,
-    stageWidth: stageSize.width,
-    stageHeight: stageSize.height,
-    zoomMode: '100',
-    paddingX: stagePaddingX,
-    paddingY: stagePaddingY,
-  });
+  const fitScale = currentArtboard
+    ? Math.min(
+        1,
+        Math.max(0.2, (stageSize.width - stagePaddingX) / currentArtboard.width),
+        Math.max(0.2, (stageSize.height - 168) / currentArtboard.height),
+      )
+    : 1;
+  const fullMetrics = currentArtboard
+    ? computeSingleViewStageMetrics({
+        artboardWidth: currentArtboard.width,
+        artboardHeight: currentArtboard.height,
+        stageWidth: stageSize.width,
+        stageHeight: stageSize.height,
+        zoomMode: '100',
+        paddingX: stagePaddingX,
+        paddingY: stagePaddingY,
+      })
+    : null;
   const scale = zoomMode === 'fit' ? fitScale : 1;
-  const frameWidth = zoomMode === 'fit' ? currentArtboard.width * scale : fullMetrics.wrapperWidth;
-  const frameHeight =
-    zoomMode === 'fit' ? currentArtboard.height * scale : fullMetrics.wrapperHeight;
-  const iframeWidth = currentArtboard.width;
-  const iframeHeight = zoomMode === 'fit' ? currentArtboard.height : fullMetrics.iframeHeight;
-  const isPinnedStart = board.prototypeStartArtboardId === currentArtboard.id;
+  const frameWidth = currentArtboard
+    ? zoomMode === 'fit'
+      ? currentArtboard.width * scale
+      : fullMetrics!.wrapperWidth
+    : 0;
+  const frameHeight = currentArtboard
+    ? zoomMode === 'fit'
+      ? currentArtboard.height * scale
+      : fullMetrics!.wrapperHeight
+    : 0;
+  const iframeWidth = currentArtboard?.width ?? 0;
+  const iframeHeight = currentArtboard
+    ? zoomMode === 'fit'
+      ? currentArtboard.height
+      : fullMetrics!.iframeHeight
+    : 0;
+  const isPinnedStart = currentArtboard
+    ? board.prototypeStartArtboardId === currentArtboard.id
+    : false;
   const displayIndex = stepperIndex >= 0 ? stepperIndex + 1 : 1;
   const displayTotal = stepperList.length;
   const transitionClass =
@@ -504,12 +655,6 @@ export function PrototypePlayer({
         ? 'oc-proto-slide-left'
         : '';
 
-  const tabs: { id: PrototypeScreenTab; label: string; count: number }[] = [
-    { id: 'connected', label: 'Connected', count: classified.connected.length },
-    { id: 'explorations', label: 'Explore', count: classified.explorations.length },
-    { id: 'all', label: 'All', count: classified.all.length },
-  ];
-
   return (
     <div
       ref={setPlayerContainer}
@@ -517,16 +662,15 @@ export function PrototypePlayer({
       className="canvas-grid-bg fixed inset-0 z-30 flex overflow-hidden"
       style={{ color: 'var(--oc-text)' }}
     >
-      {/* First-v4 Canvas Atmosphere */}
       <CanvasAtmosphere />
 
-      {/* Top mode switcher: Edit flow | Play | Watch (P07/P08/T08) */}
+      {/* Top mode switcher: Edit flow | Play | Watch */}
       <div
         data-testid="prototype-mode-bar"
         className="fixed top-4 left-1/2 -translate-x-1/2 z-40 oc-glass-pill px-1 py-1 rounded-full flex items-center gap-0.5 select-none max-w-[calc(100vw-2rem)]"
         style={{ color: 'var(--oc-text)' }}
       >
-        {!readOnly && (
+        {!readOnly && currentArtboard && (
           <button
             type="button"
             data-testid="prototype-mode-edit-flow"
@@ -554,8 +698,9 @@ export function PrototypePlayer({
         <button
           type="button"
           data-testid="prototype-mode-watch"
+          disabled={!currentArtboard}
           onClick={() => setPlayerMode('watch')}
-          className="h-7 px-3 rounded-full text-[11.5px] font-medium cursor-pointer whitespace-nowrap"
+          className="h-7 px-3 rounded-full text-[11.5px] font-medium disabled:opacity-40 cursor-pointer whitespace-nowrap"
           style={
             playerMode === 'watch'
               ? { background: 'var(--oc-brand)', color: '#ffffff', fontWeight: 600 }
@@ -566,283 +711,37 @@ export function PrototypePlayer({
         </button>
       </div>
 
-      {/* Island 2: Floating 248px Left Cloud Crest Sidebar (desktop/tablet) */}
+      {/* Left Prototype Sidebar */}
       {sidebarPresence.mounted && (
-        <aside
-          data-testid="proto-screens-drawer"
-          data-state={sidebarPresence.state}
-          data-morph={sidebarToggled ? 'true' : 'false'}
-          className="oc-glass-panel oc-sidebar-morph hidden sm:block fixed top-4 left-4 z-35 rounded-[22px] overflow-hidden select-none"
-        >
-          <div className="oc-sidebar-morph-inner flex flex-col">
-            {/* Photographic Cloud Crest + Integrated Underline Tabs */}
-            <div className="oc-cloud-crest px-3.5 pt-3.5 pb-0 shrink-0">
-              <div className="relative z-10 flex flex-col gap-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <CloudEmblem variant="tile" size={34} />
-                    <div className="min-w-0 flex flex-col">
-                      <span
-                        className="text-[13px] font-bold leading-tight tracking-[-0.015em] truncate"
-                        style={{ color: 'var(--oc-text)' }}
-                      >
-                        Prototype
-                      </span>
-                      <span
-                        className="text-[10.5px] font-medium leading-tight truncate"
-                        style={{ color: 'var(--oc-text-subtle)' }}
-                      >
-                        {board.name}
-                      </span>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    aria-label="Collapse sidebar"
-                    title="Collapse sidebar"
-                    onClick={onToggleSidebar}
-                    className="oc-icon-orb"
-                  >
-                    <PanelLeftClose className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-
-                <div className="flex items-center gap-3.5">
-                  {tabs.map((tab) => {
-                    const active = activeTab === tab.id;
-                    return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        data-testid={`proto-tab-${tab.id}`}
-                        onClick={() => setActiveTab(tab.id)}
-                        className="pb-2.5 text-[11.5px] inline-flex items-center gap-1 border-b-2 transition-colors cursor-pointer"
-                        style={{
-                          borderColor: active ? 'var(--oc-brand)' : 'transparent',
-                          color: active ? 'var(--oc-text)' : 'var(--oc-text-muted)',
-                          fontWeight: active ? 700 : 500,
-                        }}
-                      >
-                        <span>{tab.label}</span>
-                        <span
-                          className="oc-font-mono text-[10px] tabular-nums"
-                          style={{ color: active ? 'var(--oc-accent)' : 'var(--oc-text-subtle)' }}
-                        >
-                          {tab.count}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-
-            {/* Scrollable screens + clickable areas */}
-            <div className="flex-1 min-h-0 overflow-y-auto px-3 py-3.5 flex flex-col gap-4">
-              <div className="flex flex-col gap-0.5">
-                {visibleScreens.length === 0 ? (
-                  <div
-                    className="px-2 py-3 text-[11.5px] leading-relaxed rounded-lg"
-                    style={{ color: 'var(--oc-text-subtle)' }}
-                  >
-                    {activeTab === 'connected'
-                      ? 'No screens wired in a flow yet.'
-                      : 'No unlinked exploration screens.'}
-                  </div>
-                ) : (
-                  visibleScreens.map((a) => {
-                    const isActive = a.id === currentArtboard.id;
-                    const isStart = board.prototypeStartArtboardId === a.id;
-                    const isDraft = !connectedIdSet.has(a.id);
-                    return (
-                      <button
-                        key={a.id}
-                        type="button"
-                        data-testid={`proto-drawer-screen-${a.id}`}
-                        data-active={isActive ? 'true' : 'false'}
-                        onClick={() => navigateTo(a.id, 'fade', true)}
-                        className="oc-tree-row !px-2.5 text-left text-[12.5px] cursor-pointer"
-                        style={{
-                          color: isActive ? 'var(--oc-text)' : 'var(--oc-text-muted)',
-                          fontWeight: isActive ? 600 : 400,
-                        }}
-                      >
-                        <span className="truncate">{a.title}</span>
-                        {isStart ? (
-                          <span
-                            className="oc-font-mono px-1.5 py-0.5 rounded-full text-[9px] font-semibold uppercase shrink-0"
-                            style={{
-                              background: 'var(--oc-accent-soft)',
-                              color: 'var(--oc-accent)',
-                            }}
-                          >
-                            START
-                          </span>
-                        ) : isDraft ? (
-                          <span
-                            className="oc-font-mono text-[9px] font-medium uppercase shrink-0"
-                            style={{ color: 'var(--oc-text-subtle)' }}
-                          >
-                            DRAFT
-                          </span>
-                        ) : null}
-                      </button>
-                    );
-                  })
-                )}
-              </div>
-
-              <div
-                className="pt-3 flex flex-col gap-1.5"
-                style={{ borderTop: '1px solid var(--oc-border)' }}
-              >
-                <div className="px-1.5 flex items-center justify-between">
-                  <span
-                    className="text-[10.5px] font-bold uppercase tracking-[0.06em]"
-                    style={{ color: 'var(--oc-text-subtle)' }}
-                  >
-                    Clickable Areas
-                  </span>
-                  <span
-                    className="oc-font-mono text-[10.5px] tabular-nums"
-                    style={{ color: 'var(--oc-text-subtle)' }}
-                  >
-                    {outgoingFlows.length}
-                  </span>
-                </div>
-
-                {outgoingFlows.length === 0 ? (
-                  <div className="px-1.5 flex flex-col gap-1.5">
-                    <p
-                      className="text-[11.5px] leading-relaxed"
-                      style={{ color: 'var(--oc-text-subtle)' }}
-                    >
-                      No clickable areas on this screen.
-                    </p>
-                    {!readOnly && (
-                      <button
-                        type="button"
-                        onClick={() => onWireFlows(currentArtboard.id)}
-                        className="self-start text-[11.5px] font-semibold cursor-pointer inline-flex items-center gap-1"
-                        style={{ color: 'var(--oc-accent)' }}
-                      >
-                        <span>Wire elements in Flow (F)</span>
-                        <ArrowRight className="w-3 h-3" />
-                      </button>
-                    )}
-                  </div>
-                ) : (
-                  <div className="flex flex-col gap-1">
-                    {outgoingFlows.map((f) => {
-                      const targetTitle = artboardTitleById.get(f.toArtboardId) ?? 'Next';
-                      const isStale =
-                        f.triggerSelector !== null && selectorStatusByFlowId[f.id] === false;
-                      return (
-                        <button
-                          key={f.id}
-                          type="button"
-                          data-testid={`proto-outgoing-link-${f.id}`}
-                          onClick={() => navigateTo(f.toArtboardId, f.transition, true)}
-                          className="p-2 rounded-lg border text-left flex flex-col gap-1 cursor-pointer transition-colors"
-                          style={{
-                            background: 'var(--oc-surface)',
-                            borderColor: isStale ? 'var(--oc-warning)' : 'var(--oc-border)',
-                          }}
-                        >
-                          <div className="flex items-center justify-between gap-1.5 text-[12px] font-medium">
-                            <span className="flex items-center gap-1.5 min-w-0">
-                              {f.triggerSelector ? (
-                                <MousePointerClick
-                                  className="w-3 h-3 shrink-0"
-                                  style={{ color: 'var(--oc-accent)' }}
-                                />
-                              ) : (
-                                <ArrowRight
-                                  className="w-3 h-3 shrink-0"
-                                  style={{ color: 'var(--oc-accent)' }}
-                                />
-                              )}
-                              <span className="truncate">{f.label || targetTitle}</span>
-                            </span>
-                          </div>
-                          <div className="flex items-center justify-between gap-1 text-[10.5px]">
-                            <span className="truncate" style={{ color: 'var(--oc-text-muted)' }}>
-                              → {targetTitle}
-                            </span>
-                            {isStale && (
-                              <span
-                                className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded text-[9px] font-semibold uppercase shrink-0"
-                                style={{
-                                  background: 'var(--oc-warning-bg)',
-                                  color: 'var(--oc-warning)',
-                                }}
-                              >
-                                <AlertTriangle className="w-2.5 h-2.5" />
-                                MISSING TRIGGER
-                              </span>
-                            )}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Footer: Back / Restart (R) / Set Start */}
-            <div
-              className="px-3 py-2.5 border-t flex items-center justify-between gap-1.5 shrink-0"
-              style={{ borderColor: 'var(--oc-border)' }}
-            >
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  data-testid="proto-back-btn"
-                  aria-label="Back"
-                  title="Back (Backspace / Alt+←)"
-                  disabled={historyStack.length === 0}
-                  onClick={handleBack}
-                  className="w-7 h-7 rounded-full inline-flex items-center justify-center disabled:opacity-35 cursor-pointer transition-colors"
-                  style={{ background: 'var(--oc-orb)', color: 'var(--oc-text-muted)' }}
-                >
-                  <ArrowLeft className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  data-testid="proto-restart-btn"
-                  aria-label="Restart"
-                  title="Restart prototype (R)"
-                  onClick={handleRestart}
-                  className="h-7 px-2.5 rounded-full text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer transition-colors"
-                  style={{ background: 'var(--oc-orb)', color: 'var(--oc-text)' }}
-                >
-                  <RotateCcw className="w-3 h-3" />
-                  <span>Restart (R)</span>
-                </button>
-              </div>
-              {!readOnly && (
-                <button
-                  type="button"
-                  data-testid="proto-pin-start-btn"
-                  aria-label={isPinnedStart ? 'Clear Start Screen' : 'Set Start'}
-                  title={
-                    isPinnedStart ? 'Clear Start Screen' : 'Set current screen as Start Screen'
-                  }
-                  onClick={() => onTogglePrototypeStart(currentArtboard.id, !isPinnedStart)}
-                  className="h-7 px-2.5 rounded-full text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer shrink-0 transition-colors"
-                  style={{
-                    background: isPinnedStart ? 'var(--oc-accent-soft)' : 'var(--oc-orb)',
-                    color: isPinnedStart ? 'var(--oc-accent)' : 'var(--oc-text)',
-                  }}
-                >
-                  <Star className="w-3 h-3" fill={isPinnedStart ? 'currentColor' : 'none'} />
-                  <span>{isPinnedStart ? 'Start' : 'Set Start'}</span>
-                </button>
-              )}
-            </div>
-          </div>
-        </aside>
+        <PrototypeSidebar
+          board={board}
+          pages={pages}
+          activePageId={effectivePageId}
+          pageArtboards={pageArtboards}
+          currentArtboard={currentArtboard}
+          clustered={clustered}
+          activeFlowId={activeFlow?.id ?? null}
+          outgoingFlows={outgoingFlows}
+          artboardTitleById={artboardTitleById}
+          selectorStatusByFlowId={selectorStatusByFlowId}
+          historyLength={historyStack.length}
+          isPinnedStart={isPinnedStart}
+          readOnly={readOnly}
+          presenceState={sidebarPresence.state}
+          sidebarToggled={sidebarToggled}
+          flowStartsControl={flowStartsControl}
+          onSelectPage={pages.length > 1 ? handleSelectPage : undefined}
+          onSelectFlow={handleSelectFlow}
+          onNavigateTo={navigateTo}
+          onBack={handleBack}
+          onRestart={handleRestart}
+          onToggleSidebar={onToggleSidebar}
+          onTogglePrototypeStart={(artId, nextStart) => {
+            setSelectedFlowId(null);
+            onTogglePrototypeStart(artId, nextStart);
+          }}
+          onWireFlows={onWireFlows}
+        />
       )}
 
       {/* Overflow-safe recessed stage */}
@@ -853,200 +752,263 @@ export function PrototypePlayer({
           zoomMode === '100' ? 'overflow-y-hidden overflow-x-auto' : 'overflow-auto'
         } flex pt-[68px] pb-[78px] px-4 ${sidebarOpen ? 'sm:pl-[276px] sm:pr-6' : 'sm:px-6'}`}
       >
-        <div
-          key={`${currentArtboard.id}-${transitionKey}`}
-          data-testid="prototype-stage-frame"
-          data-transition={activeTransition}
-          className={`relative m-auto rounded-xl overflow-hidden border shadow-2xl shrink-0 ${transitionClass}`}
-          style={{
-            width: frameWidth,
-            height: frameHeight,
-            borderColor: 'var(--oc-border-strong)',
-            boxShadow: 'var(--oc-shadow-lg)',
-          }}
-        >
-          <iframe
-            ref={iframeRef}
-            title={`Prototype: ${currentArtboard.title}`}
-            data-testid="prototype-iframe"
-            data-artboard-id={currentArtboard.id}
-            sandbox="allow-scripts"
-            srcDoc={srcdoc}
-            style={{
-              width: iframeWidth,
-              height: iframeHeight,
-              transform: scale !== 1 ? `scale(${scale})` : undefined,
-              transformOrigin: '0 0',
-              backgroundColor: 'transparent',
-              colorScheme: 'dark',
-            }}
-            className="block border-0"
-          />
-          {playerMode === 'watch' && (
-            <PrototypeWatchOverlay
-              flows={flows}
-              artboards={artboards}
-              currentArtboardId={currentArtboard.id}
-              scale={scale}
-              iframeRef={iframeRef}
-              reduceMotion={reduceMotion}
-              sidebarOpen={sidebarOpen}
-              portalContainer={playerContainer}
-              onNavigateStep={(step) => {
-                setHistoryStack((prev) => [...prev, currentArtboard.id]);
-                setActiveTransition(step.transition);
-                setTransitionKey((k) => k + 1);
-                setCurrentArtboardId(step.toArtboardId);
-              }}
-              onRestartOrigin={(originId) => {
-                setHistoryStack([]);
-                setActiveTransition('instant');
-                setCurrentArtboardId(originId);
-              }}
-              onExitWatch={() => setPlayerMode('play')}
-            />
-          )}
-        </div>
-      </div>
-
-      {/* Island 3: Monochrome Bottom Stepper Dock */}
-      <div
-        ref={hotspotsPopoverRef}
-        className={`fixed bottom-[18px] z-40 flex flex-col items-center gap-2 -translate-x-1/2 left-1/2 ${
-          sidebarOpen ? 'sm:left-[calc(50%+124px)]' : ''
-        }`}
-      >
-        {hotspotsPopoverOpen && clickableAreaCount === 0 && (
+        {isEmptyPage || !currentArtboard ? (
           <div
-            data-testid="proto-hotspots-empty-popover"
-            className="oc-glass-panel rounded-2xl p-3 w-64 flex flex-col gap-2.5"
+            data-testid="proto-empty-page-state"
+            className="m-auto max-w-sm rounded-2xl border px-6 py-7 text-center flex flex-col items-center gap-3"
+            style={{
+              background: 'var(--oc-surface)',
+              borderColor: 'var(--oc-border)',
+              boxShadow: 'var(--oc-shadow-soft)',
+            }}
           >
-            <div className="flex items-start gap-2">
-              <GitBranch
-                className="w-4 h-4 shrink-0 mt-0.5"
-                style={{ color: 'var(--oc-accent)' }}
-              />
-              <div className="flex flex-col gap-0.5">
-                <span className="text-[12px] font-semibold" style={{ color: 'var(--oc-text)' }}>
-                  No hotspots on this screen
-                </span>
-                <span
-                  className="text-[11px] leading-snug"
-                  style={{ color: 'var(--oc-text-muted)' }}
-                >
-                  {readOnly
-                    ? 'This screen has no interactive hotspots.'
-                    : 'Wire a button, card, or screen in Flow mode to make it clickable.'}
-                </span>
-              </div>
+            <div
+              className="w-10 h-10 rounded-xl flex items-center justify-center border"
+              style={{
+                background: 'var(--oc-surface-2)',
+                borderColor: 'var(--oc-border)',
+                color: 'var(--oc-text-muted)',
+              }}
+            >
+              <Layers className="w-5 h-5" />
             </div>
-            {!readOnly && (
+            <div className="flex flex-col gap-1">
+              <h2 className="text-[15px] font-semibold" style={{ color: 'var(--oc-text)' }}>
+                No screens on {activePage?.name ?? 'this page'}
+              </h2>
+              <p
+                className="text-[12.5px] leading-relaxed"
+                style={{ color: 'var(--oc-text-muted)' }}
+              >
+                Switch to another page in the sidebar or return to Design mode to add screens here.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 pt-1">
+              {firstPopulatedOtherPage && (
+                <button
+                  type="button"
+                  data-testid="proto-empty-switch-page-btn"
+                  onClick={() => handleSelectPage(firstPopulatedOtherPage.id)}
+                  className="h-8 px-3 rounded-lg text-[12px] font-semibold text-white cursor-pointer"
+                  style={{ background: 'var(--oc-brand)' }}
+                >
+                  Open {firstPopulatedOtherPage.name}
+                </button>
+              )}
               <button
                 type="button"
-                data-testid="proto-wire-flows-btn"
-                onClick={() => {
-                  setHotspotsPopoverOpen(false);
-                  onWireFlows(currentArtboard.id);
+                data-testid="proto-empty-back-design-btn"
+                onClick={onExit}
+                className="h-8 px-3 rounded-lg text-[12px] font-medium border cursor-pointer"
+                style={{
+                  background: 'var(--oc-surface-2)',
+                  borderColor: 'var(--oc-border)',
+                  color: 'var(--oc-text)',
                 }}
-                className="h-8 px-3 rounded-xl text-[12px] font-semibold text-white cursor-pointer flex items-center justify-center gap-1.5"
-                style={{ background: 'var(--oc-brand)' }}
               >
-                <GitBranch className="w-3.5 h-3.5" />
-                <span>Wire elements in Flow (F)</span>
+                Back to Design
               </button>
+            </div>
+          </div>
+        ) : (
+          <div
+            key={`${currentArtboard.id}-${transitionKey}`}
+            data-testid="prototype-stage-frame"
+            data-transition={activeTransition}
+            className={`relative m-auto rounded-xl overflow-hidden border shadow-2xl shrink-0 ${transitionClass}`}
+            style={{
+              width: frameWidth,
+              height: frameHeight,
+              borderColor: 'var(--oc-border-strong)',
+              boxShadow: 'var(--oc-shadow-lg)',
+            }}
+          >
+            <iframe
+              ref={iframeRef}
+              title={`Prototype: ${currentArtboard.title}`}
+              data-testid="prototype-iframe"
+              data-artboard-id={currentArtboard.id}
+              sandbox="allow-scripts"
+              srcDoc={srcdoc}
+              style={{
+                width: iframeWidth,
+                height: iframeHeight,
+                transform: scale !== 1 ? `scale(${scale})` : undefined,
+                transformOrigin: '0 0',
+                backgroundColor: 'transparent',
+                colorScheme: 'dark',
+              }}
+              className="block border-0"
+            />
+            {playerMode === 'watch' && (
+              <PrototypeWatchOverlay
+                flows={flows}
+                artboards={artboards}
+                currentArtboardId={currentArtboard.id}
+                scale={scale}
+                iframeRef={iframeRef}
+                reduceMotion={reduceMotion}
+                sidebarOpen={sidebarOpen}
+                portalContainer={playerContainer}
+                onNavigateStep={(step) => {
+                  setHistoryStack((prev) => [...prev, currentArtboard.id]);
+                  setActiveTransition(step.transition);
+                  setTransitionKey((k) => k + 1);
+                  setCurrentArtboardId(step.toArtboardId);
+                }}
+                onRestartOrigin={(originId) => {
+                  setHistoryStack([]);
+                  setActiveTransition('instant');
+                  setCurrentArtboardId(originId);
+                }}
+                onExitWatch={() => setPlayerMode('play')}
+              />
             )}
           </div>
         )}
-
-        <div
-          data-testid="prototype-dock"
-          className="oc-dock h-11 px-2 rounded-full flex items-center gap-1 select-none"
-        >
-          <button
-            type="button"
-            data-testid="proto-step-prev-btn"
-            aria-label="Previous screen"
-            title="Previous screen (←)"
-            onClick={() => handleStep(-1)}
-            disabled={displayTotal <= 1}
-            className="w-7 h-7 rounded-full inline-flex items-center justify-center disabled:opacity-35 cursor-pointer"
-            style={{ color: 'var(--oc-text-muted)' }}
-          >
-            <ChevronLeft className="w-4 h-4" />
-          </button>
-
-          <span
-            data-testid="proto-step-counter"
-            className="px-1.5 font-mono text-[11px] tabular-nums"
-            style={{ color: 'var(--oc-text)' }}
-          >
-            {displayIndex} / {displayTotal}
-          </span>
-
-          <button
-            type="button"
-            data-testid="proto-step-next-btn"
-            aria-label="Next screen"
-            title="Next screen (→)"
-            onClick={() => handleStep(1)}
-            disabled={displayTotal <= 1}
-            className="w-7 h-7 rounded-full inline-flex items-center justify-center disabled:opacity-35 cursor-pointer"
-            style={{ color: 'var(--oc-text-muted)' }}
-          >
-            <ChevronRight className="w-4 h-4" />
-          </button>
-
-          <span className="w-px h-4 mx-0.5 shrink-0" style={{ background: 'var(--oc-border)' }} />
-
-          <button
-            type="button"
-            data-testid="proto-hotspots-btn"
-            aria-label={`Hotspots (${clickableAreaCount})`}
-            title={
-              clickableAreaCount === 0
-                ? readOnly
-                  ? 'No hotspots on this screen'
-                  : 'No hotspots wired. Click to wire in Flow'
-                : 'Toggle Hotspots (H)'
-            }
-            onClick={() => {
-              if (clickableAreaCount > 0) {
-                setShowHotspots((v) => !v);
-              } else {
-                setHotspotsPopoverOpen((v) => !v);
-              }
-            }}
-            className="h-7 px-2.5 rounded-full text-[11.5px] font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-            style={{
-              background:
-                showHotspots && clickableAreaCount > 0
-                  ? 'var(--oc-accent-soft)'
-                  : hotspotsPopoverOpen
-                    ? 'var(--oc-surface-2)'
-                    : 'transparent',
-              color:
-                showHotspots && clickableAreaCount > 0
-                  ? 'var(--oc-accent)'
-                  : 'var(--oc-text-muted)',
-            }}
-          >
-            <Eye className="w-3.5 h-3.5" />
-            <span>Hotspots ({clickableAreaCount})</span>
-          </button>
-
-          <span className="w-px h-4 mx-0.5 shrink-0" style={{ background: 'var(--oc-border)' }} />
-
-          <button
-            type="button"
-            data-testid="proto-zoom-toggle-btn"
-            onClick={() => setZoomMode((z) => (z === 'fit' ? '100' : 'fit'))}
-            className="h-7 px-2.5 rounded-full font-mono text-[11px] font-medium cursor-pointer whitespace-nowrap"
-            style={{ color: 'var(--oc-text)' }}
-          >
-            {zoomMode === 'fit' ? 'Fit' : '100%'}
-          </button>
-        </div>
       </div>
+
+      {/* Bottom Stepper Dock */}
+      {currentArtboard && (
+        <div
+          ref={hotspotsPopoverRef}
+          className={`fixed bottom-[18px] z-40 flex flex-col items-center gap-2 -translate-x-1/2 left-1/2 ${
+            sidebarOpen ? 'sm:left-[calc(50%+124px)]' : ''
+          }`}
+        >
+          {hotspotsPopoverOpen && clickableAreaCount === 0 && (
+            <div
+              data-testid="proto-hotspots-empty-popover"
+              className="oc-glass-panel rounded-2xl p-3 w-64 flex flex-col gap-2.5"
+            >
+              <div className="flex items-start gap-2">
+                <GitBranch
+                  className="w-4 h-4 shrink-0 mt-0.5"
+                  style={{ color: 'var(--oc-accent)' }}
+                />
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-[12px] font-semibold" style={{ color: 'var(--oc-text)' }}>
+                    No hotspots on this screen
+                  </span>
+                  <span
+                    className="text-[11px] leading-snug"
+                    style={{ color: 'var(--oc-text-muted)' }}
+                  >
+                    {readOnly
+                      ? 'This screen has no interactive hotspots.'
+                      : 'Wire a button, card, or screen in Flow mode to make it clickable.'}
+                  </span>
+                </div>
+              </div>
+              {!readOnly && (
+                <button
+                  type="button"
+                  data-testid="proto-wire-flows-btn"
+                  onClick={() => {
+                    setHotspotsPopoverOpen(false);
+                    onWireFlows(currentArtboard.id);
+                  }}
+                  className="h-8 px-3 rounded-xl text-[12px] font-semibold text-white cursor-pointer flex items-center justify-center gap-1.5"
+                  style={{ background: 'var(--oc-brand)' }}
+                >
+                  <GitBranch className="w-3.5 h-3.5" />
+                  <span>Wire elements in Flow (F)</span>
+                </button>
+              )}
+            </div>
+          )}
+
+          <div
+            data-testid="prototype-dock"
+            className="oc-dock h-11 px-2 rounded-full flex items-center gap-1 select-none"
+          >
+            <button
+              type="button"
+              data-testid="proto-step-prev-btn"
+              aria-label="Previous screen"
+              title="Previous screen (←)"
+              onClick={() => handleStep(-1)}
+              disabled={displayTotal <= 1}
+              className="w-7 h-7 rounded-full inline-flex items-center justify-center disabled:opacity-35 cursor-pointer"
+              style={{ color: 'var(--oc-text-muted)' }}
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+
+            <span
+              data-testid="proto-step-counter"
+              className="px-1.5 font-mono text-[11px] tabular-nums"
+              style={{ color: 'var(--oc-text)' }}
+            >
+              {displayIndex} / {displayTotal}
+            </span>
+
+            <button
+              type="button"
+              data-testid="proto-step-next-btn"
+              aria-label="Next screen"
+              title="Next screen (→)"
+              onClick={() => handleStep(1)}
+              disabled={displayTotal <= 1}
+              className="w-7 h-7 rounded-full inline-flex items-center justify-center disabled:opacity-35 cursor-pointer"
+              style={{ color: 'var(--oc-text-muted)' }}
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+
+            <span className="w-px h-4 mx-0.5 shrink-0" style={{ background: 'var(--oc-border)' }} />
+
+            <button
+              type="button"
+              data-testid="proto-hotspots-btn"
+              aria-label={`Show Hotspots (${clickableAreaCount})`}
+              aria-pressed={showHotspots && clickableAreaCount > 0}
+              title={
+                clickableAreaCount === 0
+                  ? readOnly
+                    ? 'No hotspots on this screen'
+                    : 'No hotspots wired. Click to wire in Flow'
+                  : 'Toggle Show Hotspots (H)'
+              }
+              onClick={() => {
+                if (clickableAreaCount > 0) {
+                  setShowHotspots((v) => !v);
+                } else {
+                  setHotspotsPopoverOpen((v) => !v);
+                }
+              }}
+              className="h-7 px-2.5 rounded-full text-[11.5px] font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              style={{
+                background:
+                  showHotspots && clickableAreaCount > 0
+                    ? 'var(--oc-accent-soft)'
+                    : hotspotsPopoverOpen
+                      ? 'var(--oc-surface-2)'
+                      : 'transparent',
+                color:
+                  showHotspots && clickableAreaCount > 0
+                    ? 'var(--oc-accent)'
+                    : 'var(--oc-text-muted)',
+              }}
+            >
+              <Eye className="w-3.5 h-3.5" />
+              <span>Show Hotspots ({clickableAreaCount})</span>
+            </button>
+
+            <span className="w-px h-4 mx-0.5 shrink-0" style={{ background: 'var(--oc-border)' }} />
+
+            <button
+              type="button"
+              data-testid="proto-zoom-toggle-btn"
+              onClick={() => setZoomMode((z) => (z === 'fit' ? '100' : 'fit'))}
+              className="h-7 px-2.5 rounded-full font-mono text-[11px] font-medium cursor-pointer whitespace-nowrap"
+              style={{ color: 'var(--oc-text)' }}
+            >
+              {zoomMode === 'fit' ? 'Fit' : '100%'}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

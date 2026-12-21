@@ -34,6 +34,12 @@ import {
   type ViewportPreset,
 } from '../../shared/types.js';
 import { quotaLimitMessage } from '../quota-messages.js';
+import {
+  deleteFlowStartForLegacyClear,
+  normalizeFlowStartPositions,
+  syncLegacyPrototypeStartFromFlowStarts,
+  upsertFlowStartFromLegacyPrototypeStart,
+} from './sqlite-flow-starts.js';
 import { resolveBoardPageId } from './sqlite-pages.js';
 import {
   type ArtboardRow,
@@ -156,6 +162,8 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
     async updateBoard(boardId: string, input: UpdateBoardInput): Promise<Board> {
       const ts = nowIso();
       let markedDecidedArtboardId: string | null = null;
+      let syncedFlowStartId: string | null = null;
+      let deletedFlowStartId: string | null = null;
       const updated = withTransaction(() => {
         const existing = db.prepare('SELECT * FROM boards WHERE id = ?').get(boardId) as
           | BoardRow
@@ -227,6 +235,11 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
         if (input.prototypeStartArtboardId !== undefined) {
           if (input.prototypeStartArtboardId === null) {
             prototypeStartArtboardId = null;
+            deletedFlowStartId = deleteFlowStartForLegacyClear(
+              db,
+              boardId,
+              existing.prototype_start_artboard_id ?? null,
+            );
           } else {
             const candidateId = validateNonEmpty(
               input.prototypeStartArtboardId,
@@ -249,6 +262,12 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
               );
             }
             prototypeStartArtboardId = candidateId;
+            syncedFlowStartId = upsertFlowStartFromLegacyPrototypeStart(
+              db,
+              boardId,
+              candidateId,
+              ts,
+            );
           }
         }
 
@@ -277,6 +296,12 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
       emit('board:changed', updated.id, updated.id, ts);
       if (markedDecidedArtboardId !== null) {
         emit('artboard:changed', updated.id, markedDecidedArtboardId, ts);
+      }
+      if (syncedFlowStartId !== null) {
+        emit('flow-start:changed', updated.id, syncedFlowStartId, ts);
+      }
+      if (deletedFlowStartId !== null) {
+        emit('flow-start:deleted', updated.id, deletedFlowStartId, ts);
       }
       return updated;
     },
@@ -580,7 +605,12 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
 
       const ts = nowIso();
       const pendingEmits: Array<{
-        type: 'artboard:changed' | 'flow:changed' | 'board:changed' | 'section:updated';
+        type:
+          | 'artboard:changed'
+          | 'flow:changed'
+          | 'flow-start:changed'
+          | 'board:changed'
+          | 'section:updated';
         boardId: string;
         entityId: string;
       }> = [];
@@ -1009,6 +1039,19 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
                updated_at = ?
              WHERE id = ?`,
           ).run(prototypeStartId ?? null, decidedId ?? null, ts, input.boardId);
+          if (prototypeStartId !== undefined) {
+            const flowStartId = upsertFlowStartFromLegacyPrototypeStart(
+              db,
+              input.boardId,
+              prototypeStartId,
+              ts,
+            );
+            pendingEmits.push({
+              type: 'flow-start:changed',
+              boardId: input.boardId,
+              entityId: flowStartId,
+            });
+          }
           pendingEmits.push({
             type: 'board:changed',
             boardId: input.boardId,
@@ -1240,44 +1283,58 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
 
     async deleteArtboard(artboardId: string): Promise<void> {
       const ts = nowIso();
-      const { boardId, clearedBoardRef, deletedFlowIds } = withTransaction(() => {
-        const existing = db
-          .prepare('SELECT board_id FROM artboards WHERE id = ?')
-          .get(artboardId) as { board_id: string } | undefined;
-        if (!existing) {
-          throw new StoreError('NOT_FOUND', `Artboard not found: ${artboardId}`);
-        }
-        const flowRows = db
-          .prepare('SELECT id FROM flows WHERE from_artboard_id = ? OR to_artboard_id = ?')
-          .all(artboardId, artboardId) as Array<{ id: string }>;
-        const clearDecidedRes = db
-          .prepare(
-            `UPDATE boards
-             SET decided_artboard_id = NULL, updated_at = ?
-             WHERE id = ? AND decided_artboard_id = ?`,
-          )
-          .run(ts, existing.board_id, artboardId);
-        const clearStartRes = db
-          .prepare(
-            `UPDATE boards
-             SET prototype_start_artboard_id = NULL, updated_at = ?
-             WHERE id = ? AND prototype_start_artboard_id = ?`,
-          )
-          .run(ts, existing.board_id, artboardId);
-        db.prepare('DELETE FROM artboards WHERE id = ?').run(artboardId);
-        db.prepare('UPDATE boards SET updated_at = ? WHERE id = ?').run(ts, existing.board_id);
-        return {
-          boardId: existing.board_id,
-          clearedBoardRef: Number(clearDecidedRes.changes) > 0 || Number(clearStartRes.changes) > 0,
-          deletedFlowIds: flowRows.map((r) => r.id),
-        };
-      });
+      const { boardId, clearedBoardRef, deletedFlowIds, deletedFlowStartIds } = withTransaction(
+        () => {
+          const existing = db
+            .prepare('SELECT board_id FROM artboards WHERE id = ?')
+            .get(artboardId) as { board_id: string } | undefined;
+          if (!existing) {
+            throw new StoreError('NOT_FOUND', `Artboard not found: ${artboardId}`);
+          }
+          const flowRows = db
+            .prepare('SELECT id FROM flows WHERE from_artboard_id = ? OR to_artboard_id = ?')
+            .all(artboardId, artboardId) as Array<{ id: string }>;
+          const flowStartRows = db
+            .prepare('SELECT id FROM board_flow_starts WHERE artboard_id = ?')
+            .all(artboardId) as Array<{ id: string }>;
+          const clearDecidedRes = db
+            .prepare(
+              `UPDATE boards
+               SET decided_artboard_id = NULL, updated_at = ?
+               WHERE id = ? AND decided_artboard_id = ?`,
+            )
+            .run(ts, existing.board_id, artboardId);
+          const clearStartRes = db
+            .prepare(
+              `UPDATE boards
+               SET prototype_start_artboard_id = NULL, updated_at = ?
+               WHERE id = ? AND prototype_start_artboard_id = ?`,
+            )
+            .run(ts, existing.board_id, artboardId);
+          db.prepare('DELETE FROM artboards WHERE id = ?').run(artboardId);
+          normalizeFlowStartPositions(db, existing.board_id);
+          const syncedStart = syncLegacyPrototypeStartFromFlowStarts(db, existing.board_id, ts);
+          db.prepare('UPDATE boards SET updated_at = ? WHERE id = ?').run(ts, existing.board_id);
+          return {
+            boardId: existing.board_id,
+            clearedBoardRef:
+              Number(clearDecidedRes.changes) > 0 ||
+              Number(clearStartRes.changes) > 0 ||
+              syncedStart,
+            deletedFlowIds: flowRows.map((r) => r.id),
+            deletedFlowStartIds: flowStartRows.map((r) => r.id),
+          };
+        },
+      );
       emit('artboard:deleted', boardId, artboardId, ts);
       if (clearedBoardRef) {
         emit('board:changed', boardId, boardId, ts);
       }
       for (const flowId of deletedFlowIds) {
         emit('flow:deleted', boardId, flowId, ts);
+      }
+      for (const flowStartId of deletedFlowStartIds) {
+        emit('flow-start:deleted', boardId, flowStartId, ts);
       }
     },
 

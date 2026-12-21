@@ -364,8 +364,13 @@ export function App({
     handleFlowSelectorStatus,
     handleUpdateFlow,
     handleDeleteFlow,
+    handleJumpToFlow,
+    handleWireFlowsFromPrototype,
+    flowStartsControl,
+    setFlowStarts,
   } = useFlowWiring({
     toolMode,
+    activeBoardId,
     activeBoardIdRef,
     artboardsRef,
     flowsRef,
@@ -374,6 +379,11 @@ export function App({
     setBoards,
     setFlows,
     setToolMode,
+    setSelectedArtboardIds,
+    setWorkspaceMode,
+    fitArtboards,
+    focusWorldPoint,
+    readOnly: auth?.role === 'viewer',
     recordHistory,
     showToast,
   });
@@ -462,6 +472,7 @@ export function App({
     setArtboards,
     setComments,
     setFlows,
+    setFlowStarts,
     setNotes,
     setSections,
     setPages: boardPages.setPages,
@@ -1448,6 +1459,7 @@ export function App({
         activeBoardIdRef={activeBoardIdRef}
         flows={flows}
         flowSelectorStatusById={flowSelectorStatusById}
+        flowStartsControl={flowStartsControl}
         auditByArtboardId={auditByArtboardId}
         tweakArtboardId={tweakArtboardId}
         pendingCommentPick={pendingCommentPick}
@@ -1473,13 +1485,7 @@ export function App({
         onCreateFlow={handleCreateFlowFromDrawer}
         onUpdateFlow={handleUpdateFlow}
         onDeleteFlow={handleDeleteFlow}
-        onJumpToFlow={(flow) => {
-          const pair = artboards.filter(
-            (a) => a.id === flow.fromArtboardId || a.id === flow.toArtboardId,
-          );
-          if (pair.length > 0) fitArtboards(pair, true);
-          setSelectedFlowId(flow.id);
-        }}
+        onJumpToFlow={handleJumpToFlow}
         onStartRePickFlow={startRePickFlow}
         onShowArtboard={(artId) => {
           const target = artboards.find((a) => a.id === artId);
@@ -1501,6 +1507,8 @@ export function App({
           board={activeBoard}
           artboards={artboards}
           flows={flows}
+          pagesControl={boardPages.sidebarProps}
+          flowStartsControl={flowStartsControl}
           selectedArtboardIds={selectedArtboardIds}
           loadedBoardId={loadedBoardId}
           boardFonts={boardFonts}
@@ -1509,20 +1517,10 @@ export function App({
           cloudCsp={runtimeConfig.capabilities.cloudCsp}
           sidebarOpen={uiPrefs.prototypeSidebarOpen}
           reduceMotion={uiPrefs.reduceMotion}
+          readOnly={auth?.role === 'viewer'}
           onToggleSidebar={togglePrototypeSidebar}
-          onTogglePrototypeStart={(artId, nextStart) =>
-            void handleTogglePrototypeStart(artId, nextStart)
-          }
-          onWireFlows={(artId) => {
-            setWorkspaceMode('design');
-            setToolMode('flow');
-            setSelectedArtboardIds([artId]);
-            const target = artboards.find((a) => a.id === artId);
-            if (target)
-              void focusWorldPoint(target.x + target.width / 2, target.y + target.height / 2, 1.0, {
-                forcePan: true,
-              });
-          }}
+          onTogglePrototypeStart={handleTogglePrototypeStart}
+          onWireFlows={handleWireFlowsFromPrototype}
           onExit={() => setWorkspaceMode('design')}
         />
       )}

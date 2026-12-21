@@ -7,6 +7,7 @@ import type {
   AuthWorkspace,
   BillingStatusResponse,
   Board,
+  BoardFlowStart,
   BoardFont,
   BoardFontStyle,
   BoardPage,
@@ -18,6 +19,7 @@ import type {
   CodebaseScanResult,
   Comment,
   CreateArtboardInput,
+  CreateBoardFlowStartInput,
   CreateBoardInput,
   CreateBoardPageInput,
   CreateCommentInput,
@@ -40,6 +42,7 @@ import type {
   SupportFeedbackStatus,
   UpdateArtboardInput,
   UpdateArtboardLayoutInput,
+  UpdateBoardFlowStartInput,
   UpdateBoardInput,
   UpdateBoardPageInput,
   UpdateBoardShareInput,
@@ -511,6 +514,47 @@ export async function updateFlow(flowId: string, input: UpdateFlowInput): Promis
 
 export async function deleteFlow(flowId: string): Promise<void> {
   await requestJson<{ deleted?: boolean }>(`/api/flows/${encodeURIComponent(flowId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function listBoardFlowStarts(boardId: string): Promise<BoardFlowStart[]> {
+  const data = await requestJson<{ flowStarts: BoardFlowStart[] }>(
+    `/api/boards/${encodeURIComponent(boardId)}/flow-starts`,
+  );
+  return data.flowStarts;
+}
+
+export async function createBoardFlowStart(
+  boardId: string,
+  input: Omit<CreateBoardFlowStartInput, 'boardId'>,
+): Promise<BoardFlowStart> {
+  const data = await requestJson<{ flowStart: BoardFlowStart }>(
+    `/api/boards/${encodeURIComponent(boardId)}/flow-starts`,
+    {
+      method: 'POST',
+      body: JSON.stringify(input),
+    },
+  );
+  return data.flowStart;
+}
+
+export async function updateBoardFlowStart(
+  flowStartId: string,
+  input: UpdateBoardFlowStartInput,
+): Promise<BoardFlowStart> {
+  const data = await requestJson<{ flowStart: BoardFlowStart }>(
+    `/api/flow-starts/${encodeURIComponent(flowStartId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    },
+  );
+  return data.flowStart;
+}
+
+export async function deleteBoardFlowStart(flowStartId: string): Promise<void> {
+  await requestJson<{ deleted?: boolean }>(`/api/flow-starts/${encodeURIComponent(flowStartId)}`, {
     method: 'DELETE',
   });
 }

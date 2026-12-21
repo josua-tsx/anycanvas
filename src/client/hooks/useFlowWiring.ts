@@ -15,10 +15,12 @@ import { computeRubberBandPath } from '../lib/flow-geometry.js';
 import { type HistoryCommand, snapshotFlow } from '../lib/history.js';
 import type { ToolMode } from '../lib/iframe-bridge.js';
 import { formatFlowToastText } from '../lib/toast-utils.js';
+import { useBoardFlowStarts } from './useBoardFlowStarts.js';
 import type { CameraState } from './useCamera.js';
 
 export interface UseFlowWiringOptions {
   toolMode: ToolMode;
+  activeBoardId: string | null;
   activeBoardIdRef: MutableRefObject<string | null>;
   artboardsRef: MutableRefObject<Artboard[]>;
   flowsRef: MutableRefObject<Flow[]>;
@@ -27,6 +29,16 @@ export interface UseFlowWiringOptions {
   setBoards: Dispatch<SetStateAction<Board[]>>;
   setFlows: Dispatch<SetStateAction<Flow[]>>;
   setToolMode: Dispatch<SetStateAction<ToolMode>>;
+  setSelectedArtboardIds?: Dispatch<SetStateAction<string[]>>;
+  setWorkspaceMode?: Dispatch<SetStateAction<'design' | 'prototype'>>;
+  fitArtboards?: (targets: Artboard[], animate?: boolean) => void;
+  focusWorldPoint?: (
+    worldX: number,
+    worldY: number,
+    zoom: number,
+    opts?: { forcePan?: boolean },
+  ) => void;
+  readOnly?: boolean;
   recordHistory: (cmd: HistoryCommand) => number | undefined;
   showToast: (
     text: string,
@@ -40,6 +52,7 @@ export interface UseFlowWiringOptions {
 
 export function useFlowWiring({
   toolMode,
+  activeBoardId,
   activeBoardIdRef,
   artboardsRef,
   flowsRef,
@@ -48,9 +61,21 @@ export function useFlowWiring({
   setBoards,
   setFlows,
   setToolMode,
+  setSelectedArtboardIds,
+  setWorkspaceMode,
+  fitArtboards,
+  focusWorldPoint,
+  readOnly = false,
   recordHistory,
   showToast,
 }: UseFlowWiringOptions) {
+  const boardFlowStarts = useBoardFlowStarts({
+    activeBoardId,
+    setBoards,
+    showToast,
+    readOnly,
+  });
+  const { setFlowStarts } = boardFlowStarts;
   const [flowWiringState, setFlowWiringState] = useState<FlowWiringState>({ kind: 'idle' });
   const [selectedFlowId, setSelectedFlowId] = useState<string | null>(null);
   const [flowSelectorStatusById, setFlowSelectorStatusById] = useState<Record<string, boolean>>({});
@@ -142,6 +167,16 @@ export function useFlowWiring({
           return;
         }
         setBoards((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
+        if (setFlowStarts) {
+          void api
+            .listBoardFlowStarts(boardId)
+            .then((nextStarts) => {
+              if (activeBoardIdRef.current === boardId) {
+                setFlowStarts(nextStarts);
+              }
+            })
+            .catch(() => {});
+        }
         showToast(nextStart ? 'Pinned Start Screen' : 'Cleared Start Screen');
       } catch (err) {
         showToast(err instanceof Error ? err.message : 'Failed to update Start Screen', {
@@ -596,6 +631,32 @@ export function useFlowWiring({
     [recordHistory, showToast],
   );
 
+  const handleJumpToFlow = useCallback(
+    (flow: Flow) => {
+      const pair = artboardsRef.current.filter(
+        (a) => a.id === flow.fromArtboardId || a.id === flow.toArtboardId,
+      );
+      if (pair.length > 0) fitArtboards?.(pair, true);
+      setSelectedFlowId(flow.id);
+    },
+    [artboardsRef, fitArtboards],
+  );
+
+  const handleWireFlowsFromPrototype = useCallback(
+    (artId: string) => {
+      setWorkspaceMode?.('design');
+      setToolMode('flow');
+      setSelectedArtboardIds?.([artId]);
+      const target = artboardsRef.current.find((a) => a.id === artId);
+      if (target) {
+        focusWorldPoint?.(target.x + target.width / 2, target.y + target.height / 2, 1.0, {
+          forcePan: true,
+        });
+      }
+    },
+    [artboardsRef, focusWorldPoint, setSelectedArtboardIds, setToolMode, setWorkspaceMode],
+  );
+
   return {
     flowWiringState,
     setFlowWiringState,
@@ -618,5 +679,9 @@ export function useFlowWiring({
     handleFlowSelectorStatus,
     handleUpdateFlow,
     handleDeleteFlow,
+    handleJumpToFlow,
+    handleWireFlowsFromPrototype,
+    flowStartsControl: boardFlowStarts.control,
+    setFlowStarts: boardFlowStarts.setFlowStarts,
   };
 }

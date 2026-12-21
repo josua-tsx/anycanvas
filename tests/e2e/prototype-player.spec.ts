@@ -191,9 +191,9 @@ test('AC-4: Docked Prototype sub-bar non-overlap, custom Screen picker Escape/di
     })
     .toBe(true);
 
-  // Underline filter tabs show Connected (3), Explore (0), All (3)
-  await expect(page.getByTestId('proto-tab-connected')).toContainText('Connected3');
-  await expect(page.getByTestId('proto-tab-all')).toContainText('All3');
+  // Named Flows section shows Home flow with 3 screens (flat tabs removed)
+  await expect(page.getByTestId('proto-named-flows-section')).toContainText('Home');
+  await expect(page.getByTestId('proto-tab-connected')).toHaveCount(0);
 
   // Click wired button inside iframe -> transitions to Cart
   const protoFrame = page.frameLocator('[data-testid="prototype-iframe"]');
@@ -224,7 +224,7 @@ test('AC-5 & AC-6: P2 Hotspots (0) actionable popover -> Wire elements in Flow (
   });
   await page.goto(`${server.url}/boards/${zeroBoard.id}`);
   await page.getByTestId('mode-prototype-btn').click();
-  await expect(page.getByTestId('proto-tab-all')).toContainText('All1');
+  await expect(page.getByTestId('proto-unlinked-section')).toContainText('Only Screen');
   await expect(page.getByTestId('proto-hotspots-btn')).toBeEnabled();
   await expect(page.getByTestId('proto-hotspots-btn')).toContainText('Hotspots (0)');
 

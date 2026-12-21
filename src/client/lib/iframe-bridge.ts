@@ -4,6 +4,7 @@ import {
   buildFlowBridgeHelpers,
   buildFlowBridgeKeydownBranch,
   buildFlowBridgeMessageBranch,
+  buildFlowBridgeMousemoveBranch,
 } from './iframe-bridge-flows.js';
 import {
   buildInspectBridgeClickBranch,
@@ -246,6 +247,7 @@ export type HostToIframeMessage =
       flows: Array<{
         id: string;
         triggerSelector: string | null;
+        targetTitle?: string;
       }>;
     }
   | {
@@ -325,6 +327,7 @@ function getBridgeTemplateParts(initialMode: ToolMode): readonly [string, string
   var showHotspots = false;
   var flashHotspotsTimer = null;
   var hotspotContainerEl = null;
+  var hotspotLabelEl = null;
   var hoverEl = null;
   var flowLabelEl = null;
   var activeEditEl = null;
@@ -390,6 +393,7 @@ function getBridgeTemplateParts(initialMode: ToolMode): readonly [string, string
     if (flowLabelEl) {
       flowLabelEl.style.display = 'none';
     }
+    hideHotspotLabel();
   }
 ${buildFlowBridgeHelpers()}
 ${buildInspectBridgeHelpers()}
@@ -698,6 +702,7 @@ ${buildPatchBridgeHelpers()}
 
   document.addEventListener('mousemove', function (e) {
 ${buildInspectBridgeMousemoveBranch()}
+${buildFlowBridgeMousemoveBranch()}
     if ((mode !== 'comment' && mode !== 'edit' && mode !== 'flow') || activeEditEl) {
       hideHover();
       return;

@@ -12,6 +12,7 @@ import type { CanvasStore, ScopedEntityKind } from './canvas-store.js';
 import { createAssetsFlowsOps } from './sqlite-assets-flows.js';
 import { createBoardsArtboardsOps } from './sqlite-boards-artboards.js';
 import { createFeedbackOps } from './sqlite-feedback.js';
+import { createFlowStartsOps } from './sqlite-flow-starts.js';
 import { createNotesOps } from './sqlite-notes.js';
 import { createOrganizeOps } from './sqlite-organize.js';
 import { createPagesOps } from './sqlite-pages.js';
@@ -31,6 +32,7 @@ export class SqliteCanvasStore implements CanvasStore {
   private readonly boardsArtboards: ReturnType<typeof createBoardsArtboardsOps>;
   private readonly feedback: ReturnType<typeof createFeedbackOps>;
   private readonly assetsFlows: ReturnType<typeof createAssetsFlowsOps>;
+  private readonly flowStarts: ReturnType<typeof createFlowStartsOps>;
   private readonly notes: ReturnType<typeof createNotesOps>;
   private readonly sections: ReturnType<typeof createSectionsOps>;
   private readonly pages: ReturnType<typeof createPagesOps>;
@@ -87,6 +89,12 @@ export class SqliteCanvasStore implements CanvasStore {
   updateFlow: CanvasStore['updateFlow'];
   deleteFlow: CanvasStore['deleteFlow'];
 
+  listBoardFlowStarts: CanvasStore['listBoardFlowStarts'];
+  getBoardFlowStart: CanvasStore['getBoardFlowStart'];
+  createBoardFlowStart: CanvasStore['createBoardFlowStart'];
+  updateBoardFlowStart: CanvasStore['updateBoardFlowStart'];
+  deleteBoardFlowStart: CanvasStore['deleteBoardFlowStart'];
+
   listBoardNotes: CanvasStore['listBoardNotes'];
   getBoardNote: CanvasStore['getBoardNote'];
   createBoardNote: CanvasStore['createBoardNote'];
@@ -133,6 +141,7 @@ export class SqliteCanvasStore implements CanvasStore {
     this.boardsArtboards = createBoardsArtboardsOps(ctx);
     this.feedback = createFeedbackOps(ctx);
     this.assetsFlows = createAssetsFlowsOps(ctx);
+    this.flowStarts = createFlowStartsOps(ctx);
     this.notes = createNotesOps(ctx);
     this.sections = createSectionsOps(ctx);
     this.pages = createPagesOps(ctx);
@@ -188,6 +197,12 @@ export class SqliteCanvasStore implements CanvasStore {
     this.createFlow = this.assetsFlows.createFlow;
     this.updateFlow = this.assetsFlows.updateFlow;
     this.deleteFlow = this.assetsFlows.deleteFlow;
+
+    this.listBoardFlowStarts = this.flowStarts.listBoardFlowStarts;
+    this.getBoardFlowStart = this.flowStarts.getBoardFlowStart;
+    this.createBoardFlowStart = this.flowStarts.createBoardFlowStart;
+    this.updateBoardFlowStart = this.flowStarts.updateBoardFlowStart;
+    this.deleteBoardFlowStart = this.flowStarts.deleteBoardFlowStart;
 
     this.listBoardNotes = this.notes.listBoardNotes;
     this.getBoardNote = this.notes.getBoardNote;
@@ -338,6 +353,15 @@ export class SqliteCanvasStore implements CanvasStore {
             `SELECT b.workspace_id AS workspace_id
              FROM flows fl JOIN boards b ON b.id = fl.board_id
              WHERE fl.id = ?`,
+          )
+          .get(entityId) as { workspace_id: string } | undefined;
+        break;
+      case 'flow-start':
+        row = this.db
+          .prepare(
+            `SELECT b.workspace_id AS workspace_id
+             FROM board_flow_starts bfs JOIN boards b ON b.id = bfs.board_id
+             WHERE bfs.id = ?`,
           )
           .get(entityId) as { workspace_id: string } | undefined;
         break;

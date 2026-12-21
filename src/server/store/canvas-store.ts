@@ -3,6 +3,7 @@ import {
   type ArtboardVersion,
   type Board,
   type BoardBrief,
+  type BoardFlowStart,
   type BoardFont,
   type BoardNote,
   type BoardPage,
@@ -18,6 +19,7 @@ import {
   type CreateArtboardsBatchInput,
   type CreateArtboardsBatchResult,
   type CreateBoardBriefInput,
+  type CreateBoardFlowStartInput,
   type CreateBoardFontInput,
   type CreateBoardInput,
   type CreateBoardNoteInput,
@@ -36,6 +38,7 @@ import {
   type UpdateArtboardInput,
   type UpdateArtboardLayoutInput,
   type UpdateBoardBriefInput,
+  type UpdateBoardFlowStartInput,
   type UpdateBoardInput,
   type UpdateBoardNoteInput,
   type UpdateBoardPageInput,
@@ -54,6 +57,7 @@ export type ScopedEntityKind =
   | 'reference'
   | 'font'
   | 'flow'
+  | 'flow-start'
   | 'note'
   | 'section'
   | 'page';
@@ -117,6 +121,15 @@ export interface CanvasStore {
   createFlow(input: CreateFlowInput): Promise<Flow>;
   updateFlow(flowId: string, input: UpdateFlowInput): Promise<Flow>;
   deleteFlow(flowId: string): Promise<void>;
+
+  listBoardFlowStarts(boardId: string): Promise<BoardFlowStart[]>;
+  getBoardFlowStart(flowStartId: string): Promise<BoardFlowStart | null>;
+  createBoardFlowStart(input: CreateBoardFlowStartInput): Promise<BoardFlowStart>;
+  updateBoardFlowStart(
+    flowStartId: string,
+    input: UpdateBoardFlowStartInput,
+  ): Promise<BoardFlowStart>;
+  deleteBoardFlowStart(flowStartId: string): Promise<void>;
 
   listBoardNotes(boardId: string): Promise<BoardNote[]>;
   getBoardNote(noteId: string): Promise<BoardNote | null>;

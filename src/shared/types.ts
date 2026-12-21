@@ -16,6 +16,7 @@ export const DEFAULT_SECTION_WIDTH = 640;
 export const DEFAULT_SECTION_HEIGHT = 520;
 export const MAX_SECTION_TITLE_LENGTH = 200;
 export const MAX_PAGE_NAME_LENGTH = 120;
+export const MAX_FLOW_START_NAME_LENGTH = 120;
 export const SECTION_COLORS = SECTION_COLOR_IDS;
 export const MAX_FLOWS_PER_BOARD = 100;
 export const MAX_BINARY_ASSET_BYTES = 10 * 1024 * 1024;
@@ -459,6 +460,8 @@ export type StoreChangeEventType =
   | 'font:deleted'
   | 'flow:changed'
   | 'flow:deleted'
+  | 'flow-start:changed'
+  | 'flow-start:deleted'
   | 'note:created'
   | 'note:updated'
   | 'note:deleted'
@@ -771,6 +774,29 @@ export interface UpdateFlowInput {
   triggerSnippet?: string | null;
   label?: string;
   transition?: FlowTransition;
+}
+
+export interface BoardFlowStart {
+  id: string;
+  boardId: string;
+  artboardId: string;
+  pageId?: string;
+  name: string;
+  position: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateBoardFlowStartInput {
+  boardId: string;
+  artboardId: string;
+  name?: string;
+  position?: number;
+}
+
+export interface UpdateBoardFlowStartInput {
+  name?: string;
+  position?: number;
 }
 
 export type HandoffAssetSourceKind = 'upload' | 'data-uri';

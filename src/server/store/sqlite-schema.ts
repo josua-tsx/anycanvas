@@ -8,6 +8,7 @@ import {
   type ArtboardVersion,
   type Board,
   type BoardBrief,
+  type BoardFlowStart,
   type BoardFont,
   type BoardFontFormat,
   type BoardFontStyle,
@@ -30,6 +31,7 @@ import {
   type Flow,
   type FlowTransition,
   LOCAL_WORKSPACE_ID,
+  MAX_FLOW_START_NAME_LENGTH,
   type NoteColor,
   type NoteFontSize,
   type ShareDefaultMode,
@@ -460,7 +462,37 @@ export function mapBoardPage(row: BoardPageRow): BoardPage {
   };
 }
 
+export interface BoardFlowStartRow {
+  id: string;
+  board_id: string;
+  artboard_id: string;
+  artboard_page_id?: string | null;
+  name: string;
+  position: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export function mapBoardFlowStart(row: BoardFlowStartRow): BoardFlowStart {
+  return {
+    id: row.id,
+    boardId: row.board_id,
+    artboardId: row.artboard_id,
+    ...(row.artboard_page_id ? { pageId: row.artboard_page_id } : {}),
+    name: row.name,
+    position: Number(row.position),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
 export function initializeSqliteSchema(db: DatabaseSyncType): void {
+  const hadFlowStartsTable = Boolean(
+    db
+      .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'board_flow_starts'")
+      .get(),
+  );
+
   db.exec(`
     PRAGMA busy_timeout = 5000;
     PRAGMA journal_mode = WAL;
@@ -592,6 +624,17 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
       updated_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS board_flow_starts (
+      id TEXT PRIMARY KEY,
+      board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+      artboard_id TEXT NOT NULL REFERENCES artboards(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      position INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE(board_id, artboard_id)
+    );
+
     CREATE TABLE IF NOT EXISTS board_notes (
       id TEXT PRIMARY KEY,
       board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
@@ -628,6 +671,8 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
     CREATE INDEX IF NOT EXISTS idx_board_fonts_board ON board_fonts(board_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_board_briefs_board_created ON board_briefs(board_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_flows_board ON flows(board_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_board_flow_starts_board_pos
+      ON board_flow_starts(board_id, position, created_at);
     CREATE INDEX IF NOT EXISTS idx_board_notes_board_id ON board_notes(board_id);
     CREATE INDEX IF NOT EXISTS idx_board_sections_board_id ON board_sections(board_id);
 
@@ -986,5 +1031,48 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
       // Ignore rollback failure.
     }
     throw err;
+  }
+
+  // One-time seed of board_flow_starts from legacy boards.prototype_start_artboard_id when table is first created.
+  if (!hadFlowStartsTable) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const legacyStarts = db
+        .prepare(
+          `SELECT b.id AS board_id, b.prototype_start_artboard_id AS artboard_id, a.title AS artboard_title, b.updated_at AS updated_at
+           FROM boards b
+           INNER JOIN artboards a ON a.id = b.prototype_start_artboard_id AND a.board_id = b.id
+           WHERE b.prototype_start_artboard_id IS NOT NULL`,
+        )
+        .all() as Array<{
+        board_id: string;
+        artboard_id: string;
+        artboard_title: string;
+        updated_at: string;
+      }>;
+      const insertFlowStart = db.prepare(
+        `INSERT OR IGNORE INTO board_flow_starts (id, board_id, artboard_id, name, position, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 0, ?, ?)`,
+      );
+      for (const row of legacyStarts) {
+        const name = row.artboard_title.trim().slice(0, MAX_FLOW_START_NAME_LENGTH) || 'Flow 1';
+        insertFlowStart.run(
+          randomUUID(),
+          row.board_id,
+          row.artboard_id,
+          name,
+          row.updated_at,
+          row.updated_at,
+        );
+      }
+      db.exec('COMMIT');
+    } catch (err) {
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+        // Ignore rollback failure.
+      }
+      throw err;
+    }
   }
 }

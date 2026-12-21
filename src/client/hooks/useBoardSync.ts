@@ -12,6 +12,7 @@ import type {
   Artboard,
   ArtboardVersion,
   Board,
+  BoardFlowStart,
   BoardFont,
   BoardNote,
   BoardPage,
@@ -77,6 +78,7 @@ export interface UseBoardSyncOptions {
   setArtboards: Dispatch<SetStateAction<Artboard[]>>;
   setComments: Dispatch<SetStateAction<Comment[]>>;
   setFlows: Dispatch<SetStateAction<Flow[]>>;
+  setFlowStarts?: Dispatch<SetStateAction<BoardFlowStart[]>>;
   setNotes: Dispatch<SetStateAction<BoardNote[]>>;
   setSections: Dispatch<SetStateAction<BoardSection[]>>;
   setPages?: Dispatch<SetStateAction<BoardPage[]>>;
@@ -129,6 +131,7 @@ export function useBoardSync(options: UseBoardSyncOptions) {
     setArtboards,
     setComments,
     setFlows,
+    setFlowStarts,
     setNotes,
     setSections,
     setPages,
@@ -298,6 +301,25 @@ export function useBoardSync(options: UseBoardSyncOptions) {
   }, []);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: React state setters are stable
+  const loadFlowStarts = useCallback(async (boardId: string | null) => {
+    if (!boardId) {
+      setFlowStarts?.([]);
+      return;
+    }
+    try {
+      const next = await api.listBoardFlowStarts(boardId);
+      if (activeBoardIdRef.current !== boardId) {
+        return;
+      }
+      setFlowStarts?.(next);
+    } catch {
+      if (activeBoardIdRef.current === boardId) {
+        setFlowStarts?.([]);
+      }
+    }
+  }, []);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: React state setters are stable
   const loadNotes = useCallback(async (boardId: string | null) => {
     if (!boardId) {
       setNotes([]);
@@ -460,6 +482,7 @@ export function useBoardSync(options: UseBoardSyncOptions) {
       void loadPages(boardId);
       void loadArtboards(boardId);
       void loadFlows(boardId);
+      void loadFlowStarts(boardId);
       void loadNotes(boardId);
       void loadSections(boardId);
       void loadComments(boardId);
@@ -470,6 +493,7 @@ export function useBoardSync(options: UseBoardSyncOptions) {
       loadPages,
       loadArtboards,
       loadFlows,
+      loadFlowStarts,
       loadNotes,
       loadSections,
       loadComments,
@@ -494,6 +518,7 @@ export function useBoardSync(options: UseBoardSyncOptions) {
       loadArtboards(activeBoardId),
       loadPages(activeBoardId),
       loadFlows(activeBoardId),
+      loadFlowStarts(activeBoardId),
       loadNotes(activeBoardId),
       loadSections(activeBoardId),
     ]).then(([artboardsOk]) => {
@@ -509,6 +534,7 @@ export function useBoardSync(options: UseBoardSyncOptions) {
     loadArtboards,
     loadPages,
     loadFlows,
+    loadFlowStarts,
     loadNotes,
     loadSections,
     loadComments,
@@ -733,6 +759,7 @@ export function useBoardSync(options: UseBoardSyncOptions) {
         setBoards([]);
         setArtboards([]);
         setPages?.([]);
+        setFlowStarts?.([]);
         setActiveBoardId(null);
         onMembershipRevokedRef.current?.(workspaceName);
         onWorkspaceChangedRef.current?.();
@@ -854,6 +881,12 @@ export function useBoardSync(options: UseBoardSyncOptions) {
           void loadFlows(event.boardId);
         }
         if (
+          (event.type === 'flow-start:changed' || event.type === 'flow-start:deleted') &&
+          event.boardId === activeBoardIdRef.current
+        ) {
+          void loadFlowStarts(event.boardId);
+        }
+        if (
           (event.type === 'note:created' ||
             event.type === 'note:updated' ||
             event.type === 'note:deleted') &&
@@ -908,6 +941,7 @@ export function useBoardSync(options: UseBoardSyncOptions) {
     loadPages,
     loadArtboards,
     loadFlows,
+    loadFlowStarts,
     loadNotes,
     loadSections,
     loadComments,
@@ -977,6 +1011,7 @@ export function useBoardSync(options: UseBoardSyncOptions) {
           void Promise.all([
             loadPages(targetBoardId),
             loadFlows(targetBoardId),
+            loadFlowStarts(targetBoardId),
             loadNotes(targetBoardId),
             loadSections(targetBoardId),
           ]);
@@ -992,6 +1027,7 @@ export function useBoardSync(options: UseBoardSyncOptions) {
     loadBoards,
     loadPages,
     loadFlows,
+    loadFlowStarts,
     loadNotes,
     loadSections,
     setLoadedBoardId,
@@ -1007,6 +1043,7 @@ export function useBoardSync(options: UseBoardSyncOptions) {
     loadPages,
     loadArtboards,
     loadFlows,
+    loadFlowStarts,
     loadNotes,
     loadSections,
     loadComments,
