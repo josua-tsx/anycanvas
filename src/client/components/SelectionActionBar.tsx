@@ -287,7 +287,7 @@ export function SelectionActionBar({
             ) : (
               <FolderPlus className="w-3.5 h-3.5" />
             )}
-            <span className="text-[11px]">{sharedSection ? 'Ungroup' : 'Group'}</span>
+            <span className="text-[11px]">{sharedSection ? 'Ungroup' : 'Group in Section'}</span>
           </button>
         </>
       )}

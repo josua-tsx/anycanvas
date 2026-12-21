@@ -1375,6 +1375,105 @@ body,
   border-color: color-mix(in srgb, var(--oc-sky-blue) 42%, transparent);
 }
 
+/* Calm 6-swatch section color tokens (mirrored from src/shared/section-colors.ts) */
+:root[data-theme="dark"] [data-section-color="sky"] {
+  --oc-section-tint: rgba(14, 165, 233, 0.08);
+  --oc-section-border: rgba(56, 189, 248, 0.42);
+  --oc-section-soft: rgba(56, 189, 248, 0.15);
+  --oc-section-accent: #38bdf8;
+  --oc-section-swatch: #38bdf8;
+  --oc-section-halo: 0 0 0 4px rgba(56, 189, 248, 0.12);
+}
+:root[data-theme="dark"] [data-section-color="slate"] {
+  --oc-section-tint: rgba(148, 163, 184, 0.08);
+  --oc-section-border: rgba(148, 163, 184, 0.38);
+  --oc-section-soft: rgba(148, 163, 184, 0.15);
+  --oc-section-accent: #cbd5e1;
+  --oc-section-swatch: #94a3b8;
+  --oc-section-halo: 0 0 0 4px rgba(148, 163, 184, 0.12);
+}
+:root[data-theme="dark"] [data-section-color="mint"] {
+  --oc-section-tint: rgba(16, 185, 129, 0.08);
+  --oc-section-border: rgba(52, 211, 153, 0.38);
+  --oc-section-soft: rgba(52, 211, 153, 0.15);
+  --oc-section-accent: #34d399;
+  --oc-section-swatch: #34d399;
+  --oc-section-halo: 0 0 0 4px rgba(52, 211, 153, 0.12);
+}
+:root[data-theme="dark"] [data-section-color="amber"] {
+  --oc-section-tint: rgba(245, 158, 11, 0.08);
+  --oc-section-border: rgba(251, 191, 36, 0.38);
+  --oc-section-soft: rgba(251, 191, 36, 0.15);
+  --oc-section-accent: #fbbf24;
+  --oc-section-swatch: #fbbf24;
+  --oc-section-halo: 0 0 0 4px rgba(251, 191, 36, 0.12);
+}
+:root[data-theme="dark"] [data-section-color="rose"] {
+  --oc-section-tint: rgba(244, 63, 94, 0.08);
+  --oc-section-border: rgba(251, 113, 133, 0.38);
+  --oc-section-soft: rgba(251, 113, 133, 0.15);
+  --oc-section-accent: #fb7185;
+  --oc-section-swatch: #fb7185;
+  --oc-section-halo: 0 0 0 4px rgba(251, 113, 133, 0.12);
+}
+:root[data-theme="dark"] [data-section-color="violet"] {
+  --oc-section-tint: rgba(139, 92, 246, 0.09);
+  --oc-section-border: rgba(167, 139, 250, 0.4);
+  --oc-section-soft: rgba(167, 139, 250, 0.16);
+  --oc-section-accent: #c4b5fd;
+  --oc-section-swatch: #a78bfa;
+  --oc-section-halo: 0 0 0 4px rgba(167, 139, 250, 0.14);
+}
+
+:root[data-theme="light"] [data-section-color="sky"] {
+  --oc-section-tint: rgba(14, 165, 233, 0.05);
+  --oc-section-border: rgba(3, 105, 161, 0.36);
+  --oc-section-soft: rgba(14, 165, 233, 0.12);
+  --oc-section-accent: #0369a1;
+  --oc-section-swatch: #0284c7;
+  --oc-section-halo: 0 0 0 4px rgba(3, 105, 161, 0.08);
+}
+:root[data-theme="light"] [data-section-color="slate"] {
+  --oc-section-tint: rgba(100, 116, 139, 0.06);
+  --oc-section-border: rgba(71, 85, 105, 0.34);
+  --oc-section-soft: rgba(100, 116, 139, 0.14);
+  --oc-section-accent: #334155;
+  --oc-section-swatch: #64748b;
+  --oc-section-halo: 0 0 0 4px rgba(71, 85, 105, 0.08);
+}
+:root[data-theme="light"] [data-section-color="mint"] {
+  --oc-section-tint: rgba(16, 185, 129, 0.055);
+  --oc-section-border: rgba(4, 120, 87, 0.34);
+  --oc-section-soft: rgba(16, 185, 129, 0.13);
+  --oc-section-accent: #047857;
+  --oc-section-swatch: #059669;
+  --oc-section-halo: 0 0 0 4px rgba(4, 120, 87, 0.08);
+}
+:root[data-theme="light"] [data-section-color="amber"] {
+  --oc-section-tint: rgba(245, 158, 11, 0.06);
+  --oc-section-border: rgba(180, 83, 9, 0.34);
+  --oc-section-soft: rgba(245, 158, 11, 0.14);
+  --oc-section-accent: #b45309;
+  --oc-section-swatch: #d97706;
+  --oc-section-halo: 0 0 0 4px rgba(180, 83, 9, 0.08);
+}
+:root[data-theme="light"] [data-section-color="rose"] {
+  --oc-section-tint: rgba(244, 63, 94, 0.055);
+  --oc-section-border: rgba(190, 18, 60, 0.32);
+  --oc-section-soft: rgba(244, 63, 94, 0.12);
+  --oc-section-accent: #be123c;
+  --oc-section-swatch: #e11d48;
+  --oc-section-halo: 0 0 0 4px rgba(190, 18, 60, 0.08);
+}
+:root[data-theme="light"] [data-section-color="violet"] {
+  --oc-section-tint: rgba(139, 92, 246, 0.055);
+  --oc-section-border: rgba(109, 40, 217, 0.32);
+  --oc-section-soft: rgba(139, 92, 246, 0.12);
+  --oc-section-accent: #6d28d9;
+  --oc-section-swatch: #7c3aed;
+  --oc-section-halo: 0 0 0 4px rgba(109, 40, 217, 0.08);
+}
+
 /* Sunlit Sky Primary CTA */
 .oc-sky-cta {
   background: var(--oc-brand);

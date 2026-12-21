@@ -219,7 +219,8 @@ export const ArtboardFrame = memo(function ArtboardFrame({
     isFlowRePickingOther ||
     toolMode === 'select' ||
     toolMode === 'hand' ||
-    toolMode === 'artboard';
+    toolMode === 'artboard' ||
+    toolMode === 'section';
 
   const commitTitleRename = async () => {
     if (committingTitleRef.current) {
@@ -667,7 +668,7 @@ export const ArtboardFrame = memo(function ArtboardFrame({
             className={`absolute inset-0 rounded-xl ${
               toolMode === 'hand'
                 ? 'cursor-grab'
-                : toolMode === 'artboard'
+                : toolMode === 'artboard' || toolMode === 'section'
                   ? 'cursor-crosshair'
                   : ''
             }`}

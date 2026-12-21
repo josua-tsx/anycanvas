@@ -1,3 +1,5 @@
+import { SECTION_COLOR_IDS } from './section-colors.js';
+
 export const MAX_ARTBOARD_HTML_BYTES = 512 * 1024;
 export const MAX_TWEAK_CONTROLS_PER_ARTBOARD = 24;
 export const MAX_DESIGN_MD_BYTES = 256 * 1024;
@@ -14,7 +16,7 @@ export const DEFAULT_SECTION_WIDTH = 640;
 export const DEFAULT_SECTION_HEIGHT = 520;
 export const MAX_SECTION_TITLE_LENGTH = 200;
 export const MAX_PAGE_NAME_LENGTH = 120;
-export const SECTION_COLORS = ['#0ea5e9', '#0369a1', '#10b981', '#a855f7', '#f59e0b'] as const;
+export const SECTION_COLORS = SECTION_COLOR_IDS;
 export const MAX_FLOWS_PER_BOARD = 100;
 export const MAX_BINARY_ASSET_BYTES = 10 * 1024 * 1024;
 export const MAX_PDF_PREVIEW_PAGES = 5;

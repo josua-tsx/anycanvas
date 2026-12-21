@@ -106,6 +106,43 @@ export function CanvasDragOverlays({
         </div>
       )}
 
+      {dragState?.type === 'draw-section' &&
+        (() => {
+          const rawW = Math.round(Math.abs(dragState.currentWorldX - dragState.startWorldX));
+          const rawH = Math.round(Math.abs(dragState.currentWorldY - dragState.startWorldY));
+          const willCancel = rawW < 40 || rawH < 40;
+          return (
+            <div
+              data-testid="draw-section-preview"
+              data-section-color="sky"
+              className="pointer-events-none absolute rounded-[26px]"
+              style={{
+                left: `${Math.min(dragState.startWorldX, dragState.currentWorldX)}px`,
+                top: `${Math.min(dragState.startWorldY, dragState.currentWorldY)}px`,
+                width: `${Math.max(2, rawW)}px`,
+                height: `${Math.max(2, rawH)}px`,
+                border: `${Math.max(1.5, 2 * invZoom)}px dashed ${
+                  willCancel ? 'var(--oc-text-subtle)' : 'var(--oc-section-border)'
+                }`,
+                background: willCancel ? 'transparent' : 'var(--oc-section-tint)',
+              }}
+            >
+              <span
+                className="inline-block px-1.5 py-0.5 rounded text-[11px] font-mono whitespace-nowrap"
+                style={{
+                  background: 'var(--oc-surface)',
+                  color: willCancel ? 'var(--oc-text-subtle)' : 'var(--oc-text)',
+                  border: '1px solid var(--oc-border-strong)',
+                  transform: `scale(${invZoom})`,
+                  transformOrigin: 'top left',
+                }}
+              >
+                {rawW} × {rawH}
+              </span>
+            </div>
+          );
+        })()}
+
       {dragState?.type === 'resize' && (
         <div
           data-testid="resize-dimension-badge"

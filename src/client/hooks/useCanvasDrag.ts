@@ -12,6 +12,8 @@ import {
   type Artboard,
   AUTO_STAGGER_GAP_PX,
   type BoardSection,
+  MIN_SECTION_HEIGHT,
+  MIN_SECTION_WIDTH,
   type UpdateBoardSectionInput,
   VIEWPORT_WIDTHS,
   type ViewportPreset,
@@ -438,18 +440,17 @@ export function useCanvasDrag(options: UseCanvasDragOptions) {
         } else if (latest.type === 'draw-section') {
           const x = Math.round(Math.min(latest.startWorldX, latest.currentWorldX));
           const y = Math.round(Math.min(latest.startWorldY, latest.currentWorldY));
-          const width = Math.max(
-            240,
-            Math.round(Math.abs(latest.currentWorldX - latest.startWorldX)),
-          );
-          const height = Math.max(
-            200,
-            Math.round(Math.abs(latest.currentWorldY - latest.startWorldY)),
-          );
+          const rawW = Math.round(Math.abs(latest.currentWorldX - latest.startWorldX));
+          const rawH = Math.round(Math.abs(latest.currentWorldY - latest.startWorldY));
+          setToolMode('select');
+          if (rawW < 40 || rawH < 40) {
+            return;
+          }
+          const width = Math.max(MIN_SECTION_WIDTH, rawW);
+          const height = Math.max(MIN_SECTION_HEIGHT, rawH);
           const prevSections = sectionsRef.current;
           const title = `Section ${prevSections.length + 1}`;
           const color = SECTION_COLORS[prevSections.length % SECTION_COLORS.length]!;
-          setToolMode('select');
           void callbacksRef.current.createSection(
             { title, x, y, width, height, color },
             `Create section "${title}"`,
@@ -505,11 +506,23 @@ export function useCanvasDrag(options: UseCanvasDragOptions) {
         }
       };
 
+      const onKeyDown = (e: KeyboardEvent) => {
+        if (e.key === 'Escape' && latest.type === 'draw-section') {
+          e.preventDefault();
+          e.stopPropagation();
+          cleanup();
+          setDragState(null);
+          setSnapGuides([]);
+          setToolMode('select');
+        }
+      };
+
       const cleanup = () => {
         document.body.classList.remove('oc-dragging');
         window.removeEventListener('pointermove', onPointerMove);
         window.removeEventListener('pointerup', onPointerUp);
         window.removeEventListener('pointercancel', onPointerUp);
+        window.removeEventListener('keydown', onKeyDown, true);
         if (dragCleanupRef.current === cleanup) {
           dragCleanupRef.current = null;
         }
@@ -519,6 +532,7 @@ export function useCanvasDrag(options: UseCanvasDragOptions) {
       window.addEventListener('pointermove', onPointerMove);
       window.addEventListener('pointerup', onPointerUp);
       window.addEventListener('pointercancel', onPointerUp);
+      window.addEventListener('keydown', onKeyDown, true);
     },
     [],
   );
@@ -574,10 +588,10 @@ export function useCanvasDrag(options: UseCanvasDragOptions) {
       return;
     }
 
-    if (toolModeRef.current === 'artboard') {
+    if (toolModeRef.current === 'artboard' || toolModeRef.current === 'section') {
       beginDrag(
         {
-          type: 'draw-artboard',
+          type: toolModeRef.current === 'section' ? 'draw-section' : 'draw-artboard',
           startClientX: e.clientX,
           startClientY: e.clientY,
           startWorldX,
@@ -644,7 +658,7 @@ export function useCanvasDrag(options: UseCanvasDragOptions) {
         return;
       }
 
-      if (toolModeRef.current === 'artboard') {
+      if (toolModeRef.current === 'artboard' || toolModeRef.current === 'section') {
         const viewportRect = canvasViewportRef.current?.getBoundingClientRect();
         if (!viewportRect) {
           return;
@@ -656,7 +670,7 @@ export function useCanvasDrag(options: UseCanvasDragOptions) {
           (e.clientY - viewportRect.top - cameraRef.current.panY) / cameraRef.current.zoom;
         beginDrag(
           {
-            type: 'draw-artboard',
+            type: toolModeRef.current === 'section' ? 'draw-section' : 'draw-artboard',
             startClientX: e.clientX,
             startClientY: e.clientY,
             startWorldX,

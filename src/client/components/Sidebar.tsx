@@ -101,6 +101,7 @@ export interface SidebarProps {
   onTriggerUploadImage?: () => void;
   onAddNoteAtCenter?: () => void;
   onAddSectionAtCenter?: () => void;
+  onDrawSection?: () => void;
   pagesControl?: SidebarPagesControl;
 }
 
@@ -151,6 +152,7 @@ export function Sidebar({
   onTriggerUploadImage,
   onAddNoteAtCenter,
   onAddSectionAtCenter,
+  onDrawSection,
   pagesControl,
 }: SidebarProps) {
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
@@ -609,6 +611,7 @@ export function Sidebar({
                   onTriggerUploadImage={() => onTriggerUploadImage?.()}
                   onAddNoteAtCenter={onAddNoteAtCenter}
                   onAddSectionAtCenter={onAddSectionAtCenter}
+                  onDrawSection={onDrawSection}
                 />
               )}
             </div>

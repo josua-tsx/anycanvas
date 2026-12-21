@@ -14,6 +14,7 @@ export interface SidebarAddMenuProps {
   onTriggerUploadImage: () => void;
   onAddNoteAtCenter?: () => void;
   onAddSectionAtCenter?: () => void;
+  onDrawSection?: () => void;
 }
 
 export function SidebarAddMenu({
@@ -25,6 +26,7 @@ export function SidebarAddMenu({
   onTriggerUploadImage,
   onAddNoteAtCenter,
   onAddSectionAtCenter,
+  onDrawSection,
 }: SidebarAddMenuProps) {
   const [internalOpen, setInternalOpen] = useState(false);
   const open = controlledOpen !== undefined ? controlledOpen : internalOpen;
@@ -203,19 +205,33 @@ export function SidebarAddMenu({
                 <span>Add note</span>
               </button>
             )}
-            {onAddSectionAtCenter && (
+            {(onDrawSection || onAddSectionAtCenter) && (
               <button
                 type="button"
                 role="menuitem"
-                data-testid="sidebar-add-section"
+                data-testid={onDrawSection ? 'sidebar-draw-section' : 'sidebar-add-section'}
                 onClick={() => {
                   setOpen(false);
-                  onAddSectionAtCenter();
+                  if (onDrawSection) {
+                    onDrawSection();
+                  } else {
+                    onAddSectionAtCenter?.();
+                  }
                 }}
-                className="oc-tactile h-8 px-2.5 rounded-xl text-left text-[12.5px] font-medium flex items-center gap-2 cursor-pointer hover:bg-[var(--oc-active)]"
+                className="oc-tactile h-8 px-2.5 rounded-xl text-left text-[12.5px] font-medium flex items-center justify-between gap-2 cursor-pointer hover:bg-[var(--oc-active)]"
               >
-                <FolderPlus className="w-3.5 h-3.5" style={{ color: 'var(--oc-text-muted)' }} />
-                <span>Add section</span>
+                <span className="inline-flex items-center gap-2 min-w-0">
+                  <FolderPlus className="w-3.5 h-3.5" style={{ color: 'var(--oc-text-muted)' }} />
+                  <span>{onDrawSection ? 'Draw section' : 'Add section'}</span>
+                </span>
+                {onDrawSection && (
+                  <span
+                    className="oc-font-mono text-[10.5px] tabular-nums shrink-0"
+                    style={{ color: 'var(--oc-text-subtle)' }}
+                  >
+                    S
+                  </span>
+                )}
               </button>
             )}
           </div>,

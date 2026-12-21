@@ -25,7 +25,6 @@ import { FlowArrowPopover } from './components/FlowArrowPopover.js';
 import { PrototypePlayer } from './components/PrototypePlayer.js';
 import { Sidebar } from './components/Sidebar.js';
 import {
-  buildCenterSectionRect,
   computeStudioLayoutMetrics,
   getViewportCenterWorld,
   handleCanvasImageDrop,
@@ -850,6 +849,9 @@ export function App({
     onOpenHistoryDrawer: handleOpenHistoryDrawer,
     setShowShortcutsModal,
     pagesControl: boardPages.sidebarProps,
+    sectionsRef: boardPages.pageSectionsRef,
+    onGroupSection: handleGroupIntoSection,
+    onUngroupSection: (sec) => void deleteSection(sec as BoardSection),
   });
 
   const displayedArtboards = useMemo(
@@ -1126,6 +1128,9 @@ export function App({
         onChangeSectionDraftTitle={setSectionDraftTitle}
         onCommitSectionEdit={(section) => handleCommitSectionEdit(section, sectionDraftTitle)}
         onCancelSectionEdit={() => setEditingSectionId(null)}
+        onChangeSectionColor={(sec, color) =>
+          void updateSection(sec.id, { color }, 'Color section')
+        }
         onDeleteSection={handleDeleteSection}
         onEndRenameTitle={handleEndRenameTitle}
         onPromoteArtboard={promoteArtboard}
@@ -1394,11 +1399,7 @@ export function App({
             );
             void createNoteAt(c.x, c.y);
           }}
-          onAddSectionAtCenter={() =>
-            void createSection(
-              buildCenterSectionRect(canvasViewportRef.current, viewportSize, cameraRef.current),
-            )
-          }
+          onDrawSection={() => setToolMode('section')}
           maxTeamsPerOwner={runtimeConfig.teams?.maxTeamsPerOwner ?? 5}
           onSelectBoard={guardedSelectBoard}
           onCreateBoard={handleCreateBoard}
