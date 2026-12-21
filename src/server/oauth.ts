@@ -14,7 +14,7 @@ import {
   SlidingWindowRateLimiter,
 } from './rate-limit.js';
 import { handleError, readJsonBody } from './routes/context.js';
-import type { ServerRuntimeConfig } from './runtime-config.js';
+import { DEFAULT_GUEST_TTL_HOURS, type ServerRuntimeConfig } from './runtime-config.js';
 import type { CanvasStore } from './store/canvas-store.js';
 import { resolveWorkspaceLimits } from './workspace-quota.js';
 
@@ -570,7 +570,8 @@ export function mountAuthRoutes(app: Hono, deps: MountAuthRoutesDeps): void {
       return rateLimitExceededResponse(c, rate.retryAfterSec);
     }
 
-    const created = authStore.createGuestWorkspace({ ttlHours: runtimeConfig.guest.ttlHours });
+    const guestTtlHours = runtimeConfig.guest.ttlHours ?? DEFAULT_GUEST_TTL_HOURS;
+    const created = authStore.createGuestWorkspace({ ttlHours: guestTtlHours });
     try {
       await seedGuestBoard(store, created.workspace.id);
     } catch {
@@ -582,7 +583,7 @@ export function mountAuthRoutes(app: Hono, deps: MountAuthRoutesDeps): void {
       'Set-Cookie',
       buildCookieHeader(SESSION_COOKIE_NAME, created.sessionToken, {
         path: '/',
-        maxAgeSec: runtimeConfig.guest.ttlHours * 3600,
+        maxAgeSec: guestTtlHours * 3600,
         secure: secureCookie,
       }),
     );

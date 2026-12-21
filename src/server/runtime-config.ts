@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import {
   DEFAULT_HOST,
   DEFAULT_PORT,
+  type GuestMode,
   type OAuthProvider,
   type PublicRuntimeConfig,
   type RuntimeCapabilities,
@@ -33,9 +34,16 @@ export const DEFAULT_SHARE_MAX_OPEN_COMMENTS_PER_BOARD = 200;
 export const DEFAULT_GUEST_TTL_HOURS = 24;
 export const DEFAULT_GUEST_MAX_BOARDS = 1;
 export const DEFAULT_GUEST_MAX_ARTBOARDS = 8;
+export const DEFAULT_GUEST_MAX_ASSET_BYTES = 0;
 export const DEFAULT_GUEST_MAX_PATS = 1;
 export const DEFAULT_GUEST_WRITES_PER_MIN = 60;
 export const DEFAULT_GUEST_CREATES_PER_IP_PER_HOUR = 5;
+
+export const DEFAULT_OPEN_GUEST_MAX_BOARDS = 20;
+export const DEFAULT_OPEN_GUEST_MAX_ARTBOARDS = 40;
+export const DEFAULT_OPEN_GUEST_MAX_ASSET_BYTES = 52_428_800; // 50 MiB
+export const DEFAULT_OPEN_GUEST_MAX_PATS = 3;
+export const DEFAULT_OPEN_GUEST_WRITES_PER_MIN = 240;
 export const DEFAULT_MAX_TEAMS_PER_OWNER = 5;
 export const DEFAULT_MAX_TEAM_MEMBERS = 25;
 export const DEFAULT_INVITE_TTL_DAYS = 7;
@@ -91,12 +99,17 @@ export interface CloudRateLimitsConfig {
   readonly writesPerMin: number;
 }
 
+export type GuestPatCountMode = 'lifetime' | 'active';
+
 export interface GuestRuntimeConfig {
   readonly enabled: boolean;
-  readonly ttlHours: number;
+  readonly mode: GuestMode;
+  readonly ttlHours: number | null;
   readonly maxBoards: number;
   readonly maxArtboards: number;
+  readonly maxAssetBytes: number;
   readonly maxPats: number;
+  readonly patCountMode: GuestPatCountMode;
   readonly writesPerMin: number;
   readonly createsPerIpPerHour: number;
 }
@@ -327,6 +340,48 @@ function parsePositiveIntegerEnv(
     throw new ConfigError(`${envName} must be a positive integer: "${rawValue}".`);
   }
   return parsed;
+}
+
+function parseNonNegativeIntegerEnv(
+  rawValue: string | undefined,
+  envName: string,
+  defaultValue: number,
+): number {
+  if (rawValue === undefined || rawValue.trim().length === 0) {
+    return defaultValue;
+  }
+  const trimmed = rawValue.trim();
+  if (!/^\d+$/.test(trimmed)) {
+    throw new ConfigError(`${envName} must be a non-negative integer: "${rawValue}".`);
+  }
+  const parsed = Number(trimmed);
+  if (!Number.isSafeInteger(parsed) || parsed < 0) {
+    throw new ConfigError(`${envName} must be a non-negative integer: "${rawValue}".`);
+  }
+  return parsed;
+}
+
+function parseOptionalPositiveIntegerEnv(
+  rawValue: string | undefined,
+  envName: string,
+): number | undefined {
+  if (rawValue === undefined || rawValue.trim().length === 0) {
+    return undefined;
+  }
+  return parsePositiveIntegerEnv(rawValue, envName, 1);
+}
+
+function parseGuestMode(rawValue: string | undefined): GuestMode {
+  const normalized = rawValue?.trim().toLowerCase() ?? '';
+  if (normalized === '' || normalized === 'standard') {
+    return 'standard';
+  }
+  if (normalized === 'open') {
+    return 'open';
+  }
+  throw new ConfigError(
+    `Invalid OPEN_CANVAS_GUEST_MODE: "${rawValue}". Expected "standard" or "open".`,
+  );
 }
 
 function parseOptionalBooleanEnv(
@@ -590,29 +645,45 @@ function parseGuestConfig(
     'OPEN_CANVAS_GUEST_ENABLED',
   );
   const enabled = mode === 'cloud' ? (explicitEnabled ?? oauth.allowedEmails === null) : false;
+  const parsedMode = parseGuestMode(env.OPEN_CANVAS_GUEST_MODE);
+  const guestMode: GuestMode = mode === 'cloud' ? parsedMode : 'standard';
+  const isOpen = guestMode === 'open';
+
+  const explicitTtlHours = parseOptionalPositiveIntegerEnv(
+    env.OPEN_CANVAS_GUEST_TTL_HOURS,
+    'OPEN_CANVAS_GUEST_TTL_HOURS',
+  );
+  const ttlHours = explicitTtlHours ?? (isOpen ? null : DEFAULT_GUEST_TTL_HOURS);
 
   return Object.freeze({
     enabled,
-    ttlHours: parsePositiveIntegerEnv(
-      env.OPEN_CANVAS_GUEST_TTL_HOURS,
-      'OPEN_CANVAS_GUEST_TTL_HOURS',
-      DEFAULT_GUEST_TTL_HOURS,
-    ),
+    mode: guestMode,
+    ttlHours,
     maxBoards: parsePositiveIntegerEnv(
       env.OPEN_CANVAS_GUEST_MAX_BOARDS,
       'OPEN_CANVAS_GUEST_MAX_BOARDS',
-      DEFAULT_GUEST_MAX_BOARDS,
+      isOpen ? DEFAULT_OPEN_GUEST_MAX_BOARDS : DEFAULT_GUEST_MAX_BOARDS,
     ),
     maxArtboards: parsePositiveIntegerEnv(
       env.OPEN_CANVAS_GUEST_MAX_ARTBOARDS,
       'OPEN_CANVAS_GUEST_MAX_ARTBOARDS',
-      DEFAULT_GUEST_MAX_ARTBOARDS,
+      isOpen ? DEFAULT_OPEN_GUEST_MAX_ARTBOARDS : DEFAULT_GUEST_MAX_ARTBOARDS,
     ),
-    maxPats: DEFAULT_GUEST_MAX_PATS,
+    maxAssetBytes: parseNonNegativeIntegerEnv(
+      env.OPEN_CANVAS_GUEST_MAX_ASSET_BYTES,
+      'OPEN_CANVAS_GUEST_MAX_ASSET_BYTES',
+      isOpen ? DEFAULT_OPEN_GUEST_MAX_ASSET_BYTES : DEFAULT_GUEST_MAX_ASSET_BYTES,
+    ),
+    maxPats: parsePositiveIntegerEnv(
+      env.OPEN_CANVAS_GUEST_MAX_PATS,
+      'OPEN_CANVAS_GUEST_MAX_PATS',
+      isOpen ? DEFAULT_OPEN_GUEST_MAX_PATS : DEFAULT_GUEST_MAX_PATS,
+    ),
+    patCountMode: isOpen ? 'active' : 'lifetime',
     writesPerMin: parsePositiveIntegerEnv(
       env.OPEN_CANVAS_GUEST_WRITES_PER_MIN,
       'OPEN_CANVAS_GUEST_WRITES_PER_MIN',
-      DEFAULT_GUEST_WRITES_PER_MIN,
+      isOpen ? DEFAULT_OPEN_GUEST_WRITES_PER_MIN : DEFAULT_GUEST_WRITES_PER_MIN,
     ),
     createsPerIpPerHour: parsePositiveIntegerEnv(
       env.OPEN_CANVAS_GUEST_CREATES_PER_IP_PER_HOUR,
@@ -961,6 +1032,7 @@ export function toPublicRuntimeConfig(config: ServerRuntimeConfig): PublicRuntim
       required: config.mode === 'cloud',
       providers: config.mode === 'cloud' ? [...config.oauth.providers] : [],
       guestEnabled: config.mode === 'cloud' && config.guest.enabled,
+      guestMode: config.mode === 'cloud' ? config.guest.mode : 'standard',
     },
     plans: {
       proUpgradeUrl: config.mode === 'cloud' ? config.plans.proUpgradeUrl : null,

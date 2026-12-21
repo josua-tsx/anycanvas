@@ -15,6 +15,7 @@ export const DEFAULT_LOCAL_RUNTIME_CONFIG: PublicRuntimeConfig = {
     required: false,
     providers: [],
     guestEnabled: false,
+    guestMode: 'standard',
   },
   plans: {
     proUpgradeUrl: null,
