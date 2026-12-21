@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { Hono } from 'hono';
 import type { SupportFeedbackCategory, SupportFeedbackStatus } from '../../shared/types.js';
 import { validateBinaryMagicBytes } from '../asset-store.js';
@@ -179,6 +180,25 @@ export function mountSupportFeedbackRoutes(app: Hono, deps: ApiRouteDeps): void 
           screenshotMime = allowed.mimeType;
           screenshotBytes = decoded.bytes;
         }
+      }
+
+      if (
+        deps.runtimeConfig.mode === 'cloud' &&
+        deps.runtimeConfig.guest.mode === 'open' &&
+        principal.workspaceKind === 'guest'
+      ) {
+        return c.json(
+          {
+            report: {
+              id: randomUUID(),
+              category,
+              status: 'open' as const,
+              hasScreenshot: screenshotBytes !== null,
+              createdAt: new Date().toISOString(),
+            },
+          },
+          201,
+        );
       }
 
       const db =

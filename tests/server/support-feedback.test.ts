@@ -792,4 +792,76 @@ describe('POST /api/support-feedback (AC-3, AC-4, AC-5, AC-7)', () => {
     expect(list.reports[0]?.boardId).toBe('local-board-1');
     expect(getSupportFeedbackScreenshot(db, json.report.id)?.mimeType).toBe('image/png');
   });
+
+  it('acknowledges guest feedback with 201 without persisting in OPEN_CANVAS_GUEST_MODE=open, while signed-in reports still persist', async () => {
+    const dbPath = join(tempDir, 'cloud-open-guest-feedback.db');
+    const server = await startCanvasServer({
+      port: 0,
+      host: '127.0.0.1',
+      dbPath,
+      env: {
+        OPEN_CANVAS_MODE: 'cloud',
+        OPEN_CANVAS_PUBLIC_URL: ORIGIN,
+        OPEN_CANVAS_GUEST_MODE: 'open',
+        ...CLOUD_TEST_OAUTH_ENV,
+      },
+    });
+    handles.push(server);
+    const baseUrl = `http://127.0.0.1:${server.port}`;
+
+    const guestInit = await rawReq(baseUrl, 'POST', '/api/auth/guest', {});
+    expect(guestInit.status).toBe(201);
+    const guestCookie = getCookieHeader(guestInit);
+
+    const guestRes = await rawReq(
+      baseUrl,
+      'POST',
+      '/api/support-feedback',
+      { Cookie: guestCookie },
+      {
+        category: 'bug',
+        message: 'Guest open-mode feedback should not hit SQLite',
+        screenshotDataUrl: toDataUrl('image/png', PNG_BYTES),
+      },
+    );
+    expect(guestRes.status).toBe(201);
+    const guestJson = parseJson<{
+      report: {
+        id: string;
+        category: string;
+        status: string;
+        hasScreenshot: boolean;
+        createdAt: string;
+      };
+    }>(guestRes);
+    expect(guestJson.report.id).toBeTruthy();
+    expect(guestJson.report.category).toBe('bug');
+    expect(guestJson.report.status).toBe('open');
+    expect(guestJson.report.hasScreenshot).toBe(true);
+    expect(typeof guestJson.report.createdAt).toBe('string');
+
+    const db = server.authStore.getDatabase();
+    expect(listSupportFeedbackReports(db).total).toBe(0);
+    expect(getSupportFeedbackScreenshot(db, guestJson.report.id)).toBeNull();
+
+    // Signed-in users in open mode still persist normally
+    const member = createCloudTestSession(server.authStore, {
+      email: 'signed-in@example.com',
+      name: 'Signed In User',
+      providerUserId: 'signed-in-open-feedback',
+    });
+    const memberRes = await rawReq(baseUrl, 'POST', '/api/support-feedback', member.headers, {
+      category: 'feature',
+      message: 'Signed-in open-mode feedback persists',
+      screenshotDataUrl: toDataUrl('image/jpeg', JPEG_BYTES),
+    });
+    expect(memberRes.status).toBe(201);
+    const memberJson = parseJson<{ report: { id: string } }>(memberRes);
+
+    const persisted = listSupportFeedbackReports(db);
+    expect(persisted.total).toBe(1);
+    expect(persisted.reports[0]?.id).toBe(memberJson.report.id);
+    expect(persisted.reports[0]?.userEmail).toBe('signed-in@example.com');
+    expect(getSupportFeedbackScreenshot(db, memberJson.report.id)?.mimeType).toBe('image/jpeg');
+  });
 });
