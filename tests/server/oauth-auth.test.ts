@@ -132,6 +132,7 @@ async function startMockOAuthIdp(): Promise<{
       req.on('data', (chunk: Buffer) => chunks.push(chunk));
       req.on('end', () => {
         const params = new URLSearchParams(Buffer.concat(chunks).toString('utf8'));
+        const grantType = params.get('grant_type') ?? '';
         const code = params.get('code') ?? '';
         const verifier = params.get('code_verifier') ?? '';
         const redirectUri = params.get('redirect_uri') ?? '';
@@ -141,6 +142,12 @@ async function startMockOAuthIdp(): Promise<{
         const expectedId = provider === 'github' ? 'gh-client-id' : 'google-client-id';
         const expectedSecret = provider === 'github' ? 'gh-client-secret' : 'google-client-secret';
         const issued = state.issuedCodes.get(code);
+
+        if (provider === 'google' && grantType !== 'authorization_code') {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'unsupported_grant_type' }));
+          return;
+        }
 
         if (
           !issued ||

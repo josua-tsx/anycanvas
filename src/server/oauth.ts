@@ -222,6 +222,7 @@ async function exchangeOAuthCode(options: {
   codeVerifier: string;
 }): Promise<string> {
   const body = new URLSearchParams({
+    grant_type: 'authorization_code',
     client_id: options.clientId,
     client_secret: options.clientSecret,
     code: options.code,
@@ -542,7 +543,11 @@ export function mountAuthRoutes(app: Hono, deps: MountAuthRoutesDeps): void {
       const returnTo =
         consumed.returnTo && isSafeRelativeReturnTo(consumed.returnTo) ? consumed.returnTo : '/';
       return c.redirect(returnTo, 302);
-    } catch {
+    } catch (err) {
+      console.error(
+        `[oauth] ${rawProvider} callback failed:`,
+        err instanceof Error ? err.message : String(err),
+      );
       return authErrorRedirect(c, 'oauth_failed', secureCookie, true);
     }
   });

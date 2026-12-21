@@ -31,14 +31,19 @@ const CHANNEL_OPTIONS: { value: PaymentChannel; label: string }[] = [
   { value: 'bank_qrph', label: 'PH Bank via QR Ph (BPI, UnionBank, Metrobank, etc.)' },
 ];
 
-const FREE_FEATURES = [
-  { strong: '5 boards', rest: 'per workspace' },
-  { strong: '30 artboards', rest: 'per board' },
-  { strong: '150 MiB', rest: 'asset storage' },
-  { strong: null, rest: '3 MCP access tokens (120 writes/min)' },
-  { strong: null, rest: 'Shareable /s/:token review links' },
-  { strong: null, rest: 'Static HTML & CSS audits' },
-];
+function getFreeFeatures(isOpenGuestMode: boolean) {
+  return [
+    { strong: isOpenGuestMode ? '20 boards' : '5 boards', rest: 'per workspace' },
+    { strong: isOpenGuestMode ? '40 artboards' : '30 artboards', rest: 'per board' },
+    { strong: '150 MiB', rest: 'asset storage' },
+    {
+      strong: null,
+      rest: `3 MCP access tokens (${isOpenGuestMode ? '240' : '120'} writes/min)`,
+    },
+    { strong: null, rest: 'Shareable /s/:token review links' },
+    { strong: null, rest: 'Static HTML & CSS audits' },
+  ];
+}
 
 const PRO_FEATURES = [
   { strong: '100 boards', rest: 'per workspace' },
@@ -472,8 +477,12 @@ export function UpgradeProPage({ auth, onBackToStudio }: UpgradeProPageProps) {
                 Upgrade your workspace
               </h1>
               <p className="text-[14px] leading-relaxed" style={{ color: 'var(--oc-text-muted)' }}>
-                Start free with 5 boards and 30 artboards per board. Move to Pro when you need Cloud
-                AI Vision, larger storage, and Team workspaces.
+                Start free with{' '}
+                {auth.guestMode === 'open'
+                  ? '20 boards and 40 artboards'
+                  : '5 boards and 30 artboards'}{' '}
+                per board. Move to Pro when you need Cloud AI Vision, larger storage, and Team
+                workspaces.
               </p>
             </div>
 
@@ -520,7 +529,7 @@ export function UpgradeProPage({ auth, onBackToStudio }: UpgradeProPageProps) {
                     className="space-y-2.5 pt-4 border-t text-[13px]"
                     style={{ borderColor: 'var(--oc-border)', color: 'var(--oc-text-muted)' }}
                   >
-                    {FREE_FEATURES.map((item) => (
+                    {getFreeFeatures(auth.guestMode === 'open').map((item) => (
                       <li key={item.rest} className="flex items-center gap-2.5">
                         <Check
                           className="w-4 h-4 shrink-0"
