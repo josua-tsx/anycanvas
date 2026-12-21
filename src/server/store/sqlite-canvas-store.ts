@@ -13,6 +13,7 @@ import { createAssetsFlowsOps } from './sqlite-assets-flows.js';
 import { createBoardsArtboardsOps } from './sqlite-boards-artboards.js';
 import { createFeedbackOps } from './sqlite-feedback.js';
 import { createNotesOps } from './sqlite-notes.js';
+import { createOrganizeOps } from './sqlite-organize.js';
 import { createPagesOps } from './sqlite-pages.js';
 import { initializeSqliteSchema } from './sqlite-schema.js';
 import { createSectionsOps } from './sqlite-sections.js';
@@ -33,6 +34,7 @@ export class SqliteCanvasStore implements CanvasStore {
   private readonly notes: ReturnType<typeof createNotesOps>;
   private readonly sections: ReturnType<typeof createSectionsOps>;
   private readonly pages: ReturnType<typeof createPagesOps>;
+  private readonly organize: ReturnType<typeof createOrganizeOps>;
   private readonly shares: ReturnType<typeof createShareOps>;
 
   listBoards: CanvasStore['listBoards'];
@@ -103,6 +105,7 @@ export class SqliteCanvasStore implements CanvasStore {
   updateBoardPage: CanvasStore['updateBoardPage'];
   reorderBoardPages: CanvasStore['reorderBoardPages'];
   deleteBoardPage: CanvasStore['deleteBoardPage'];
+  organizeBoard: CanvasStore['organizeBoard'];
 
   getBoardShare: CanvasStore['getBoardShare'];
   getBoardShareByToken: CanvasStore['getBoardShareByToken'];
@@ -133,6 +136,7 @@ export class SqliteCanvasStore implements CanvasStore {
     this.notes = createNotesOps(ctx);
     this.sections = createSectionsOps(ctx);
     this.pages = createPagesOps(ctx);
+    this.organize = createOrganizeOps(ctx);
     this.shares = createShareOps(ctx);
 
     this.listBoards = this.boardsArtboards.listBoards;
@@ -203,6 +207,7 @@ export class SqliteCanvasStore implements CanvasStore {
     this.updateBoardPage = this.pages.updateBoardPage;
     this.reorderBoardPages = this.pages.reorderBoardPages;
     this.deleteBoardPage = this.pages.deleteBoardPage;
+    this.organizeBoard = this.organize.organizeBoard;
 
     this.getBoardShare = this.shares.getBoardShare;
     this.getBoardShareByToken = this.shares.getBoardShareByToken;

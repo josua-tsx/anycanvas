@@ -580,7 +580,7 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
 
       const ts = nowIso();
       const pendingEmits: Array<{
-        type: 'artboard:changed' | 'flow:changed' | 'board:changed';
+        type: 'artboard:changed' | 'flow:changed' | 'board:changed' | 'section:updated';
         boardId: string;
         entityId: string;
       }> = [];
@@ -592,13 +592,71 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
         if (!boardRow) {
           throw new StoreError('NOT_FOUND', `Board not found: ${input.boardId}`);
         }
-        const batchPageId = resolveBoardPageId(
-          db,
-          input.boardId,
-          boardRow.workspace_id ?? LOCAL_WORKSPACE_ID,
-          input.pageId,
-          ts,
-        );
+        const boardWorkspaceId = boardRow.workspace_id ?? LOCAL_WORKSPACE_ID;
+
+        let batchPageId: string;
+        let targetSection: ReturnType<typeof mapBoardSection> | null = null;
+        let sectionCursorRight: number | null = null;
+        let sectionBounds: { left: number; top: number; right: number; bottom: number } | null =
+          null;
+
+        if (input.sectionId !== undefined) {
+          const trimmedSectionId = validateNonEmpty(input.sectionId, 'sectionId');
+          const secRow = db
+            .prepare(
+              'SELECT s.*, b.workspace_id AS board_workspace_id FROM board_sections s JOIN boards b ON b.id = s.board_id WHERE s.id = ?',
+            )
+            .get(trimmedSectionId) as
+            | (BoardSectionRow & { board_workspace_id: string })
+            | undefined;
+          if (!secRow || (secRow.board_workspace_id ?? LOCAL_WORKSPACE_ID) !== boardWorkspaceId) {
+            throw new StoreError('NOT_FOUND', `Section not found: ${trimmedSectionId}`);
+          }
+          if (secRow.board_id !== input.boardId) {
+            throw new StoreError(
+              'VALIDATION_ERROR',
+              `Section ${trimmedSectionId} does not belong to board ${input.boardId}`,
+            );
+          }
+          const sectionPageId =
+            secRow.page_id ??
+            resolveBoardPageId(db, input.boardId, boardWorkspaceId, undefined, ts);
+          if (input.pageId !== undefined) {
+            const explicitPageId = resolveBoardPageId(
+              db,
+              input.boardId,
+              boardWorkspaceId,
+              input.pageId,
+              ts,
+            );
+            if (explicitPageId !== sectionPageId) {
+              throw new StoreError(
+                'VALIDATION_ERROR',
+                `pageId ${explicitPageId} conflicts with section ${trimmedSectionId} on page ${sectionPageId}`,
+              );
+            }
+          }
+          batchPageId = sectionPageId;
+          targetSection = mapBoardSection(secRow);
+          const pageArtboards = (
+            db
+              .prepare(
+                'SELECT * FROM artboards WHERE board_id = ? AND page_id = ? ORDER BY created_at ASC, rowid ASC',
+              )
+              .all(input.boardId, batchPageId) as unknown as ArtboardRow[]
+          ).map(mapArtboard);
+          const inSection = pageArtboards.filter((a) => isArtboardInSection(a, targetSection!));
+          sectionCursorRight =
+            inSection.length > 0 ? Math.max(...inSection.map((a) => a.x + a.width)) : null;
+          sectionBounds = {
+            left: targetSection.x,
+            top: targetSection.y,
+            right: targetSection.x + targetSection.width,
+            bottom: targetSection.y + targetSection.height,
+          };
+        } else {
+          batchPageId = resolveBoardPageId(db, input.boardId, boardWorkspaceId, input.pageId, ts);
+        }
 
         const countRow = db
           .prepare('SELECT COUNT(*) AS cnt FROM artboards WHERE board_id = ?')
@@ -703,20 +761,43 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
           }
 
           let x: number;
-          if (insertInput.x !== undefined) {
-            x = validateFinite(insertInput.x, 'x');
+          let y: number;
+          if (targetSection !== null && sectionBounds !== null) {
+            if (insertInput.x !== undefined) {
+              x = validateFinite(insertInput.x, 'x');
+            } else if (sectionCursorRight !== null) {
+              x = sectionCursorRight + AUTO_STAGGER_GAP_PX;
+            } else {
+              x = targetSection.x + SECTION_PADDING_X;
+            }
+            y =
+              insertInput.y !== undefined
+                ? validateFinite(insertInput.y, 'y')
+                : targetSection.y + SECTION_PADDING_TOP;
+            sectionCursorRight = Math.max(sectionCursorRight ?? x + width, x + width);
+            sectionBounds.left = Math.min(sectionBounds.left, x - SECTION_PADDING_X);
+            sectionBounds.top = Math.min(sectionBounds.top, y - SECTION_PADDING_TOP);
+            sectionBounds.right = Math.max(sectionBounds.right, x + width + SECTION_PADDING_X);
+            sectionBounds.bottom = Math.max(
+              sectionBounds.bottom,
+              y + height + SECTION_PADDING_BOTTOM,
+            );
           } else {
-            const rightRow = db
-              .prepare(
-                'SELECT MAX(x + width) AS max_right FROM artboards WHERE board_id = ? AND page_id = ?',
-              )
-              .get(input.boardId, batchPageId) as { max_right: number | null } | undefined;
-            x =
-              rightRow && rightRow.max_right !== null
-                ? rightRow.max_right + AUTO_STAGGER_GAP_PX
-                : 0;
+            if (insertInput.x !== undefined) {
+              x = validateFinite(insertInput.x, 'x');
+            } else {
+              const rightRow = db
+                .prepare(
+                  'SELECT MAX(x + width) AS max_right FROM artboards WHERE board_id = ? AND page_id = ?',
+                )
+                .get(input.boardId, batchPageId) as { max_right: number | null } | undefined;
+              x =
+                rightRow && rightRow.max_right !== null
+                  ? rightRow.max_right + AUTO_STAGGER_GAP_PX
+                  : 0;
+            }
+            y = insertInput.y !== undefined ? validateFinite(insertInput.y, 'y') : 0;
           }
-          const y = insertInput.y !== undefined ? validateFinite(insertInput.y, 'y') : 0;
 
           const artboardId = randomUUID();
           const versionId = randomUUID();
@@ -763,6 +844,35 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
           });
           if (screen.ref !== undefined) {
             refToId.set(screen.ref.trim(), mapped.id);
+          }
+        }
+
+        if (targetSection !== null && sectionBounds !== null) {
+          const nextWidth = Math.max(MIN_SECTION_WIDTH, sectionBounds.right - sectionBounds.left);
+          const nextHeight = Math.max(MIN_SECTION_HEIGHT, sectionBounds.bottom - sectionBounds.top);
+          if (
+            sectionBounds.left !== targetSection.x ||
+            sectionBounds.top !== targetSection.y ||
+            nextWidth !== targetSection.width ||
+            nextHeight !== targetSection.height
+          ) {
+            db.prepare(
+              `UPDATE board_sections
+               SET x = ?, y = ?, width = ?, height = ?, updated_at = ?
+               WHERE id = ?`,
+            ).run(
+              sectionBounds.left,
+              sectionBounds.top,
+              nextWidth,
+              nextHeight,
+              ts,
+              targetSection.id,
+            );
+            pendingEmits.push({
+              type: 'section:updated',
+              boardId: input.boardId,
+              entityId: targetSection.id,
+            });
           }
         }
 

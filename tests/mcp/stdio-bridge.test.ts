@@ -98,8 +98,9 @@ describe('Thin stdio MCP bridge (FR-14, AC-1)', () => {
       expect(instructions).toContain('assets');
 
       const tools = await client.listTools();
-      expect(tools.tools).toHaveLength(11);
+      expect(tools.tools).toHaveLength(12);
       expect(tools.tools.map((t) => t.name)).toContain('export_handoff');
+      expect(tools.tools.map((t) => t.name)).toContain('organize_board');
 
       const board = parseToolJson<{ board: Board }>(
         await client.callTool({

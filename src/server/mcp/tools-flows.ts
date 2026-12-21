@@ -1,6 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import {
+  assertMcpWriteRole,
   errorResult,
   okResult,
   type ResolvedCanvasMcpDeps,
@@ -34,6 +35,8 @@ export function registerFlowTools(server: McpServer, deps: ResolvedCanvasMcpDeps
           const flows = await store.listFlows(boardId);
           return okResult({ flows });
         }
+
+        assertMcpWriteRole(deps);
 
         if (args.action === 'create') {
           const boardId = requireNonEmptyParam(args.boardId, 'boardId');

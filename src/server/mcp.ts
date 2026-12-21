@@ -11,6 +11,7 @@ import { registerArtboardTools } from './mcp/tools-artboards.js';
 import { registerBoardTools } from './mcp/tools-boards.js';
 import { registerFeedbackTools } from './mcp/tools-feedback.js';
 import { registerFlowTools } from './mcp/tools-flows.js';
+import { registerOrganizeTools } from './mcp/tools-organize.js';
 import { rateLimitExceededResponse } from './rate-limit.js';
 import type { CanvasStore } from './store/canvas-store.js';
 import { mountUploadLinkRoute } from './upload-link.js';
@@ -167,6 +168,7 @@ export function createCanvasMcpServer(storeOrDeps: CanvasStore | CanvasMcpDeps):
   registerArtboardTools(server, deps);
   registerFeedbackTools(server, deps);
   registerFlowTools(server, deps);
+  registerOrganizeTools(server, deps);
   registerMcpPrompts(server, deps);
 
   return server;

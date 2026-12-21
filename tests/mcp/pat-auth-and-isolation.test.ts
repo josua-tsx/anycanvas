@@ -166,7 +166,7 @@ describe('PAT Lifecycle, Authenticated /mcp & Cross-Tenant MCP Isolation (AC-5)'
     ).toBe(404);
   });
 
-  it('manages PATs over REST, enforces Bearer auth on POST /mcp, and isolates all 11 tools & prompts', async () => {
+  it('manages PATs over REST, enforces Bearer auth on POST /mcp, and isolates all 12 tools & prompts', async () => {
     const port = await getUnusedPort();
     const handle = await startCanvasServer({
       port,
@@ -314,6 +314,7 @@ describe('PAT Lifecycle, Authenticated /mcp & Cross-Tenant MCP Isolation (AC-5)'
       name: 'Board A',
       workspaceId: userA.workspace.id,
     });
+    const [pageA1] = await handle.store.listBoardPages(boardA.id);
     const artA1 = await handle.store.createArtboard({
       boardId: boardA.id,
       title: 'Art A1',
@@ -456,6 +457,22 @@ describe('PAT Lifecycle, Authenticated /mcp & Cross-Tenant MCP Isolation (AC-5)'
         arguments: { action: 'update', flowId: flowA.id, label: 'Hijack' },
       },
       { name: 'manage_flows', arguments: { action: 'delete', flowId: flowA.id } },
+      {
+        name: 'organize_board',
+        arguments: { action: 'create_page', boardId: boardA.id, name: 'Hijack' },
+      },
+      {
+        name: 'organize_board',
+        arguments: { action: 'update_page', boardId: boardB.id, pageId: pageA1!.id, name: 'Leak' },
+      },
+      {
+        name: 'organize_board',
+        arguments: {
+          action: 'organize',
+          boardId: boardB.id,
+          sections: [{ title: 'Leak', artboardIds: [artA1.id] }],
+        },
+      },
     ];
 
     for (const call of crossCalls) {

@@ -14,6 +14,7 @@ import { assertCapability } from '../runtime-config.js';
 import { validateArtboardStatus } from '../store/store-validators.js';
 import { resolveWorkspaceLimits } from '../workspace-quota.js';
 import {
+  assertMcpWriteRole,
   errorResult,
   okResult,
   projectArtboardSummary,
@@ -43,6 +44,7 @@ export function registerBoardTools(server: McpServer, deps: ResolvedCanvasMcpDep
       inputSchema: {
         action: z.enum(['list', 'get', 'create', 'update']),
         boardId: z.string().optional(),
+        pageId: z.string().optional(),
         name: z.string().optional(),
         designMd: z.string().optional(),
         tokensCss: z.string().optional(),
@@ -64,6 +66,7 @@ export function registerBoardTools(server: McpServer, deps: ResolvedCanvasMcpDep
         }
 
         if (args.action === 'create') {
+          assertMcpWriteRole(deps);
           const name = requireNonEmptyParam(args.name, 'name');
           if (args.linkedDesignMdPath !== undefined && args.linkedDesignMdPath !== null) {
             assertCapability(deps.runtimeConfig, 'localFs', 'Linking a local DESIGN.md path');
@@ -101,21 +104,46 @@ export function registerBoardTools(server: McpServer, deps: ResolvedCanvasMcpDep
         if (args.action === 'get') {
           const statusFilter =
             args.status !== undefined ? validateArtboardStatus(args.status) : undefined;
-          const [artboards, flows] = await Promise.all([
+          const requestedPageId =
+            args.pageId !== undefined ? requireNonEmptyParam(args.pageId, 'pageId') : undefined;
+          if (requestedPageId !== undefined) {
+            await store.assertEntityInWorkspace('page', requestedPageId, workspaceId);
+          }
+          const [pages, artboards, flows] = await Promise.all([
+            store.listBoardPages(boardId),
             store.listArtboards(boardId),
             store.listFlows(boardId),
           ]);
-          const filtered =
-            statusFilter !== undefined
-              ? artboards.filter((a) => a.status === statusFilter)
-              : artboards;
+          if (requestedPageId !== undefined && !pages.some((p) => p.id === requestedPageId)) {
+            throw new StoreError(
+              'VALIDATION_ERROR',
+              `Page ${requestedPageId} does not belong to board ${boardId}`,
+            );
+          }
+          const filtered = artboards.filter((a) => {
+            if (requestedPageId !== undefined && a.pageId !== requestedPageId) {
+              return false;
+            }
+            if (statusFilter !== undefined && a.status !== statusFilter) {
+              return false;
+            }
+            return true;
+          });
           return okResult({
             board: projectBoardSummary(existingBoard),
             designSkillId: existingBoard.designSkillId,
+            pages: pages.map((p) => ({
+              id: p.id,
+              name: p.name,
+              position: p.position,
+              artboardCount: artboards.filter((a) => a.pageId === p.id).length,
+            })),
             artboards: filtered.map(projectArtboardSummary),
             flowCount: flows.length,
           });
         }
+
+        assertMcpWriteRole(deps);
 
         const {
           name,
@@ -294,6 +322,8 @@ export function registerBoardTools(server: McpServer, deps: ResolvedCanvasMcpDep
             decidedArtboards: decidedArtboards.map((a) => ({ id: a.id, title: a.title })),
           });
         }
+
+        assertMcpWriteRole(deps);
 
         if (args.action === 'update') {
           if (args.designMd === undefined && args.tokensCss === undefined) {

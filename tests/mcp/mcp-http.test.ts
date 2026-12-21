@@ -31,6 +31,7 @@ function parseToolJson<T>(result: Awaited<ReturnType<Client['callTool']>>): T {
 
 const EXPECTED_TOOLS = [
   'boards',
+  'organize_board',
   'design_system',
   'get_artboard',
   'create_artboards',
@@ -80,7 +81,7 @@ afterEach(async () => {
 });
 
 describe('MCP Streamable HTTP Gateway (/mcp)', () => {
-  it('exposes exactly 11 consolidated tools, flattened tweakControls schema, and <=9,400 char overhead (AC-1)', async () => {
+  it('exposes exactly 12 consolidated tools, flattened tweakControls schema, and <=10,400 char overhead (AC-1)', async () => {
     const toolsList = await client.listTools();
     const promptsList = await client.listPrompts();
     const instructions = client.getInstructions() ?? '';
@@ -100,7 +101,7 @@ describe('MCP Streamable HTTP Gateway (/mcp)', () => {
       JSON.stringify(toolsList.tools).length +
       instructions.length +
       JSON.stringify(promptsList.prompts).length;
-    expect(combinedChars).toBeLessThanOrEqual(9_400);
+    expect(combinedChars).toBeLessThanOrEqual(10_400);
   });
 
   it('returns lean metadata for boards, design_system, artboards, and export_handoff (AC-2, AC-9)', async () => {

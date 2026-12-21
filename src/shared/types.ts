@@ -638,6 +638,7 @@ export interface CreateArtboardsBatchFlowInput {
 export interface CreateArtboardsBatchInput {
   boardId: string;
   pageId?: string;
+  sectionId?: string;
   screens: CreateArtboardsBatchScreenInput[];
   flows?: CreateArtboardsBatchFlowInput[];
   prototypeStartRef?: string;
@@ -1089,6 +1090,24 @@ export interface CreateBoardPageInput {
 export interface UpdateBoardPageInput {
   name?: string;
   position?: number;
+}
+
+export interface OrganizeBoardSectionInput {
+  title: string;
+  color?: string;
+  artboardIds: string[];
+}
+
+export interface OrganizeBoardInput {
+  boardId: string;
+  pageId?: string;
+  sections: OrganizeBoardSectionInput[];
+}
+
+export interface OrganizeBoardResult {
+  page: BoardPage;
+  sections: BoardSection[];
+  artboards: Artboard[];
 }
 
 export interface BoardShare {

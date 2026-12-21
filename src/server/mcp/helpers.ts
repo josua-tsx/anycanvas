@@ -159,6 +159,12 @@ export function resolveMcpDeps(storeOrDeps: CanvasStore | CanvasMcpDeps): Resolv
   };
 }
 
+export function assertMcpWriteRole(deps: ResolvedCanvasMcpDeps): void {
+  if (deps.workspaceRole !== 'owner' && deps.workspaceRole !== 'editor') {
+    throw new StoreError('FORBIDDEN', 'You do not have permission to change this workspace.');
+  }
+}
+
 export function requireNonEmptyParam(value: string | undefined, name: string): string {
   if (typeof value !== 'string' || value.trim().length === 0) {
     throw new StoreError('VALIDATION_ERROR', `${name} is required`);
@@ -232,6 +238,7 @@ export function projectArtboardSummary(artboard: Artboard) {
   return {
     id: artboard.id,
     boardId: artboard.boardId,
+    ...(artboard.pageId !== undefined ? { pageId: artboard.pageId } : {}),
     title: artboard.title,
     width: artboard.width,
     height: artboard.height,

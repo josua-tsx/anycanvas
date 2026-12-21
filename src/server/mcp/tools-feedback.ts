@@ -18,6 +18,7 @@ import { assertCapability, CapabilityDisabledError } from '../runtime-config.js'
 import { mintAssetUploadLink, mintReferenceUploadLink } from '../upload-link.js';
 import { createWorkspaceAssetQuotaContext } from '../workspace-quota.js';
 import {
+  assertMcpWriteRole,
   buildMcpVisionContext,
   errorResult,
   loadReferencePalette,
@@ -65,6 +66,7 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
         }
 
         if (action === 'resolve') {
+          assertMcpWriteRole(deps);
           const hasComments = Array.isArray(commentIds) && commentIds.length > 0;
           if (!hasComments) {
             throw new StoreError('VALIDATION_ERROR', 'Provide at least one commentId to resolve.');
@@ -218,6 +220,7 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
     async (args) => {
       try {
         if (args.action === 'upload_asset') {
+          assertMcpWriteRole(deps);
           const hasLocalPath =
             typeof args.localPath === 'string' && args.localPath.trim().length > 0;
           const hasDataUrl = typeof args.dataUrl === 'string' && args.dataUrl.trim().length > 0;
@@ -262,6 +265,7 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
         }
 
         if (args.action === 'add') {
+          assertMcpWriteRole(deps);
           const boardId = requireNonEmptyParam(args.boardId, 'boardId');
           await store.assertEntityInWorkspace('board', boardId, workspaceId);
           const hasLocalPath =

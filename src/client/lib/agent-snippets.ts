@@ -158,10 +158,10 @@ Connect to \`${mcpUrl}\`.
 
 ${OPEN_CANVAS_MCP_INSTRUCTIONS}
 
-## 11-Tool Quick Reference
+## 12-Tool Quick Reference
 
-- **Boards & System:** \`boards\` (\`list\`/\`get\`/\`create\`/\`update\`), \`design_system\` (\`get\`, \`update\`, \`list_skills\`, \`apply_skill\`, \`scan_codebase\`, \`import_tokens\`).
-- **Artboards & QA:** \`get_artboard\` (\`search\`/\`startLine\`-\`endLine\`), \`create_artboards\` (\`screens[]\`, \`html\` or \`cloneFromArtboardId\`+\`edits\`), \`update_artboard\` (\`status\`, \`edits\` or \`html\`), \`delete_artboard\`, \`inspect_artboard\` (\`<=800px\` JPEG + DOM/WCAG).
+- **Boards, Pages & System:** \`boards\` (\`list\`/\`get\`/\`create\`/\`update\`, optional \`pageId\`), \`organize_board\` (\`create_page\`/\`update_page\`/\`delete_page\`/\`reorder_pages\`/\`organize\`), \`design_system\` (\`get\`, \`update\`, \`list_skills\`, \`apply_skill\`, \`scan_codebase\`, \`import_tokens\`).
+- **Artboards & QA:** \`get_artboard\` (\`search\`/\`startLine\`-\`endLine\`), \`create_artboards\` (\`screens[]\`, optional \`pageId\`/\`sectionId\`, \`html\` or \`cloneFromArtboardId\`+\`edits\`), \`update_artboard\` (\`pageId\`, \`status\`, \`edits\` or \`html\`), \`delete_artboard\`, \`inspect_artboard\` (\`<=800px\` JPEG + DOM/WCAG).
 - **Feedback, References, Flows & Handoff:** \`board_feedback\` (\`get\`/\`resolve\`), \`board_references\` (\`list\`/\`get\`/\`upload_asset\`), \`manage_flows\`, \`export_handoff\`.
 - **Prompts:** \`design_brief\`, \`critique_artboard\`, \`compare_with_reference\`, \`extract_design_system\`.`;
 }

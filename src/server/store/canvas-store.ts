@@ -28,6 +28,8 @@ import {
   type CreateFlowInput,
   type Flow,
   LOCAL_WORKSPACE_ID,
+  type OrganizeBoardInput,
+  type OrganizeBoardResult,
   type ResolveFeedbackBatchInput,
   type ResolveFeedbackBatchResult,
   type StoreChangeEvent,
@@ -134,6 +136,7 @@ export interface CanvasStore {
   updateBoardPage(pageId: string, input: UpdateBoardPageInput): Promise<BoardPage>;
   reorderBoardPages(boardId: string, pageIds: string[]): Promise<BoardPage[]>;
   deleteBoardPage(pageId: string): Promise<void>;
+  organizeBoard(input: OrganizeBoardInput): Promise<OrganizeBoardResult>;
 
   getBoardShare(boardId: string): Promise<BoardShare | null>;
   getBoardShareByToken(token: string): Promise<BoardShare | null>;
