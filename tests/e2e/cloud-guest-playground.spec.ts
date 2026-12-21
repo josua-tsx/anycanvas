@@ -474,3 +474,130 @@ test('multi-tab sign-out resets Tab 2 into Guest Playground when guestEnabled is
   await expect(page2.getByTestId('cloud-sign-in-modal')).toHaveCount(0);
   await page2.close();
 });
+
+test('open guest mode unlocks /boards, multi-board creation, binary uploads, 3 active PATs, calm chrome, and OAuth upgrade (AC-5)', async ({
+  page,
+  context,
+}) => {
+  await suppressQuickTour(page);
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const idp = await startMockGitHubIdp();
+  closeCallbacks.push(idp.close);
+
+  const port = await reserveEphemeralPort();
+  const server = await startCanvasServer({
+    port,
+    host: '127.0.0.1',
+    dbPath: join(tempDir, 'open-guest-e2e.db'),
+    oauthEndpoints: idp.endpoints,
+    env: {
+      OPEN_CANVAS_MODE: 'cloud',
+      OPEN_CANVAS_GUEST_MODE: 'open',
+      OPEN_CANVAS_PUBLIC_URL: `http://127.0.0.1:${port}`,
+      OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
+      OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
+    },
+  });
+  servers.push(server);
+  await blockExternalNetwork(page, server.url);
+
+  // 1. Open guest lands on starter board with NO "24h left" countdown and calm footer note
+  await page.goto(server.url);
+  const guestStatusBtn = page.getByTestId('boards-sidebar').getByTestId('guest-status-btn');
+  await expect(guestStatusBtn).toBeVisible();
+  await expect(guestStatusBtn).not.toContainText('24h left');
+  await expect(page.getByTestId('guest-status-expiry')).toHaveCount(0);
+  await expect(page.getByTestId('share-popover-btn')).toHaveCount(0);
+  await expect(page.getByTestId('empty-stage-guest-note')).toContainText('Guest workspace.');
+  await expect(page.getByTestId('empty-stage-guest-note')).not.toContainText('24h');
+
+  // Guest status popover shows Storage in MiB and no "24h left" badge
+  await guestStatusBtn.click();
+  const guestPopover = page.getByTestId('guest-status-popover');
+  await expect(guestPopover).toBeVisible();
+  await expect(guestPopover).not.toContainText('24h left');
+  await expect(page.getByTestId('guest-usage-summary')).toContainText('Storage');
+  await expect(page.getByTestId('guest-usage-summary')).toContainText('50 MiB');
+  await expect(page.getByTestId('guest-usage-summary')).not.toContainText('Sign in required');
+  await page.keyboard.press('Escape');
+
+  // 2. Binary image/PDF reference and custom font pickers are enabled (no lock notices)
+  await page.getByTestId('sidebar-design-system-btn').click();
+  await page.getByTestId('ds-tab-references').click();
+  await expect(page.getByTestId('guest-binary-upload-notice')).toHaveCount(0);
+  await expect(page.getByTestId('upload-reference-file')).toHaveAttribute('accept', /\.png/);
+  await page.getByTestId('ds-assets-tab-fonts').click();
+  await expect(page.getByTestId('guest-font-signin-prompt')).toHaveCount(0);
+  await expect(page.getByTestId('upload-font-file')).toHaveAttribute('accept', /\.woff2/);
+  await page.getByTestId('ds-panel-close-btn').click();
+
+  // 3. Mint 3 active PATs -> active-limit revoke notice -> revoke 1 -> creation re-opens
+  await guestStatusBtn.click();
+  await page.getByTestId('guest-menu-tokens-btn').click();
+  await expect(page.getByTestId('guest-pat-signin-cta')).toHaveCount(0);
+
+  for (const label of ['Agent One', 'Agent Two', 'Agent Three']) {
+    await page.getByTestId('pat-label-input').fill(label);
+    await page.getByTestId('pat-create-btn').click();
+    await expect(page.getByTestId('pat-list')).toContainText(label);
+  }
+  await expect(page.getByTestId('guest-pat-active-limit-notice')).toBeVisible();
+  await expect(page.getByTestId('guest-pat-active-limit-notice')).toContainText('3/3');
+  await expect(page.getByTestId('guest-pat-signin-cta')).toHaveCount(0);
+
+  // Revoke one token -> creation input re-opens
+  await page.locator('[data-testid^="pat-revoke-"]').first().click();
+  await page.getByTestId('confirm-dialog-confirm').click();
+  await expect(page.getByTestId('guest-pat-active-limit-notice')).toHaveCount(0);
+  await expect(page.getByTestId('pat-label-input')).toBeVisible();
+  await page.getByTestId('workspace-tokens-close-btn').click();
+
+  // 4. Generate token on empty stage and copy agent setup prompt -> omits standard warning
+  await page.getByTestId('empty-stage-create-token-btn').click();
+  await expect(page.getByTestId('empty-stage-copy-prompt-btn')).toBeVisible();
+  await page.getByTestId('empty-stage-copy-prompt-btn').click();
+  const copiedPrompt = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copiedPrompt).toContain('AnyCanvas MCP server');
+  expect(copiedPrompt).not.toContain('no binary image uploads');
+  expect(copiedPrompt).not.toContain('1 board, up to 8 screens');
+
+  // 5. Navigate to /boards via sidebar "All boards" button
+  await page.getByTestId('open-workspace-home-btn').first().click();
+  await expect(page).toHaveURL(/\/boards$/);
+  const homeOverlay = page.getByTestId('workspace-home-overlay');
+  await expect(homeOverlay).toBeVisible();
+  await expect(page.getByTestId('workspace-home-guest-badge')).toContainText('Guest Workspace');
+  await expect(page.getByTestId('workspace-home-guest-badge')).toContainText('Guest session');
+  await expect(homeOverlay).not.toContainText('Local Workspace');
+  await expect(homeOverlay).not.toContainText('Local mode');
+
+  // Upward guest popover on WorkspaceHomeAccountMenu reuses OAuth buttons with returnTo=/boards
+  await page.getByTestId('workspace-home-account-btn').click();
+  const homeMenu = page.getByTestId('workspace-home-account-menu');
+  await expect(homeMenu).toBeVisible();
+  await expect(page.getByTestId('workspace-guest-signin-github-btn')).toHaveAttribute(
+    'href',
+    '/auth/github?returnTo=%2Fboards',
+  );
+  await expect(page.getByTestId('workspace-account-preferences-btn')).toBeVisible();
+  await expect(page.getByTestId('workspace-account-tokens-btn')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(homeMenu).toHaveCount(0);
+
+  // 6. Create a second board from /boards (multi-board support in open guest mode)
+  const createBoardRes = await page.request.post(`${server.url}/api/boards`, {
+    data: { name: 'Second Open Guest Board' },
+    headers: { Origin: server.url },
+  });
+  expect(createBoardRes.status()).toBe(201);
+  await page.reload();
+  await expect(page).toHaveURL(/\/boards$/);
+  await expect(page.getByTestId('workspace-home-overlay')).toContainText('Second Open Guest Board');
+
+  // 7. Upgrade in-place via GitHub OAuth from /boards -> preserves boards and returns to /boards
+  await page.getByTestId('workspace-home-account-btn').click();
+  await page.getByTestId('workspace-guest-signin-github-btn').click();
+  await expect(page).toHaveURL(/\/boards$/);
+  await expect(page.getByTestId('workspace-home-guest-badge')).toHaveCount(0);
+  await expect(page.getByTestId('workspace-home-overlay')).toContainText('Second Open Guest Board');
+});

@@ -1,4 +1,4 @@
-import type { AgentActivityEvent } from '../../shared/types.js';
+import type { AgentActivityEvent, GuestMode, WorkspaceUsage } from '../../shared/types.js';
 
 export interface AgentSessionGroup {
   id: string;
@@ -239,11 +239,19 @@ export interface GuestLimitNotice {
   detail: string;
 }
 
+export interface DescribeGuestLimitOptions {
+  guestMode?: GuestMode;
+  usage?: WorkspaceUsage | null;
+}
+
 /**
  * Classifies a Guest-mode quota/sign-in agent error into a calm, actionable upgrade notice.
  * Returns null for non-quota errors so genuine failures still surface as errors.
  */
-export function describeGuestLimitError(raw: string): GuestLimitNotice | null {
+export function describeGuestLimitError(
+  raw: string,
+  options?: DescribeGuestLimitOptions,
+): GuestLimitNotice | null {
   const parsed = parseAgentErrorText(raw);
   const combined = `${raw}\n${parsed}`;
   const isQuotaOrSignIn =
@@ -252,6 +260,44 @@ export function describeGuestLimitError(raw: string): GuestLimitNotice | null {
     /guest workspaces?\b/i.test(combined);
   if (!isQuotaOrSignIn) {
     return null;
+  }
+  const guestMode = options?.guestMode ?? 'standard';
+  const usage = options?.usage ?? null;
+  if (guestMode === 'open') {
+    const maxBoards = usage?.maxBoards ?? 20;
+    const maxArtboards = usage?.maxArtboards ?? 40;
+    const maxAssetMiB =
+      usage && usage.maxAssetBytes > 0 ? Math.round(usage.maxAssetBytes / (1024 * 1024)) : 50;
+    if (/upload|image|reference|font|asset/i.test(parsed)) {
+      if (usage && usage.maxAssetBytes === 0) {
+        return {
+          title: 'Image uploads require a free account',
+          detail: `Guest workspaces include ${maxBoards} boards (up to ${maxArtboards} screens) with HTML & CSS. Sign in free for 150 MiB of storage and public share links—your boards and MCP tokens carry over.`,
+        };
+      }
+      return {
+        title: `Storage limit reached (${maxAssetMiB} MiB)`,
+        detail: `Guest workspaces include ${maxAssetMiB} MiB of asset storage. Delete unused assets or sign in free for 150 MiB and public share links—your boards and MCP tokens carry over.`,
+      };
+    }
+    if (/board limit|\d+\s+boards?|max.*board/i.test(parsed)) {
+      return {
+        title: `Guest workspaces include ${maxBoards} boards`,
+        detail:
+          'Remove an unused board, or sign in free for 150 MiB of storage and public share links—your boards and MCP tokens carry over.',
+      };
+    }
+    if (/artboard|screen/i.test(parsed)) {
+      return {
+        title: `Guest boards include up to ${maxArtboards} screens`,
+        detail:
+          'Trim unused screens on this board, or sign in free for 150 MiB of storage and public share links—your boards and MCP tokens carry over.',
+      };
+    }
+    return {
+      title: 'Guest workspace limit reached',
+      detail: `Guest workspaces include ${maxBoards} boards, ${maxArtboards} screens per board, and ${maxAssetMiB} MiB of storage. Sign in free for 150 MiB and public share links—your boards and MCP tokens carry over.`,
+    };
   }
   if (/upload|image|reference|font|asset/i.test(parsed)) {
     return {

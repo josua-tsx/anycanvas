@@ -1,6 +1,11 @@
 import { Check, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import type { AgentActivitySnapshot, OAuthProvider, WorkspaceRole } from '../../shared/types.js';
+import type {
+  AgentActivitySnapshot,
+  GuestMode,
+  OAuthProvider,
+  WorkspaceRole,
+} from '../../shared/types.js';
 import { useAnimatedPresence } from '../hooks/useAnimatedPresence.js';
 import type { AuthState } from '../hooks/useAuth.js';
 import type { PreferencesTab } from '../hooks/usePreferences.js';
@@ -26,6 +31,9 @@ export interface PreferencesModalProps {
   agentActivity: AgentActivitySnapshot;
   cloudAuthEnabled?: boolean;
   isGuest?: boolean;
+  guestMode?: GuestMode;
+  activeTokens?: number;
+  maxTokens?: number;
   lifetimeTokensCreated?: number;
   oauthProviders?: OAuthProvider[];
   workspaceName?: string | null;
@@ -74,6 +82,9 @@ export function PreferencesModal({
   agentActivity,
   cloudAuthEnabled = false,
   isGuest: isGuestProp,
+  guestMode = 'standard',
+  activeTokens = 0,
+  maxTokens,
   lifetimeTokensCreated = 0,
   oauthProviders = [],
   workspaceName = null,
@@ -470,6 +481,9 @@ export function PreferencesModal({
               ) : (
                 <CloudTokensSection
                   isGuest={isGuest}
+                  guestMode={guestMode}
+                  activeTokens={activeTokens}
+                  maxTokens={maxTokens}
                   lifetimeTokensCreated={lifetimeTokensCreated}
                   providers={oauthProviders}
                   onTokenCreated={(token, id) => onTokenCreated?.(token, id)}

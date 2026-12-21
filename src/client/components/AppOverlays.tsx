@@ -157,6 +157,7 @@ export function AppOverlays({
   const assetBaseUrl = runtimeConfig.assetBaseUrl;
   const cloudCsp = runtimeConfig.capabilities.cloudCsp;
   const oauthProviders = runtimeConfig.auth?.providers ?? [];
+  const guestMode = runtimeConfig.auth?.guestMode ?? 'standard';
   const localFsEnabled = runtimeConfig.capabilities.localFs;
   const maxTeamsPerOwner = runtimeConfig.teams?.maxTeamsPerOwner ?? 5;
   const emailEnabled = runtimeConfig.invites?.emailEnabled === true;
@@ -321,6 +322,9 @@ export function AppOverlays({
         agentActivity={agentActivity}
         cloudAuthEnabled={auth?.required === true}
         isGuest={auth?.workspace?.kind === 'guest'}
+        guestMode={guestMode}
+        activeTokens={auth?.usage?.activeTokens ?? 0}
+        maxTokens={auth?.usage?.maxTokens ?? (guestMode === 'open' ? 3 : 1)}
         lifetimeTokensCreated={auth?.usage?.lifetimeTokensCreated ?? 0}
         oauthProviders={oauthProviders}
         workspaceName={auth?.workspace?.name ?? null}
@@ -351,6 +355,7 @@ export function AppOverlays({
           setFonts={setBoardFonts}
           localFsEnabled={localFsEnabled}
           isGuest={auth?.workspace?.kind === 'guest'}
+          maxAssetBytes={auth?.usage?.maxAssetBytes ?? 0}
           readOnly={auth?.role === 'viewer'}
           onShowToast={(msg) => setToastMessage({ id: Date.now(), text: msg, durationMs: 3200 })}
         />
@@ -366,6 +371,7 @@ export function AppOverlays({
             activeBoardId={activeBoardId}
             maxTeamsPerOwner={maxTeamsPerOwner}
             emailEnabled={emailEnabled}
+            oauthProviders={oauthProviders}
             onSelectBoard={onSelectBoard}
             onCreateBoard={onCreateBoard}
             onRenameBoard={onRenameBoard}

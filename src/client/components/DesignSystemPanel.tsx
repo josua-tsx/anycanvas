@@ -26,6 +26,7 @@ export interface DesignSystemPanelProps {
   setFonts?: Dispatch<SetStateAction<BoardFont[]>>;
   localFsEnabled?: boolean;
   isGuest?: boolean;
+  maxAssetBytes?: number;
   readOnly?: boolean;
   onShowToast?: (message: string) => void;
 }
@@ -49,6 +50,7 @@ export function DesignSystemPanel({
   setFonts,
   localFsEnabled = true,
   isGuest = false,
+  maxAssetBytes = 0,
   readOnly = false,
   onShowToast,
 }: DesignSystemPanelProps) {
@@ -534,6 +536,7 @@ export function DesignSystemPanel({
           {panel.tab === 'references' && (
             <DesignSystemAssetsTab
               isGuest={isGuest}
+              maxAssetBytes={maxAssetBytes}
               readOnly={readOnly}
               references={references}
               fonts={fonts}

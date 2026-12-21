@@ -127,6 +127,19 @@ describe('agent-snippets (AnyCanvas rebrand, Grok Build, Codex)', () => {
     expect(grokPrompt).toContain('Guest workspace');
     expect(grokPrompt).not.toContain('Open Canvas');
 
+    const openGuestPrompt = buildAgentSetupPrompt(
+      'grokBuild',
+      configs.grokBuild,
+      'Studio',
+      true,
+      'open',
+    );
+    expect(openGuestPrompt).toContain('Grok Build config (~/.cursor/mcp.json)');
+    expect(openGuestPrompt).toContain('board "Studio"');
+    expect(openGuestPrompt).not.toContain('Guest workspace');
+    expect(openGuestPrompt).not.toContain('no binary image uploads');
+    expect(openGuestPrompt).not.toContain('1 board, up to 8 screens');
+
     const claudePrompt = buildAgentSetupPrompt('claudeCode', configs.claudeCode, 'Home', false);
     expect(claudePrompt).toContain('Run this command to add the AnyCanvas MCP server');
     expect(claudePrompt).not.toContain('Open Canvas');

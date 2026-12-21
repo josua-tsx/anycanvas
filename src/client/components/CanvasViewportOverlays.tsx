@@ -5,10 +5,13 @@ import type {
   Board,
   Comment,
   CommentTag,
+  GuestMode,
   PromotedSystemPreview,
   WorkspaceRole,
+  WorkspaceUsage,
 } from '../../shared/types.js';
 import { useAnimatedPresence, useRetainedValue } from '../hooks/useAnimatedPresence.js';
+import type { AuthState } from '../hooks/useAuth.js';
 import type { BoardStage } from '../hooks/useBoardStage.js';
 import * as api from '../lib/api.js';
 import type { CanvasSection } from '../lib/board-meta.js';
@@ -40,8 +43,11 @@ export interface CanvasViewportOverlaysProps {
   sidebarCollapsed?: boolean;
   boardStage: BoardStage;
   cloudAuthEnabled?: boolean;
+  auth?: AuthState;
   isGuest?: boolean;
+  guestMode?: GuestMode;
   guestTokenLimitReached?: boolean;
+  usage?: WorkspaceUsage | null;
   onTokenCreated?: (plaintextToken: string, tokenId?: string) => void;
   onRefreshAuth?: () => Promise<void>;
   onOpenSignIn?: () => void;
@@ -108,8 +114,11 @@ export function CanvasViewportOverlays({
   sidebarCollapsed = false,
   boardStage,
   cloudAuthEnabled = false,
-  isGuest = false,
-  guestTokenLimitReached = false,
+  auth,
+  isGuest: isGuestProp,
+  guestMode: guestModeProp,
+  guestTokenLimitReached: guestTokenLimitReachedProp,
+  usage = null,
   onTokenCreated,
   onRefreshAuth,
   onOpenSignIn,
@@ -170,6 +179,14 @@ export function CanvasViewportOverlays({
     150,
   );
   const retainedActivePin = useRetainedValue(activePinPopoverData);
+  const guestMode = guestModeProp ?? auth?.guestMode ?? 'standard';
+  const isGuest = isGuestProp ?? auth?.workspace?.kind === 'guest';
+  const resolvedUsage = usage ?? auth?.usage ?? null;
+  const guestTokenLimitReached =
+    guestTokenLimitReachedProp ??
+    (guestMode === 'open'
+      ? (resolvedUsage?.activeTokens ?? 0) >= (resolvedUsage?.maxTokens ?? 3)
+      : (resolvedUsage?.lifetimeTokensCreated ?? 0) >= 1);
 
   return (
     <>
@@ -354,6 +371,7 @@ export function CanvasViewportOverlays({
           actorRole={actorRole}
           cloudAuthEnabled={cloudAuthEnabled}
           isGuest={isGuest}
+          guestMode={guestMode}
           guestTokenLimitReached={guestTokenLimitReached}
           sidebarCollapsed={sidebarCollapsed}
           rightDrawerWidth={rightDrawerWidth}

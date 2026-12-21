@@ -30,6 +30,7 @@ import type {
   Artboard,
   Board,
   BoardNote,
+  GuestMode,
   ViewportPreset,
 } from '../../shared/types.js';
 import { useAnimatedPresence } from '../hooks/useAnimatedPresence.js';
@@ -91,6 +92,7 @@ export interface SidebarProps {
   >;
   maxTeamsPerOwner?: number;
   auth?: AuthState;
+  guestMode?: GuestMode;
   activeFloatingMenu?: ActiveFloatingMenu;
   onSetActiveFloatingMenu?: (menu: ActiveFloatingMenu) => void;
   onCreatePresetArtboard?: (preset: ViewportPreset) => void;
@@ -139,6 +141,7 @@ export function Sidebar({
   workspaceHome,
   maxTeamsPerOwner = 5,
   auth,
+  guestMode: guestModeProp,
   activeFloatingMenu,
   onSetActiveFloatingMenu,
   onCreatePresetArtboard,
@@ -369,8 +372,11 @@ export function Sidebar({
     !(agentActivity.lastError && agentActivity.activeCount === 0);
   const isReady = agentActivity.status === 'ready';
   const normalizedAgentName = normalizeAgentClientName(agentActivity.agentName);
+  const guestMode = guestModeProp ?? auth?.guestMode ?? 'standard';
   const isCloudWorkspace =
     Boolean(auth?.required) && Boolean(auth?.user) && auth?.workspace?.kind !== 'guest';
+  const showWorkspaceHomeBtn =
+    Boolean(workspaceHome) && (auth?.workspace?.kind !== 'guest' || guestMode === 'open');
 
   const inspectorItems: Array<{
     id: string;
@@ -441,13 +447,13 @@ export function Sidebar({
             data-testid="sidebar-cloud-crest"
             className="relative z-10 flex items-center justify-between gap-2.5 px-0.5 pr-[3px] shrink-0"
           >
-            {workspaceHome && auth?.workspace?.kind !== 'guest' ? (
+            {showWorkspaceHomeBtn ? (
               <button
                 type="button"
                 data-testid="open-workspace-home-btn"
                 aria-label="All boards"
                 title="Back to workspace boards"
-                onClick={(e) => workspaceHome.openHome(e.currentTarget)}
+                onClick={(e) => workspaceHome!.openHome(e.currentTarget)}
                 className="flex items-center gap-2.5 min-w-0 text-left rounded-xl px-1 py-0.5 -mx-1 cursor-pointer hover:bg-[var(--oc-active)] transition-colors"
               >
                 <CloudEmblem variant="tile" size={34} />
@@ -501,6 +507,7 @@ export function Sidebar({
               <GuestStatusMenu
                 workspace={auth.workspace}
                 usage={auth.usage}
+                guestMode={guestMode}
                 onOpenPreferences={onOpenPreferences}
                 onOpenAgentTokens={onOpenAgentTokens}
                 onOpenHelpFeedback={onOpenHelpFeedback}

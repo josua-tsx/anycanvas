@@ -9,7 +9,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { type CSSProperties, useMemo, useRef, useState } from 'react';
-import type { Board, WorkspaceRole } from '../../shared/types.js';
+import type { Board, GuestMode, WorkspaceRole } from '../../shared/types.js';
 import {
   buildAgentConfigs,
   buildAgentSetupPrompt,
@@ -55,6 +55,7 @@ export interface EmptyBoardPromptStageProps {
   actorRole?: WorkspaceRole | null;
   cloudAuthEnabled?: boolean;
   isGuest?: boolean;
+  guestMode?: GuestMode;
   guestTokenLimitReached?: boolean;
   sidebarCollapsed?: boolean;
   rightDrawerWidth?: number;
@@ -81,6 +82,7 @@ export function EmptyBoardPromptStage({
   actorRole = 'owner',
   cloudAuthEnabled = false,
   isGuest = false,
+  guestMode = 'standard',
   guestTokenLimitReached = false,
   sidebarCollapsed = false,
   rightDrawerWidth = 0,
@@ -192,7 +194,13 @@ export function EmptyBoardPromptStage({
   };
 
   const handleCopyPrompt = async () => {
-    const prompt = buildAgentSetupPrompt(selectedClient, activeSnippet, activeBoard?.name, isGuest);
+    const prompt = buildAgentSetupPrompt(
+      selectedClient,
+      activeSnippet,
+      activeBoard?.name,
+      isGuest,
+      guestMode,
+    );
     const ok = await copyTextWithFallback(prompt);
     if (ok) {
       setCopiedPrompt(true);
@@ -393,11 +401,23 @@ export function EmptyBoardPromptStage({
                     className="text-[12px] leading-[1.5] m-0"
                     style={{ color: 'var(--oc-text-muted)' }}
                   >
-                    <strong className="font-semibold" style={{ color: 'var(--oc-text)' }}>
-                      Guest token already generated.
-                    </strong>{' '}
-                    Paste the token you copied into your client config, or sign in free for
-                    unlimited workspace tokens.
+                    {guestMode === 'open' ? (
+                      <>
+                        <strong className="font-semibold" style={{ color: 'var(--oc-text)' }}>
+                          Active token limit reached.
+                        </strong>{' '}
+                        Revoke an existing token in Access tokens to create a new one, or sign in
+                        free for your full workspace.
+                      </>
+                    ) : (
+                      <>
+                        <strong className="font-semibold" style={{ color: 'var(--oc-text)' }}>
+                          Guest token already generated.
+                        </strong>{' '}
+                        Paste the token you copied into your client config, or sign in free for
+                        unlimited workspace tokens.
+                      </>
+                    )}
                   </p>
                 </div>
                 {onOpenSignIn && (
@@ -604,7 +624,7 @@ export function EmptyBoardPromptStage({
             className="mt-3.5 inline-flex items-center justify-center gap-1.5 flex-wrap text-[12px]"
             style={{ color: 'var(--oc-text-subtle)' }}
           >
-            <span>24h guest playground.</span>
+            <span>{guestMode === 'open' ? 'Guest workspace.' : '24h guest playground.'}</span>
             {onOpenSignIn && (
               <button
                 type="button"
@@ -613,7 +633,9 @@ export function EmptyBoardPromptStage({
                 className="border-0 bg-transparent p-0 font-semibold text-[12px] cursor-pointer underline underline-offset-[3px] hover:opacity-85"
                 style={{ color: 'var(--oc-accent)' }}
               >
-                Sign in free to save your boards
+                {guestMode === 'open'
+                  ? 'Sign in free to save across devices & share'
+                  : 'Sign in free to save your boards'}
               </button>
             )}
           </div>

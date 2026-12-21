@@ -9,13 +9,17 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import type { OAuthProvider } from '../../../shared/types.js';
 import type { AuthState } from '../../hooks/useAuth.js';
 import type { ResolvedUiTheme } from '../../lib/ui-prefs.js';
 import { workspaceInitials } from '../../lib/workspace-gallery.js';
+import { OAuthProviderButtons } from '../OAuthProviderButtons.js';
 import { WorkspacePlanUsageSection } from '../WorkspacePlanUsageSection.js';
 
 export interface WorkspaceHomeAccountMenuProps {
   isCloudUser: boolean;
+  isGuest?: boolean;
+  oauthProviders?: OAuthProvider[];
   auth?: AuthState;
   userName: string;
   roleLabel: string;
@@ -38,6 +42,8 @@ interface PopoverCoords {
 
 export function WorkspaceHomeAccountMenu({
   isCloudUser,
+  isGuest = false,
+  oauthProviders = [],
   auth,
   userName,
   roleLabel,
@@ -61,6 +67,7 @@ export function WorkspaceHomeAccountMenu({
   const usage = auth?.usage ?? null;
   const plan = workspace?.plan === 'pro' ? 'pro' : 'free';
   const canManageTokens = auth?.role !== 'viewer';
+  const hasMenu = isCloudUser || isGuest;
 
   const updateCoords = useCallback(() => {
     const el = triggerRef.current;
@@ -77,7 +84,7 @@ export function WorkspaceHomeAccountMenu({
   }, []);
 
   useLayoutEffect(() => {
-    if (!open || !isCloudUser) {
+    if (!open || !hasMenu) {
       setCoords(null);
       return;
     }
@@ -88,10 +95,10 @@ export function WorkspaceHomeAccountMenu({
       window.removeEventListener('resize', updateCoords);
       window.removeEventListener('scroll', updateCoords, true);
     };
-  }, [open, isCloudUser, updateCoords]);
+  }, [open, hasMenu, updateCoords]);
 
   useEffect(() => {
-    if (!open || !isCloudUser || !coords) {
+    if (!open || !hasMenu || !coords) {
       return;
     }
     const handlePointerDown = (event: PointerEvent) => {
@@ -117,10 +124,10 @@ export function WorkspaceHomeAccountMenu({
       window.removeEventListener('pointerdown', handlePointerDown);
       window.removeEventListener('keydown', handleKeyDown, true);
     };
-  }, [open, isCloudUser, coords, onOpenChange]);
+  }, [open, hasMenu, coords, onOpenChange]);
 
   const handleTriggerClick = () => {
-    if (!isCloudUser) {
+    if (!hasMenu) {
       onOpenPreferences?.('appearance');
       return;
     }
@@ -133,14 +140,14 @@ export function WorkspaceHomeAccountMenu({
         ref={triggerRef}
         type="button"
         data-testid="workspace-home-account-btn"
-        aria-label={isCloudUser ? `Account menu (${userName})` : 'Open preferences'}
-        aria-haspopup={isCloudUser ? 'menu' : undefined}
-        aria-expanded={isCloudUser ? open : undefined}
+        aria-label={hasMenu ? `Account menu (${userName})` : 'Open preferences'}
+        aria-haspopup={hasMenu ? 'menu' : undefined}
+        aria-expanded={hasMenu ? open : undefined}
         onClick={handleTriggerClick}
         className="oc-tactile w-full px-3 py-2.5 rounded-2xl flex items-center gap-2.5 text-left backdrop-blur-md cursor-pointer border transition-colors"
         style={{
-          background: open && isCloudUser ? 'var(--oc-surface)' : 'var(--oc-glass)',
-          borderColor: open && isCloudUser ? 'var(--oc-border-strong)' : 'var(--oc-border)',
+          background: open && hasMenu ? 'var(--oc-surface)' : 'var(--oc-glass)',
+          borderColor: open && hasMenu ? 'var(--oc-border-strong)' : 'var(--oc-border)',
           boxShadow: 'var(--oc-depth)',
           color: 'var(--oc-text)',
         }}
@@ -160,7 +167,7 @@ export function WorkspaceHomeAccountMenu({
             {roleLabel}
           </div>
         </div>
-        {isCloudUser && (
+        {hasMenu && (
           <ChevronsUpDown
             aria-hidden="true"
             className="w-3.5 h-3.5 shrink-0"
@@ -168,6 +175,136 @@ export function WorkspaceHomeAccountMenu({
           />
         )}
       </button>
+
+      {isGuest &&
+        open &&
+        coords &&
+        createPortal(
+          <div
+            ref={popoverRef}
+            role="menu"
+            aria-label="Guest session menu"
+            data-testid="workspace-home-account-menu"
+            className="oc-glass-panel oc-popover-surface oc-menu-frosted fixed z-[82] rounded-[18px] p-3 space-y-2.5"
+            style={{
+              left: `${coords.left}px`,
+              bottom: `${coords.bottom}px`,
+              width: `${coords.width}px`,
+              background: 'var(--oc-surface)',
+              border: '1px solid var(--oc-border-strong)',
+              boxShadow: 'var(--oc-shadow-lg)',
+              color: 'var(--oc-text)',
+            }}
+          >
+            <div className="pb-2" style={{ borderBottom: '1px solid var(--oc-border)' }}>
+              <div className="text-[13px] font-semibold">Guest session</div>
+              <p
+                className="m-0 mt-1 text-[11.5px] leading-[1.45]"
+                style={{ color: 'var(--oc-text-muted)' }}
+              >
+                Sign in free to save across devices and share public links.
+              </p>
+            </div>
+
+            {oauthProviders.length > 0 && (
+              <OAuthProviderButtons
+                providers={oauthProviders}
+                returnTo="/boards"
+                githubTestId="workspace-guest-signin-github-btn"
+                googleTestId="workspace-guest-signin-google-btn"
+              />
+            )}
+
+            <div className="h-px my-1 mx-0.5" style={{ background: 'var(--oc-border)' }} />
+
+            <div className="oc-menu-cascade flex flex-col gap-0.5">
+              {onOpenPreferences && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="workspace-account-preferences-btn"
+                  onClick={() => {
+                    onOpenChange(false);
+                    onOpenPreferences('appearance');
+                  }}
+                  className="h-[34px] px-2.5 rounded-[10px] text-left text-[12.5px] font-medium flex items-center gap-2.5 cursor-pointer hover:bg-[var(--oc-surface-2)] transition-colors"
+                  style={{ color: 'var(--oc-text)' }}
+                >
+                  <SlidersHorizontal
+                    className="w-3.5 h-3.5 shrink-0"
+                    style={{ color: 'var(--oc-text-muted)' }}
+                  />
+                  <span>Preferences</span>
+                </button>
+              )}
+
+              {onToggleTheme && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="workspace-account-theme-btn"
+                  onClick={onToggleTheme}
+                  className="h-[34px] px-2.5 rounded-[10px] text-left text-[12.5px] font-medium flex items-center gap-2.5 cursor-pointer hover:bg-[var(--oc-surface-2)] transition-colors"
+                  style={{ color: 'var(--oc-text)' }}
+                >
+                  {resolvedTheme === 'dark' ? (
+                    <Sun
+                      className="w-3.5 h-3.5 shrink-0"
+                      style={{ color: 'var(--oc-text-muted)' }}
+                    />
+                  ) : (
+                    <Moon
+                      className="w-3.5 h-3.5 shrink-0"
+                      style={{ color: 'var(--oc-text-muted)' }}
+                    />
+                  )}
+                  <span>{resolvedTheme === 'dark' ? 'Light theme' : 'Dark theme'}</span>
+                </button>
+              )}
+
+              {onOpenAgentTokens && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="workspace-account-tokens-btn"
+                  onClick={() => {
+                    onOpenChange(false);
+                    onOpenAgentTokens();
+                  }}
+                  className="h-[34px] px-2.5 rounded-[10px] text-left text-[12.5px] font-medium flex items-center gap-2.5 cursor-pointer hover:bg-[var(--oc-surface-2)] transition-colors"
+                  style={{ color: 'var(--oc-text)' }}
+                >
+                  <KeyRound
+                    className="w-3.5 h-3.5 shrink-0"
+                    style={{ color: 'var(--oc-text-muted)' }}
+                  />
+                  <span>Access tokens</span>
+                </button>
+              )}
+
+              {onOpenHelpFeedback && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="workspace-account-help-feedback-btn"
+                  onClick={() => {
+                    onOpenChange(false);
+                    onOpenHelpFeedback();
+                  }}
+                  className="h-[34px] px-2.5 rounded-[10px] text-left text-[12.5px] font-medium flex items-center gap-2.5 cursor-pointer hover:bg-[var(--oc-surface-2)] transition-colors"
+                  style={{ color: 'var(--oc-text)' }}
+                >
+                  <LifeBuoy
+                    className="w-3.5 h-3.5 shrink-0"
+                    style={{ color: 'var(--oc-text-muted)' }}
+                  />
+                  <span>Help &amp; Feedback</span>
+                </button>
+              )}
+            </div>
+          </div>,
+          document.body,
+        )}
 
       {isCloudUser &&
         open &&

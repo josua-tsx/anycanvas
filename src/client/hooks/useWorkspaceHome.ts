@@ -27,6 +27,7 @@ export interface UseWorkspaceHomeInput {
   uiPrefs: UiPrefs;
   setUiPrefs: Dispatch<SetStateAction<UiPrefs>>;
   initialOpen?: boolean;
+  guestHomeEnabled?: boolean;
   onRouteHome?: () => void;
   onRouteBackToBoard?: () => void;
 }
@@ -39,6 +40,7 @@ export function useWorkspaceHome({
   uiPrefs,
   setUiPrefs,
   initialOpen = false,
+  guestHomeEnabled = false,
   onRouteHome,
   onRouteBackToBoard,
 }: UseWorkspaceHomeInput) {
@@ -50,7 +52,7 @@ export function useWorkspaceHome({
     if (initialOpen) {
       return true;
     }
-    if (typeof window === 'undefined' || workspaceKind === 'guest') {
+    if (typeof window === 'undefined' || (workspaceKind === 'guest' && !guestHomeEnabled)) {
       return false;
     }
     return parseWorkspaceRoute(window.location)?.route.kind === 'boards';

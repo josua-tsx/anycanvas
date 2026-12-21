@@ -121,6 +121,9 @@ export function CanvasTopBar({
   };
 
   const oauthProviders = runtimeConfig?.auth?.providers ?? [];
+  const guestMode = runtimeConfig?.auth?.guestMode ?? 'standard';
+  const showWorkspaceHomeBtn =
+    Boolean(workspaceHome) && (auth?.workspace?.kind !== 'guest' || guestMode === 'open');
   const proUpgradeUrl = runtimeConfig?.plans?.proUpgradeUrl ?? null;
   const chromiumVisionEnabled = runtimeConfig?.capabilities.chromiumVision ?? false;
   const localInitial = (localDisplayName.trim()[0] ?? 'J').toUpperCase();
@@ -188,7 +191,7 @@ export function CanvasTopBar({
               floatingMenuId="sidebar-board"
             />
           </div>
-          {workspaceHome && auth?.workspace?.kind !== 'guest' && (
+          {showWorkspaceHomeBtn && (
             <>
               <span
                 aria-hidden="true"
@@ -200,7 +203,7 @@ export function CanvasTopBar({
                 data-testid="open-workspace-home-btn"
                 aria-label="All boards"
                 title="All boards"
-                onClick={(e) => workspaceHome.openHome(e.currentTarget)}
+                onClick={(e) => workspaceHome!.openHome(e.currentTarget)}
                 className="hidden sm:inline-flex w-8 h-8 rounded-full items-center justify-center cursor-pointer transition-colors hover:bg-[var(--oc-active)] shrink-0"
                 style={{ color: 'var(--oc-text-muted)' }}
               >

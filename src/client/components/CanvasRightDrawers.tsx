@@ -15,6 +15,7 @@ import type {
   Comment,
   Flow,
   FlowTransition,
+  GuestMode,
   UpdateFlowInput,
 } from '../../shared/types.js';
 import { useInspectTweaksDraft } from '../hooks/useInspectTweaksDraft.js';
@@ -54,6 +55,7 @@ export interface CanvasRightDrawersProps {
   agentActivity: AgentActivitySnapshot;
   vendorBaseUrl: string;
   auth?: import('../hooks/useAuth.js').AuthState;
+  guestMode?: GuestMode;
   createdBearerToken?: string | null;
   onOpenAccessTokens?: () => void;
   onOpenSignIn?: () => void;
@@ -123,6 +125,7 @@ export function CanvasRightDrawers({
   agentActivity,
   vendorBaseUrl,
   auth,
+  guestMode: guestModeProp,
   createdBearerToken = null,
   onOpenAccessTokens,
   onOpenSignIn,
@@ -164,6 +167,7 @@ export function CanvasRightDrawers({
   const onKeepEditing = inspectGuardProps?.onKeepEditing;
   const onConfirmDiscard = inspectGuardProps?.onConfirmDiscard;
 
+  const guestMode = guestModeProp ?? auth?.guestMode ?? 'standard';
   const cloudAuthEnabled = auth?.required === true;
   const workspaceRole = auth?.role ?? null;
   const actorUserId = auth?.user?.id ?? null;
@@ -523,6 +527,8 @@ export function CanvasRightDrawers({
           onVerifiedActivity={onVerifiedActivity}
           onClose={() => setRightDrawer(null)}
           workspaceRole={workspaceRole}
+          guestMode={guestMode}
+          usage={auth?.usage ?? null}
           onGuestSignIn={onGuestSignIn}
         />
       )}

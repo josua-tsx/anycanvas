@@ -249,6 +249,7 @@ export function App({
     workspaces: auth?.workspaces,
     uiPrefs,
     setUiPrefs,
+    guestHomeEnabled: runtimeConfig.auth?.guestMode === 'open',
     onRouteHome: () => routeHomeCallbackRef.current(),
     onRouteBackToBoard: () => routeBackToBoardCallbackRef.current(),
   });
@@ -492,6 +493,7 @@ export function App({
     setActiveBoardId,
     workspaceId: auth?.workspace?.id ?? null,
     isGuest: auth?.workspace?.kind === 'guest',
+    guestHomeEnabled: runtimeConfig.auth?.guestMode === 'open',
     isTeam: Boolean(auth?.required) && auth?.workspace?.kind === 'team',
     homeOpen: workspaceHome.homeOpen,
     setHomeOpenState: workspaceHome.setHomeOpen,
@@ -1204,8 +1206,7 @@ export function App({
           sidebarCollapsed={effectiveSidebarCollapsed}
           boardStage={boardStage.stage}
           cloudAuthEnabled={Boolean(runtimeConfig.auth?.required)}
-          isGuest={auth?.workspace?.kind === 'guest'}
-          guestTokenLimitReached={(auth?.usage?.lifetimeTokensCreated ?? 0) >= 1}
+          auth={auth}
           onOpenSignIn={() => setActiveFloatingMenu('topbar-signin')}
           onTokenCreated={prefs.handleTokenCreated}
           onRefreshAuth={auth?.refresh}
