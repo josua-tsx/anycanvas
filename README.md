@@ -1,8 +1,18 @@
 # AnyCanvas (Open Canvas)
 
-Local-first and Cloud, model-agnostic visual design studio for AI coding agents over MCP (Streamable HTTP `/mcp` and `stdio` bridge). Any MCP-capable agent (**Grok Build**, **Antigravity**, **Codex**, **Claude Code**, **Cursor**, local models) can push live HTML/Tailwind artboards and interactive flows, run visual and WCAG QA audits, receive element-pinned comments, tune shared `:root` CSS tokens, and export structured handoff bundles.
+Local-first and Cloud, model-agnostic visual design studio for AI coding agents over MCP (Streamable HTTP `/mcp` and `stdio` bridge). Any MCP-capable agent (**Grok Build**, **Antigravity**, **Codex**, **Claude Code**, **Cursor**, local models) explores live browser UI (rendered as HTML/Tailwind) and clickable flows on an infinite canvas, runs visual and WCAG QA audits, receives element-pinned comments, tunes shared `:root` CSS tokens, and hands off structured specs to implement idiomatically in **any stack** (React, Next.js, Vue, Svelte, Flutter, SwiftUI, or plain HTML).
 
 Try the zero-signup 24-hour Guest Playground at [anycanvas.cloud](https://anycanvas.cloud), or run locally below.
+
+## How AnyCanvas Compares
+
+| Alternative Category | Typical Approach | How AnyCanvas Differs |
+| --- | --- | --- |
+| **Single-vendor AI canvases** *(e.g., Claude Design)* | Multi-artboard HTML canvas tied to one AI vendor. | **Model- and agent-agnostic.** Any MCP-capable agent (or several at once) drives the same live board. |
+| **Vector-based open canvases** *(e.g., Penpot)* | Full SVG/vector design suite (Figma alternative) where AI pilots a vector scene graph via a plugin bridge and self-hosting requires Docker/Postgres. | **Live browser UI & zero-container.** Agents prototype directly in live browser UI (HTML/Tailwind) with no vector plugin bridge, built-in Chromium WCAG/visual QA, single-process SQLite startup, and handoff to any stack. |
+| **Container-heavy self-hosted canvases** *(e.g., Doop)* | Requires Docker/Postgres infrastructure even for local personal use. | **Zero-container local startup** on Node.js + built-in SQLite WAL, with hosted Cloud available when teams need it. |
+| **Hosted-only code canvases** *(e.g., Paper)* | Proprietary hosted canvas with no offline local-first mode. | **Local-first and offline-capable** out of the box, with Cloud workspaces, shareable links, and teams when collaborating. |
+| **Framework-bound visual editors** *(e.g., Onlook)* | Edits an existing React/Next.js repository's AST directly. | **Framework-agnostic exploration.** Explore live UI before scaffolding a repo, then hand off tokens, assets, and specs to React, Vue, Svelte, SwiftUI, Flutter, or any stack. |
 
 ## Prerequisites
 
