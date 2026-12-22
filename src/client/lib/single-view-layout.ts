@@ -1,6 +1,6 @@
 import type { ViewportPreset } from '../../shared/types.js';
 
-export type SingleViewMode = 'fit' | '100' | 'live';
+export type SingleViewMode = 'fit' | '100' | 'fullscreen';
 export type LiveWidthMode = 'responsive' | 'fixed';
 
 export interface SingleViewStageMetricsInput {
@@ -22,7 +22,7 @@ export interface SingleViewStageMetrics {
 }
 
 /**
- * Resolves the default Live width mode for an artboard viewport preset.
+ * Resolves the default Full Screen width mode for an artboard viewport preset.
  */
 export function resolveDefaultLiveWidthMode(preset: ViewportPreset): LiveWidthMode {
   return preset === 'desktop' ? 'responsive' : 'fixed';

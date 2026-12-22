@@ -368,7 +368,7 @@ test('AC-5, AC-6 & AC-7: Single View single-scroll, sticky header, Live mode Res
   }));
   expect(fitOverflow.sh).toBeLessThanOrEqual(fitOverflow.ch);
 
-  // Sentinel to verify iframe does NOT reload across Fit -> 100% -> Live -> Fit
+  // Sentinel to verify iframe does NOT reload across Fit -> 100% -> Full Screen -> 100% -> Fit
   const svIframe = page.frameLocator(`iframe[data-single-view-artboard-id="${desktop.id}"]`);
   await svIframe.locator('#sticky-nav').evaluate(() => {
     (window as unknown as { __ocSentinel?: string }).__ocSentinel = 'alive';
@@ -398,22 +398,28 @@ test('AC-5, AC-6 & AC-7: Single View single-scroll, sticky header, Live mode Res
     .evaluate((el) => getComputedStyle(el).scrollbarWidth);
   expect(svSbWidth).toBe('thin');
 
-  // Switch to Live: Desktop defaults to Responsive (100vw x 100vh) with zero reload
-  await modal.getByTestId('single-view-mode-live').click();
-  const livePill = modal.getByTestId('single-view-live-pill');
-  await expect(livePill).toBeVisible();
-  const restOpacity = await livePill.evaluate((el) => Number(getComputedStyle(el).opacity));
+  // Bottom dock uses Full Screen (no "Live" label)
+  await expect(modal.getByTestId('single-view-bottom-dock')).not.toContainText(/\bLive\b/);
+  await expect(modal.getByTestId('single-view-mode-fullscreen')).toHaveText('Full Screen');
+
+  // Switch to Full Screen: Desktop defaults to Responsive (100vw x 100vh) with zero reload
+  await modal.getByTestId('single-view-mode-fullscreen').click();
+  const fullScreenPill = modal.getByTestId('single-view-fullscreen-pill');
+  await expect(fullScreenPill).toBeVisible();
+  await expect(fullScreenPill).toContainText('Exit Full Screen');
+  await expect(fullScreenPill).not.toContainText(/\bLive\b/);
+  const restOpacity = await fullScreenPill.evaluate((el) => Number(getComputedStyle(el).opacity));
   expect(restOpacity).toBeLessThan(0.5);
-  await livePill.hover();
+  await fullScreenPill.hover();
   await expect
-    .poll(() => livePill.evaluate((el) => Number(getComputedStyle(el).opacity)))
+    .poll(() => fullScreenPill.evaluate((el) => Number(getComputedStyle(el).opacity)))
     .toBeGreaterThanOrEqual(0.9);
-  const liveIframeBox = await page
+  const fullScreenIframeBox = await page
     .locator(`iframe[data-single-view-artboard-id="${desktop.id}"]`)
     .boundingBox();
-  expect(liveIframeBox).not.toBeNull();
-  expect(Math.round(liveIframeBox!.width)).toBe(1280);
-  expect(Math.round(liveIframeBox!.height)).toBe(720);
+  expect(fullScreenIframeBox).not.toBeNull();
+  expect(Math.round(fullScreenIframeBox!.width)).toBe(1280);
+  expect(Math.round(fullScreenIframeBox!.height)).toBe(720);
   expect(
     await svIframe
       .locator('#sticky-nav')
@@ -421,11 +427,15 @@ test('AC-5, AC-6 & AC-7: Single View single-scroll, sticky header, Live mode Res
   ).toBe('alive');
 
   // Toggle Fixed -> 1280px; step to Mobile -> resets to centered Fixed 390px
-  await modal.getByTestId('single-view-live-width-toggle').click();
-  await expect(modal.getByTestId('single-view-live-width-toggle')).toContainText('Fixed 1280px');
+  await modal.getByTestId('single-view-fullscreen-width-toggle').click();
+  await expect(modal.getByTestId('single-view-fullscreen-width-toggle')).toContainText(
+    'Fixed 1280px',
+  );
   await modal.getByRole('button', { name: 'Next artboard' }).click();
   await expect(page.locator(`iframe[data-single-view-artboard-id="${mobile.id}"]`)).toBeVisible();
-  await expect(modal.getByTestId('single-view-live-width-toggle')).toContainText('Fixed 390px');
+  await expect(modal.getByTestId('single-view-fullscreen-width-toggle')).toContainText(
+    'Fixed 390px',
+  );
   const mobileBox = await page
     .locator(`iframe[data-single-view-artboard-id="${mobile.id}"]`)
     .boundingBox();
@@ -441,7 +451,9 @@ test('AC-5, AC-6 & AC-7: Single View single-scroll, sticky header, Live mode Res
   await expect(
     page.locator(`iframe[data-single-view-artboard-id="${wideDesktop.id}"]`),
   ).toBeVisible();
-  await expect(modal.getByTestId('single-view-live-width-toggle')).toContainText('Responsive');
+  await expect(modal.getByTestId('single-view-fullscreen-width-toggle')).toContainText(
+    'Responsive',
+  );
   await page
     .frameLocator(`iframe[data-single-view-artboard-id="${wideDesktop.id}"]`)
     .locator('main')
@@ -458,8 +470,10 @@ test('AC-5, AC-6 & AC-7: Single View single-scroll, sticky header, Live mode Res
   ).toBeVisible();
 
   // Wide 1440px artboard in Fixed mode on 1280px viewport scrolls horizontally without clipping
-  await modal.getByTestId('single-view-live-width-toggle').click();
-  await expect(modal.getByTestId('single-view-live-width-toggle')).toContainText('Fixed 1440px');
+  await modal.getByTestId('single-view-fullscreen-width-toggle').click();
+  await expect(modal.getByTestId('single-view-fullscreen-width-toggle')).toContainText(
+    'Fixed 1440px',
+  );
   const wideOverflow = await stage.evaluate((el) => ({
     sw: el.scrollWidth,
     cw: el.clientWidth,
@@ -473,16 +487,18 @@ test('AC-5, AC-6 & AC-7: Single View single-scroll, sticky header, Live mode Res
   expect(Math.round(wideBox!.width)).toBe(1440);
   expect(wideBox!.x).toBeGreaterThanOrEqual(-1);
 
-  // Exit Live -> switch to Fit -> re-enter Live -> iframe-focused Escape returns to Fit with ResizeObserver intact
-  await modal.getByTestId('single-view-exit-live-btn').click();
+  // Exit Full Screen -> unwinds back to 100% -> switch to Fit -> re-enter Full Screen -> iframe-focused Escape returns to Fit with ResizeObserver intact
+  await modal.getByTestId('single-view-exit-fullscreen-btn').click();
+  await expect(modal.getByTestId('single-view-fullscreen-pill')).toHaveCount(0);
+  await expect(modal.getByTestId('single-view-mode-100')).toHaveCSS('font-weight', '600');
   await modal.getByTestId('single-view-mode-fit').click();
-  await modal.getByTestId('single-view-mode-live').click();
+  await modal.getByTestId('single-view-mode-fullscreen').click();
   await page
     .frameLocator(`iframe[data-single-view-artboard-id="${wideDesktop.id}"]`)
     .locator('main')
     .click();
   await page.keyboard.press('Escape');
-  await expect(modal.getByTestId('single-view-live-pill')).toHaveCount(0);
+  await expect(modal.getByTestId('single-view-fullscreen-pill')).toHaveCount(0);
   await expect(modal.getByTestId('single-view-top-bar')).toBeVisible();
 
   const beforeResizeBox = await page

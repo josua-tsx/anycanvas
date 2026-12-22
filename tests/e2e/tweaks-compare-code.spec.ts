@@ -328,7 +328,7 @@ test('AC-5: Single View renders with tweaks, read-only dimensions, Fit/100%, and
   // ArrowRight / ArrowLeft stepping across artboards
   await page.keyboard.press('ArrowRight');
   await expect(modal.getByRole('heading', { name: art2.title })).toBeVisible();
-  await expect(modal.getByTestId('single-view-dimensions')).toHaveText('Mobile 390×800');
+  await expect(modal.getByTestId('single-view-dimensions')).toHaveText('Mobile 390×844');
   await expect(
     modal.frameLocator(`iframe[data-single-view-artboard-id="${art2.id}"]`).locator('#screen-2'),
   ).toBeVisible();
