@@ -289,7 +289,7 @@ test('AC-8: Links from this screen lists distinct "Trigger label" -> Target rows
     '"Old Banner CTA" → Sign Up',
   );
   await expect(page.getByTestId(`proto-outgoing-link-${fStale.id}`)).toContainText(
-    'MISSING TRIGGER',
+    'Missing trigger',
   );
 
   // Toggle Show Hotspots -> highlights clickable regions & hover shows "-> Pricing" label

@@ -131,7 +131,7 @@ export function CanvasSectionsLayer({
               }}
             />
 
-            {/* Floating Top-Left Section Pill Header */}
+            {/* Floating Top-Left Section Pill Header (calm when unselected, floating toolbar above frame when selected) */}
             <div
               data-testid={`section-pill-${section.id}`}
               onPointerDown={(e) => {
@@ -140,12 +140,14 @@ export function CanvasSectionsLayer({
                   onStartDrag(section, e);
                 }
               }}
-              className={`oc-glass-pill pointer-events-auto absolute -top-[18px] left-[18px] z-10 h-[34px] pl-3 pr-2 rounded-full inline-flex items-center gap-1.5 text-[12px] font-semibold select-none ${
-                readOnly ? 'cursor-default' : 'cursor-grab active:cursor-grabbing'
-              }`}
+              className={`oc-glass-pill pointer-events-auto absolute z-10 rounded-full inline-flex items-center gap-1.5 text-[12px] font-semibold select-none transition-[top,left,height] ${
+                isSelected || editingSectionId === section.id
+                  ? '-top-[44px] left-0 h-[34px] pl-3 pr-2 shadow-lg'
+                  : '-top-[15px] left-[16px] h-[28px] px-2.5'
+              } ${readOnly ? 'cursor-default' : 'cursor-grab active:cursor-grabbing'}`}
               style={{
                 background: 'var(--oc-surface)',
-                borderColor: 'var(--oc-section-border)',
+                borderColor: isSelected ? 'var(--oc-border-strong)' : 'var(--oc-section-border)',
                 color: 'var(--oc-text)',
                 transform: `scale(${pillScale})`,
                 transformOrigin: 'bottom left',
@@ -192,16 +194,13 @@ export function CanvasSectionsLayer({
                 </span>
               )}
               <span
-                className="oc-font-mono tabular-nums text-[10.5px] font-semibold px-2 py-0.5 rounded-full"
-                style={{
-                  background: 'var(--oc-section-soft)',
-                  color: 'var(--oc-section-accent)',
-                }}
+                className="oc-font-mono tabular-nums text-[11px] font-medium"
+                style={{ color: 'var(--oc-text-subtle)' }}
               >
-                {count} {count === 1 ? 'screen' : 'screens'}
+                {count}
               </span>
 
-              {!readOnly && editingSectionId !== section.id && (
+              {!readOnly && isSelected && editingSectionId !== section.id && (
                 <>
                   <button
                     type="button"

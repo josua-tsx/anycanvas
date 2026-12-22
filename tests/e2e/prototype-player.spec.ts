@@ -297,7 +297,7 @@ test('AC-5 & AC-6: P2 Hotspots (0) actionable popover -> Wire elements in Flow (
     data: { html: '<div>Button removed</div>' },
   });
   await page.getByTestId(`proto-drawer-screen-${a1.id}`).click();
-  await expect(page.getByTestId(`proto-outgoing-link-${f12.id}`)).toContainText('MISSING TRIGGER');
+  await expect(page.getByTestId(`proto-outgoing-link-${f12.id}`)).toContainText('Missing trigger');
 
   // Exit via Esc from iframe focus
   await protoFrame.locator('div').first().click();

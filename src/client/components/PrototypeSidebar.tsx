@@ -3,11 +3,12 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
-  Flag,
-  Layers,
+  ChevronDown,
+  FileText,
   MousePointerClick,
   PanelLeftClose,
   Pencil,
+  Play,
   Plus,
   RotateCcw,
   Star,
@@ -184,19 +185,19 @@ export function PrototypeSidebar({
             </div>
 
             {pages.length > 1 && onSelectPage && (
-              <label className="flex items-center gap-1.5">
-                <Layers
-                  className="w-3.5 h-3.5 shrink-0"
-                  style={{ color: 'var(--oc-text-subtle)' }}
+              <div className="relative flex items-center">
+                <FileText
+                  className="w-3.5 h-3.5 shrink-0 pointer-events-none absolute left-2.5"
+                  style={{ color: 'var(--oc-accent)' }}
                 />
                 <select
                   data-testid="proto-page-switcher"
                   aria-label="Prototype page"
                   value={activePageId ?? pages[0]?.id ?? ''}
                   onChange={(e) => onSelectPage(e.target.value)}
-                  className="flex-1 min-w-0 h-7 px-2 rounded-lg text-[11.5px] font-medium border outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)] cursor-pointer"
+                  className="w-full h-8 pl-8 pr-7 rounded-[9px] text-[12px] font-semibold border appearance-none outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)] cursor-pointer transition-colors"
                   style={{
-                    background: 'var(--oc-surface)',
+                    background: 'var(--oc-surface-2)',
                     borderColor: 'var(--oc-border)',
                     color: 'var(--oc-text)',
                   }}
@@ -207,25 +208,29 @@ export function PrototypeSidebar({
                     </option>
                   ))}
                 </select>
-              </label>
+                <ChevronDown
+                  className="w-3.5 h-3.5 shrink-0 pointer-events-none absolute right-2.5"
+                  style={{ color: 'var(--oc-text-subtle)' }}
+                />
+              </div>
             )}
           </div>
         </div>
 
         {/* Scrollable Named Flows + Unlinked Screens + Links from this screen */}
-        <div className="flex-1 min-h-0 overflow-y-auto px-3 py-3 flex flex-col gap-4">
+        <div className="flex-1 min-h-0 overflow-y-auto px-2.5 py-2.5 flex flex-col gap-3">
           {/* Named Flows Section */}
-          <div data-testid="proto-named-flows-section" className="flex flex-col gap-1.5">
+          <div data-testid="proto-named-flows-section" className="flex flex-col gap-1">
             <div className="px-1.5 flex items-center justify-between gap-1.5">
               <span
-                className="text-[10.5px] font-bold uppercase tracking-[0.06em]"
-                style={{ color: 'var(--oc-text-subtle)' }}
+                className="text-[11.5px] font-semibold"
+                style={{ color: 'var(--oc-text-muted)' }}
               >
                 Flows
               </span>
               <div className="flex items-center gap-1.5">
                 <span
-                  className="oc-font-mono text-[10.5px] tabular-nums"
+                  className="oc-font-mono text-[11px] tabular-nums"
                   style={{ color: 'var(--oc-text-subtle)' }}
                 >
                   {clustered.namedFlows.length}
@@ -235,12 +240,13 @@ export function PrototypeSidebar({
                     type="button"
                     data-testid="proto-add-flow-start-btn"
                     aria-label="Add flow starting point"
-                    title="Add named flow starting point"
+                    title="Add flow starting point"
                     onClick={handleOpenAddStart}
-                    className="w-5 h-5 rounded inline-flex items-center justify-center cursor-pointer transition-colors hover:bg-white/10"
-                    style={{ color: 'var(--oc-text-muted)' }}
+                    className="h-5 px-1.5 rounded-md inline-flex items-center gap-0.5 text-[11px] font-medium cursor-pointer transition-colors hover:bg-[var(--oc-active)]"
+                    style={{ color: 'var(--oc-accent)' }}
                   >
-                    <Plus className="w-3.5 h-3.5" />
+                    <Plus className="w-3 h-3" />
+                    <span>Add</span>
                   </button>
                 )}
               </div>
@@ -346,7 +352,7 @@ export function PrototypeSidebar({
                   : 'No wired flows on this page yet.'}
               </p>
             ) : (
-              <div className="flex flex-col gap-2">
+              <div className="flex flex-col gap-1">
                 {clustered.namedFlows.map((flow) => {
                   const isActiveFlow = flow.id === activeFlowId;
                   const isRenaming =
@@ -357,14 +363,10 @@ export function PrototypeSidebar({
                       key={flow.id}
                       data-testid={`proto-flow-group-${flow.id}`}
                       data-active={isActiveFlow ? 'true' : 'false'}
-                      className="rounded-xl border p-1.5 flex flex-col gap-1"
-                      style={{
-                        background: isActiveFlow ? 'var(--oc-surface)' : 'transparent',
-                        borderColor: isActiveFlow ? 'var(--oc-border-strong)' : 'var(--oc-border)',
-                      }}
+                      className="flex flex-col gap-0.5"
                     >
                       {isRenaming && flow.flowStartId ? (
-                        <div className="flex items-center gap-1 px-1 py-0.5">
+                        <div className="flex items-center gap-1 px-1.5 py-0.5">
                           <input
                             type="text"
                             autoFocus
@@ -383,7 +385,7 @@ export function PrototypeSidebar({
                                 setRenamingFlowStartId(null);
                               }
                             }}
-                            className="flex-1 min-w-0 h-6 px-1.5 rounded text-[11.5px] border outline-none"
+                            className="flex-1 min-w-0 h-6 px-1.5 rounded text-[12px] border outline-none"
                             style={{
                               background: 'var(--oc-bg)',
                               borderColor: 'var(--oc-brand)',
@@ -412,86 +414,102 @@ export function PrototypeSidebar({
                           </button>
                         </div>
                       ) : (
-                        <div className="flex items-center justify-between gap-1 px-1">
+                        <div
+                          className="group h-8 px-2 rounded-[8px] flex items-center justify-between gap-1 transition-colors hover:bg-[var(--oc-active)]"
+                          style={{
+                            background: isActiveFlow ? 'var(--oc-accent-soft)' : undefined,
+                          }}
+                        >
                           <button
                             type="button"
                             data-testid={`proto-flow-select-${flow.id}`}
                             data-active={isActiveFlow ? 'true' : 'false'}
                             onClick={() => onSelectFlow(flow)}
-                            className="flex-1 min-w-0 flex items-center gap-1.5 py-0.5 text-left cursor-pointer"
+                            className="flex-1 min-w-0 flex items-center gap-2 text-left cursor-pointer"
                           >
-                            <Flag
-                              className="w-3 h-3 shrink-0"
+                            <Play
+                              className="w-2.5 h-2.5 shrink-0"
+                              fill="currentColor"
                               style={{
-                                color: flow.isPinned ? 'var(--oc-accent)' : 'var(--oc-text-subtle)',
+                                color:
+                                  isActiveFlow || flow.isPinned
+                                    ? 'var(--oc-accent)'
+                                    : 'var(--oc-text-subtle)',
                               }}
                             />
                             <span
-                              className="text-[11.5px] font-semibold truncate"
-                              style={{ color: 'var(--oc-text)' }}
+                              className="text-[12.5px] truncate"
+                              style={{
+                                color: isActiveFlow ? 'var(--oc-accent)' : 'var(--oc-text)',
+                                fontWeight: isActiveFlow ? 600 : 500,
+                              }}
                             >
                               {flow.name}
                             </span>
+                          </button>
+                          <div className="flex items-center gap-0.5 shrink-0">
+                            {!readOnly && flowStartsControl && (
+                              <span className="inline-flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                                {flow.flowStartId ? (
+                                  <>
+                                    <button
+                                      type="button"
+                                      data-testid={`proto-flow-rename-btn-${flow.flowStartId}`}
+                                      aria-label={`Rename flow ${flow.name}`}
+                                      title="Rename flow"
+                                      onClick={() => handleBeginRename(flow)}
+                                      className="w-5 h-5 rounded inline-flex items-center justify-center cursor-pointer hover:bg-[var(--oc-active)]"
+                                      style={{ color: 'var(--oc-text-muted)' }}
+                                    >
+                                      <Pencil className="w-2.5 h-2.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      data-testid={`proto-flow-remove-btn-${flow.flowStartId}`}
+                                      aria-label={`Remove flow ${flow.name}`}
+                                      title="Remove flow start"
+                                      onClick={() =>
+                                        void flowStartsControl.onDeleteFlowStart(flow.flowStartId!)
+                                      }
+                                      className="w-5 h-5 rounded inline-flex items-center justify-center cursor-pointer hover:bg-[var(--oc-active)]"
+                                      style={{ color: 'var(--oc-text-muted)' }}
+                                    >
+                                      <Trash2 className="w-2.5 h-2.5" />
+                                    </button>
+                                  </>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    data-testid={`proto-flow-pin-btn-${flow.startArtboardId}`}
+                                    aria-label={`Pin flow ${flow.name}`}
+                                    title="Pin as named flow start"
+                                    onClick={() =>
+                                      void flowStartsControl.onCreateFlowStart(
+                                        flow.startArtboardId,
+                                        flow.name,
+                                      )
+                                    }
+                                    className="w-5 h-5 rounded inline-flex items-center justify-center cursor-pointer hover:bg-[var(--oc-active)]"
+                                    style={{ color: 'var(--oc-text-subtle)' }}
+                                  >
+                                    <Star className="w-2.5 h-2.5" />
+                                  </button>
+                                )}
+                              </span>
+                            )}
                             <span
-                              className="oc-font-mono text-[10px] tabular-nums shrink-0"
-                              style={{ color: 'var(--oc-text-subtle)' }}
+                              className="oc-font-mono text-[11px] tabular-nums pl-1"
+                              style={{
+                                color: isActiveFlow ? 'var(--oc-accent)' : 'var(--oc-text-subtle)',
+                              }}
                             >
                               {flow.screens.length}
                             </span>
-                          </button>
-                          {!readOnly && flowStartsControl && (
-                            <div className="flex items-center gap-0.5 shrink-0">
-                              {flow.flowStartId ? (
-                                <>
-                                  <button
-                                    type="button"
-                                    data-testid={`proto-flow-rename-btn-${flow.flowStartId}`}
-                                    aria-label={`Rename flow ${flow.name}`}
-                                    title="Rename flow"
-                                    onClick={() => handleBeginRename(flow)}
-                                    className="w-5 h-5 rounded inline-flex items-center justify-center cursor-pointer hover:bg-white/10"
-                                    style={{ color: 'var(--oc-text-muted)' }}
-                                  >
-                                    <Pencil className="w-2.5 h-2.5" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    data-testid={`proto-flow-remove-btn-${flow.flowStartId}`}
-                                    aria-label={`Remove flow ${flow.name}`}
-                                    title="Remove flow start"
-                                    onClick={() =>
-                                      void flowStartsControl.onDeleteFlowStart(flow.flowStartId!)
-                                    }
-                                    className="w-5 h-5 rounded inline-flex items-center justify-center cursor-pointer hover:bg-white/10"
-                                    style={{ color: 'var(--oc-text-muted)' }}
-                                  >
-                                    <Trash2 className="w-2.5 h-2.5" />
-                                  </button>
-                                </>
-                              ) : (
-                                <button
-                                  type="button"
-                                  data-testid={`proto-flow-pin-btn-${flow.startArtboardId}`}
-                                  aria-label={`Pin flow ${flow.name}`}
-                                  title="Pin as named flow start"
-                                  onClick={() =>
-                                    void flowStartsControl.onCreateFlowStart(
-                                      flow.startArtboardId,
-                                      flow.name,
-                                    )
-                                  }
-                                  className="w-5 h-5 rounded inline-flex items-center justify-center cursor-pointer hover:bg-white/10"
-                                  style={{ color: 'var(--oc-text-subtle)' }}
-                                >
-                                  <Star className="w-2.5 h-2.5" />
-                                </button>
-                              )}
-                            </div>
-                          )}
+                          </div>
                         </div>
                       )}
 
-                      <div className="flex flex-col gap-0.5">
+                      <div className="flex flex-col gap-0.5 pl-4">
                         {flow.screens.map((a) => {
                           const isActive = currentArtboard?.id === a.id;
                           const isFlowStart = flow.startArtboardId === a.id;
@@ -509,8 +527,9 @@ export function PrototypeSidebar({
                               data-screen-id={a.id}
                               data-active={isActive ? 'true' : 'false'}
                               onClick={() => onNavigateTo(a.id, 'fade', true)}
-                              className="oc-tree-row !px-2 text-left text-[12px] cursor-pointer"
+                              className="h-7 px-2 rounded-[7px] flex items-center justify-between gap-1.5 text-left text-[12px] cursor-pointer transition-colors hover:bg-[var(--oc-active)]"
                               style={{
+                                background: isActive ? 'var(--oc-surface-2)' : undefined,
                                 color: isActive ? 'var(--oc-text)' : 'var(--oc-text-muted)',
                                 fontWeight: isActive ? 600 : 400,
                               }}
@@ -518,13 +537,13 @@ export function PrototypeSidebar({
                               <span className="truncate">{a.title}</span>
                               {isFlowStart && flow.isPinned && (
                                 <span
-                                  className="oc-font-mono px-1.5 py-0.5 rounded text-[9px] font-semibold uppercase shrink-0"
+                                  className="px-1.5 py-0.5 rounded text-[10px] font-medium shrink-0"
                                   style={{
                                     background: 'var(--oc-accent-soft)',
                                     color: 'var(--oc-accent)',
                                   }}
                                 >
-                                  START
+                                  Start
                                 </span>
                               )}
                             </button>
@@ -542,18 +561,18 @@ export function PrototypeSidebar({
           {clustered.unlinked.length > 0 && (
             <div
               data-testid="proto-unlinked-section"
-              className="pt-3 flex flex-col gap-1"
+              className="pt-2.5 flex flex-col gap-1"
               style={{ borderTop: '1px solid var(--oc-border)' }}
             >
               <div className="px-1.5 flex items-center justify-between">
                 <span
-                  className="text-[10.5px] font-bold uppercase tracking-[0.06em]"
-                  style={{ color: 'var(--oc-text-subtle)' }}
+                  className="text-[11.5px] font-semibold"
+                  style={{ color: 'var(--oc-text-muted)' }}
                 >
                   Unlinked screens
                 </span>
                 <span
-                  className="oc-font-mono text-[10.5px] tabular-nums"
+                  className="oc-font-mono text-[11px] tabular-nums"
                   style={{ color: 'var(--oc-text-subtle)' }}
                 >
                   {clustered.unlinked.length}
@@ -576,18 +595,19 @@ export function PrototypeSidebar({
                       data-screen-id={a.id}
                       data-active={isActive ? 'true' : 'false'}
                       onClick={() => onNavigateTo(a.id, 'fade', true)}
-                      className="oc-tree-row !px-2.5 text-left text-[12px] cursor-pointer"
+                      className="h-7 px-2 rounded-[7px] flex items-center justify-between gap-1.5 text-left text-[12px] cursor-pointer transition-colors hover:bg-[var(--oc-active)]"
                       style={{
+                        background: isActive ? 'var(--oc-surface-2)' : undefined,
                         color: isActive ? 'var(--oc-text)' : 'var(--oc-text-muted)',
                         fontWeight: isActive ? 600 : 400,
                       }}
                     >
                       <span className="truncate">{a.title}</span>
                       <span
-                        className="oc-font-mono text-[9px] font-medium uppercase shrink-0"
+                        className="text-[10px] font-medium shrink-0"
                         style={{ color: 'var(--oc-text-subtle)' }}
                       >
-                        UNLINKED
+                        Unlinked
                       </span>
                     </button>
                   );
@@ -600,18 +620,18 @@ export function PrototypeSidebar({
           {currentArtboard && (
             <div
               data-testid="proto-outgoing-links-section"
-              className="pt-3 flex flex-col gap-1.5"
+              className="pt-2.5 flex flex-col gap-1"
               style={{ borderTop: '1px solid var(--oc-border)' }}
             >
               <div className="px-1.5 flex items-center justify-between">
                 <span
-                  className="text-[10.5px] font-bold uppercase tracking-[0.06em]"
-                  style={{ color: 'var(--oc-text-subtle)' }}
+                  className="text-[11.5px] font-semibold"
+                  style={{ color: 'var(--oc-text-muted)' }}
                 >
                   Links from this screen
                 </span>
                 <span
-                  className="oc-font-mono text-[10.5px] tabular-nums"
+                  className="oc-font-mono text-[11px] tabular-nums"
                   style={{ color: 'var(--oc-text-subtle)' }}
                 >
                   {outgoingFlows.length}
@@ -639,7 +659,7 @@ export function PrototypeSidebar({
                   )}
                 </div>
               ) : (
-                <div className="flex flex-col gap-1">
+                <div className="flex flex-col gap-0.5">
                   {outgoingFlows.map((f) => {
                     const targetTitle = artboardTitleById.get(f.toArtboardId) ?? 'Next';
                     const triggerLabel =
@@ -654,13 +674,13 @@ export function PrototypeSidebar({
                         type="button"
                         data-testid={`proto-outgoing-link-${f.id}`}
                         onClick={() => onNavigateTo(f.toArtboardId, f.transition, true)}
-                        className="p-2 rounded-lg border text-left flex flex-col gap-1 cursor-pointer transition-colors"
+                        className="px-2 py-1.5 rounded-[8px] text-left flex flex-col gap-1 cursor-pointer transition-colors hover:bg-[var(--oc-active)]"
                         style={{
-                          background: 'var(--oc-surface)',
-                          borderColor: isStale ? 'var(--oc-warning)' : 'var(--oc-border)',
+                          background: isStale ? 'var(--oc-surface)' : undefined,
+                          border: isStale ? '1px solid var(--oc-warning)' : '1px solid transparent',
                         }}
                       >
-                        <div className="flex items-start gap-1.5 text-[11.5px] font-medium leading-snug">
+                        <div className="flex items-start gap-1.5 text-[12px] font-medium leading-snug">
                           {f.triggerSelector ? (
                             <MousePointerClick
                               className="w-3 h-3 mt-0.5 shrink-0"
@@ -680,14 +700,14 @@ export function PrototypeSidebar({
                         {isStale && (
                           <span
                             data-testid={`proto-outgoing-stale-${f.id}`}
-                            className="self-start inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] font-semibold uppercase"
+                            className="self-start inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10.5px] font-medium"
                             style={{
                               background: 'var(--oc-warning-bg)',
                               color: 'var(--oc-warning)',
                             }}
                           >
                             <AlertTriangle className="w-2.5 h-2.5" />
-                            MISSING TRIGGER
+                            Missing trigger
                           </span>
                         )}
                       </button>

@@ -664,16 +664,16 @@ export function Sidebar({
                 No matching screens
               </p>
             ) : (
-              <div className="flex flex-col gap-2.5">
+              <div className="flex flex-col gap-0.5">
                 {displayedGroups.map(({ section, items }) => {
                   const isClosed =
                     !forceExpandSectionIds.has(section.id) &&
                     collapsedSections[section.id] === true;
                   const hasActiveChild = items.some((a) => selectedArtboardIds.includes(a.id));
                   return (
-                    <div key={section.id} className="flex flex-col gap-1">
+                    <div key={section.id} className="flex flex-col gap-0.5">
                       <div
-                        className="oc-section-pill group flex items-center justify-between gap-1 px-2 py-1.5 rounded-[10px]"
+                        className="group h-7 flex items-center justify-between gap-1 px-1.5 rounded-[7px] transition-colors hover:bg-[var(--oc-active)]"
                         data-active={hasActiveChild ? 'true' : 'false'}
                       >
                         <button
@@ -681,39 +681,52 @@ export function Sidebar({
                           onClick={() =>
                             setCollapsedSections((prev) => ({ ...prev, [section.id]: !isClosed }))
                           }
-                          className="flex-1 min-w-0 flex items-center justify-between text-[12px] font-semibold cursor-pointer"
+                          className="flex-1 min-w-0 flex items-center justify-between gap-1.5 text-[12.5px] font-medium cursor-pointer"
                           style={{ color: hasActiveChild ? 'var(--oc-accent)' : 'var(--oc-text)' }}
                         >
                           <span className="flex items-center gap-1.5 truncate">
                             {isClosed ? (
                               <ChevronRight
-                                className="w-3 h-3 shrink-0"
-                                style={{ color: 'var(--oc-accent)' }}
+                                className="w-3 h-3 shrink-0 opacity-70"
+                                style={{
+                                  color: hasActiveChild
+                                    ? 'var(--oc-accent)'
+                                    : 'var(--oc-text-subtle)',
+                                }}
                               />
                             ) : (
                               <ChevronDown
-                                className="w-3 h-3 shrink-0"
-                                style={{ color: 'var(--oc-accent)' }}
+                                className="w-3 h-3 shrink-0 opacity-70"
+                                style={{
+                                  color: hasActiveChild
+                                    ? 'var(--oc-accent)'
+                                    : 'var(--oc-text-subtle)',
+                                }}
                               />
                             )}
                             {isClosed ? (
                               <Folder
                                 className="w-3.5 h-3.5 shrink-0"
-                                style={{ color: 'var(--oc-accent)' }}
+                                style={{
+                                  color: hasActiveChild
+                                    ? 'var(--oc-accent)'
+                                    : 'var(--oc-text-subtle)',
+                                }}
                               />
                             ) : (
                               <FolderOpen
                                 className="w-3.5 h-3.5 shrink-0"
-                                style={{ color: 'var(--oc-accent)' }}
+                                style={{
+                                  color: hasActiveChild ? 'var(--oc-accent)' : 'var(--oc-accent)',
+                                }}
                               />
                             )}
                             <span className="truncate">{section.title}</span>
                           </span>
                           <span
-                            className="oc-font-mono tabular-nums shrink-0 text-[10.5px] px-1.5 py-0.5 rounded-full"
+                            className="oc-font-mono tabular-nums shrink-0 text-[11px]"
                             style={{
-                              background: 'color-mix(in srgb, var(--oc-sky-blue) 14%, transparent)',
-                              color: 'var(--oc-accent)',
+                              color: hasActiveChild ? 'var(--oc-accent)' : 'var(--oc-text-subtle)',
                             }}
                           >
                             {items.length}
@@ -729,7 +742,7 @@ export function Sidebar({
                               e.stopPropagation();
                               onOpenSectionHandoff(section);
                             }}
-                            className="w-5 h-5 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer shrink-0 transition-opacity"
+                            className="w-5 h-5 rounded flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer shrink-0 transition-opacity hover:bg-[var(--oc-active)]"
                             style={{ color: 'var(--oc-accent)' }}
                           >
                             <ClipboardCopy className="w-3 h-3" />
@@ -745,7 +758,7 @@ export function Sidebar({
                               e.stopPropagation();
                               onDeleteSection(section);
                             }}
-                            className="w-5 h-5 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer shrink-0 transition-opacity"
+                            className="w-5 h-5 rounded flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer shrink-0 transition-opacity hover:bg-[var(--oc-active)]"
                             style={{ color: 'var(--oc-text-muted)' }}
                           >
                             <Trash2 className="w-3 h-3" />
@@ -753,7 +766,7 @@ export function Sidebar({
                         )}
                       </div>
                       {!isClosed && items.length > 0 && (
-                        <div className="flex flex-col gap-0.5 pl-2">
+                        <div className="flex flex-col gap-0.5 pl-4">
                           {items.map((item) => renderArtboardRow(item))}
                         </div>
                       )}
