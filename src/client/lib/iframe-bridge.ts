@@ -95,6 +95,11 @@ export type IframeBridgeEvent =
       newText: string;
     }
   | {
+      type: 'oc:content-height';
+      artboardId: string;
+      scrollHeight: number;
+    }
+  | {
       type: 'oc:pin-positions';
       artboardId: string;
       positions: ResolvedPinPosition[];
@@ -1045,8 +1050,44 @@ ${buildInspectBridgeKeydownBranch()}
     }
   }
 
+  var lastReportedContentHeight = -1;
+  var contentHeightObserver = null;
+
+  function reportContentHeight() {
+    var bodyH = document.body ? document.body.scrollHeight : 0;
+    var docH = document.documentElement ? document.documentElement.scrollHeight : 0;
+    var h = Math.ceil(Math.max(bodyH, docH, 0));
+    if (h > 0 && h !== lastReportedContentHeight) {
+      lastReportedContentHeight = h;
+      post({
+        type: 'oc:content-height',
+        artboardId: artboardId,
+        scrollHeight: h
+      });
+    }
+  }
+
+  function startContentHeightObserver() {
+    if (contentHeightObserver || typeof ResizeObserver !== 'function') {
+      return;
+    }
+    contentHeightObserver = new ResizeObserver(function () {
+      reportContentHeight();
+    });
+    if (document.documentElement) {
+      contentHeightObserver.observe(document.documentElement);
+    }
+    if (document.body) {
+      contentHeightObserver.observe(document.body);
+    }
+  }
+
   window.addEventListener('resize', handleViewportChange);
   window.addEventListener('scroll', handleViewportChange);
+  window.addEventListener('load', function () {
+    startContentHeightObserver();
+    reportContentHeight();
+  });
 
   function notifyReady() {
     post({
@@ -1054,6 +1095,8 @@ ${buildInspectBridgeKeydownBranch()}
       artboardId: artboardId
     });
     resolvePins();
+    startContentHeightObserver();
+    reportContentHeight();
   }
 
   if (document.readyState === 'loading') {
