@@ -296,7 +296,7 @@ export function useSelectionActionScreenPos(
   camera: { panX: number; panY: number; zoom: number },
   canvasViewportRef: RefObject<HTMLElement | null>,
   viewportSize: { width: number; height: number },
-): { centerX: number; topY: number } | null {
+): { centerX: number; topY: number; bottomY: number } | null {
   // biome-ignore lint/correctness/useExhaustiveDependencies: canvasViewportRef is a stable ref and viewportSize triggers recomputation on resize
   return useMemo(() => {
     if (!selectionGroupBox || isDragging) {
@@ -309,9 +309,12 @@ export function useSelectionActionScreenPos(
     const centerX =
       rect.left + camera.panX + (selectionGroupBox.x + selectionGroupBox.width / 2) * camera.zoom;
     const topY = rect.top + camera.panY + selectionGroupBox.y * camera.zoom;
+    const bottomY =
+      rect.top + camera.panY + (selectionGroupBox.y + selectionGroupBox.height) * camera.zoom;
     return {
       centerX: Math.min(Math.max(200, centerX), window.innerWidth - 200),
       topY,
+      bottomY,
     };
   }, [camera, isDragging, selectionGroupBox, viewportSize]);
 }
