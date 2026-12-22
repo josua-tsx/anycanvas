@@ -5,6 +5,7 @@ import {
   ChevronRight,
   Download,
   Image as ImageIcon,
+  Maximize2,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { renderArtboardDocument } from '../../shared/html-runtime.js';
@@ -31,6 +32,7 @@ export interface SingleViewModalProps {
   vendorBaseUrl: string;
   assetBaseUrl: string | null;
   cloudCsp: boolean;
+  readOnly?: boolean;
   onSelectArtboard: (id: string) => void;
   onExportPng?: (artboard: Artboard) => void;
   onClose: () => void;
@@ -50,6 +52,7 @@ export function SingleViewModal({
   vendorBaseUrl,
   assetBaseUrl,
   cloudCsp,
+  readOnly = false,
   onSelectArtboard,
   onExportPng,
   onClose,
@@ -132,7 +135,7 @@ export function SingleViewModal({
           setExportMenuOpen(false);
           return;
         }
-        if (viewMode === 'live') {
+        if (viewMode === 'fullscreen') {
           setViewMode(lastFramedMode);
           return;
         }
@@ -176,7 +179,7 @@ export function SingleViewModal({
         return;
       }
       if (msg.type === 'oc:preview-escape') {
-        if (viewMode === 'live') {
+        if (viewMode === 'fullscreen') {
           setViewMode(lastFramedMode);
         } else {
           handleClose();
@@ -216,7 +219,7 @@ export function SingleViewModal({
     return null;
   }
 
-  const isLive = viewMode === 'live';
+  const isFullScreen = viewMode === 'fullscreen';
   const framedZoomMode: 'fit' | '100' = viewMode === '100' ? '100' : 'fit';
   const metrics = computeSingleViewStageMetrics({
     artboardWidth: artboard.width,
@@ -235,10 +238,10 @@ export function SingleViewModal({
       className="oc-overlay-surface canvas-grid-bg fixed inset-0 z-50 flex flex-col overflow-hidden"
       style={{ color: 'var(--oc-text)' }}
     >
-      {!isLive && <CanvasAtmosphere fullBleedBottomCloud />}
+      {!isFullScreen && <CanvasAtmosphere fullBleedBottomCloud />}
 
       {/* 2 floating glass top pills: Back + Title | Export menu */}
-      {!isLive && (
+      {!isFullScreen && (
         <header
           data-testid="single-view-top-bar"
           className="relative z-20 flex-none px-3 sm:px-4 pt-3 pb-1 flex flex-wrap items-center justify-between gap-2 select-none"
@@ -266,59 +269,61 @@ export function SingleViewModal({
             </h2>
           </div>
 
-          {/* Pill 2: Single Export menu */}
-          <div ref={exportMenuRef} className="relative shrink-0">
-            <button
-              type="button"
-              data-testid="single-view-export-menu-btn"
-              aria-expanded={exportMenuOpen}
-              aria-haspopup="menu"
-              onClick={() => setExportMenuOpen((prev) => !prev)}
-              className="oc-glass-pill h-9 sm:h-10 px-3 rounded-full inline-flex items-center gap-1.5 text-[12px] font-semibold cursor-pointer whitespace-nowrap"
-              style={{ color: 'var(--oc-text)' }}
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Export</span>
-              <ChevronDown className="w-3.5 h-3.5 opacity-70" />
-            </button>
-
-            {exportMenuOpen && (
-              <div
-                role="menu"
-                data-testid="single-view-export-menu"
-                className="oc-glass-pill oc-pop-in absolute right-0 mt-1.5 w-44 rounded-xl p-1.5 shadow-xl flex flex-col gap-0.5 z-30"
-                style={{ background: 'var(--oc-surface)', color: 'var(--oc-text)' }}
+          {/* Pill 2: Single Export menu (hidden in read-only share mode) */}
+          {!readOnly && (
+            <div ref={exportMenuRef} className="relative shrink-0">
+              <button
+                type="button"
+                data-testid="single-view-export-menu-btn"
+                aria-expanded={exportMenuOpen}
+                aria-haspopup="menu"
+                onClick={() => setExportMenuOpen((prev) => !prev)}
+                className="oc-glass-pill h-9 sm:h-10 px-3 rounded-full inline-flex items-center gap-1.5 text-[12px] font-semibold cursor-pointer whitespace-nowrap"
+                style={{ color: 'var(--oc-text)' }}
               >
-                {onExportPng && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    data-testid="single-view-export-png"
-                    onClick={() => {
-                      setExportMenuOpen(false);
-                      onExportPng(artboard);
-                    }}
-                    className="w-full px-2.5 py-2 rounded-lg text-left text-[12.5px] font-medium inline-flex items-center gap-2 cursor-pointer transition-colors hover:bg-[var(--oc-surface-2)]"
-                  >
-                    <ImageIcon className="w-3.5 h-3.5" />
-                    <span>PNG image</span>
-                  </button>
-                )}
-                <a
-                  role="menuitem"
-                  data-testid="single-view-export-html"
-                  href={`/api/artboards/${encodeURIComponent(artboard.id)}/export.html`}
-                  download
-                  onClick={() => setExportMenuOpen(false)}
-                  className="w-full px-2.5 py-2 rounded-lg text-left text-[12.5px] font-medium inline-flex items-center gap-2 cursor-pointer transition-colors hover:bg-[var(--oc-surface-2)]"
-                  style={{ color: 'var(--oc-text)' }}
+                <Download className="w-3.5 h-3.5" />
+                <span>Export</span>
+                <ChevronDown className="w-3.5 h-3.5 opacity-70" />
+              </button>
+
+              {exportMenuOpen && (
+                <div
+                  role="menu"
+                  data-testid="single-view-export-menu"
+                  className="oc-glass-pill oc-pop-in absolute right-0 mt-1.5 w-44 rounded-xl p-1.5 shadow-xl flex flex-col gap-0.5 z-30"
+                  style={{ background: 'var(--oc-surface)', color: 'var(--oc-text)' }}
                 >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>HTML file</span>
-                </a>
-              </div>
-            )}
-          </div>
+                  {onExportPng && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      data-testid="single-view-export-png"
+                      onClick={() => {
+                        setExportMenuOpen(false);
+                        onExportPng(artboard);
+                      }}
+                      className="w-full px-2.5 py-2 rounded-lg text-left text-[12.5px] font-medium inline-flex items-center gap-2 cursor-pointer transition-colors hover:bg-[var(--oc-surface-2)]"
+                    >
+                      <ImageIcon className="w-3.5 h-3.5" />
+                      <span>PNG image</span>
+                    </button>
+                  )}
+                  <a
+                    role="menuitem"
+                    data-testid="single-view-export-html"
+                    href={`/api/artboards/${encodeURIComponent(artboard.id)}/export.html`}
+                    download
+                    onClick={() => setExportMenuOpen(false)}
+                    className="w-full px-2.5 py-2 rounded-lg text-left text-[12.5px] font-medium inline-flex items-center gap-2 cursor-pointer transition-colors hover:bg-[var(--oc-surface-2)]"
+                    style={{ color: 'var(--oc-text)' }}
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>HTML file</span>
+                  </a>
+                </div>
+              )}
+            </div>
+          )}
         </header>
       )}
 
@@ -327,7 +332,7 @@ export function SingleViewModal({
         ref={stageRef}
         data-testid="single-view-stage"
         className={
-          isLive
+          isFullScreen
             ? `relative z-10 flex-1 overflow-y-hidden flex p-0 ${
                 liveWidthMode === 'fixed' ? 'overflow-x-auto' : 'overflow-x-hidden'
               }`
@@ -338,14 +343,14 @@ export function SingleViewModal({
       >
         <div
           className={
-            isLive
+            isFullScreen
               ? liveWidthMode === 'responsive'
                 ? 'w-full h-full relative'
                 : 'm-auto shrink-0 h-full relative'
               : 'm-auto shrink-0 rounded-xl overflow-hidden relative'
           }
           style={
-            isLive
+            isFullScreen
               ? {
                   width: liveWidthMode === 'responsive' ? '100%' : `${artboard.width}px`,
                   height: '100%',
@@ -365,7 +370,7 @@ export function SingleViewModal({
             sandbox="allow-scripts"
             srcDoc={srcdoc}
             style={
-              isLive
+              isFullScreen
                 ? {
                     width: '100%',
                     height: '100%',
@@ -386,7 +391,7 @@ export function SingleViewModal({
         </div>
       </div>
 
-      {isLive && (
+      {isFullScreen && (
         <SingleViewLiveChrome
           artboardWidth={artboard.width}
           liveWidthMode={liveWidthMode}
@@ -397,12 +402,12 @@ export function SingleViewModal({
           }
           onPrev={() => onSelectArtboard(artboards[currentIndex - 1]!.id)}
           onNext={() => onSelectArtboard(artboards[currentIndex + 1]!.id)}
-          onExitLive={() => setViewMode(lastFramedMode)}
+          onExitFullScreen={() => setViewMode(lastFramedMode)}
         />
       )}
 
-      {/* Bottom dock: screen pager | read-only dimensions | Fit/100%/Live */}
-      {!isLive && (
+      {/* Bottom dock: screen pager | read-only dimensions | Fit/100% | Full Screen */}
+      {!isFullScreen && (
         <footer
           data-testid="single-view-bottom-dock"
           className="relative z-20 flex-none px-3 sm:px-4 pb-3 pt-1 flex items-center justify-center select-none"
@@ -493,16 +498,19 @@ export function SingleViewModal({
               >
                 100%
               </button>
-              <button
-                type="button"
-                data-testid="single-view-mode-live"
-                onClick={() => setViewMode('live')}
-                className="h-7 px-2 sm:px-2.5 rounded-full cursor-pointer whitespace-nowrap font-medium transition-all"
-                style={{ color: 'var(--oc-text-muted)' }}
-              >
-                Live
-              </button>
             </div>
+
+            <span className="w-px h-4 shrink-0" style={{ background: 'var(--oc-border)' }} />
+            <button
+              type="button"
+              data-testid="single-view-mode-fullscreen"
+              onClick={() => setViewMode('fullscreen')}
+              className="h-7 px-2 sm:px-2.5 rounded-full inline-flex items-center gap-1.5 text-[11.5px] cursor-pointer whitespace-nowrap font-medium transition-all hover:bg-[var(--oc-surface-2)] shrink-0"
+              style={{ color: 'var(--oc-text)' }}
+            >
+              <Maximize2 className="w-3.5 h-3.5" />
+              <span>Full Screen</span>
+            </button>
           </div>
         </footer>
       )}

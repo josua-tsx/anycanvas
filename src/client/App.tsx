@@ -551,7 +551,7 @@ export function App({
     cloudMotion: uiPrefs.cloudMotion,
   });
 
-  const { isArtboardAnimating, registerIframe } = useIframeBridge({
+  const { isArtboardAnimating, registerIframe, contentHeightsByArtboard } = useIframeBridge({
     iframeRefs,
     pendingPngRequestsRef,
     cameraRef,
@@ -590,14 +590,13 @@ export function App({
       cancelCameraAnimationRef.current?.();
       setPendingCommentPick(null);
     },
+    onCommentToggle: () => setToolMode((m) => (m === 'comment' ? 'select' : 'comment')),
   });
 
   const handleOpenHistoryDrawer = useCallback(
     (artId?: string) => {
       const targetId = artId ?? selectedArtboardIds[0] ?? artboards[0]?.id ?? null;
-      if (targetId) {
-        setVersionPopoverArtboardId(targetId);
-      }
+      if (targetId) setVersionPopoverArtboardId(targetId);
     },
     [artboards, selectedArtboardIds, setVersionPopoverArtboardId],
   );
@@ -633,6 +632,7 @@ export function App({
     handleTidyRow,
     handleGroupIntoSection,
     handleRenameArtboardTitle,
+    handleToggleArtboardHeight,
     handleCreateBoard,
     handleRenameBoard,
     handleRequestDeleteBoard,
@@ -1273,6 +1273,8 @@ export function App({
           )}
           onUngroupSection={handleDeleteSection}
           onRequestDelete={requestDeleteArtboards}
+          contentHeightsByArtboard={contentHeightsByArtboard}
+          onToggleArtboardHeight={handleToggleArtboardHeight}
           onSetComments={setComments}
           onSubmitInlineComment={handleSubmitInlineComment}
           onCancelPendingComment={() => setPendingCommentPick(null)}

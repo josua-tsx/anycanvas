@@ -2,7 +2,7 @@ export type UiThemePreference = 'dark' | 'light' | 'system';
 export type ResolvedUiTheme = 'dark' | 'light';
 export type UiTheme = UiThemePreference;
 
-export const CURRENT_PREFS_VERSION = 2;
+export const CURRENT_PREFS_VERSION = 3;
 
 export interface UiPrefs {
   prefsVersion: number;
@@ -14,6 +14,7 @@ export interface UiPrefs {
   reduceMotion: boolean;
   localDisplayName: string;
   starredBoardIdsByWorkspace: Record<string, string[]>;
+  tourCompleted: boolean;
 }
 
 const UI_PREFS_STORAGE_KEY = 'open-canvas:ui-prefs';
@@ -28,6 +29,7 @@ export const DEFAULT_UI_PREFS: UiPrefs = {
   reduceMotion: false,
   localDisplayName: '',
   starredBoardIdsByWorkspace: {},
+  tourCompleted: false,
 };
 
 export function resolveUiTheme(
@@ -82,18 +84,25 @@ export function loadUiPrefs(): UiPrefs {
       parsed.theme === 'light' || parsed.theme === 'system' || parsed.theme === 'dark'
         ? parsed.theme
         : 'dark';
-    const isCurrentVersion =
-      typeof parsed.prefsVersion === 'number' && parsed.prefsVersion >= CURRENT_PREFS_VERSION;
+    const parsedVersion = typeof parsed.prefsVersion === 'number' ? parsed.prefsVersion : 0;
+    const hasV2FlowArrows = parsedVersion >= 2;
+    const tourCompleted =
+      parsedVersion >= CURRENT_PREFS_VERSION
+        ? parsed.tourCompleted === true
+        : typeof parsed.tourCompleted === 'boolean'
+          ? parsed.tourCompleted
+          : parsedVersion === 2;
     return {
       prefsVersion: CURRENT_PREFS_VERSION,
       theme,
       sidebarCollapsed: parsed.sidebarCollapsed === true,
-      showFlowArrows: isCurrentVersion ? parsed.showFlowArrows === true : false,
+      showFlowArrows: hasV2FlowArrows ? parsed.showFlowArrows === true : false,
       prototypeSidebarOpen: parsed.prototypeSidebarOpen !== false,
       cloudMotion: parsed.cloudMotion !== false,
       reduceMotion: parsed.reduceMotion === true,
       localDisplayName: typeof parsed.localDisplayName === 'string' ? parsed.localDisplayName : '',
       starredBoardIdsByWorkspace: sanitizeStarredBoardMap(parsed.starredBoardIdsByWorkspace),
+      tourCompleted,
     };
   } catch {
     return DEFAULT_UI_PREFS;

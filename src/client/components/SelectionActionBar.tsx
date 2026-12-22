@@ -6,6 +6,7 @@ import {
   CopyPlus,
   Download,
   FolderPlus,
+  FoldVertical,
   Image as ImageIcon,
   LayoutGrid,
   Lock,
@@ -16,12 +17,14 @@ import {
   SlidersHorizontal,
   Sparkles,
   Trash2,
+  UnfoldVertical,
   Ungroup,
   Unlock,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { Artboard } from '../../shared/types.js';
 import { useAnimatedPresence } from '../hooks/useAnimatedPresence.js';
+import { getArtboardHeightToggle } from '../lib/artboard-height.js';
 import type { CanvasSection } from '../lib/board-meta.js';
 
 export interface SelectionActionBarProps {
@@ -47,6 +50,12 @@ export interface SelectionActionBarProps {
   sharedSection?: CanvasSection | null;
   onUngroupSection?: (section: CanvasSection) => void;
   onRequestDelete: (artboards: Artboard[]) => void;
+  contentHeightsByArtboard?: Record<string, number>;
+  onToggleArtboardHeight?: (
+    artboard: Artboard,
+    targetHeight: number,
+    action: 'expand' | 'clip',
+  ) => void | Promise<void>;
   readOnly?: boolean;
 }
 
@@ -73,6 +82,8 @@ export function SelectionActionBar({
   sharedSection = null,
   onUngroupSection,
   onRequestDelete,
+  contentHeightsByArtboard,
+  onToggleArtboardHeight,
   readOnly = false,
 }: SelectionActionBarProps) {
   const [decidedConfirmed, setDecidedConfirmed] = useState(false);
@@ -99,6 +110,10 @@ export function SelectionActionBar({
 
   const single = selectedArtboards.length === 1 ? selectedArtboards[0]! : null;
   const allLocked = selectedArtboards.every((a) => lockedIds.has(a.id));
+  const heightToggle =
+    single && !readOnly && !lockedIds.has(single.id) && onToggleArtboardHeight
+      ? getArtboardHeightToggle(single, contentHeightsByArtboard?.[single.id])
+      : null;
   const ids = selectedArtboards.map((a) => a.id);
   const clampedTop = Math.max(screenCenterX < window.innerWidth - 620 ? 14 : 64, screenTopY - 50);
 
@@ -205,6 +220,32 @@ export function SelectionActionBar({
         >
           <Pencil className="w-3.5 h-3.5" />
           <span className="text-[11px]">Edit text</span>
+        </button>
+      )}
+
+      {single && heightToggle && onToggleArtboardHeight && (
+        <button
+          type="button"
+          data-testid="selection-height-toggle-btn"
+          title={
+            heightToggle.action === 'expand'
+              ? `Expand artboard height to ${heightToggle.targetHeight}px`
+              : `Clip artboard height to viewport (${heightToggle.targetHeight}px)`
+          }
+          onClick={() =>
+            void onToggleArtboardHeight(single, heightToggle.targetHeight, heightToggle.action)
+          }
+          className="h-7 px-2 rounded-full inline-flex items-center gap-1 cursor-pointer hover:bg-[var(--oc-active)] whitespace-nowrap"
+          style={{ color: 'var(--oc-text-muted)' }}
+        >
+          {heightToggle.action === 'expand' ? (
+            <UnfoldVertical className="w-3.5 h-3.5" />
+          ) : (
+            <FoldVertical className="w-3.5 h-3.5" />
+          )}
+          <span className="text-[11px]">
+            {heightToggle.action === 'expand' ? 'Expand height' : 'Clip to viewport'}
+          </span>
         </button>
       )}
 

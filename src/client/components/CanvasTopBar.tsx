@@ -287,6 +287,7 @@ export function CanvasTopBar({
                   <SharePopover
                     key={activeBoard.id}
                     boardId={activeBoard.id}
+                    pagesControl={pagesControl}
                     open={isControlled ? activeFloatingMenu === 'topbar-share' : undefined}
                     onOpenChange={
                       onSetActiveFloatingMenu

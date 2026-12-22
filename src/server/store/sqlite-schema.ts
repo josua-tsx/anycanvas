@@ -126,6 +126,9 @@ export interface BoardShareRow {
   enabled: number;
   default_mode: string;
   allow_comments: number;
+  allow_canvas?: number;
+  start_page_id?: string | null;
+  start_flow_start_id?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -295,14 +298,24 @@ export function mapComment(row: CommentRow): Comment {
   };
 }
 
+function mapShareDefaultMode(mode: string): ShareDefaultMode {
+  if (mode === 'app' || mode === 'prototype') {
+    return mode;
+  }
+  return 'canvas';
+}
+
 export function mapBoardShare(row: BoardShareRow): BoardShare {
   return {
     id: row.id,
     boardId: row.board_id,
     token: row.token,
     enabled: row.enabled === 1,
-    defaultMode: (row.default_mode === 'prototype' ? 'prototype' : 'canvas') as ShareDefaultMode,
+    defaultMode: mapShareDefaultMode(row.default_mode),
     allowComments: row.allow_comments === 1,
+    allowCanvas: row.allow_canvas === 1,
+    startPageId: row.start_page_id ?? null,
+    startFlowStartId: row.start_flow_start_id ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -758,6 +771,9 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
       enabled INTEGER NOT NULL DEFAULT 1,
       default_mode TEXT NOT NULL DEFAULT 'canvas',
       allow_comments INTEGER NOT NULL DEFAULT 0,
+      allow_canvas INTEGER NOT NULL DEFAULT 0,
+      start_page_id TEXT,
+      start_flow_start_id TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -950,6 +966,22 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
   }
   if (!userCols.some((c) => c.name === 'pro_source')) {
     db.exec('ALTER TABLE users ADD COLUMN pro_source TEXT;');
+  }
+
+  // board_shares migration (one-way, idempotent): add allow_canvas + start targets,
+  // and backfill allow_canvas = 1 for pre-existing legacy 'prototype' shares once.
+  const boardShareCols = db.prepare('PRAGMA table_info(board_shares)').all() as Array<{
+    name: string;
+  }>;
+  if (!boardShareCols.some((c) => c.name === 'allow_canvas')) {
+    db.exec('ALTER TABLE board_shares ADD COLUMN allow_canvas INTEGER NOT NULL DEFAULT 0;');
+    db.exec("UPDATE board_shares SET allow_canvas = 1 WHERE default_mode = 'prototype';");
+  }
+  if (!boardShareCols.some((c) => c.name === 'start_page_id')) {
+    db.exec('ALTER TABLE board_shares ADD COLUMN start_page_id TEXT;');
+  }
+  if (!boardShareCols.some((c) => c.name === 'start_flow_start_id')) {
+    db.exec('ALTER TABLE board_shares ADD COLUMN start_flow_start_id TEXT;');
   }
 
   // Board Pages migration (idempotent): add nullable page_id columns, create Page 1 per board, backfill NULLs.

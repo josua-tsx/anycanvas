@@ -20,7 +20,6 @@ import {
   type CreateArtboardsBatchInput,
   type CreateArtboardsBatchResult,
   type CreateBoardInput,
-  DEFAULT_ARTBOARD_HEIGHT,
   type Flow,
   LOCAL_WORKSPACE_ID,
   MAX_FLOWS_PER_BOARD,
@@ -30,6 +29,7 @@ import {
   type UpdateArtboardInput,
   type UpdateArtboardLayoutInput,
   type UpdateBoardInput,
+  VIEWPORT_HEIGHTS,
   VIEWPORT_WIDTHS,
   type ViewportPreset,
 } from '../../shared/types.js';
@@ -346,7 +346,7 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
       const height =
         input.height !== undefined
           ? validatePositive(input.height, 'height')
-          : DEFAULT_ARTBOARD_HEIGHT;
+          : VIEWPORT_HEIGHTS[viewportPreset];
       const idempotencyKey =
         typeof input.idempotencyKey === 'string' && input.idempotencyKey.trim().length > 0
           ? input.idempotencyKey.trim()
@@ -757,7 +757,7 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
           const height =
             insertInput.height !== undefined
               ? validatePositive(insertInput.height, 'height')
-              : DEFAULT_ARTBOARD_HEIGHT;
+              : VIEWPORT_HEIGHTS[viewportPreset];
           const idempotencyKey =
             typeof insertInput.idempotencyKey === 'string' &&
             insertInput.idempotencyKey.trim().length > 0

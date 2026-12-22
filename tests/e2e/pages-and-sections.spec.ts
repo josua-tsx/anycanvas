@@ -286,7 +286,14 @@ test('AC-3, AC-4 & AC-10: drag-to-draw section (cancel/clamp), explicit rename, 
   await test.step('undo color change', async () => {
     await page.getByTestId(`section-pill-${drawn.id}`).click();
     await page.getByTestId(`section-color-btn-${drawn.id}`).click();
+    const patchDone = page.waitForResponse(
+      (res) =>
+        res.url().includes(`/sections/${drawn.id}`) &&
+        res.request().method() === 'PATCH' &&
+        res.ok(),
+    );
     await page.getByTestId(`section-color-swatch-${drawn.id}-rose`).click();
+    await patchDone;
     await expect(page.getByTestId(`canvas-section-${drawn.id}`)).toHaveAttribute(
       'data-section-color',
       'rose',

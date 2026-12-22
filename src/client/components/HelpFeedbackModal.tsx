@@ -24,6 +24,7 @@ export interface HelpFeedbackModalProps {
   activeBoardId: string | null;
   workspaceKind?: string | null;
   workspaceRole?: string | null;
+  onReplayTour?: () => void;
 }
 
 const CATEGORIES: ReadonlyArray<{
@@ -66,6 +67,7 @@ export function HelpFeedbackModal({
   activeBoardId,
   workspaceKind,
   workspaceRole,
+  onReplayTour,
 }: HelpFeedbackModalProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const messageInputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -388,26 +390,44 @@ export function HelpFeedbackModal({
               </div>
             )}
 
-            <div className="flex items-center justify-end gap-2 pt-1">
-              <button
-                type="button"
-                data-testid="help-feedback-cancel-btn"
-                onClick={feedback.closeModal}
-                className="h-9 px-3.5 rounded-xl border text-[12.5px] font-medium cursor-pointer transition-colors hover:bg-[var(--oc-surface-2)]"
-                style={{ borderColor: 'var(--oc-border)', color: 'var(--oc-text-muted)' }}
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                data-testid="help-feedback-submit-btn"
-                disabled={feedback.submitting}
-                className="h-9 px-4 rounded-xl text-[12.5px] font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
-                style={{ background: 'var(--oc-brand)' }}
-              >
-                <Send className="w-3.5 h-3.5" />
-                <span>{feedback.submitting ? 'Sending…' : 'Submit feedback'}</span>
-              </button>
+            <div className="flex items-center justify-between gap-2 pt-1">
+              {onReplayTour ? (
+                <button
+                  type="button"
+                  data-testid="help-feedback-replay-tour-btn"
+                  onClick={() => {
+                    feedback.closeModal();
+                    onReplayTour();
+                  }}
+                  className="h-9 px-3 rounded-xl border text-[12px] font-medium cursor-pointer transition-colors hover:bg-[var(--oc-surface-2)]"
+                  style={{ borderColor: 'var(--oc-border)', color: 'var(--oc-text-muted)' }}
+                >
+                  Replay tour
+                </button>
+              ) : (
+                <span />
+              )}
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  data-testid="help-feedback-cancel-btn"
+                  onClick={feedback.closeModal}
+                  className="h-9 px-3.5 rounded-xl border text-[12.5px] font-medium cursor-pointer transition-colors hover:bg-[var(--oc-surface-2)]"
+                  style={{ borderColor: 'var(--oc-border)', color: 'var(--oc-text-muted)' }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  data-testid="help-feedback-submit-btn"
+                  disabled={feedback.submitting}
+                  className="h-9 px-4 rounded-xl text-[12.5px] font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  style={{ background: 'var(--oc-brand)' }}
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>{feedback.submitting ? 'Sending…' : 'Submit feedback'}</span>
+                </button>
+              </div>
             </div>
           </form>
         )}

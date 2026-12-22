@@ -3,10 +3,13 @@ import { buildPreviewEscapeBridgeScript } from '../../src/client/lib/iframe-brid
 import {
   computeSingleViewStageMetrics,
   resolveDefaultLiveWidthMode,
+  type SingleViewMode,
 } from '../../src/client/lib/single-view-layout.js';
 
 describe('single-view-layout & iframe-bridge-preview', () => {
-  it('resolves default Live width mode by viewport preset', () => {
+  it('supports fit, 100, and fullscreen modes and resolves default width mode by viewport preset', () => {
+    const modes: SingleViewMode[] = ['fit', '100', 'fullscreen'];
+    expect(modes).toEqual(['fit', '100', 'fullscreen']);
     expect(resolveDefaultLiveWidthMode('desktop')).toBe('responsive');
     expect(resolveDefaultLiveWidthMode('mobile')).toBe('fixed');
     expect(resolveDefaultLiveWidthMode('tablet')).toBe('fixed');

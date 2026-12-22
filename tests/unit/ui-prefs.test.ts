@@ -17,8 +17,9 @@ describe('ui-prefs theme resolution and legacy key cleanup', () => {
 
   it('falls back to DEFAULT_UI_PREFS in non-browser environments without retired tour/tip keys', () => {
     expect(loadUiPrefs()).toEqual(DEFAULT_UI_PREFS);
-    expect(DEFAULT_UI_PREFS.prefsVersion).toBe(2);
+    expect(DEFAULT_UI_PREFS.prefsVersion).toBe(3);
     expect(DEFAULT_UI_PREFS.showFlowArrows).toBe(false);
+    expect(DEFAULT_UI_PREFS.tourCompleted).toBe(false);
     expect(DEFAULT_UI_PREFS.cloudMotion).toBe(true);
     expect(DEFAULT_UI_PREFS.reduceMotion).toBe(false);
     expect(DEFAULT_UI_PREFS.localDisplayName).toBe('');
@@ -27,7 +28,7 @@ describe('ui-prefs theme resolution and legacy key cleanup', () => {
     expect('dismissedModeTips' in DEFAULT_UI_PREFS).toBe(false);
   });
 
-  it('migrates legacy unversioned localStorage showFlowArrows: true to false once while preserving active prefs, and preserves showFlowArrows: true on prefsVersion >= 2', () => {
+  it('migrates legacy unversioned prefs, upgrades v2->v3 preserving showFlowArrows and setting tourCompleted: true, and preserves v3 tourCompleted', () => {
     const store = new Map<string, string>();
     const prevWindow = (globalThis as { window?: unknown }).window;
     (globalThis as { window?: unknown }).window = {
@@ -57,7 +58,7 @@ describe('ui-prefs theme resolution and legacy key cleanup', () => {
       );
       const migrated = loadUiPrefs();
       expect(migrated).toEqual({
-        prefsVersion: 2,
+        prefsVersion: 3,
         theme: 'light',
         sidebarCollapsed: false,
         showFlowArrows: false,
@@ -69,6 +70,7 @@ describe('ui-prefs theme resolution and legacy key cleanup', () => {
           local: ['b1'],
           ws_1: ['b2'],
         },
+        tourCompleted: false,
       });
 
       store.set(
@@ -79,9 +81,37 @@ describe('ui-prefs theme resolution and legacy key cleanup', () => {
           showFlowArrows: true,
         }),
       );
-      const preserved = loadUiPrefs();
-      expect(preserved.prefsVersion).toBe(2);
-      expect(preserved.showFlowArrows).toBe(true);
+      const upgradedV2 = loadUiPrefs();
+      expect(upgradedV2.prefsVersion).toBe(3);
+      expect(upgradedV2.showFlowArrows).toBe(true);
+      expect(upgradedV2.tourCompleted).toBe(true);
+
+      store.set(
+        'open-canvas:ui-prefs',
+        JSON.stringify({
+          prefsVersion: 3,
+          theme: 'light',
+          showFlowArrows: true,
+          tourCompleted: false,
+        }),
+      );
+      const v3Uncompleted = loadUiPrefs();
+      expect(v3Uncompleted.prefsVersion).toBe(3);
+      expect(v3Uncompleted.showFlowArrows).toBe(true);
+      expect(v3Uncompleted.tourCompleted).toBe(false);
+
+      store.set(
+        'open-canvas:ui-prefs',
+        JSON.stringify({
+          prefsVersion: 3,
+          theme: 'dark',
+          showFlowArrows: false,
+          tourCompleted: true,
+        }),
+      );
+      const v3Completed = loadUiPrefs();
+      expect(v3Completed.prefsVersion).toBe(3);
+      expect(v3Completed.tourCompleted).toBe(true);
     } finally {
       if (prevWindow === undefined) {
         delete (globalThis as { window?: unknown }).window;

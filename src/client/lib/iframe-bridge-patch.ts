@@ -515,6 +515,9 @@ export function buildPatchBridgeHelpers(): string {
         }
         ocApplyHtmlDataAttrs(msg.dataAttrs);
         resolvePins();
+        if (typeof reportContentHeight === 'function') {
+          reportContentHeight();
+        }
         post({ type: 'oc:patch-applied', artboardId: artboardId, patchId: patchId, ok: true });
         return;
       }
@@ -563,6 +566,9 @@ export function buildPatchBridgeHelpers(): string {
           renderHotspots(true);
         }
         resolvePins();
+        if (typeof reportContentHeight === 'function') {
+          reportContentHeight();
+        }
         post({ type: 'oc:patch-applied', artboardId: artboardId, patchId: patchId, ok: true });
         return;
       }

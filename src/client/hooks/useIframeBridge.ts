@@ -6,6 +6,7 @@ import {
   useEffect,
   useLayoutEffect,
   useRef,
+  useState,
 } from 'react';
 import type { Artboard, Comment, Flow } from '../../shared/types.js';
 import type { PendingCommentPick } from '../components/CommentsPanel.js';
@@ -70,6 +71,7 @@ export interface UseIframeBridgeOptions {
   onFlowSelectorStatus?: (artboardId: string, statusByFlowId: Record<string, boolean>) => void;
   onCommentPickFocus?: (artboard: Artboard, worldX: number, worldY: number) => Promise<boolean>;
   onCommentEscape?: () => void;
+  onCommentToggle?: () => void;
 }
 
 export interface IframeSyncSignature {
@@ -125,6 +127,21 @@ export function syncIframeStateWithSignature(
   });
 }
 
+export function parseContentHeightMessage(
+  msg: Partial<IframeBridgeEvent> | null,
+): { artboardId: string; scrollHeight: number } | null {
+  if (
+    msg?.type !== 'oc:content-height' ||
+    typeof msg.artboardId !== 'string' ||
+    typeof msg.scrollHeight !== 'number' ||
+    !Number.isFinite(msg.scrollHeight) ||
+    msg.scrollHeight <= 0
+  ) {
+    return null;
+  }
+  return { artboardId: msg.artboardId, scrollHeight: Math.ceil(msg.scrollHeight) };
+}
+
 export function useIframeBridge(options: UseIframeBridgeOptions) {
   const {
     iframeRefs,
@@ -162,9 +179,13 @@ export function useIframeBridge(options: UseIframeBridgeOptions) {
     onFlowSelectorStatus,
     onCommentPickFocus,
     onCommentEscape,
+    onCommentToggle,
   } = options;
 
   const lastSyncSignatureRef = useRef<Map<string, IframeSyncSignature>>(new Map());
+  const [contentHeightsByArtboard, setContentHeightsByArtboard] = useState<Record<string, number>>(
+    {},
+  );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: refs are stable React RefObjects passed from App
   const isArtboardAnimating = useCallback((artboardId: string): boolean => {
@@ -294,6 +315,10 @@ export function useIframeBridge(options: UseIframeBridgeOptions) {
       }
       if (msg.type === 'oc:comment-escape') {
         onCommentEscape?.();
+        return;
+      }
+      if (msg.type === 'oc:comment-toggle') {
+        onCommentToggle?.();
         return;
       }
       if (
@@ -443,6 +468,15 @@ export function useIframeBridge(options: UseIframeBridgeOptions) {
         }));
         return;
       }
+      const heightUpdate = parseContentHeightMessage(msg);
+      if (heightUpdate) {
+        setContentHeightsByArtboard((prev) =>
+          prev[heightUpdate.artboardId] === heightUpdate.scrollHeight
+            ? prev
+            : { ...prev, [heightUpdate.artboardId]: heightUpdate.scrollHeight },
+        );
+        return;
+      }
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
@@ -462,5 +496,6 @@ export function useIframeBridge(options: UseIframeBridgeOptions) {
     isArtboardAnimating,
     syncIframeState,
     registerIframe,
+    contentHeightsByArtboard,
   };
 }

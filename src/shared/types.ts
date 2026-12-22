@@ -22,6 +22,7 @@ export const MAX_FLOWS_PER_BOARD = 100;
 export const MAX_BINARY_ASSET_BYTES = 10 * 1024 * 1024;
 export const MAX_PDF_PREVIEW_PAGES = 5;
 export const MAX_SCREENSHOT_HEIGHT_PX = 4096;
+export const MAX_FULL_PAGE_SCREENSHOT_HEIGHT_PX = 8000;
 export const DEFAULT_PORT = 4321;
 export const DEFAULT_HOST = '127.0.0.1';
 export const LOCAL_WORKSPACE_ID = 'local';
@@ -32,7 +33,7 @@ export type OAuthProvider = 'github' | 'google';
 export type WorkspaceKind = 'personal' | 'guest' | 'team';
 export type WorkspacePlan = 'free' | 'pro';
 export type WorkspaceRole = 'owner' | 'editor' | 'viewer';
-export type ShareDefaultMode = 'canvas' | 'prototype';
+export type ShareDefaultMode = 'canvas' | 'prototype' | 'app';
 export type CommentAuthorType = 'owner' | 'member' | 'stakeholder';
 
 export interface PublicRuntimeAuthConfig {
@@ -247,6 +248,12 @@ export const VIEWPORT_WIDTHS = {
   desktop: 1280,
   tablet: 768,
   mobile: 390,
+} as const;
+
+export const VIEWPORT_HEIGHTS = {
+  desktop: 800,
+  tablet: 1024,
+  mobile: 844,
 } as const;
 
 export type ViewportPreset = keyof typeof VIEWPORT_WIDTHS;
@@ -1145,6 +1152,9 @@ export interface BoardShare {
   enabled: boolean;
   defaultMode: ShareDefaultMode;
   allowComments: boolean;
+  allowCanvas: boolean;
+  startPageId: string | null;
+  startFlowStartId: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -1153,12 +1163,18 @@ export interface UpdateBoardShareInput {
   enabled?: boolean;
   defaultMode?: ShareDefaultMode;
   allowComments?: boolean;
+  allowCanvas?: boolean;
+  startPageId?: string | null;
+  startFlowStartId?: string | null;
 }
 
 export interface SharedBoardPayload {
   share: {
     defaultMode: ShareDefaultMode;
     allowComments: boolean;
+    allowCanvas: boolean;
+    startPageId: string | null;
+    startFlowStartId: string | null;
   };
   board: {
     id: string;
@@ -1166,6 +1182,8 @@ export interface SharedBoardPayload {
     tokensCss: string;
     prototypeStartArtboardId: string | null;
   };
+  pages: BoardPage[];
+  flowStarts: BoardFlowStart[];
   artboards: Artboard[];
   flows: Flow[];
   sections: BoardSection[];

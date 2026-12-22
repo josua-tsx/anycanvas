@@ -914,6 +914,11 @@ export function useBoardSync(options: UseBoardSyncOptions) {
           reloadBoardEntities(event.boardId);
         }
       },
+      onOpen: (isReconnect) => {
+        if (!isReconnect && activeBoardIdRef.current) {
+          reloadBoardEntities(activeBoardIdRef.current);
+        }
+      },
       onReconnect: () => {
         onWorkspaceChangedRef.current?.();
         artboardFetchSeqRef.current.clear();

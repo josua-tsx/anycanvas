@@ -4,7 +4,28 @@ import { join } from 'node:path';
 import { expect, type Page } from '@playwright/test';
 import { type CanvasServerHandle, startCanvasServer } from '../../src/server/server.js';
 
-export async function suppressQuickTour(_page: Page): Promise<void> {}
+export async function suppressQuickTour(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    try {
+      const key = 'open-canvas:ui-prefs';
+      const raw = window.localStorage.getItem(key);
+      if (!raw) {
+        window.localStorage.setItem(key, JSON.stringify({ prefsVersion: 3, tourCompleted: true }));
+        return;
+      }
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        if (typeof parsed.tourCompleted !== 'boolean') {
+          window.localStorage.setItem(key, JSON.stringify({ ...parsed, tourCompleted: true }));
+        }
+      } else {
+        window.localStorage.setItem(key, JSON.stringify({ prefsVersion: 3, tourCompleted: true }));
+      }
+    } catch {
+      // Ignore storage access errors in restricted contexts.
+    }
+  });
+}
 
 export async function blockExternalNetwork(page: Page, serverUrl: string): Promise<void> {
   await page.route('**/*', (route) => {

@@ -15,6 +15,11 @@ export interface CommentPinPopoverProps {
   screenY: number;
   onSubmitPending?: (input: { body: string; tag: CommentTag | null }) => Promise<void>;
   onCancelPending?: () => void;
+  authorName?: string;
+  onChangeAuthorName?: (name: string) => void;
+  requireAuthorName?: boolean;
+  submitError?: string | null;
+  onClearSubmitError?: () => void;
   onResolve: (commentId: string) => void | Promise<void>;
   onCopyPrompt: (comment: Comment) => void | Promise<void>;
   onDelete: (commentId: string) => void | Promise<void>;
@@ -52,6 +57,11 @@ export function CommentPinPopover({
   screenY,
   onSubmitPending,
   onCancelPending,
+  authorName,
+  onChangeAuthorName,
+  requireAuthorName = false,
+  submitError = null,
+  onClearSubmitError,
   onResolve,
   onCopyPrompt,
   onDelete,
@@ -66,13 +76,21 @@ export function CommentPinPopover({
   const [body, setBody] = useState('');
   const [selectedTag, setSelectedTag] = useState<CommentTag | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [localError, setLocalError] = useState<string | null>(null);
 
+  const pendingPickKey = pendingPick
+    ? `${pendingPick.artboardId}:${pendingPick.selector}:${pendingPick.xPct}:${pendingPick.yPct}:${pendingPick.wPct ?? ''}:${pendingPick.hPct ?? ''}`
+    : null;
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset draft only when pick identity changes
   useEffect(() => {
-    if (pendingPick) {
+    if (pendingPickKey) {
       setBody('');
       setSelectedTag(null);
+      setLocalError(null);
+      onClearSubmitError?.();
     }
-  }, [pendingPick]);
+  }, [pendingPickKey]);
 
   if (!pendingPick && !comment) {
     return null;
@@ -85,17 +103,30 @@ export function CommentPinPopover({
   if (pendingPick && onSubmitPending) {
     const hasRegion = typeof pendingPick.wPct === 'number' && typeof pendingPick.hPct === 'number';
 
+    const effectiveError = submitError ?? localError;
+
     const handleSubmit = async (e?: FormEvent) => {
       e?.preventDefault();
-      const trimmed = body.trim();
-      if (!trimmed || submitting) {
+      if (submitting) {
         return;
       }
+      if (requireAuthorName && !(authorName ?? '').trim()) {
+        setLocalError('Enter your name before posting.');
+        return;
+      }
+      const trimmed = body.trim();
+      if (!trimmed) {
+        return;
+      }
+      setLocalError(null);
+      onClearSubmitError?.();
       setSubmitting(true);
       try {
         await onSubmitPending({ body: trimmed, tag: selectedTag });
         setBody('');
         setSelectedTag(null);
+      } catch (err) {
+        setLocalError(err instanceof Error ? err.message : 'Failed to post comment');
       } finally {
         setSubmitting(false);
       }
@@ -174,12 +205,38 @@ export function CommentPinPopover({
           })}
         </div>
 
+        {onChangeAuthorName && (
+          <input
+            type="text"
+            data-testid="inline-comment-author-input"
+            value={authorName ?? ''}
+            maxLength={60}
+            onChange={(e) => {
+              onChangeAuthorName(e.target.value);
+              if (localError) setLocalError(null);
+              if (submitError) onClearSubmitError?.();
+            }}
+            placeholder={requireAuthorName ? 'Your name (required)' : 'Your name'}
+            aria-label="Your name"
+            className="w-full h-8 rounded-xl px-3 text-[12px] border outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]"
+            style={{
+              background: 'var(--oc-surface-2)',
+              borderColor: 'var(--oc-border)',
+              color: 'var(--oc-text)',
+            }}
+          />
+        )}
+
         <textarea
           data-testid="inline-comment-input"
-          autoFocus
+          autoFocus={!onChangeAuthorName || Boolean((authorName ?? '').trim())}
           rows={3}
           value={body}
-          onChange={(e) => setBody(e.target.value)}
+          onChange={(e) => {
+            setBody(e.target.value);
+            if (localError) setLocalError(null);
+            if (submitError) onClearSubmitError?.();
+          }}
           onKeyDown={(e) => {
             if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
               e.preventDefault();
@@ -197,6 +254,21 @@ export function CommentPinPopover({
             color: 'var(--oc-text)',
           }}
         />
+
+        {effectiveError && (
+          <p
+            data-testid="inline-comment-error"
+            role="alert"
+            className="rounded-lg px-2.5 py-1.5 text-[11px] font-medium"
+            style={{
+              background: 'var(--oc-danger-bg)',
+              color: 'var(--oc-danger)',
+              border: '1px solid var(--oc-danger)',
+            }}
+          >
+            {effectiveError}
+          </p>
+        )}
 
         <div className="flex items-center justify-between gap-2">
           <span className="font-mono text-[10px]" style={{ color: 'var(--oc-text-subtle)' }}>

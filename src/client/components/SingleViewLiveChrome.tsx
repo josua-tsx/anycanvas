@@ -9,11 +9,11 @@ export interface SingleViewLiveChromeProps {
   onToggleWidthMode: () => void;
   onPrev: () => void;
   onNext: () => void;
-  onExitLive: () => void;
+  onExitFullScreen: () => void;
 }
 
 /**
- * Unobtrusive bottom-right ghost pill for exiting or stepping inside Live webpage preview.
+ * Unobtrusive bottom-right ghost pill for exiting or stepping inside Full Screen preview.
  */
 export function SingleViewLiveChrome({
   artboardWidth,
@@ -23,30 +23,30 @@ export function SingleViewLiveChrome({
   onToggleWidthMode,
   onPrev,
   onNext,
-  onExitLive,
+  onExitFullScreen,
 }: SingleViewLiveChromeProps) {
   return (
     <div
-      data-testid="single-view-live-pill"
+      data-testid="single-view-fullscreen-pill"
       className="oc-glass-pill fixed bottom-4 right-4 z-40 rounded-full px-1.5 py-1 flex items-center gap-1 select-none opacity-35 hover:opacity-100 focus-within:opacity-100 transition-opacity duration-150"
       style={{ color: 'var(--oc-text)' }}
     >
       <button
         type="button"
-        data-testid="single-view-exit-live-btn"
-        onClick={onExitLive}
-        className="h-7 px-2.5 rounded-full inline-flex items-center gap-1 text-[11.5px] font-medium cursor-pointer transition-colors hover:bg-[var(--oc-surface-2)]"
+        data-testid="single-view-exit-fullscreen-btn"
+        onClick={onExitFullScreen}
+        className="h-7 px-2.5 rounded-full inline-flex items-center gap-1 text-[11.5px] font-medium cursor-pointer transition-colors hover:bg-[var(--oc-surface-2)] whitespace-nowrap"
         style={{ color: 'var(--oc-text)' }}
       >
         <X className="w-3.5 h-3.5" />
-        <span>Exit Live</span>
+        <span>Exit Full Screen</span>
       </button>
 
       <span className="w-px h-3.5 shrink-0" style={{ background: 'var(--oc-border)' }} />
 
       <button
         type="button"
-        data-testid="single-view-live-width-toggle"
+        data-testid="single-view-fullscreen-width-toggle"
         onClick={onToggleWidthMode}
         className="h-7 px-2.5 rounded-full inline-flex items-center gap-1 text-[11px] oc-font-mono cursor-pointer transition-colors hover:bg-[var(--oc-surface-2)]"
         style={{ color: 'var(--oc-text-muted)' }}
