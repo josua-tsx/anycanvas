@@ -55,8 +55,10 @@ test('AC-1 & AC-2: page switching unmounts inactive screens, keeps shared tokens
   await page.goto(`${server.url}/boards/${board.id}`);
   await expect(page.getByTestId(`artboard-frame-${homeArt.id}`)).toBeVisible();
 
-  // Single remaining page cannot be deleted from UI
+  // Single remaining page cannot be deleted from UI (via ··· menu)
+  await page.getByTestId(`sidebar-page-menu-btn-${page1.id}`).click();
   await expect(page.getByTestId(`sidebar-page-delete-btn-${page1.id}`)).toBeDisabled();
+  await page.keyboard.press('Escape');
 
   // Create Page 2 via sidebar
   await page.getByTestId('sidebar-add-page-btn').click();
@@ -72,14 +74,16 @@ test('AC-1 & AC-2: page switching unmounts inactive screens, keeps shared tokens
   const { pages: twoPages } = (await afterCreateRes.json()) as { pages: BoardPage[] };
   const page2 = twoPages.find((p) => p.id !== page1.id)!;
 
-  // Rename Page 2 inline
+  // Rename Page 2 via ··· menu
+  await page.getByTestId(`sidebar-page-menu-btn-${page2.id}`).click();
   await page.getByTestId(`sidebar-page-rename-btn-${page2.id}`).click();
   const renameInput = page.getByTestId(`sidebar-page-rename-input-${page2.id}`);
   await renameInput.fill('Checkout');
   await renameInput.press('Enter');
   await expect(page.getByTestId(`sidebar-page-btn-${page2.id}`)).toContainText('Checkout');
 
-  // Reorder Checkout above Page 1
+  // Reorder Checkout above Page 1 via ··· menu
+  await page.getByTestId(`sidebar-page-menu-btn-${page2.id}`).click();
   await page.getByTestId(`sidebar-page-move-up-${page2.id}`).click();
   await expect
     .poll(async () => {
@@ -95,10 +99,10 @@ test('AC-1 & AC-2: page switching unmounts inactive screens, keeps shared tokens
   await page.getByTestId(`sidebar-page-btn-${page1.id}`).click();
   await expect(page.getByTestId(`artboard-frame-${homeArt.id}`)).toBeVisible();
 
-  // Move Home Screen to Checkout via sidebar
-  await page.getByTestId(`outline-artboard-${homeArt.id}`).click();
-  await page.getByTestId('sidebar-move-to-page-btn').click();
-  await page.getByTestId(`sidebar-move-to-page-option-${page2.id}`).click();
+  // Move Home Screen to Checkout via screen ··· menu -> Move to page submenu
+  await page.getByTestId(`sidebar-screen-menu-btn-${homeArt.id}`).click();
+  await page.getByTestId(`sidebar-screen-menu-move-${homeArt.id}`).click();
+  await page.getByTestId(`sidebar-screen-move-option-${homeArt.id}-${page2.id}`).click();
 
   // Wait for move to settle -> Home Screen is unmounted on Page 1
   await expect(page.getByTestId(`artboard-frame-${homeArt.id}`)).toHaveCount(0);
@@ -120,13 +124,16 @@ test('AC-1 & AC-2: page switching unmounts inactive screens, keeps shared tokens
   await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Shift+z' : 'Control+y');
   await expect(page.getByTestId(`artboard-frame-${homeArt.id}`)).toBeVisible();
 
-  // Delete non-empty Checkout page -> confirm dialog text matches spec
+  // Delete non-empty Checkout page via ··· menu -> confirm dialog text matches spec
+  await page.getByTestId(`sidebar-page-menu-btn-${page2.id}`).click();
   await page.getByTestId(`sidebar-page-delete-btn-${page2.id}`).click();
   await expect(page.getByText("Delete 'Checkout' and its 1 screen?")).toBeVisible();
   await page.getByTestId('confirm-dialog-confirm').click();
 
   await expect(page.getByTestId(`sidebar-page-row-${page2.id}`)).toHaveCount(0);
+  await page.getByTestId(`sidebar-page-menu-btn-${page1.id}`).click();
   await expect(page.getByTestId(`sidebar-page-delete-btn-${page1.id}`)).toBeDisabled();
+  await page.keyboard.press('Escape');
   errors.assertNoErrors();
 });
 

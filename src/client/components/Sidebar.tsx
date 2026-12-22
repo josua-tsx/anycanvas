@@ -13,6 +13,7 @@ import {
   Lock,
   MessageSquare,
   Monitor,
+  MoreHorizontal,
   PanelLeftClose,
   Pencil,
   Search,
@@ -24,6 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { normalizeAgentClientName } from '../../shared/agent-name.js';
 import type {
   AgentActivitySnapshot,
@@ -178,6 +180,37 @@ export function Sidebar({
     }
   }, [renamingArtboardId]);
 
+  const [screenMenu, setScreenMenu] = useState<{
+    artboardId: string;
+    x: number;
+    y: number;
+    showMoveSubmenu: boolean;
+  } | null>(null);
+  const screenMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!screenMenu) {
+      return;
+    }
+    const onPointerDown = (e: PointerEvent) => {
+      if (screenMenuRef.current && !screenMenuRef.current.contains(e.target as Node)) {
+        setScreenMenu(null);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setScreenMenu(null);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [screenMenu]);
+
   useEffect(() => {
     if (collapsed || !isDrawerOverlay) {
       return;
@@ -298,17 +331,25 @@ export function Sidebar({
           </div>
         ) : (
           <div
-            className="oc-tree-row w-full min-h-[34px] px-2 py-1.5 rounded-[10px] flex items-center justify-between gap-1.5"
+            onContextMenu={(e) => {
+              if (auth?.role === 'viewer') return;
+              e.preventDefault();
+              e.stopPropagation();
+              const x = Math.min(window.innerWidth - 200, e.clientX + 4);
+              const y = Math.min(window.innerHeight - 140, Math.max(12, e.clientY));
+              setScreenMenu({ artboardId: artboard.id, x, y, showMoveSubmenu: false });
+            }}
+            className="oc-tree-row w-full min-h-[30px] px-2 py-1 rounded-[7px] flex items-center justify-between gap-1.5"
             data-active={isSelected ? 'true' : 'false'}
           >
             <button
               type="button"
               data-testid={`outline-artboard-${artboard.id}`}
               onClick={() => onFocusArtboard(artboard)}
-              className="flex-1 min-w-0 flex items-center gap-2 text-left text-[13px] cursor-pointer"
+              className="flex-1 min-w-0 flex items-center gap-2 text-left text-[12.5px] cursor-pointer"
               style={{
                 color: isSelected || isWorking ? 'var(--oc-accent)' : 'var(--oc-text-muted)',
-                fontWeight: isSelected || isWorking ? 650 : 500,
+                fontWeight: isSelected || isWorking ? 600 : 500,
               }}
             >
               {artboard.width >= 1024 ? (
@@ -320,21 +361,53 @@ export function Sidebar({
               )}
               <span className="truncate">{artboard.title}</span>
             </button>
-            <span className="flex items-center gap-1 shrink-0">
+            <span className="flex items-center gap-0.5 shrink-0">
               {auth?.role !== 'viewer' && (
-                <button
-                  type="button"
-                  data-testid={`sidebar-rename-btn-${artboard.id}`}
-                  aria-label={`Rename ${artboard.title}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onStartRenameArtboard(artboard.id);
-                  }}
-                  className="w-5 h-5 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer transition-opacity"
-                  style={{ color: 'var(--oc-text-muted)' }}
-                >
-                  <Pencil className="w-3 h-3" />
-                </button>
+                <>
+                  <button
+                    type="button"
+                    data-testid={`sidebar-rename-btn-${artboard.id}`}
+                    aria-label={`Rename ${artboard.title}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onStartRenameArtboard(artboard.id);
+                    }}
+                    className="w-5 h-5 rounded flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer transition-opacity hover:bg-[var(--oc-active)]"
+                    style={{ color: 'var(--oc-text-muted)' }}
+                  >
+                    <Pencil className="w-3 h-3" />
+                  </button>
+                  <button
+                    type="button"
+                    data-testid={`sidebar-screen-menu-btn-${artboard.id}`}
+                    aria-label={`Screen actions for ${artboard.title}`}
+                    aria-expanded={screenMenu?.artboardId === artboard.id}
+                    title="Screen actions"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const x = Math.min(window.innerWidth - 200, rect.right + 8);
+                      const y = Math.min(window.innerHeight - 140, Math.max(12, rect.top));
+                      setScreenMenu((curr) =>
+                        curr?.artboardId === artboard.id
+                          ? null
+                          : { artboardId: artboard.id, x, y, showMoveSubmenu: false },
+                      );
+                    }}
+                    className={`w-5 h-5 rounded flex items-center justify-center cursor-pointer transition-opacity hover:bg-[var(--oc-active)] ${
+                      screenMenu?.artboardId === artboard.id
+                        ? 'opacity-100'
+                        : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
+                    }`}
+                    style={{
+                      color: 'var(--oc-text-muted)',
+                      background:
+                        screenMenu?.artboardId === artboard.id ? 'var(--oc-surface-2)' : undefined,
+                    }}
+                  >
+                    <MoreHorizontal className="w-3.5 h-3.5" />
+                  </button>
+                </>
               )}
               {isWorking ? (
                 <span
@@ -936,6 +1009,116 @@ export function Sidebar({
           </div>
         </div>
       </aside>
+
+      {screenMenu &&
+        typeof document !== 'undefined' &&
+        (() => {
+          const targetArt = artboards.find((a) => a.id === screenMenu.artboardId);
+          if (!targetArt) return null;
+          const allPages = pagesControl?.pages ?? [];
+          const canMoveToPage = allPages.length > 1 && pagesControl != null;
+          const submenuLeft =
+            screenMenu.x + 192 + 168 > window.innerWidth ? screenMenu.x - 168 : screenMenu.x + 192;
+          return createPortal(
+            <div ref={screenMenuRef}>
+              <div
+                role="menu"
+                data-testid={`sidebar-screen-menu-${targetArt.id}`}
+                className="fixed z-[65] w-[188px] rounded-[11px] border p-1 flex flex-col gap-0.5 shadow-xl"
+                style={{
+                  left: `${screenMenu.x}px`,
+                  top: `${screenMenu.y}px`,
+                  background: 'var(--oc-surface)',
+                  borderColor: 'var(--oc-border-strong)',
+                  color: 'var(--oc-text)',
+                }}
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid={`sidebar-screen-menu-rename-${targetArt.id}`}
+                  onClick={() => {
+                    setScreenMenu(null);
+                    onStartRenameArtboard(targetArt.id);
+                  }}
+                  onMouseEnter={() =>
+                    setScreenMenu((curr) => (curr ? { ...curr, showMoveSubmenu: false } : null))
+                  }
+                  className="w-full h-7 px-2.5 rounded-[7px] text-left text-[12px] flex items-center justify-between cursor-pointer transition-colors hover:bg-[var(--oc-active)]"
+                >
+                  <span>Rename screen</span>
+                </button>
+
+                {canMoveToPage && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid={`sidebar-screen-menu-move-${targetArt.id}`}
+                    aria-expanded={screenMenu.showMoveSubmenu}
+                    onMouseEnter={() =>
+                      setScreenMenu((curr) => (curr ? { ...curr, showMoveSubmenu: true } : null))
+                    }
+                    onClick={() =>
+                      setScreenMenu((curr) => (curr ? { ...curr, showMoveSubmenu: true } : null))
+                    }
+                    className="w-full h-7 px-2.5 rounded-[7px] text-left text-[12px] flex items-center justify-between cursor-pointer transition-colors hover:bg-[var(--oc-active)]"
+                    style={{
+                      background: screenMenu.showMoveSubmenu ? 'var(--oc-accent-soft)' : undefined,
+                      color: screenMenu.showMoveSubmenu ? 'var(--oc-accent)' : 'var(--oc-text)',
+                    }}
+                  >
+                    <span>Move to page</span>
+                    <ChevronRight className="w-3.5 h-3.5 opacity-75" />
+                  </button>
+                )}
+              </div>
+
+              {canMoveToPage && screenMenu.showMoveSubmenu && (
+                <div
+                  role="menu"
+                  data-testid={`sidebar-screen-move-submenu-${targetArt.id}`}
+                  className="fixed z-[66] w-[164px] rounded-[11px] border p-1 flex flex-col gap-0.5 shadow-xl"
+                  style={{
+                    left: `${submenuLeft}px`,
+                    top: `${screenMenu.y + 28}px`,
+                    background: 'var(--oc-surface)',
+                    borderColor: 'var(--oc-border-strong)',
+                    color: 'var(--oc-text)',
+                  }}
+                >
+                  {allPages.map((p) => {
+                    const isCurrent = p.id === (targetArt.pageId ?? pagesControl.activePageId);
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        role="menuitem"
+                        data-testid={`sidebar-screen-move-option-${targetArt.id}-${p.id}`}
+                        disabled={isCurrent}
+                        onClick={() => {
+                          setScreenMenu(null);
+                          if (!isCurrent) {
+                            void pagesControl.onMoveArtboardsToPage([targetArt.id], p.id);
+                          }
+                        }}
+                        className="w-full h-7 px-2.5 rounded-[7px] text-left text-[12px] flex items-center justify-between gap-2 cursor-pointer transition-colors hover:bg-[var(--oc-active)] disabled:opacity-60 disabled:cursor-default"
+                      >
+                        <span className="truncate">{p.name}</span>
+                        {isCurrent && (
+                          <Check
+                            className="w-3.5 h-3.5 shrink-0"
+                            style={{ color: 'var(--oc-accent)' }}
+                          />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>,
+            document.body,
+          );
+        })()}
     </>
   );
 }

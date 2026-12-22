@@ -1,15 +1,13 @@
 import {
-  ArrowDown,
   ArrowRightLeft,
-  ArrowUp,
   ChevronDown,
   ChevronRight,
   FileText,
-  Pencil,
+  MoreHorizontal,
   Plus,
-  Trash2,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { BoardPage } from '../../shared/types.js';
 import type { SidebarPagesControl } from '../hooks/useBoardPages.js';
 
@@ -44,8 +42,37 @@ export function SidebarPagesSection({
   const [draggedPageId, setDraggedPageId] = useState<string | null>(null);
   const [dragOverPageId, setDragOverPageId] = useState<string | null>(null);
   const [moveMenuOpen, setMoveMenuOpen] = useState(false);
+  const [pageMenu, setPageMenu] = useState<{
+    pageId: string;
+    x: number;
+    y: number;
+  } | null>(null);
   const committingRef = useRef(false);
   const moveMenuRef = useRef<HTMLDivElement | null>(null);
+  const pageMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!pageMenu) {
+      return;
+    }
+    const onPointerDown = (e: PointerEvent) => {
+      if (pageMenuRef.current && !pageMenuRef.current.contains(e.target as Node)) {
+        setPageMenu(null);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setPageMenu(null);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [pageMenu]);
 
   useEffect(() => {
     if (!moveMenuOpen) {
@@ -123,7 +150,27 @@ export function SidebarPagesSection({
     void onReorderPages(ids);
   };
 
+  const openPageMenuAt = (pageId: string, anchorRect: DOMRect) => {
+    if (readOnly) return;
+    const menuWidth = 188;
+    const menuHeight = 160;
+    const x = Math.min(window.innerWidth - menuWidth - 12, anchorRect.right + 8);
+    const y = Math.min(window.innerHeight - menuHeight - 12, Math.max(12, anchorRect.top));
+    setPageMenu((curr) => (curr?.pageId === pageId ? null : { pageId, x, y }));
+  };
+
+  const openPageMenuFromContext = (pageId: string, clientX: number, clientY: number) => {
+    if (readOnly) return;
+    const menuWidth = 188;
+    const menuHeight = 160;
+    const x = Math.min(window.innerWidth - menuWidth - 12, clientX + 4);
+    const y = Math.min(window.innerHeight - menuHeight - 12, Math.max(12, clientY));
+    setPageMenu({ pageId, x, y });
+  };
+
   const isLastPage = pages.length <= 1;
+  const activeMenuPage = pageMenu ? (pages.find((p) => p.id === pageMenu.pageId) ?? null) : null;
+  const activeMenuIndex = activeMenuPage ? pages.findIndex((p) => p.id === activeMenuPage.id) : -1;
   const otherPages = pages.filter((p) => p.id !== activePageId);
   const canMoveSelected = !readOnly && otherPages.length > 0 && selectedArtboardIds.length > 0;
 
@@ -173,7 +220,7 @@ export function SidebarPagesSection({
 
       {!pagesCollapsed && (
         <div className="oc-thin-scroll max-h-[156px] overflow-y-auto flex flex-col gap-0.5">
-          {pages.map((page, index) => {
+          {pages.map((page) => {
             const isActive = page.id === activePageId;
             const isEditing = editingPageId === page.id;
             const screenCount = screenCountByPageId[page.id] ?? 0;
@@ -246,9 +293,20 @@ export function SidebarPagesSection({
                   setDraggedPageId(null);
                   setDragOverPageId(null);
                 }}
+                onContextMenu={(e) => {
+                  if (readOnly) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  openPageMenuFromContext(page.id, e.clientX, e.clientY);
+                }}
                 className="group w-full h-7 px-2 rounded-[7px] flex items-center justify-between gap-1 transition-colors hover:bg-[var(--oc-active)]"
                 style={{
-                  background: isActive ? 'var(--oc-accent-soft)' : undefined,
+                  background:
+                    pageMenu?.pageId === page.id
+                      ? 'var(--oc-active)'
+                      : isActive
+                        ? 'var(--oc-accent-soft)'
+                        : undefined,
                   boxShadow: isDropTarget ? 'inset 0 2px 0 0 var(--oc-accent)' : undefined,
                 }}
               >
@@ -267,92 +325,133 @@ export function SidebarPagesSection({
                   <span className="truncate">{page.name}</span>
                 </button>
 
-                <span className="flex items-center gap-0.5 shrink-0">
-                  {!readOnly && (
-                    <span className="inline-flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
-                      {pages.length > 1 && (
-                        <>
-                          <button
-                            type="button"
-                            data-testid={`sidebar-page-move-up-${page.id}`}
-                            aria-label={`Move ${page.name} up`}
-                            title="Move page up"
-                            disabled={index === 0}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              movePageByDelta(page.id, -1);
-                            }}
-                            className="w-5 h-5 rounded inline-flex items-center justify-center disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed hover:bg-[var(--oc-active)]"
-                            style={{ color: 'var(--oc-text-muted)' }}
-                          >
-                            <ArrowUp className="w-3 h-3" />
-                          </button>
-                          <button
-                            type="button"
-                            data-testid={`sidebar-page-move-down-${page.id}`}
-                            aria-label={`Move ${page.name} down`}
-                            title="Move page down"
-                            disabled={index === pages.length - 1}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              movePageByDelta(page.id, 1);
-                            }}
-                            className="w-5 h-5 rounded inline-flex items-center justify-center disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed hover:bg-[var(--oc-active)]"
-                            style={{ color: 'var(--oc-text-muted)' }}
-                          >
-                            <ArrowDown className="w-3 h-3" />
-                          </button>
-                        </>
-                      )}
-                      <button
-                        type="button"
-                        data-testid={`sidebar-page-rename-btn-${page.id}`}
-                        aria-label={`Rename ${page.name}`}
-                        title="Rename page"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          startRename(page);
-                        }}
-                        className="w-5 h-5 rounded inline-flex items-center justify-center cursor-pointer hover:bg-[var(--oc-active)]"
-                        style={{ color: 'var(--oc-text-muted)' }}
-                      >
-                        <Pencil className="w-3 h-3" />
-                      </button>
-                      <button
-                        type="button"
-                        data-testid={`sidebar-page-delete-btn-${page.id}`}
-                        aria-label={`Delete ${page.name}`}
-                        aria-disabled={isLastPage}
-                        disabled={isLastPage}
-                        title={isLastPage ? 'Cannot delete the last page' : `Delete ${page.name}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (!isLastPage) {
-                            onRequestDeletePage(page);
-                          }
-                        }}
-                        className="w-5 h-5 rounded inline-flex items-center justify-center disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed hover:bg-[var(--oc-active)]"
-                        style={{
-                          color: isLastPage ? 'var(--oc-text-subtle)' : 'var(--oc-text-muted)',
-                        }}
-                      >
-                        <Trash2 className="w-3 h-3" />
-                      </button>
-                    </span>
-                  )}
-
+                <span className="flex items-center gap-1 shrink-0">
                   <span
-                    className="oc-font-mono tabular-nums text-[11px] min-w-[16px] text-right pl-1"
+                    className="oc-font-mono tabular-nums text-[11px] min-w-[16px] text-right"
                     style={{ color: isActive ? 'var(--oc-accent)' : 'var(--oc-text-subtle)' }}
                   >
                     {screenCount}
                   </span>
+
+                  {!readOnly && (
+                    <button
+                      type="button"
+                      data-testid={`sidebar-page-menu-btn-${page.id}`}
+                      aria-label={`Page actions for ${page.name}`}
+                      aria-expanded={pageMenu?.pageId === page.id}
+                      title="Page actions"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openPageMenuAt(page.id, e.currentTarget.getBoundingClientRect());
+                      }}
+                      className={`w-5 h-5 rounded inline-flex items-center justify-center cursor-pointer transition-opacity hover:bg-[var(--oc-active)] ${
+                        pageMenu?.pageId === page.id
+                          ? 'opacity-100'
+                          : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
+                      }`}
+                      style={{
+                        color: 'var(--oc-text-muted)',
+                        background:
+                          pageMenu?.pageId === page.id ? 'var(--oc-surface-2)' : undefined,
+                      }}
+                    >
+                      <MoreHorizontal className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </span>
               </div>
             );
           })}
         </div>
       )}
+
+      {pageMenu &&
+        activeMenuPage &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={pageMenuRef}
+            role="menu"
+            data-testid={`sidebar-page-menu-${activeMenuPage.id}`}
+            className="fixed z-[65] w-[188px] rounded-[11px] border p-1 flex flex-col gap-0.5 shadow-xl"
+            style={{
+              left: `${pageMenu.x}px`,
+              top: `${pageMenu.y}px`,
+              background: 'var(--oc-surface)',
+              borderColor: 'var(--oc-border-strong)',
+              color: 'var(--oc-text)',
+            }}
+          >
+            <button
+              type="button"
+              role="menuitem"
+              data-testid={`sidebar-page-rename-btn-${activeMenuPage.id}`}
+              onClick={() => {
+                setPageMenu(null);
+                startRename(activeMenuPage);
+              }}
+              className="w-full h-7 px-2.5 rounded-[7px] text-left text-[12px] flex items-center justify-between gap-2 cursor-pointer transition-colors hover:bg-[var(--oc-active)]"
+            >
+              <span>Rename</span>
+              <span className="oc-font-mono text-[10px]" style={{ color: 'var(--oc-text-subtle)' }}>
+                Double-click
+              </span>
+            </button>
+
+            {pages.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid={`sidebar-page-move-up-${activeMenuPage.id}`}
+                  disabled={activeMenuIndex <= 0}
+                  onClick={() => {
+                    setPageMenu(null);
+                    movePageByDelta(activeMenuPage.id, -1);
+                  }}
+                  className="w-full h-7 px-2.5 rounded-[7px] text-left text-[12px] flex items-center justify-between cursor-pointer transition-colors hover:bg-[var(--oc-active)] disabled:opacity-35 disabled:cursor-not-allowed"
+                >
+                  <span>Move up</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid={`sidebar-page-move-down-${activeMenuPage.id}`}
+                  disabled={activeMenuIndex < 0 || activeMenuIndex >= pages.length - 1}
+                  onClick={() => {
+                    setPageMenu(null);
+                    movePageByDelta(activeMenuPage.id, 1);
+                  }}
+                  className="w-full h-7 px-2.5 rounded-[7px] text-left text-[12px] flex items-center justify-between cursor-pointer transition-colors hover:bg-[var(--oc-active)] disabled:opacity-35 disabled:cursor-not-allowed"
+                >
+                  <span>Move down</span>
+                </button>
+              </>
+            )}
+
+            <div className="my-1 mx-1.5 h-px" style={{ background: 'var(--oc-border)' }} />
+
+            <button
+              type="button"
+              role="menuitem"
+              data-testid={`sidebar-page-delete-btn-${activeMenuPage.id}`}
+              aria-disabled={isLastPage}
+              disabled={isLastPage}
+              title={isLastPage ? 'Cannot delete the last page' : `Delete ${activeMenuPage.name}`}
+              onClick={() => {
+                setPageMenu(null);
+                if (!isLastPage) {
+                  onRequestDeletePage(activeMenuPage);
+                }
+              }}
+              className="w-full h-7 px-2.5 rounded-[7px] text-left text-[12px] flex items-center justify-between cursor-pointer transition-colors hover:bg-[var(--oc-active)] disabled:opacity-35 disabled:cursor-not-allowed"
+              style={{ color: isLastPage ? 'var(--oc-text-subtle)' : 'var(--oc-danger)' }}
+            >
+              <span>Delete page</span>
+            </button>
+          </div>,
+          document.body,
+        )}
 
       {canMoveSelected && (
         <div ref={moveMenuRef} className="relative px-1 pt-0.5">
