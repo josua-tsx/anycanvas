@@ -1,4 +1,4 @@
-import { AlertTriangle, History, Lock, Plus, RotateCcw, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, Eye, History, Lock, Plus, RotateCcw, ShieldAlert } from 'lucide-react';
 import {
   type MouseEvent,
   memo,
@@ -382,6 +382,24 @@ export const ArtboardFrame = memo(function ArtboardFrame({
           className="flex items-center gap-1 shrink-0"
           onPointerDown={(e) => e.stopPropagation()}
         >
+          {readOnly && (
+            <button
+              type="button"
+              data-testid={`artboard-view-btn-${artboard.id}`}
+              aria-label={`View ${artboard.title}`}
+              title="Open in Single View"
+              onClick={() => onOpenSingleView(artboard)}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium cursor-pointer transition-colors hover:bg-[var(--oc-active)]"
+              style={{
+                background: 'var(--oc-surface)',
+                border: '1px solid var(--oc-border)',
+                color: 'var(--oc-text-muted)',
+              }}
+            >
+              <Eye className="w-3 h-3" />
+              <span>View</span>
+            </button>
+          )}
           {auditReport && auditReport.issues.length > 0 && (
             <button
               type="button"

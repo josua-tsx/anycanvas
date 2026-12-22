@@ -1,4 +1,3 @@
-import { MessageSquare, Minus, Plus } from 'lucide-react';
 import {
   type CSSProperties,
   useCallback,
@@ -8,9 +7,10 @@ import {
   useRef,
   useState,
 } from 'react';
-import type { Artboard, Board, Comment, PublicRuntimeConfig } from '../../shared/types.js';
+import type { Artboard, Comment, PublicRuntimeConfig } from '../../shared/types.js';
 import { useAnimatedPresence, useRetainedValue } from '../hooks/useAnimatedPresence.js';
 import { computeVisibleBounds } from '../hooks/useAppStageHelpers.js';
+import { filterEntitiesByPage, resolveFallbackPageId } from '../hooks/useBoardPages.js';
 import { type CameraSafeInsets, useCamera } from '../hooks/useCamera.js';
 import { useCanvasVirtualization } from '../hooks/useCanvasVirtualization.js';
 import { useCommentPinHover } from '../hooks/useCommentPinHover.js';
@@ -23,6 +23,8 @@ import {
   type ResolvedPinPosition,
   syncCommentToolCursor,
 } from '../lib/iframe-bridge.js';
+import { loadSharedTheme, saveSharedTheme } from '../lib/shared-theme.js';
+import { applyThemeToDocument, type ResolvedUiTheme } from '../lib/ui-prefs.js';
 import { ArtboardFrame } from './ArtboardFrame.js';
 import { CanvasAtmosphere } from './CanvasAtmosphere.js';
 import { CanvasSectionsLayer } from './CanvasSectionsLayer.js';
@@ -30,8 +32,10 @@ import { CloudEmblem } from './CloudEmblem.js';
 import { CommentPinPopover } from './CommentPinPopover.js';
 import type { PendingCommentPick } from './CommentsPanel.js';
 import { FlowArrowsLayer } from './FlowArrowsLayer.js';
-import { PrototypePlayer } from './PrototypePlayer.js';
+import { SharedAppPrototypePlayer } from './SharedAppPrototypePlayer.js';
 import { SharedCommentsDrawer } from './SharedCommentsDrawer.js';
+import { SharedViewerChrome } from './SharedViewerChrome.js';
+import { SingleViewModal } from './SingleViewModal.js';
 
 const EMPTY_COMMENTS: Comment[] = [];
 const EMPTY_PINS: ResolvedPinPosition[] = [];
@@ -57,9 +61,20 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
     submitComment,
   } = useSharedBoard(token);
 
+  const [sharedTheme, setSharedTheme] = useState<ResolvedUiTheme>(() => loadSharedTheme());
+  const [activePageId, setActivePageId] = useState<string | null>(null);
+  const [singleViewArtboardId, setSingleViewArtboardId] = useState<string | null>(null);
   const [commentMode, setCommentMode] = useState(false);
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [pendingPick, setPendingPick] = useState<PendingCommentPick | null>(null);
+  const [pendingAnchorOverride, setPendingAnchorOverride] = useState<{
+    screenX: number;
+    screenY: number;
+  } | null>(null);
+  const [appNavigateRequest, setAppNavigateRequest] = useState<{
+    artboardId: string;
+    nonce: number;
+  } | null>(null);
   const {
     setPinnedCommentId: setActiveCommentId,
     effectiveCommentId: rawEffectiveCommentId,
@@ -75,8 +90,14 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
   const [viewportSize, setViewportSize] = useState({ width: 1280, height: 800 });
   const viewportSizeRef = useRef(viewportSize);
   viewportSizeRef.current = viewportSize;
-  const safeInsetsRef = useRef<CameraSafeInsets>({ left: 48, top: 80, right: 48, bottom: 48 });
+  const safeInsetsRef = useRef<CameraSafeInsets>({ left: 48, top: 72, right: 48, bottom: 56 });
   const iframeRefs = useRef<Map<string, HTMLIFrameElement>>(new Map());
+  const pendingFocusCommentRef = useRef<Comment | null>(null);
+
+  const isAppMode = viewMode === 'app' || viewMode === 'prototype';
+  const canViewCanvas = payload
+    ? payload.share.defaultMode === 'canvas' || payload.share.allowCanvas === true
+    : false;
 
   const {
     camera,
@@ -90,13 +111,76 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
     focusWorldPoint,
     fitArtboards,
     applyZoomAtClientPoint,
-  } = useCamera(viewportSizeRef, safeInsetsRef, status === 'ready' && viewMode === 'canvas');
+  } = useCamera(viewportSizeRef, safeInsetsRef, status === 'ready' && !isAppMode);
 
-  const artboards = payload?.artboards ?? [];
+  const allArtboards = payload?.artboards ?? [];
+  const pages = payload?.pages ?? [];
+  const flowStarts = payload?.flowStarts ?? [];
   const flows = payload?.flows ?? [];
-  const sections = payload?.sections ?? [];
+  const allSections = payload?.sections ?? [];
   const fonts = payload?.fonts ?? [];
   const allowComments = payload?.share.allowComments === true;
+  const openCommentCount = useMemo(
+    () => comments.filter((c) => c.status === 'open').length,
+    [comments],
+  );
+
+  // Apply initial page from share configuration (falling back gracefully if deleted/null)
+  const initializedPageRef = useRef(false);
+  useEffect(() => {
+    if (status !== 'ready' || !payload || initializedPageRef.current) {
+      return;
+    }
+    initializedPageRef.current = true;
+    if (payload.pages.length === 0) {
+      setActivePageId(null);
+      return;
+    }
+    let nextPageId: string | null = null;
+    if (payload.share.startFlowStartId) {
+      const fs = payload.flowStarts.find((item) => item.id === payload.share.startFlowStartId);
+      if (fs) {
+        const startArt = payload.artboards.find((a) => a.id === fs.artboardId);
+        if (startArt?.pageId && payload.pages.some((p) => p.id === startArt.pageId)) {
+          nextPageId = startArt.pageId;
+        }
+      }
+    }
+    if (
+      !nextPageId &&
+      payload.share.startPageId &&
+      payload.pages.some((p) => p.id === payload.share.startPageId)
+    ) {
+      nextPageId = payload.share.startPageId;
+    }
+    setActivePageId(resolveFallbackPageId(payload.pages, nextPageId));
+  }, [status, payload]);
+
+  const effectivePageId = useMemo(
+    () => (pages.length > 0 ? resolveFallbackPageId(pages, activePageId) : null),
+    [pages, activePageId],
+  );
+
+  const artboards = useMemo(
+    () =>
+      pages.length > 0 ? filterEntitiesByPage(allArtboards, pages, effectivePageId) : allArtboards,
+    [allArtboards, pages, effectivePageId],
+  );
+
+  const sections = useMemo(
+    () =>
+      pages.length > 0 ? filterEntitiesByPage(allSections, pages, effectivePageId) : allSections,
+    [allSections, pages, effectivePageId],
+  );
+
+  const handleToggleTheme = useCallback(() => {
+    setSharedTheme((prev) => {
+      const next: ResolvedUiTheme = prev === 'dark' ? 'light' : 'dark';
+      saveSharedTheme(next);
+      applyThemeToDocument(next);
+      return next;
+    });
+  }, []);
 
   useLayoutEffect(() => {
     syncCommentToolCursor(commentMode && allowComments);
@@ -105,11 +189,11 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
 
   const artboardTitles = useMemo(() => {
     const map: Record<string, string> = {};
-    for (const a of artboards) {
+    for (const a of allArtboards) {
       map[a.id] = a.title;
     }
     return map;
-  }, [artboards]);
+  }, [allArtboards]);
 
   const openCommentsByArtboard = useMemo(() => {
     const map: Record<string, Comment[]> = {};
@@ -160,47 +244,103 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
-      const data = event.data as IframeBridgeEvent | undefined;
-      if (!data || typeof data !== 'object' || typeof data.type !== 'string') {
+      const data = event.data as Partial<IframeBridgeEvent> | null;
+      if (
+        !data ||
+        typeof data !== 'object' ||
+        typeof data.type !== 'string' ||
+        typeof data.artboardId !== 'string'
+      ) {
+        return;
+      }
+      const expectedIframe = iframeRefs.current.get(data.artboardId);
+      if (!expectedIframe || event.source !== expectedIframe.contentWindow) {
         return;
       }
       if (data.type === 'oc:ready') {
         broadcastMode();
         return;
       }
-      if (data.type === 'oc:pin-positions') {
+      if (
+        data.type === 'oc:wheel-zoom' &&
+        typeof data.deltaY === 'number' &&
+        typeof data.clientX === 'number' &&
+        typeof data.clientY === 'number'
+      ) {
+        const iframeRect = expectedIframe.getBoundingClientRect();
+        const parentClientX = iframeRect.left + data.clientX * zoomRef.current;
+        const parentClientY = iframeRect.top + data.clientY * zoomRef.current;
+        const deltaMode = typeof data.deltaMode === 'number' ? data.deltaMode : 0;
+        const deltaPx =
+          deltaMode === 1 ? data.deltaY * 16 : deltaMode === 2 ? data.deltaY * 100 : data.deltaY;
+        const clamped = Math.max(-100, Math.min(100, deltaPx));
+        const sensitivity = deltaMode === 0 ? 0.007 : 0.0045;
+        const factor = Math.exp(-clamped * sensitivity);
+        applyZoomAtClientPoint(parentClientX, parentClientY, factor);
+        return;
+      }
+      if (data.type === 'oc:pin-positions' && Array.isArray(data.positions)) {
+        const { artboardId, positions } = data;
         setPinPositionsByArtboard((prev) => ({
           ...prev,
-          [data.artboardId]: data.positions,
+          [artboardId]: positions,
         }));
         return;
       }
-      if (data.type === 'oc:element-picked' && allowComments) {
+      if (
+        data.type === 'oc:element-picked' &&
+        allowComments &&
+        typeof data.selector === 'string' &&
+        typeof data.xPct === 'number' &&
+        typeof data.yPct === 'number'
+      ) {
+        setPendingAnchorOverride(null);
         setPendingPick({
           artboardId: data.artboardId,
           artboardTitle: artboardTitles[data.artboardId] ?? 'Screen',
           selector: data.selector,
-          elementSnippet: data.elementSnippet,
+          elementSnippet: typeof data.elementSnippet === 'string' ? data.elementSnippet : '',
           xPct: data.xPct,
           yPct: data.yPct,
           wPct: null,
           hPct: null,
         });
-        setCommentsOpen(true);
         return;
       }
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [allowComments, artboardTitles, broadcastMode]);
+  }, [allowComments, applyZoomAtClientPoint, artboardTitles, broadcastMode, zoomRef]);
 
   const fittedInitialRef = useRef(false);
   useEffect(() => {
-    if (status === 'ready' && artboards.length > 0 && !fittedInitialRef.current) {
+    if (status === 'ready' && !isAppMode && artboards.length > 0 && !fittedInitialRef.current) {
       fittedInitialRef.current = true;
       fitArtboards(artboards, true);
     }
-  }, [status, artboards, fitArtboards]);
+  }, [status, isAppMode, artboards, fitArtboards]);
+
+  // Execute deferred comment focus after switching from App mode back to Canvas mode
+  useEffect(() => {
+    const pending = pendingFocusCommentRef.current;
+    if (!pending || isAppMode) {
+      return;
+    }
+    const target = allArtboards.find((a) => a.id === pending.artboardId);
+    if (!target) {
+      pendingFocusCommentRef.current = null;
+      return;
+    }
+    pendingFocusCommentRef.current = null;
+    const resolved = (pinPositionsByArtboard[target.id] ?? EMPTY_PINS).find(
+      (p) => p.id === pending.id,
+    );
+    const localX = resolved ? resolved.left : (pending.xPct / 100) * target.width;
+    const localY = resolved ? resolved.top : (pending.yPct / 100) * target.height;
+    void focusWorldPoint(target.x + localX, target.y + localY, 0.9, {
+      forcePan: true,
+    });
+  }, [allArtboards, focusWorldPoint, isAppMode, pinPositionsByArtboard]);
 
   useEffect(() => {
     const updateSize = () => {
@@ -212,15 +352,20 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
   }, []);
 
   useEffect(() => {
-    if (!effectiveCommentId) return;
+    if (!effectiveCommentId && !pendingPick) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        clearAllPins();
+      if (e.key === 'Escape' && !singleViewArtboardId) {
+        if (pendingPick) {
+          setPendingPick(null);
+          setPendingAnchorOverride(null);
+        } else {
+          clearAllPins();
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [clearAllPins, effectiveCommentId]);
+  }, [clearAllPins, effectiveCommentId, pendingPick, singleViewArtboardId]);
 
   const activeGuestComment = useMemo(
     () => (effectiveCommentId ? (comments.find((c) => c.id === effectiveCommentId) ?? null) : null),
@@ -260,7 +405,7 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
     visibleBounds,
     viewportCenter,
     hardPinnedIds: sharedPinnedIds,
-    suspended: viewMode === 'prototype',
+    suspended: isAppMode || Boolean(singleViewArtboardId),
     zoom: camera.zoom,
     thumbnailAvailableIds: sharedThumbnailAvailableIds,
   });
@@ -283,8 +428,10 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
 
   const handleSelectPin = useCallback(
     (c: Comment) => {
+      setPendingPick(null);
+      setPendingAnchorOverride(null);
       setActiveCommentId(c.id);
-      const target = artboards.find((a) => a.id === c.artboardId);
+      const target = allArtboards.find((a) => a.id === c.artboardId);
       if (target) {
         const resolved = (pinPositionsByArtboard[target.id] ?? EMPTY_PINS).find(
           (p) => p.id === c.id,
@@ -296,11 +443,11 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
         });
       }
     },
-    [artboards, focusWorldPoint, pinPositionsByArtboard, setActiveCommentId],
+    [allArtboards, focusWorldPoint, pinPositionsByArtboard, setActiveCommentId],
   );
 
   const activeGuestPopoverCoords = useMemo(() => {
-    if (!activeGuestComment) return null;
+    if (!activeGuestComment || isAppMode) return null;
     const target = artboards.find((a) => a.id === activeGuestComment.artboardId);
     if (!target) return null;
     const resolved = (pinPositionsByArtboard[target.id] ?? EMPTY_PINS).find(
@@ -314,6 +461,7 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
     };
   }, [
     activeGuestComment,
+    isAppMode,
     artboards,
     pinPositionsByArtboard,
     camera.panX,
@@ -321,8 +469,32 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
     camera.zoom,
   ]);
 
+  const pendingPopoverCoords = useMemo(() => {
+    if (!pendingPick) return null;
+    if (pendingAnchorOverride) {
+      return pendingAnchorOverride;
+    }
+    const target = allArtboards.find((a) => a.id === pendingPick.artboardId);
+    if (!target) return { screenX: viewportSize.width / 2, screenY: viewportSize.height / 2 };
+    const localX = (pendingPick.xPct / 100) * target.width;
+    const localY = (pendingPick.yPct / 100) * target.height;
+    return {
+      screenX: camera.panX + (target.x + localX) * camera.zoom,
+      screenY: camera.panY + (target.y + localY) * camera.zoom,
+    };
+  }, [
+    pendingPick,
+    pendingAnchorOverride,
+    allArtboards,
+    camera.panX,
+    camera.panY,
+    camera.zoom,
+    viewportSize.width,
+    viewportSize.height,
+  ]);
+
   const activeGuestPopoverOpen = Boolean(
-    allowComments && activeGuestComment && activeGuestPopoverCoords,
+    allowComments && activeGuestComment && activeGuestPopoverCoords && !singleViewArtboardId,
   );
   const guestPopoverPresence = useAnimatedPresence(activeGuestPopoverOpen, 150);
   const retainedGuestComment = useRetainedValue(activeGuestComment);
@@ -359,6 +531,45 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
     };
   }, [applyCameraToDom, commitCamera, cameraRef, zoomRef]);
 
+  const handleSelectPage = useCallback(
+    (nextPageId: string) => {
+      setActivePageId(nextPageId);
+      setPendingPick(null);
+      setPendingAnchorOverride(null);
+      clearAllPins();
+      const nextArtboards = filterEntitiesByPage(allArtboards, pages, nextPageId);
+      if (nextArtboards.length > 0 && !isAppMode) {
+        fitArtboards(nextArtboards, true);
+      }
+    },
+    [allArtboards, clearAllPins, fitArtboards, isAppMode, pages],
+  );
+
+  const handleSubmitPendingComment = useCallback(
+    async (commentBody: string, name: string) => {
+      if (!pendingPick) {
+        return;
+      }
+      const created = await submitComment(
+        {
+          artboardId: pendingPick.artboardId,
+          selector: pendingPick.selector,
+          elementSnippet: pendingPick.elementSnippet,
+          xPct: pendingPick.xPct,
+          yPct: pendingPick.yPct,
+          wPct: pendingPick.wPct,
+          hPct: pendingPick.hPct,
+          body: commentBody,
+        },
+        name,
+      );
+      setPendingPick(null);
+      setPendingAnchorOverride(null);
+      setActiveCommentId(created.id);
+    },
+    [pendingPick, setActiveCommentId, submitComment],
+  );
+
   if (status === 'loading') {
     return (
       <div
@@ -387,174 +598,78 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
     );
   }
 
-  const viewerBoard: Board = {
-    id: payload.board.id,
-    name: payload.board.name,
-    designMd: '',
-    linkedDesignMdPath: null,
-    tokensCss: payload.board.tokensCss,
-    designSkillId: 'neutral',
-    decidedArtboardId: null,
-    prototypeStartArtboardId: payload.board.prototypeStartArtboardId,
-    createdAt: '',
-    updatedAt: '',
-  };
-
   return (
     <div
       data-testid="shared-board-viewer"
       className="relative w-screen h-screen overflow-hidden select-none"
       style={{ background: 'var(--oc-bg)', color: 'var(--oc-text)' }}
     >
-      <header
-        data-testid="shared-viewer-topbar"
-        className="oc-glass-pill fixed top-4 left-4 right-4 z-40 h-11 px-3 rounded-full flex items-center justify-between gap-3"
-      >
-        <div className="flex items-center gap-2 min-w-0">
-          <CloudEmblem variant="tile" size={24} />
-          <span className="text-[13px] font-semibold truncate">{payload.board.name}</span>
-          <span
-            className="hidden sm:inline-flex text-[10.5px] px-2 py-0.5 rounded-full font-medium"
-            style={{
-              background: 'var(--oc-surface-2)',
-              color: 'var(--oc-text-muted)',
-              border: '1px solid var(--oc-border)',
-            }}
-          >
-            Shared via AnyCanvas
-          </span>
-        </div>
+      <SharedViewerChrome
+        boardName={payload.board.name}
+        pages={pages}
+        activePageId={effectivePageId}
+        onSelectPage={handleSelectPage}
+        isAppMode={isAppMode}
+        canViewCanvas={canViewCanvas}
+        hasArtboards={allArtboards.length > 0}
+        onSelectMode={(mode) => {
+          setPendingPick(null);
+          setPendingAnchorOverride(null);
+          setSingleViewArtboardId(null);
+          if (mode === 'app') {
+            setCommentMode(false);
+          }
+          setViewMode(mode);
+        }}
+        theme={sharedTheme}
+        onToggleTheme={handleToggleTheme}
+        allowComments={allowComments}
+        commentMode={commentMode}
+        onToggleCommentMode={() => {
+          setCommentMode((prev) => {
+            const next = !prev;
+            syncCommentToolCursor(next && allowComments);
+            if (!next) {
+              setPendingPick(null);
+              setPendingAnchorOverride(null);
+            }
+            return next;
+          });
+        }}
+        openCommentCount={openCommentCount}
+        commentsOpen={commentsOpen}
+        onToggleCommentsDrawer={() => setCommentsOpen((prev) => !prev)}
+        zoom={camera.zoom}
+        zoomPercentRef={zoomPercentRef}
+        onZoomIn={() =>
+          applyZoomAtClientPoint(viewportSize.width / 2, viewportSize.height / 2, 1.15)
+        }
+        onZoomOut={() =>
+          applyZoomAtClientPoint(viewportSize.width / 2, viewportSize.height / 2, 0.85)
+        }
+      />
 
-        <div
-          role="group"
-          aria-label="Shared view mode"
-          className="inline-flex items-center gap-0.5 p-0.5 rounded-full"
-          style={{ background: 'var(--oc-surface-2)', border: '1px solid var(--oc-border)' }}
-        >
-          <button
-            type="button"
-            data-testid="shared-mode-canvas-btn"
-            aria-pressed={viewMode === 'canvas'}
-            onClick={() => setViewMode('canvas')}
-            className="h-7 px-3 rounded-full text-[12px] font-semibold cursor-pointer transition-colors"
-            style={{
-              background: viewMode === 'canvas' ? 'var(--oc-active-row-bg)' : 'transparent',
-              color: viewMode === 'canvas' ? 'var(--oc-text)' : 'var(--oc-text-muted)',
-            }}
-          >
-            Canvas
-          </button>
-          <button
-            type="button"
-            data-testid="shared-mode-prototype-btn"
-            aria-pressed={viewMode === 'prototype'}
-            disabled={artboards.length === 0}
-            onClick={() => {
-              setCommentMode(false);
-              setViewMode('prototype');
-            }}
-            className="h-7 px-3 rounded-full text-[12px] font-semibold cursor-pointer transition-colors disabled:opacity-40"
-            style={{
-              background: viewMode === 'prototype' ? 'var(--oc-active-row-bg)' : 'transparent',
-              color: viewMode === 'prototype' ? 'var(--oc-text)' : 'var(--oc-text-muted)',
-            }}
-          >
-            Prototype
-          </button>
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          {viewMode === 'canvas' && (
-            <div className="hidden sm:inline-flex items-center gap-1 mr-1">
-              <button
-                type="button"
-                aria-label="Zoom out"
-                onClick={() =>
-                  applyZoomAtClientPoint(viewportSize.width / 2, viewportSize.height / 2, 0.85)
-                }
-                className="oc-icon-orb !w-7 !h-7"
-              >
-                <Minus className="w-3 h-3" />
-              </button>
-              <span
-                ref={zoomPercentRef}
-                className="text-[11px] font-mono w-10 text-center"
-                style={{ color: 'var(--oc-text-muted)' }}
-              >
-                {Math.round(camera.zoom * 100)}%
-              </span>
-              <button
-                type="button"
-                aria-label="Zoom in"
-                onClick={() =>
-                  applyZoomAtClientPoint(viewportSize.width / 2, viewportSize.height / 2, 1.15)
-                }
-                className="oc-icon-orb !w-7 !h-7"
-              >
-                <Plus className="w-3 h-3" />
-              </button>
-            </div>
-          )}
-
-          {allowComments && (
-            <>
-              <button
-                type="button"
-                data-testid="shared-comment-mode-btn"
-                aria-pressed={commentMode}
-                onClick={() => {
-                  setCommentMode((prev) => {
-                    const next = !prev;
-                    syncCommentToolCursor(next && allowComments);
-                    return next;
-                  });
-                }}
-                className="h-8 px-3 rounded-full text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
-                style={{
-                  background: commentMode ? 'var(--oc-accent)' : 'var(--oc-surface-2)',
-                  color: commentMode ? '#fff' : 'var(--oc-text)',
-                  border: '1px solid var(--oc-border)',
-                }}
-              >
-                <MessageSquare className="w-3.5 h-3.5" />
-                <span>{commentMode ? 'Commenting' : 'Comment'}</span>
-              </button>
-              <button
-                type="button"
-                data-testid="shared-comments-toggle-btn"
-                onClick={() => setCommentsOpen((prev) => !prev)}
-                className="h-8 px-3 rounded-full text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer"
-                style={{
-                  background: 'var(--oc-surface-2)',
-                  color: 'var(--oc-text)',
-                  border: '1px solid var(--oc-border)',
-                }}
-              >
-                <span>Comments ({comments.filter((c) => c.status === 'open').length})</span>
-              </button>
-            </>
-          )}
-        </div>
-      </header>
-
-      {viewMode === 'prototype' ? (
-        <PrototypePlayer
-          board={viewerBoard}
-          artboards={artboards}
-          flows={flows}
-          selectedArtboardIds={[]}
-          loadedBoardId={viewerBoard.id}
+      {isAppMode ? (
+        <SharedAppPrototypePlayer
+          boardTokensCss={payload.board.tokensCss}
           boardFonts={fonts}
+          pages={pages}
+          flowStarts={flowStarts}
+          artboards={allArtboards}
+          flows={flows}
+          legacyStartArtboardId={payload.board.prototypeStartArtboardId}
+          startPageId={payload.share.startPageId}
+          startFlowStartId={payload.share.startFlowStartId}
           vendorBaseUrl={window.location.origin}
           assetBaseUrl={runtimeConfig.assetBaseUrl}
           cloudCsp={runtimeConfig.capabilities.cloudCsp}
-          sidebarOpen={false}
-          onToggleSidebar={NOOP}
-          onTogglePrototypeStart={NOOP}
-          onWireFlows={NOOP}
-          onExit={() => setViewMode('canvas')}
           commentMode={commentMode && allowComments}
-          readOnly
+          allowComments={allowComments}
+          navigateRequest={appNavigateRequest}
+          onPickElement={(pick, anchor) => {
+            setPendingPick(pick);
+            setPendingAnchorOverride(anchor);
+          }}
         />
       ) : (
         <div
@@ -563,6 +678,8 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
           onPointerDown={(e) => {
             if (e.button === 0) {
               setActiveCommentId(null);
+              setPendingPick(null);
+              setPendingAnchorOverride(null);
               panRef.current = {
                 startX: e.clientX,
                 startY: e.clientY,
@@ -639,7 +756,7 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
                 onStartResize={NOOP}
                 onRenameTitle={NOOP_ASYNC}
                 onContextMenu={NOOP}
-                onOpenSingleView={NOOP}
+                onOpenSingleView={(a) => setSingleViewArtboardId(a.id)}
                 onOpenAudit={NOOP}
                 onRevertPrevious={NOOP}
                 onSelectPin={handleSelectPin}
@@ -661,6 +778,50 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
         </div>
       )}
 
+      {/* Read-only Single View modal on /s/:token Canvas */}
+      {!isAppMode && singleViewArtboardId && (
+        <SingleViewModal
+          artboards={artboards.length > 0 ? artboards : allArtboards}
+          activeArtboardId={singleViewArtboardId}
+          boardTokensCss={payload.board.tokensCss}
+          boardFonts={fonts}
+          vendorBaseUrl={window.location.origin}
+          assetBaseUrl={runtimeConfig.assetBaseUrl}
+          cloudCsp={runtimeConfig.capabilities.cloudCsp}
+          readOnly
+          onSelectArtboard={(id) => setSingleViewArtboardId(id)}
+          onClose={() => setSingleViewArtboardId(null)}
+        />
+      )}
+
+      {/* Inline comment composer (Canvas and Interactive Prototype modes) */}
+      {allowComments && pendingPick && pendingPopoverCoords && !singleViewArtboardId && (
+        <CommentPinPopover
+          pendingPick={pendingPick}
+          artboardTitle={pendingPick.artboardTitle}
+          screenX={pendingPopoverCoords.screenX}
+          screenY={pendingPopoverCoords.screenY}
+          authorName={authorName}
+          onChangeAuthorName={setAuthorName}
+          requireAuthorName
+          onSubmitPending={async ({ body }) => {
+            await handleSubmitPendingComment(body, authorName.trim());
+          }}
+          onCancelPending={() => {
+            setPendingPick(null);
+            setPendingAnchorOverride(null);
+          }}
+          onResolve={NOOP}
+          onCopyPrompt={NOOP}
+          onDelete={NOOP}
+          onClose={() => {
+            setPendingPick(null);
+            setPendingAnchorOverride(null);
+          }}
+        />
+      )}
+
+      {/* Existing comment pin preview popover */}
       {guestPopoverPresence.mounted && retainedGuestComment && retainedGuestCoords && (
         <CommentPinPopover
           readOnly
@@ -678,51 +839,57 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
         />
       )}
 
-      {allowComments && (
+      {allowComments && !singleViewArtboardId && (
         <SharedCommentsDrawer
           open={commentsOpen}
           comments={comments}
           artboardTitles={artboardTitles}
           authorName={authorName}
           onChangeAuthorName={setAuthorName}
-          pendingPick={pendingPick}
-          onSubmitPending={async (commentBody, name) => {
-            if (!pendingPick) {
+          pendingPick={null}
+          onSubmitPending={handleSubmitPendingComment}
+          onCancelPending={() => {
+            setPendingPick(null);
+            setPendingAnchorOverride(null);
+          }}
+          onSelectComment={(comment) => {
+            setPendingPick(null);
+            setPendingAnchorOverride(null);
+            const target = allArtboards.find((a) => a.id === comment.artboardId);
+            if (!target) {
               return;
             }
-            const created = await submitComment(
-              {
-                artboardId: pendingPick.artboardId,
-                selector: pendingPick.selector,
-                elementSnippet: pendingPick.elementSnippet,
-                xPct: pendingPick.xPct,
-                yPct: pendingPick.yPct,
-                wPct: pendingPick.wPct,
-                hPct: pendingPick.hPct,
-                body: commentBody,
-              },
-              name,
-            );
-            setPendingPick(null);
-            setActiveCommentId(created.id);
-          }}
-          onCancelPending={() => setPendingPick(null)}
-          onSelectComment={(comment) => {
+            if (!canViewCanvas && isAppMode) {
+              // Locked Interactive Prototype: stay in App mode and navigate to the commented screen in place
+              setAppNavigateRequest((prev) => ({
+                artboardId: target.id,
+                nonce: (prev?.nonce ?? 0) + 1,
+              }));
+              setCommentsOpen(false);
+              return;
+            }
             setActiveCommentId(comment.id);
-            const target = artboards.find((a) => a.id === comment.artboardId);
-            if (target) {
+            if (target.pageId && pages.some((p) => p.id === target.pageId)) {
+              setActivePageId(target.pageId);
+            }
+            if (isAppMode) {
+              pendingFocusCommentRef.current = comment;
               setViewMode('canvas');
-              focusWorldPoint(
-                target.x + (comment.xPct / 100) * target.width,
-                target.y + (comment.yPct / 100) * target.height,
-                1.0,
-                { forcePan: true },
+            } else {
+              const resolved = (pinPositionsByArtboard[target.id] ?? EMPTY_PINS).find(
+                (p) => p.id === comment.id,
               );
+              const localX = resolved ? resolved.left : (comment.xPct / 100) * target.width;
+              const localY = resolved ? resolved.top : (comment.yPct / 100) * target.height;
+              void focusWorldPoint(target.x + localX, target.y + localY, 0.9, {
+                forcePan: true,
+              });
             }
           }}
           onClose={() => {
             setCommentsOpen(false);
             setPendingPick(null);
+            setPendingAnchorOverride(null);
           }}
         />
       )}

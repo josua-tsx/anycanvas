@@ -178,11 +178,14 @@ test('Guest Share CTA, Owner AccountMenu Free badge + SharePopover, unauthentica
   );
   await ownerPage.getByTestId('account-menu-btn').click();
 
-  // Owner enables Share link, sets Prototype default, enables stakeholder comments
+  // Owner enables Share link -> defaults to Interactive Prototype ('app') with Allow Canvas view OFF
   await ownerPage.getByTestId('share-popover-btn').click();
   await ownerPage.getByTestId('share-enabled-toggle').check();
   await expect(ownerPage.getByTestId('share-url-input')).toBeVisible();
-  await ownerPage.getByTestId('share-mode-prototype').click();
+  await expect(ownerPage.getByTestId('share-mode-app')).toHaveAttribute('aria-pressed', 'true');
+  await expect(ownerPage.getByTestId('share-allow-canvas-toggle')).not.toBeChecked();
+  // Enable Allow Canvas view so reviewer can switch between Prototype and Canvas in this flow
+  await ownerPage.getByTestId('share-allow-canvas-toggle').check();
   await ownerPage.getByTestId('share-comments-toggle').check();
   const shareUrl = await ownerPage.getByTestId('share-url-input').inputValue();
   expect(shareUrl).toContain('/s/');
@@ -201,59 +204,129 @@ test('Guest Share CTA, Owner AccountMenu Free badge + SharePopover, unauthentica
     }
   });
 
+  // AC-4: Fresh visitor lands in Light theme immediately without mutating open-canvas:ui-prefs
   await viewerPage.goto(shareUrl);
   await expect(viewerPage.getByTestId('shared-board-viewer')).toBeVisible();
   expect(guestPostCalls).toEqual([]);
+  const initialTheme = await viewerPage.evaluate(() =>
+    document.documentElement.getAttribute('data-theme'),
+  );
+  expect(initialTheme).toBe('light');
+  const studioPrefsBefore = await viewerPage.evaluate(() =>
+    window.localStorage.getItem('open-canvas:ui-prefs'),
+  );
+  expect(studioPrefsBefore).toBeNull();
 
-  // Lands in Prototype mode (owner default), supports comment pinning in Prototype mode, then switches to Canvas mode
+  // Toggle theme to Dark and confirm persistence in open-canvas:shared-theme only
+  await viewerPage.getByTestId('shared-theme-toggle-btn').click();
+  expect(await viewerPage.evaluate(() => document.documentElement.getAttribute('data-theme'))).toBe(
+    'dark',
+  );
+  expect(
+    await viewerPage.evaluate(() => window.localStorage.getItem('open-canvas:shared-theme')),
+  ).toBe('dark');
+  expect(
+    await viewerPage.evaluate(() => window.localStorage.getItem('open-canvas:ui-prefs')),
+  ).toBeNull();
+  // Toggle back to Light
+  await viewerPage.getByTestId('shared-theme-toggle-btn').click();
+  expect(await viewerPage.evaluate(() => document.documentElement.getAttribute('data-theme'))).toBe(
+    'light',
+  );
+
+  // Lands in Interactive Prototype (SharedAppPrototypePlayer), supports inline comment pinning anchored to iframe
+  await expect(viewerPage.getByTestId('shared-app-prototype-player')).toBeVisible();
   await expect(viewerPage.getByTestId('shared-mode-prototype-btn')).toHaveAttribute(
     'aria-pressed',
     'true',
   );
+  await expect(viewerPage.getByTestId('shared-app-width-toggle')).toBeVisible();
+  await expect(viewerPage.getByTestId('shared-app-restart-btn')).toBeVisible();
   await expect(viewerPage.getByTestId('shared-comment-mode-btn')).toBeVisible();
   await viewerPage.getByTestId('shared-comment-mode-btn').click();
   const protoFrame = viewerPage.frameLocator('[data-testid="prototype-iframe"]');
   await expect(protoFrame.locator('body')).toBeVisible();
   await protoFrame.locator('body').click({ position: { x: 80, y: 80 } });
-  await expect(viewerPage.getByTestId('shared-comment-composer')).toBeVisible();
-  await viewerPage
-    .getByTestId('shared-comments-drawer')
-    .getByRole('button', { name: 'Cancel' })
-    .click();
-  await expect(viewerPage.getByTestId('shared-comment-composer')).toHaveCount(0);
+  await expect(viewerPage.getByTestId('inline-comment-popover')).toBeVisible();
+  await viewerPage.getByRole('button', { name: 'Cancel inline comment' }).click();
+  await expect(viewerPage.getByTestId('inline-comment-popover')).toHaveCount(0);
 
+  // Switch to Canvas mode (allowed because allowCanvas is true)
   await viewerPage.getByTestId('shared-mode-canvas-btn').click();
   await expect(viewerPage.getByTestId('shared-canvas-viewport')).toBeVisible();
+  await expect(viewerPage.getByTestId('shared-zoom-pill')).toBeVisible();
 
-  // Verify Zoom In / Zoom Out buttons scale smoothly without jumping to 400%
+  // Verify Zoom In / Zoom Out buttons in bottom-right floating zoom pill scale smoothly
   const zoomInBtn = viewerPage.getByRole('button', { name: 'Zoom in' });
   const zoomOutBtn = viewerPage.getByRole('button', { name: 'Zoom out' });
   await zoomInBtn.click();
   const zoomedInPct = Number.parseInt(
-    (await viewerPage.locator('header span.font-mono').textContent()) ?? '0',
+    (await viewerPage.getByTestId('shared-zoom-percent').textContent()) ?? '0',
     10,
   );
   expect(zoomedInPct).toBeGreaterThan(10);
   expect(zoomedInPct).toBeLessThan(400);
   await zoomOutBtn.click();
   const zoomedOutPct = Number.parseInt(
-    (await viewerPage.locator('header span.font-mono').textContent()) ?? '0',
+    (await viewerPage.getByTestId('shared-zoom-percent').textContent()) ?? '0',
     10,
   );
   expect(zoomedOutPct).toBeLessThan(zoomedInPct);
 
-  // Stakeholder clicks an artboard in Canvas mode (comment mode already active), enters name, and posts comment
+  // AC-5: Open read-only Single View via header View button, assert no Export menu, toggle Full Screen, close back to Canvas
+  const artboardId = await viewerPage
+    .locator('iframe[data-artboard-id]')
+    .first()
+    .getAttribute('data-artboard-id');
+  expect(artboardId).toBeTruthy();
+  await viewerPage.getByTestId(`artboard-view-btn-${artboardId}`).click();
+  await expect(viewerPage.getByTestId('single-view-modal')).toBeVisible();
+  await expect(viewerPage.getByTestId('single-view-export-menu-btn')).toHaveCount(0);
+  await viewerPage.getByTestId('single-view-mode-fullscreen').click();
+  await expect(viewerPage.getByTestId('single-view-exit-fullscreen-btn')).toBeVisible();
+  await viewerPage.keyboard.press('Escape');
+  await expect(viewerPage.getByTestId('single-view-exit-fullscreen-btn')).toHaveCount(0);
+  await viewerPage.getByTestId('single-view-back-btn').click();
+  await expect(viewerPage.getByTestId('single-view-modal')).toHaveCount(0);
+
+  // AC-6: Wheel zoom over iframe in Comment mode forwards oc:wheel-zoom and zooms canvas
+  const zoomBeforeWheel = Number.parseInt(
+    (await viewerPage.getByTestId('shared-zoom-percent').textContent()) ?? '0',
+    10,
+  );
   const frame = viewerPage.frameLocator('iframe[data-artboard-id]').first();
   await expect(frame.locator('body')).toBeVisible();
+  await frame.locator('body').dispatchEvent('wheel', {
+    deltaY: -120,
+    ctrlKey: true,
+    clientX: 120,
+    clientY: 120,
+    bubbles: true,
+    cancelable: true,
+  });
+  await expect
+    .poll(async () =>
+      Number.parseInt(
+        (await viewerPage.getByTestId('shared-zoom-percent').textContent()) ?? '0',
+        10,
+      ),
+    )
+    .not.toBe(zoomBeforeWheel);
+
+  // Stakeholder picks an element in Canvas mode (comment mode already active), validates required name & error preservation, and posts comment
   await frame.locator('body').click({ position: { x: 100, y: 100 } });
+  await expect(viewerPage.getByTestId('inline-comment-popover')).toBeVisible();
+  await viewerPage.getByTestId('inline-comment-input').fill('Make the hero button larger');
+  await viewerPage.getByTestId('inline-comment-submit').click();
+  await expect(viewerPage.getByTestId('inline-comment-error')).toBeVisible();
+  await expect(viewerPage.getByTestId('inline-comment-input')).toHaveValue(
+    'Make the hero button larger',
+  );
+  await viewerPage.getByTestId('inline-comment-author-input').fill('Sarah PM');
+  await viewerPage.getByTestId('inline-comment-submit').click();
+  await expect(viewerPage.getByTestId('inline-comment-popover')).toHaveCount(0);
 
-  await expect(viewerPage.getByTestId('shared-comment-composer')).toBeVisible();
-  await viewerPage.getByTestId('shared-comment-author-input').fill('Sarah PM');
-  await viewerPage.getByTestId('shared-comment-body-input').fill('Make the hero button larger');
-  await viewerPage.getByTestId('shared-comment-submit').click();
-  await expect(viewerPage.getByTestId('shared-comment-composer')).toHaveCount(0);
-
-  // Mobile viewport check (390x800): header controls stay visible with no horizontal overflow
+  // Mobile viewport check (390x800): floating island controls stay visible with no horizontal overflow
   await viewerPage.setViewportSize({ width: 390, height: 800 });
   await expect(viewerPage.getByTestId('shared-board-viewer')).toBeVisible();
   await expect(viewerPage.getByTestId('shared-mode-canvas-btn')).toBeVisible();
@@ -270,7 +343,25 @@ test('Guest Share CTA, Owner AccountMenu Free badge + SharePopover, unauthentica
     'Sarah PM (Stakeholder)',
   );
 
-  // 4. Owner rotates link -> old share URL shows Share link unavailable
+  // 4. AC-7: Owner disables Allow Canvas view -> Canvas switcher hides on /s/:token & drawer comment navigates in place
+  await ownerPage.getByTestId('share-popover-btn').click();
+  await ownerPage.getByTestId('share-allow-canvas-toggle').uncheck();
+  await ownerPage.keyboard.press('Escape');
+
+  await viewerPage.setViewportSize({ width: 1280, height: 800 });
+  await viewerPage.goto(shareUrl);
+  await expect(viewerPage.getByTestId('shared-app-prototype-player')).toBeVisible();
+  await expect(viewerPage.getByTestId('shared-mode-canvas-btn')).toHaveCount(0);
+  await viewerPage.getByTestId('shared-comments-toggle-btn').click();
+  await expect(viewerPage.getByTestId('shared-comments-drawer')).toBeVisible();
+  await viewerPage
+    .getByTestId('shared-comments-drawer')
+    .getByText('Make the hero button larger')
+    .click();
+  await expect(viewerPage.getByTestId('shared-app-prototype-player')).toBeVisible();
+  await expect(viewerPage.getByTestId('shared-canvas-viewport')).toHaveCount(0);
+
+  // 5. Owner rotates link -> old share URL shows Share link unavailable
   await ownerPage.getByTestId('share-popover-btn').click();
   await ownerPage.getByTestId('share-rotate-btn').click();
   await expect(ownerPage.getByTestId('share-url-input')).not.toHaveValue(shareUrl);

@@ -1,19 +1,33 @@
 import { Check, Copy, RefreshCw } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import type { BoardShare, ShareDefaultMode } from '../../shared/types.js';
+import type {
+  BoardFlowStart,
+  BoardShare,
+  ShareDefaultMode,
+  UpdateBoardShareInput,
+} from '../../shared/types.js';
 import { useAnimatedPresence } from '../hooks/useAnimatedPresence.js';
+import type { SidebarPagesControl } from '../hooks/useBoardPages.js';
 import * as api from '../lib/api.js';
 import type { ActiveFloatingMenu } from '../lib/canvas-menus.js';
 
 export interface SharePopoverProps {
   boardId: string;
+  pagesControl?: Pick<SidebarPagesControl, 'pages' | 'activePageId'>;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   floatingMenuId?: ActiveFloatingMenu;
 }
 
+type ShareUiMode = 'app' | 'canvas';
+
+function normalizeUiMode(mode: ShareDefaultMode | undefined): ShareUiMode {
+  return mode === 'canvas' ? 'canvas' : 'app';
+}
+
 export function SharePopover({
   boardId,
+  pagesControl,
   open: controlledOpen,
   onOpenChange,
   floatingMenuId = 'topbar-share',
@@ -33,13 +47,18 @@ export function SharePopover({
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [share, setShare] = useState<BoardShare | null>(null);
+  const [flowStarts, setFlowStarts] = useState<BoardFlowStart[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [optimisticEnabled, setOptimisticEnabled] = useState<boolean | null>(null);
   const [optimisticAllowComments, setOptimisticAllowComments] = useState<boolean | null>(null);
+  const [optimisticAllowCanvas, setOptimisticAllowCanvas] = useState<boolean | null>(null);
   const detailsOpen = optimisticEnabled !== null ? optimisticEnabled : Boolean(share?.enabled);
   const detailsPresence = useAnimatedPresence(detailsOpen && Boolean(share?.token), 240);
   const containerRef = useRef<HTMLDivElement | null>(null);
+
+  const pages = pagesControl?.pages ?? [];
+  const activePageId = pagesControl?.activePageId ?? null;
 
   useEffect(() => {
     if (!open || isControlled) {
@@ -70,11 +89,14 @@ export function SharePopover({
     let cancelled = false;
     setLoading(true);
     setError(null);
-    void api
-      .getBoardShare(boardId)
-      .then((next) => {
+    void Promise.all([
+      api.getBoardShare(boardId),
+      api.listBoardFlowStarts(boardId).catch(() => [] as BoardFlowStart[]),
+    ])
+      .then(([nextShare, nextFlowStarts]) => {
         if (!cancelled) {
-          setShare(next);
+          setShare(nextShare);
+          setFlowStarts(nextFlowStarts);
         }
       })
       .catch((err) => {
@@ -95,16 +117,18 @@ export function SharePopover({
   const shareUrl =
     share && typeof window !== 'undefined' ? `${window.location.origin}/s/${share.token}` : '';
 
-  const handleUpdate = async (patch: {
-    enabled?: boolean;
-    defaultMode?: ShareDefaultMode;
-    allowComments?: boolean;
-  }) => {
+  const uiMode: ShareUiMode = normalizeUiMode(share?.defaultMode);
+  const effectiveAllowCanvas = optimisticAllowCanvas ?? share?.allowCanvas ?? false;
+
+  const handleUpdate = async (patch: UpdateBoardShareInput) => {
     if (patch.enabled !== undefined) {
       setOptimisticEnabled(patch.enabled);
     }
     if (patch.allowComments !== undefined) {
       setOptimisticAllowComments(patch.allowComments);
+    }
+    if (patch.allowCanvas !== undefined) {
+      setOptimisticAllowCanvas(patch.allowCanvas);
     }
     setSaving(true);
     setError(null);
@@ -116,6 +140,7 @@ export function SharePopover({
     } finally {
       setOptimisticEnabled(null);
       setOptimisticAllowComments(null);
+      setOptimisticAllowCanvas(null);
       setSaving(false);
     }
   };
@@ -144,6 +169,15 @@ export function SharePopover({
     } catch {
       // Fallback ignored in headless browsers
     }
+  };
+
+  const handleModeSelect = (nextMode: ShareUiMode) => {
+    const patch: UpdateBoardShareInput = { defaultMode: nextMode };
+    // Always write canonical 'app' when selecting Interactive Prototype (migrating legacy 'prototype')
+    if (nextMode === 'app' && !share?.startPageId && activePageId) {
+      patch.startPageId = activePageId;
+    }
+    void handleUpdate(patch);
   };
 
   return (
@@ -198,7 +232,18 @@ export function SharePopover({
                   data-testid="share-enabled-toggle"
                   checked={optimisticEnabled ?? share?.enabled ?? false}
                   disabled={saving}
-                  onChange={(e) => void handleUpdate({ enabled: e.target.checked })}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    const patch: UpdateBoardShareInput = { enabled: checked };
+                    if (checked && !share) {
+                      patch.defaultMode = 'app';
+                      patch.allowCanvas = false;
+                      if (activePageId) {
+                        patch.startPageId = activePageId;
+                      }
+                    }
+                    void handleUpdate(patch);
+                  }}
                   className="oc-switch focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oc-brand)]"
                 />
               </label>
@@ -211,7 +256,7 @@ export function SharePopover({
                         className="text-[11px] font-medium"
                         style={{ color: 'var(--oc-text-muted)' }}
                       >
-                        Default view
+                        Share mode
                       </div>
                       <div
                         className="relative grid grid-cols-2 p-1 rounded-xl"
@@ -226,33 +271,139 @@ export function SharePopover({
                           style={{
                             background: 'var(--oc-seg-active-bg)',
                             boxShadow: 'var(--oc-seg-active-shadow)',
-                            transform:
-                              share.defaultMode === 'prototype'
-                                ? 'translateX(100%)'
-                                : 'translateX(0%)',
+                            transform: uiMode === 'canvas' ? 'translateX(100%)' : 'translateX(0%)',
                             transitionTimingFunction: 'var(--oc-ease-spring)',
                           }}
                         />
-                        {(['canvas', 'prototype'] as const).map((mode) => {
-                          const active = share.defaultMode === mode;
+                        {(
+                          [
+                            { id: 'app', label: 'Interactive Prototype' },
+                            { id: 'canvas', label: 'Board Canvas' },
+                          ] as const
+                        ).map(({ id, label }) => {
+                          const active = uiMode === id;
                           return (
                             <button
-                              key={mode}
+                              key={id}
                               type="button"
-                              data-testid={`share-mode-${mode}`}
+                              data-testid={`share-mode-${id}`}
+                              aria-pressed={active}
                               disabled={saving}
-                              onClick={() => void handleUpdate({ defaultMode: mode })}
-                              className="relative z-10 h-7 rounded-lg text-[11.5px] font-semibold capitalize cursor-pointer transition-colors"
+                              onClick={() => handleModeSelect(id)}
+                              className="relative z-10 h-8 px-1.5 rounded-lg text-[10.5px] leading-tight font-semibold cursor-pointer transition-colors"
                               style={{
                                 color: active ? 'var(--oc-text)' : 'var(--oc-text-muted)',
                               }}
                             >
-                              {mode}
+                              {label}
                             </button>
                           );
                         })}
                       </div>
                     </div>
+
+                    {uiMode === 'app' && (
+                      <label className="flex items-center justify-between gap-3 cursor-pointer select-none py-0.5">
+                        <span className="text-[12px] font-medium">Allow Canvas view</span>
+                        <input
+                          type="checkbox"
+                          data-testid="share-allow-canvas-toggle"
+                          checked={effectiveAllowCanvas}
+                          disabled={saving}
+                          onChange={(e) => {
+                            const patch: UpdateBoardShareInput = {
+                              allowCanvas: e.target.checked,
+                            };
+                            // Normalize legacy 'prototype' share to 'app' on next save
+                            if (share.defaultMode === 'prototype') {
+                              patch.defaultMode = 'app';
+                            }
+                            void handleUpdate(patch);
+                          }}
+                          className="oc-switch focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oc-brand)]"
+                        />
+                      </label>
+                    )}
+
+                    {(pages.length > 0 || flowStarts.length > 0) && (
+                      <div className="space-y-2 pt-0.5">
+                        {pages.length > 0 && (
+                          <label className="block space-y-1">
+                            <span
+                              className="text-[11px] font-medium"
+                              style={{ color: 'var(--oc-text-muted)' }}
+                            >
+                              Starting page
+                            </span>
+                            <select
+                              data-testid="share-start-page-select"
+                              aria-label="Starting page"
+                              value={share.startPageId ?? ''}
+                              disabled={saving}
+                              onChange={(e) => {
+                                const value = e.target.value || null;
+                                const patch: UpdateBoardShareInput = { startPageId: value };
+                                if (share.defaultMode === 'prototype') {
+                                  patch.defaultMode = 'app';
+                                }
+                                void handleUpdate(patch);
+                              }}
+                              className="w-full h-8 px-2.5 rounded-xl text-[11.5px] outline-none cursor-pointer"
+                              style={{
+                                background: 'var(--oc-surface-2)',
+                                border: '1px solid var(--oc-border)',
+                                color: 'var(--oc-text)',
+                              }}
+                            >
+                              <option value="">Board default</option>
+                              {pages.map((p) => (
+                                <option key={p.id} value={p.id}>
+                                  {p.name}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        )}
+
+                        {flowStarts.length > 0 && (
+                          <label className="block space-y-1">
+                            <span
+                              className="text-[11px] font-medium"
+                              style={{ color: 'var(--oc-text-muted)' }}
+                            >
+                              Starting flow
+                            </span>
+                            <select
+                              data-testid="share-start-flow-select"
+                              aria-label="Starting flow"
+                              value={share.startFlowStartId ?? ''}
+                              disabled={saving}
+                              onChange={(e) => {
+                                const value = e.target.value || null;
+                                const patch: UpdateBoardShareInput = { startFlowStartId: value };
+                                if (share.defaultMode === 'prototype') {
+                                  patch.defaultMode = 'app';
+                                }
+                                void handleUpdate(patch);
+                              }}
+                              className="w-full h-8 px-2.5 rounded-xl text-[11.5px] outline-none cursor-pointer"
+                              style={{
+                                background: 'var(--oc-surface-2)',
+                                border: '1px solid var(--oc-border)',
+                                color: 'var(--oc-text)',
+                              }}
+                            >
+                              <option value="">Default flow</option>
+                              {flowStarts.map((fs) => (
+                                <option key={fs.id} value={fs.id}>
+                                  {fs.name}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        )}
+                      </div>
+                    )}
 
                     <label className="flex items-center justify-between gap-3 cursor-pointer select-none py-0.5">
                       <span className="text-[12px] font-medium">Allow stakeholder comments</span>
@@ -261,7 +412,15 @@ export function SharePopover({
                         data-testid="share-comments-toggle"
                         checked={optimisticAllowComments ?? share.allowComments}
                         disabled={saving}
-                        onChange={(e) => void handleUpdate({ allowComments: e.target.checked })}
+                        onChange={(e) => {
+                          const patch: UpdateBoardShareInput = {
+                            allowComments: e.target.checked,
+                          };
+                          if (share.defaultMode === 'prototype') {
+                            patch.defaultMode = 'app';
+                          }
+                          void handleUpdate(patch);
+                        }}
                         className="oc-switch focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oc-brand)]"
                       />
                     </label>

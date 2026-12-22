@@ -67,7 +67,7 @@ export function useSharedBoard(token: string): SharedBoardState {
           return;
         }
         setPayload(data);
-        setViewMode(data.share.defaultMode);
+        setViewMode(data.share.defaultMode === 'canvas' ? 'canvas' : 'app');
         setComments(data.comments);
         if (data.viewerName && !loadStoredStakeholderName().trim()) {
           setAuthorNameState(data.viewerName);
