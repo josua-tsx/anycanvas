@@ -33,7 +33,7 @@ export type OAuthProvider = 'github' | 'google';
 export type WorkspaceKind = 'personal' | 'guest' | 'team';
 export type WorkspacePlan = 'free' | 'pro';
 export type WorkspaceRole = 'owner' | 'editor' | 'viewer';
-export type ShareDefaultMode = 'canvas' | 'prototype';
+export type ShareDefaultMode = 'canvas' | 'prototype' | 'app';
 export type CommentAuthorType = 'owner' | 'member' | 'stakeholder';
 
 export interface PublicRuntimeAuthConfig {
@@ -1152,6 +1152,9 @@ export interface BoardShare {
   enabled: boolean;
   defaultMode: ShareDefaultMode;
   allowComments: boolean;
+  allowCanvas: boolean;
+  startPageId: string | null;
+  startFlowStartId: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -1160,12 +1163,18 @@ export interface UpdateBoardShareInput {
   enabled?: boolean;
   defaultMode?: ShareDefaultMode;
   allowComments?: boolean;
+  allowCanvas?: boolean;
+  startPageId?: string | null;
+  startFlowStartId?: string | null;
 }
 
 export interface SharedBoardPayload {
   share: {
     defaultMode: ShareDefaultMode;
     allowComments: boolean;
+    allowCanvas: boolean;
+    startPageId: string | null;
+    startFlowStartId: string | null;
   };
   board: {
     id: string;
@@ -1173,6 +1182,8 @@ export interface SharedBoardPayload {
     tokensCss: string;
     prototypeStartArtboardId: string | null;
   };
+  pages: BoardPage[];
+  flowStarts: BoardFlowStart[];
   artboards: Artboard[];
   flows: Flow[];
   sections: BoardSection[];

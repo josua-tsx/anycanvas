@@ -60,6 +60,9 @@ export function mountShareRoutes(app: Hono, deps: ApiRouteDeps): void {
         enabled?: unknown;
         defaultMode?: unknown;
         allowComments?: unknown;
+        allowCanvas?: unknown;
+        startPageId?: unknown;
+        startFlowStartId?: unknown;
       }>(c);
       const share = await store.upsertBoardShare(boardId, {
         ...(body.enabled !== undefined ? { enabled: body.enabled as boolean } : {}),
@@ -68,6 +71,13 @@ export function mountShareRoutes(app: Hono, deps: ApiRouteDeps): void {
           : {}),
         ...(body.allowComments !== undefined
           ? { allowComments: body.allowComments as boolean }
+          : {}),
+        ...(body.allowCanvas !== undefined ? { allowCanvas: body.allowCanvas as boolean } : {}),
+        ...(body.startPageId !== undefined
+          ? { startPageId: body.startPageId as string | null }
+          : {}),
+        ...(body.startFlowStartId !== undefined
+          ? { startFlowStartId: body.startFlowStartId as string | null }
           : {}),
       });
       return c.json({ share });
@@ -119,13 +129,25 @@ export function mountShareRoutes(app: Hono, deps: ApiRouteDeps): void {
         throw new StoreError('NOT_FOUND', 'Share not found');
       }
 
-      const [artboards, flows, sections, fonts, comments] = await Promise.all([
+      const [pages, flowStarts, artboards, flows, sections, fonts, comments] = await Promise.all([
+        store.listBoardPages(board.id),
+        store.listBoardFlowStarts(board.id),
         store.listArtboards(board.id),
         store.listFlows(board.id),
         store.listBoardSections(board.id),
         store.listBoardFonts(board.id),
         share.allowComments ? store.listComments(board.id) : Promise.resolve([]),
       ]);
+
+      const validStartPageId =
+        share.startPageId && pages.some((page) => page.id === share.startPageId)
+          ? share.startPageId
+          : null;
+      const validStartFlowStartId =
+        share.startFlowStartId &&
+        flowStarts.some((flowStart) => flowStart.id === share.startFlowStartId)
+          ? share.startFlowStartId
+          : null;
 
       let viewerName: string | null = null;
       if (authStore) {
@@ -144,6 +166,9 @@ export function mountShareRoutes(app: Hono, deps: ApiRouteDeps): void {
         share: {
           defaultMode: share.defaultMode,
           allowComments: share.allowComments,
+          allowCanvas: share.allowCanvas,
+          startPageId: validStartPageId,
+          startFlowStartId: validStartFlowStartId,
         },
         board: {
           id: board.id,
@@ -151,6 +176,8 @@ export function mountShareRoutes(app: Hono, deps: ApiRouteDeps): void {
           tokensCss: board.tokensCss,
           prototypeStartArtboardId: board.prototypeStartArtboardId,
         },
+        pages,
+        flowStarts,
         artboards: enrichArtboardsWithThumbnails(store, assetStore, board, fonts, artboards),
         flows,
         sections,
