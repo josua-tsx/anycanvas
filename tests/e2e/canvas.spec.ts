@@ -17,6 +17,8 @@ test.beforeEach(async ({ page }) => {
         'open-canvas:ui-prefs',
         JSON.stringify({
           ...existing,
+          tourCompleted:
+            typeof existing.tourCompleted === 'boolean' ? existing.tourCompleted : true,
           hasSeenQuickTour: true,
           dismissedModeTips: ['flow', 'comment', 'edit'],
         }),

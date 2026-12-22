@@ -4,6 +4,7 @@ export type WsConnectionStatus = 'connecting' | 'connected' | 'disconnected';
 
 export interface CanvasWsOptions {
   onMessage: (message: WsServerMessage) => void;
+  onOpen?: (isReconnect: boolean) => void;
   onReconnect?: () => void;
   onStatusChange?: (status: WsConnectionStatus) => void;
   cloudMode?: boolean;
@@ -43,6 +44,7 @@ export function connectCanvasWs(options: CanvasWsOptions): CanvasWsHandle {
       hasConnectedOnce = true;
       attempt = 0;
       options.onStatusChange?.('connected');
+      options.onOpen?.(wasReconnect);
       if (wasReconnect) {
         options.onReconnect?.();
       }

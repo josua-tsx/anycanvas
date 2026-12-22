@@ -96,6 +96,12 @@ export interface CanvasViewportOverlaysProps {
   sharedSection?: CanvasSection | null;
   onUngroupSection?: (section: CanvasSection) => void;
   onRequestDelete: (items: Artboard[]) => void;
+  contentHeightsByArtboard?: Record<string, number>;
+  onToggleArtboardHeight?: (
+    artboard: Artboard,
+    targetHeight: number,
+    action: 'expand' | 'clip',
+  ) => void | Promise<void>;
   onSetComments: Dispatch<SetStateAction<Comment[]>>;
   onSubmitInlineComment: (input: { body: string; tag: CommentTag | null }) => Promise<void>;
   onCancelPendingComment: () => void;
@@ -161,6 +167,8 @@ export function CanvasViewportOverlays({
   sharedSection = null,
   onUngroupSection,
   onRequestDelete,
+  contentHeightsByArtboard,
+  onToggleArtboardHeight,
   onSetComments,
   onSubmitInlineComment,
   onCancelPendingComment,
@@ -275,6 +283,8 @@ export function CanvasViewportOverlays({
           sharedSection={sharedSection}
           onUngroupSection={onUngroupSection}
           onRequestDelete={onRequestDelete}
+          contentHeightsByArtboard={contentHeightsByArtboard}
+          onToggleArtboardHeight={onToggleArtboardHeight}
         />
       )}
 

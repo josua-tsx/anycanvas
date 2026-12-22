@@ -18,6 +18,7 @@ import { assertCapability, CapabilityDisabledError } from '../runtime-config.js'
 import { mintAssetUploadLink, mintReferenceUploadLink } from '../upload-link.js';
 import { createWorkspaceAssetQuotaContext } from '../workspace-quota.js';
 import {
+  assertMcpWriteRole,
   buildMcpVisionContext,
   errorResult,
   loadReferencePalette,
@@ -65,6 +66,7 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
         }
 
         if (action === 'resolve') {
+          assertMcpWriteRole(deps);
           const hasComments = Array.isArray(commentIds) && commentIds.length > 0;
           if (!hasComments) {
             throw new StoreError('VALIDATION_ERROR', 'Provide at least one commentId to resolve.');
@@ -218,6 +220,7 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
     async (args) => {
       try {
         if (args.action === 'upload_asset') {
+          assertMcpWriteRole(deps);
           const hasLocalPath =
             typeof args.localPath === 'string' && args.localPath.trim().length > 0;
           const hasDataUrl = typeof args.dataUrl === 'string' && args.dataUrl.trim().length > 0;
@@ -262,6 +265,7 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
         }
 
         if (args.action === 'add') {
+          assertMcpWriteRole(deps);
           const boardId = requireNonEmptyParam(args.boardId, 'boardId');
           await store.assertEntityInWorkspace('board', boardId, workspaceId);
           const hasLocalPath =
@@ -494,15 +498,23 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
       description: 'Export handoff JSON.',
       inputSchema: {
         boardId: z.string(),
+        pageId: z.string().optional(),
         artboardIds: z.array(z.string()).optional(),
         status: z.string().optional(),
         includeHtml: z.boolean().optional(),
         includePreviews: z.boolean().optional(),
       },
     },
-    async ({ boardId, artboardIds, status, includeHtml, includePreviews }) => {
+    async ({ boardId, pageId, artboardIds, status, includeHtml, includePreviews }) => {
       try {
         await store.assertEntityInWorkspace('board', boardId, workspaceId);
+        if (
+          deps.runtimeConfig.mode === 'cloud' &&
+          typeof pageId === 'string' &&
+          pageId.trim().length > 0
+        ) {
+          await store.assertEntityInWorkspace('page', pageId.trim(), workspaceId);
+        }
         if (deps.runtimeConfig.mode === 'cloud' && Array.isArray(artboardIds)) {
           for (const id of artboardIds) {
             if (typeof id === 'string' && id.trim().length > 0) {
@@ -521,6 +533,7 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
           store,
           {
             boardId,
+            ...(pageId !== undefined ? { pageId } : {}),
             artboardIds,
             status,
             includePreviews: includePreviews ?? false,

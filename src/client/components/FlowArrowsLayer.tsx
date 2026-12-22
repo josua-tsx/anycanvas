@@ -52,7 +52,12 @@ export function FlowArrowsLayer({
     // Group parallel & bidirectional edges by unordered pair key so curves separate cleanly
     const pairGroups = new Map<string, Flow[]>();
     for (const flow of flows) {
-      if (!artboardMap.has(flow.fromArtboardId) || !artboardMap.has(flow.toArtboardId)) {
+      const fromArt = artboardMap.get(flow.fromArtboardId);
+      const toArt = artboardMap.get(flow.toArtboardId);
+      if (!fromArt || !toArt) {
+        continue;
+      }
+      if (fromArt.pageId && toArt.pageId && fromArt.pageId !== toArt.pageId) {
         continue;
       }
       const key =

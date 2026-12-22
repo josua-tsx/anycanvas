@@ -76,6 +76,9 @@ export function mountArtboardRoutes(app: Hono, deps: ApiRouteDeps): void {
       if (typeof body.sectionId === 'string' && body.sectionId.trim().length > 0) {
         await store.assertEntityInWorkspace('section', body.sectionId.trim(), workspaceId);
       }
+      if (typeof body.pageId === 'string' && body.pageId.trim().length > 0) {
+        await store.assertEntityInWorkspace('page', body.pageId.trim(), workspaceId);
+      }
       const artboard = await store.createArtboard({
         ...(body as unknown as Omit<CreateArtboardInput, 'boardId'>),
         boardId,
@@ -118,6 +121,9 @@ export function mountArtboardRoutes(app: Hono, deps: ApiRouteDeps): void {
       const artboardId = c.req.param('artboardId');
       await store.assertEntityInWorkspace('artboard', artboardId, workspaceId);
       const body = await readJsonBody<Record<string, unknown>>(c);
+      if (typeof body.pageId === 'string' && body.pageId.trim().length > 0) {
+        await store.assertEntityInWorkspace('page', body.pageId.trim(), workspaceId);
+      }
       const artboard = await store.updateArtboard(
         artboardId,
         body as unknown as UpdateArtboardInput,

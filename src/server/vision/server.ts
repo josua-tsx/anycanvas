@@ -2,7 +2,11 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import { getRequestListener } from '@hono/node-server';
 import { Hono } from 'hono';
-import { MAX_PDF_PREVIEW_PAGES, MAX_SCREENSHOT_HEIGHT_PX } from '../../shared/types.js';
+import {
+  MAX_FULL_PAGE_SCREENSHOT_HEIGHT_PX,
+  MAX_PDF_PREVIEW_PAGES,
+  MAX_SCREENSHOT_HEIGHT_PX,
+} from '../../shared/types.js';
 import { InvalidJsonError, PayloadTooLargeError, readJsonBody } from '../routes/context.js';
 import type {
   InlineCaptureAsset,
@@ -184,7 +188,7 @@ export function createVisionApp(options: CreateVisionAppOptions): Hono {
     const height = clampFiniteInt(body.height, VISION_MIN_DIMENSION, MAX_SCREENSHOT_HEIGHT_PX);
     const maxHeight =
       typeof body.maxHeight === 'number' && Number.isFinite(body.maxHeight)
-        ? clampFiniteInt(body.maxHeight, VISION_MIN_DIMENSION, MAX_SCREENSHOT_HEIGHT_PX)
+        ? clampFiniteInt(body.maxHeight, VISION_MIN_DIMENSION, MAX_FULL_PAGE_SCREENSHOT_HEIGHT_PX)
         : undefined;
     const timeoutMs =
       typeof body.timeoutMs === 'number' && Number.isFinite(body.timeoutMs)

@@ -6,14 +6,16 @@ import {
   useCallback,
   useRef,
 } from 'react';
-import type { Artboard, ViewportPreset } from '../../shared/types.js';
+import type { Artboard, BoardSection, ViewportPreset } from '../../shared/types.js';
 import type { ContextMenuEntry } from '../components/ContextMenu.js';
-import type { BoardMeta } from '../lib/board-meta.js';
+import type { BoardMeta, CanvasSection } from '../lib/board-meta.js';
 import {
   buildArtboardContextMenuEntries,
   buildCanvasContextMenuEntries,
 } from '../lib/canvas-menus.js';
 import { type ArtboardSnapshot, snapshotArtboard } from '../lib/history.js';
+import { findSharedSectionForSelection } from '../lib/section-geometry.js';
+import type { SidebarPagesControl } from './useBoardPages.js';
 import type { CameraState } from './useCamera.js';
 
 export interface UseContextMenusOptions {
@@ -55,6 +57,10 @@ export interface UseContextMenusOptions {
   setHistoryArtboardId: Dispatch<SetStateAction<string | null>>;
   onOpenHistoryDrawer: (artboardId?: string) => void;
   setShowShortcutsModal: Dispatch<SetStateAction<boolean>>;
+  pagesControl?: Pick<SidebarPagesControl, 'pages' | 'activePageId' | 'onMoveArtboardsToPage'>;
+  sectionsRef?: MutableRefObject<BoardSection[]>;
+  onGroupSection?: (targets: Artboard[]) => void;
+  onUngroupSection?: (section: CanvasSection) => void;
 }
 
 export function useContextMenus(options: UseContextMenusOptions) {
@@ -91,12 +97,23 @@ export function useContextMenus(options: UseContextMenusOptions) {
     setClipboardSnapshots,
     onOpenHistoryDrawer,
     setShowShortcutsModal,
+    pagesControl,
+    sectionsRef,
+    onGroupSection,
+    onUngroupSection,
   } = options;
+
+  const onGroupSectionRef = useRef(onGroupSection);
+  onGroupSectionRef.current = onGroupSection;
+  const onUngroupSectionRef = useRef(onUngroupSection);
+  onUngroupSectionRef.current = onUngroupSection;
 
   const prototypeStartIdRef = useRef(prototypeStartArtboardId);
   prototypeStartIdRef.current = prototypeStartArtboardId;
   const onOpenHistoryDrawerRef = useRef(onOpenHistoryDrawer);
   onOpenHistoryDrawerRef.current = onOpenHistoryDrawer;
+  const pagesControlRef = useRef(pagesControl);
+  pagesControlRef.current = pagesControl;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: refs and React state setters are stable
   const openArtboardContextMenu = useCallback(
@@ -111,6 +128,10 @@ export function useContextMenus(options: UseContextMenusOptions) {
       }
       const targets = artboardsRef.current.filter((a) => targetIds.includes(a.id));
       const allLocked = targets.every((a) => boardMetaRef.current.lockedIds.includes(a.id));
+
+      const sharedSection = sectionsRef
+        ? findSharedSectionForSelection(targetIds, artboardsRef.current, sectionsRef.current)
+        : null;
 
       setContextMenu({
         x: e.clientX,
@@ -162,6 +183,15 @@ export function useContextMenus(options: UseContextMenusOptions) {
             onOpenHistoryDrawerRef.current(id);
           },
           onDelete: requestDeleteArtboards,
+          otherPages: (pagesControlRef.current?.pages ?? []).filter(
+            (p) => p.id !== pagesControlRef.current?.activePageId,
+          ),
+          onMoveToPage: pagesControlRef.current
+            ? (ids, pageId) => void pagesControlRef.current?.onMoveArtboardsToPage(ids, pageId)
+            : undefined,
+          sharedSection,
+          onGroupSection: onGroupSectionRef.current,
+          onUngroupSection: onUngroupSectionRef.current,
         }),
       });
     },
@@ -197,6 +227,11 @@ export function useContextMenus(options: UseContextMenusOptions) {
         (e.clientY - rect.top - cameraRef.current.panY) / cameraRef.current.zoom,
       );
 
+      const selectedIds = selectedArtboardIdsRef.current;
+      const sharedSection = sectionsRef
+        ? findSharedSectionForSelection(selectedIds, artboardsRef.current, sectionsRef.current)
+        : null;
+
       setContextMenu({
         x: e.clientX,
         y: e.clientY,
@@ -212,6 +247,15 @@ export function useContextMenus(options: UseContextMenusOptions) {
           onFitArtboards: () => fitArtboards(artboardsRef.current, true),
           onResetZoom: () => animateCameraTo({ panX: 32, panY: 32, zoom: 1 }, 200),
           onOpenShortcuts: () => setShowShortcutsModal(true),
+          selectedCount: selectedIds.length,
+          sharedSection,
+          onGroupSelectedInSection: onGroupSectionRef.current
+            ? () => {
+                const selected = artboardsRef.current.filter((a) => selectedIds.includes(a.id));
+                onGroupSectionRef.current?.(selected);
+              }
+            : undefined,
+          onUngroupSection: onUngroupSectionRef.current,
         }),
       });
     },

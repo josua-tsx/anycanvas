@@ -246,3 +246,5 @@ For the concise cross-release overview, see [docs/features.md](features.md).
 - [AnyCanvas Rebrand, Grok Build & Codex Launchpad, and In-App Support & Bug Feedback](specs/anycanvas-rebrand-clients-support/spec.md) — `status: shipped`
 - [Finalized Guest/Free/Pro Quotas, Hidden Maya QR Ph Pro Checkout, and Admin Approval Queue](specs/pro-tiers-maya-checkout/spec.md) — `status: shipped`
 - [Cloud Open Guest Mode](specs/cloud-open-guest-mode/spec.md) — `status: shipped`
+- [Canvas Pages, Sections & Multi-Flow Prototype Clarity](specs/canvas-pages-sections-multiflow/spec.md) — `status: shipped`
+- [Scrollable Fixed-Height Screens, Preview & Share Overhaul, and First-Time Tour](specs/scrollable-preview-share-tour/spec.md) — `status: shipped`

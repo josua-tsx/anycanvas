@@ -200,3 +200,17 @@ export function collectBoardThumbnailAssetKeys(store: CanvasStore, boardId: stri
     .all(boardId) as Array<{ asset_key: string }>;
   return rows.map((r) => r.asset_key).filter(Boolean);
 }
+
+export function collectPageThumbnailAssetKeys(store: CanvasStore, pageId: string): string[] {
+  const db = getDb(store);
+  if (!db) return [];
+  const rows = db
+    .prepare(
+      `SELECT at.asset_key
+       FROM artboard_thumbnails at
+       INNER JOIN artboards a ON a.id = at.artboard_id
+       WHERE a.page_id = ?`,
+    )
+    .all(pageId) as Array<{ asset_key: string }>;
+  return rows.map((r) => r.asset_key).filter(Boolean);
+}

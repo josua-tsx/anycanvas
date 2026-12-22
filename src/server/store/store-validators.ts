@@ -12,7 +12,9 @@ import {
   MAX_ARTBOARD_HTML_BYTES,
   MAX_BOARD_TEXT_BYTES,
   MAX_BRIEF_TEXT_BYTES,
+  MAX_FLOW_START_NAME_LENGTH,
   MAX_NOTE_TEXT_BYTES,
+  MAX_PAGE_NAME_LENGTH,
   MAX_SECTION_TITLE_LENGTH,
   MAX_TWEAK_CONTROLS_PER_ARTBOARD,
   MIN_NOTE_HEIGHT,
@@ -775,6 +777,42 @@ export function validateSectionColor(value: unknown): string {
     throw new StoreError('VALIDATION_ERROR', `Invalid section color: ${String(value)}`);
   }
   return trimmed;
+}
+
+export function validatePageName(value: unknown): string {
+  const trimmed = validateNonEmpty(value as string, 'name');
+  if (trimmed.length > MAX_PAGE_NAME_LENGTH) {
+    throw new StoreError(
+      'VALIDATION_ERROR',
+      `Page name exceeds ${MAX_PAGE_NAME_LENGTH} characters`,
+    );
+  }
+  return trimmed;
+}
+
+export function validatePagePosition(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+    throw new StoreError('VALIDATION_ERROR', 'position must be a non-negative integer');
+  }
+  return value;
+}
+
+export function validateFlowStartName(value: unknown): string {
+  const trimmed = validateNonEmpty(value as string, 'name');
+  if (trimmed.length > MAX_FLOW_START_NAME_LENGTH) {
+    throw new StoreError(
+      'VALIDATION_ERROR',
+      `Flow start name exceeds ${MAX_FLOW_START_NAME_LENGTH} characters`,
+    );
+  }
+  return trimmed;
+}
+
+export function validateFlowStartPosition(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+    throw new StoreError('VALIDATION_ERROR', 'position must be a non-negative integer');
+  }
+  return value;
 }
 
 export type ParsedBoardSectionAction =

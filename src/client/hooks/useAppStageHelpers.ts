@@ -1,5 +1,5 @@
 import type { DragEvent, RefObject } from 'react';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Artboard, Board, Flow } from '../../shared/types.js';
 import { DEFAULT_SECTION_HEIGHT, DEFAULT_SECTION_WIDTH } from '../../shared/types.js';
 import type { CommandPaletteAction } from '../components/CommandPalette.js';
@@ -230,4 +230,88 @@ export function computeVisibleBounds(
     maxX: (viewportSize.width - camera.panX) / camera.zoom + overscan,
     maxY: (viewportSize.height - camera.panY) / camera.zoom + overscan,
   };
+}
+
+/** Measures the canvas viewport container via ResizeObserver for virtualization and centering. */
+export function useViewportSize(
+  canvasViewportRef: RefObject<HTMLElement | null>,
+  activeBoardId: string | null,
+): { width: number; height: number } {
+  const [viewportSize, setViewportSize] = useState({ width: 1280, height: 800 });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: activeBoardId re-attaches observer when board mounts
+  useEffect(() => {
+    const el = canvasViewportRef.current;
+    if (!el) {
+      return;
+    }
+    const updateSize = () => {
+      setViewportSize({
+        width: el.clientWidth || 1280,
+        height: el.clientHeight || 800,
+      });
+    };
+    updateSize();
+    const observer = new ResizeObserver(updateSize);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [activeBoardId, canvasViewportRef]);
+  return viewportSize;
+}
+
+export function computeStudioLayoutMetrics(params: {
+  workspaceMode: 'design' | 'prototype';
+  effectiveSidebarCollapsed: boolean;
+  rightDrawer: RightDrawerKind;
+  rightDrawerWidth: number;
+  viewportWidth: number;
+  zoom: number;
+}) {
+  const safeInsets = {
+    left: params.effectiveSidebarCollapsed ? 48 : 272,
+    top: 68,
+    right: params.rightDrawer !== null ? Math.max(320, params.rightDrawerWidth + 24) : 48,
+    bottom: 92,
+  };
+  const invZoom = 1 / Math.max(params.zoom, 0.1);
+  const sidebarOffset = params.effectiveSidebarCollapsed ? 12 : 272;
+  const effectiveDrawerWidth = params.workspaceMode === 'design' ? params.rightDrawerWidth : 0;
+  const canvasMidX =
+    params.workspaceMode === 'prototype'
+      ? params.viewportWidth / 2
+      : sidebarOffset +
+        Math.max(240, params.viewportWidth - sidebarOffset - effectiveDrawerWidth) / 2;
+  const toastCenterX =
+    params.workspaceMode === 'design' && params.viewportWidth >= 640
+      ? Math.min(
+          canvasMidX,
+          Math.max(sidebarOffset + 140, params.viewportWidth - effectiveDrawerWidth - 496),
+        )
+      : canvasMidX;
+  return { safeInsets, invZoom, effectiveDrawerWidth, toastCenterX };
+}
+
+export function useSelectionActionScreenPos(
+  selectionGroupBox: { x: number; y: number; width: number; height: number } | null,
+  isDragging: boolean,
+  camera: { panX: number; panY: number; zoom: number },
+  canvasViewportRef: RefObject<HTMLElement | null>,
+  viewportSize: { width: number; height: number },
+): { centerX: number; topY: number } | null {
+  // biome-ignore lint/correctness/useExhaustiveDependencies: canvasViewportRef is a stable ref and viewportSize triggers recomputation on resize
+  return useMemo(() => {
+    if (!selectionGroupBox || isDragging) {
+      return null;
+    }
+    const rect = canvasViewportRef.current?.getBoundingClientRect();
+    if (!rect) {
+      return null;
+    }
+    const centerX =
+      rect.left + camera.panX + (selectionGroupBox.x + selectionGroupBox.width / 2) * camera.zoom;
+    const topY = rect.top + camera.panY + selectionGroupBox.y * camera.zoom;
+    return {
+      centerX: Math.min(Math.max(200, centerX), window.innerWidth - 200),
+      topY,
+    };
+  }, [camera, isDragging, selectionGroupBox, viewportSize]);
 }

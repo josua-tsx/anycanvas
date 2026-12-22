@@ -18,6 +18,8 @@ import type {
   GuestMode,
   UpdateFlowInput,
 } from '../../shared/types.js';
+import type { BoardFlowStartsControl } from '../hooks/useBoardFlowStarts.js';
+import type { SidebarPagesControl } from '../hooks/useBoardPages.js';
 import { useInspectTweaksDraft } from '../hooks/useInspectTweaksDraft.js';
 import * as api from '../lib/api.js';
 import type { RightDrawerKind } from '../lib/canvas-menus.js';
@@ -45,6 +47,8 @@ export interface CanvasRightDrawersProps {
   activeBoardIdRef: MutableRefObject<string | null>;
   flows: Flow[];
   flowSelectorStatusById: Record<string, boolean>;
+  flowStartsControl?: BoardFlowStartsControl;
+  pagesControl?: Pick<SidebarPagesControl, 'pages' | 'activePageId'>;
   auditByArtboardId: Record<string, ArtboardAuditReport>;
   tweakArtboardId: string | null;
   pendingCommentPick: PendingCommentPick | null;
@@ -115,6 +119,8 @@ export function CanvasRightDrawers({
   activeBoardIdRef,
   flows,
   flowSelectorStatusById,
+  flowStartsControl,
+  pagesControl,
   auditByArtboardId,
   tweakArtboardId,
   pendingCommentPick,
@@ -213,7 +219,10 @@ export function CanvasRightDrawers({
           board={activeBoard}
           artboards={artboards}
           flows={flows}
+          pages={pagesControl?.pages}
           flowSelectorStatusById={flowSelectorStatusById}
+          flowStartsControl={flowStartsControl}
+          readOnly={workspaceRole === 'viewer'}
           onTogglePrototypeStart={onTogglePrototypeStart}
           onCreateFlow={onCreateFlow}
           onUpdateFlow={onUpdateFlow}

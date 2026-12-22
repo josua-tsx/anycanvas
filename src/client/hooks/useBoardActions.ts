@@ -15,10 +15,13 @@ import {
   type BoardSection,
   type Comment,
   type Flow,
+  VIEWPORT_HEIGHTS,
   VIEWPORT_WIDTHS,
   type ViewportPreset,
 } from '../../shared/types.js';
+import type { ConfirmDeleteTarget } from '../components/CanvasModals.js';
 import * as api from '../lib/api.js';
+import { clampArtboardHeight } from '../lib/artboard-height.js';
 import {
   type BoardMeta,
   type CanvasTextNote,
@@ -53,6 +56,7 @@ export interface UseBoardActionsOptions {
     Map<string, (result: { dataUrl?: string; error?: string }) => void>
   >;
   activeBoardIdRef: MutableRefObject<string | null>;
+  activePageIdRef?: MutableRefObject<string | null>;
   artboardsRef: MutableRefObject<Artboard[]>;
   commentsRef: MutableRefObject<Comment[]>;
   flowsRef: MutableRefObject<Flow[]>;
@@ -101,11 +105,7 @@ export interface UseBoardActionsOptions {
   setHistoryArtboardId: Dispatch<SetStateAction<string | null>>;
   onOpenHistoryDrawer: (artboardId?: string) => void;
   setRuntimeErrors: Dispatch<SetStateAction<Record<string, string>>>;
-  setConfirmDelete: Dispatch<
-    SetStateAction<
-      { type: 'board'; board: Board } | { type: 'artboards'; artboards: Artboard[] } | null
-    >
-  >;
+  setConfirmDelete: Dispatch<SetStateAction<ConfirmDeleteTarget | null>>;
 }
 
 export function useBoardActions(options: UseBoardActionsOptions) {
@@ -114,6 +114,7 @@ export function useBoardActions(options: UseBoardActionsOptions) {
     iframeRefs,
     pendingPngRequestsRef,
     activeBoardIdRef,
+    activePageIdRef,
     artboardsRef,
     commentsRef,
     flowsRef,
@@ -285,9 +286,11 @@ export function useBoardActions(options: UseBoardActionsOptions) {
       for (const snap of snapshots) {
         pendingLocalCreateCountRef.current += 1;
         try {
+          const targetPageId = activePageIdRef?.current ?? snap.pageId ?? undefined;
           const created = await api.createArtboard(
             boardId,
             artboardSnapshotToCreateInput(snap, {
+              ...(targetPageId ? { pageId: targetPageId } : {}),
               title: `${snap.title} copy`,
               x: Math.round(snap.x + offset),
               y: Math.round(snap.y + offset),
@@ -388,11 +391,13 @@ export function useBoardActions(options: UseBoardActionsOptions) {
       const num = artboardsRef.current.length + 1;
       const title = `Artboard ${num}`;
       const width = position?.width ?? VIEWPORT_WIDTHS[preset];
-      const height = position?.height ?? 800;
+      const height = position?.height ?? VIEWPORT_HEIGHTS[preset];
       pendingLocalCreateCountRef.current += 1;
       let created: Artboard;
       try {
+        const pageId = activePageIdRef?.current ?? undefined;
         created = await api.createArtboard(boardId, {
+          ...(pageId ? { pageId } : {}),
           title,
           html: blankArtboardHtml(title),
           viewportPreset: preset,
@@ -504,7 +509,9 @@ export function useBoardActions(options: UseBoardActionsOptions) {
       pendingLocalCreateCountRef.current += 1;
       let created: Artboard;
       try {
+        const pageId = activePageIdRef?.current ?? undefined;
         created = await api.createArtboard(boardId, {
+          ...(pageId ? { pageId } : {}),
           title,
           html,
           viewportPreset: preset,
@@ -887,6 +894,47 @@ export function useBoardActions(options: UseBoardActionsOptions) {
     [handleRevertVersion],
   );
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refs and React state setters are stable
+  const handleToggleArtboardHeight = useCallback(
+    async (artboard: Artboard, targetHeight: number, action: 'expand' | 'clip') => {
+      const clampedHeight = clampArtboardHeight(targetHeight);
+      if (clampedHeight === artboard.height) {
+        return;
+      }
+      const prevHeight = artboard.height;
+      setArtboards((prev) =>
+        prev.map((a) => (a.id === artboard.id ? { ...a, height: clampedHeight } : a)),
+      );
+      try {
+        markLocalMutation(artboard.id);
+        await api.updateArtboardLayout(artboard.id, { height: clampedHeight });
+        recordHistory({
+          type: 'resize',
+          label: action === 'expand' ? `Expand ${artboard.title}` : `Clip ${artboard.title}`,
+          artboardId: artboard.id,
+          before: {
+            width: artboard.width,
+            height: prevHeight,
+            viewportPreset: artboard.viewportPreset,
+          },
+          after: {
+            width: artboard.width,
+            height: clampedHeight,
+            viewportPreset: artboard.viewportPreset,
+          },
+        });
+      } catch (err) {
+        setArtboards((prev) =>
+          prev.map((a) => (a.id === artboard.id ? { ...a, height: prevHeight } : a)),
+        );
+        showToast(err instanceof Error ? err.message : 'Failed to update artboard height', {
+          variant: 'error',
+        });
+      }
+    },
+    [markLocalMutation, recordHistory, showToast],
+  );
+
   // biome-ignore lint/correctness/useExhaustiveDependencies: artboardsRef is a stable React RefObject
   const handleDeleteArtboardSingle = useCallback(
     (artboardId: string) => {
@@ -917,6 +965,7 @@ export function useBoardActions(options: UseBoardActionsOptions) {
     handleTidyRow,
     handleGroupIntoSection,
     handleRenameArtboardTitle,
+    handleToggleArtboardHeight,
     handleCreateBoard,
     handleRenameBoard,
     handleRequestDeleteBoard,

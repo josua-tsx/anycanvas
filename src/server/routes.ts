@@ -14,6 +14,7 @@ import { mountBoardRoutes } from './routes/boards.js';
 import type { ApiRouteDeps } from './routes/context.js';
 import { mountFeedbackRoutes } from './routes/feedback.js';
 import { mountFlowRoutes } from './routes/flows.js';
+import { mountPageRoutes } from './routes/pages.js';
 import { mountShareRoutes } from './routes/shares.js';
 import { mountSupportFeedbackRoutes } from './routes/support-feedback.js';
 import { mountThumbnailRoutes } from './routes/thumbnails.js';
@@ -107,6 +108,7 @@ export function mountApiRoutes(
   });
 
   mountBoardRoutes(app, deps);
+  mountPageRoutes(app, deps);
   mountArtboardRoutes(app, deps);
   mountFeedbackRoutes(app, deps);
   mountFlowRoutes(app, deps);

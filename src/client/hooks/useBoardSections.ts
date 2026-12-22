@@ -1,5 +1,6 @@
 import {
   type Dispatch,
+  type MutableRefObject,
   type SetStateAction,
   useCallback,
   useEffect,
@@ -18,6 +19,7 @@ import {
 
 export interface UseBoardSectionsOptions {
   activeBoardId: string | null;
+  activePageIdRef?: MutableRefObject<string | null>;
   loadedBoardId: string | null;
   sections: BoardSection[];
   setSections: Dispatch<SetStateAction<BoardSection[]>>;
@@ -51,6 +53,7 @@ function upsertSections(prev: BoardSection[], incoming: BoardSection[]): BoardSe
 
 export function useBoardSections({
   activeBoardId,
+  activePageIdRef,
   loadedBoardId: _loadedBoardId,
   sections,
   setSections,
@@ -81,7 +84,12 @@ export function useBoardSections({
       if (!activeBoardId) return null;
       const entryId = allocateHistoryEntryId();
       try {
-        const created = await api.createBoardSection(activeBoardId, input);
+        const pageId =
+          input.pageId ?? (activePageIdRef ? activePageIdRef.current : null) ?? undefined;
+        const created = await api.createBoardSection(activeBoardId, {
+          ...input,
+          ...(pageId ? { pageId } : {}),
+        });
         setSections((prev) => upsertSections(prev, [created]));
         recordHistory({
           type: 'section-create',
@@ -101,7 +109,7 @@ export function useBoardSections({
         return null;
       }
     },
-    [activeBoardId, recordHistory, setSections, showToast],
+    [activeBoardId, activePageIdRef, recordHistory, setSections, showToast],
   );
 
   const updateSection = useCallback(

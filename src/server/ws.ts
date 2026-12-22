@@ -548,7 +548,11 @@ export function attachWebSocketServer(
       }
     } else if (event.type === 'board:deleted') {
       pendingArtboardEvents.delete(groupKey);
-    } else if (event.type === 'artboard:layout' || event.type === 'flow:changed') {
+    } else if (
+      event.type === 'artboard:layout' ||
+      event.type === 'flow:changed' ||
+      event.type === 'flow-start:changed'
+    ) {
       flushArtboardGroup(groupKey);
     }
 

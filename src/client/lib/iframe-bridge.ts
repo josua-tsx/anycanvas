@@ -4,6 +4,7 @@ import {
   buildFlowBridgeHelpers,
   buildFlowBridgeKeydownBranch,
   buildFlowBridgeMessageBranch,
+  buildFlowBridgeMousemoveBranch,
 } from './iframe-bridge-flows.js';
 import {
   buildInspectBridgeClickBranch,
@@ -38,6 +39,7 @@ export type ToolMode =
   | 'select'
   | 'hand'
   | 'artboard'
+  | 'section'
   | 'comment'
   | 'edit'
   | 'interact'
@@ -72,6 +74,10 @@ export type IframeBridgeEvent =
       artboardId: string;
     }
   | {
+      type: 'oc:comment-toggle';
+      artboardId: string;
+    }
+  | {
       type: 'oc:runtime-error';
       artboardId: string;
       message: string;
@@ -91,6 +97,11 @@ export type IframeBridgeEvent =
       nodePath: number[];
       oldText: string;
       newText: string;
+    }
+  | {
+      type: 'oc:content-height';
+      artboardId: string;
+      scrollHeight: number;
     }
   | {
       type: 'oc:pin-positions';
@@ -245,6 +256,7 @@ export type HostToIframeMessage =
       flows: Array<{
         id: string;
         triggerSelector: string | null;
+        targetTitle?: string;
       }>;
     }
   | {
@@ -324,6 +336,7 @@ function getBridgeTemplateParts(initialMode: ToolMode): readonly [string, string
   var showHotspots = false;
   var flashHotspotsTimer = null;
   var hotspotContainerEl = null;
+  var hotspotLabelEl = null;
   var hoverEl = null;
   var flowLabelEl = null;
   var activeEditEl = null;
@@ -389,6 +402,7 @@ function getBridgeTemplateParts(initialMode: ToolMode): readonly [string, string
     if (flowLabelEl) {
       flowLabelEl.style.display = 'none';
     }
+    hideHotspotLabel();
   }
 ${buildFlowBridgeHelpers()}
 ${buildInspectBridgeHelpers()}
@@ -697,6 +711,7 @@ ${buildPatchBridgeHelpers()}
 
   document.addEventListener('mousemove', function (e) {
 ${buildInspectBridgeMousemoveBranch()}
+${buildFlowBridgeMousemoveBranch()}
     if ((mode !== 'comment' && mode !== 'edit' && mode !== 'flow') || activeEditEl) {
       hideHover();
       return;
@@ -885,6 +900,19 @@ ${buildFlowBridgeClickBranch()}
       post({ type: 'oc:comment-escape', artboardId: artboardId });
       return;
     }
+    if (
+      (mode === 'comment' || mode === 'prototype') &&
+      !isTypingTarget(e.target) &&
+      !e.metaKey &&
+      !e.ctrlKey &&
+      !e.altKey &&
+      e.key.toLowerCase() === 'c'
+    ) {
+      e.preventDefault();
+      e.stopPropagation();
+      post({ type: 'oc:comment-toggle', artboardId: artboardId });
+      return;
+    }
 ${buildFlowBridgeKeydownBranch()}
 ${buildInspectBridgeKeydownBranch()}
     if (e.code === 'Space' && !isTypingTarget(e.target)) {
@@ -1039,8 +1067,44 @@ ${buildInspectBridgeKeydownBranch()}
     }
   }
 
+  var lastReportedContentHeight = -1;
+  var contentHeightObserver = null;
+
+  function reportContentHeight() {
+    var bodyH = document.body ? document.body.scrollHeight : 0;
+    var docH = document.documentElement ? document.documentElement.scrollHeight : 0;
+    var h = Math.ceil(Math.max(bodyH, docH, 0));
+    if (h > 0 && h !== lastReportedContentHeight) {
+      lastReportedContentHeight = h;
+      post({
+        type: 'oc:content-height',
+        artboardId: artboardId,
+        scrollHeight: h
+      });
+    }
+  }
+
+  function startContentHeightObserver() {
+    if (contentHeightObserver || typeof ResizeObserver !== 'function') {
+      return;
+    }
+    contentHeightObserver = new ResizeObserver(function () {
+      reportContentHeight();
+    });
+    if (document.documentElement) {
+      contentHeightObserver.observe(document.documentElement);
+    }
+    if (document.body) {
+      contentHeightObserver.observe(document.body);
+    }
+  }
+
   window.addEventListener('resize', handleViewportChange);
   window.addEventListener('scroll', handleViewportChange);
+  window.addEventListener('load', function () {
+    startContentHeightObserver();
+    reportContentHeight();
+  });
 
   function notifyReady() {
     post({
@@ -1048,6 +1112,8 @@ ${buildInspectBridgeKeydownBranch()}
       artboardId: artboardId
     });
     resolvePins();
+    startContentHeightObserver();
+    reportContentHeight();
   }
 
   if (document.readyState === 'loading') {

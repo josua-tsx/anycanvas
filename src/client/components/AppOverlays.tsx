@@ -1,9 +1,16 @@
-import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
+import {
+  type Dispatch,
+  type MutableRefObject,
+  type SetStateAction,
+  useCallback,
+  useState,
+} from 'react';
 import type {
   AgentActivitySnapshot,
   Artboard,
   Board,
   BoardFont,
+  BoardPage,
   BoardReference,
   PublicRuntimeConfig,
 } from '../../shared/types.js';
@@ -21,6 +28,7 @@ import { ArtboardVersionPopover } from './ArtboardVersionPopover.js';
 import { CanvasModals, type CanvasModalsProps } from './CanvasModals.js';
 import { CanvasToast, type ToastState } from './CanvasToast.js';
 import { DesignSystemPanel } from './DesignSystemPanel.js';
+import { FirstTimeTour } from './FirstTimeTour.js';
 import { HelpFeedbackModal } from './HelpFeedbackModal.js';
 import { PreferencesModal } from './PreferencesModal.js';
 import { WorkspaceHomeOverlay } from './WorkspaceHomeOverlay.js';
@@ -58,6 +66,7 @@ export interface AppOverlaysProps {
   setConfirmDelete: Dispatch<SetStateAction<CanvasModalsProps['confirmDelete']>>;
   loadBoards: (preferredBoardId?: string | null) => Promise<unknown>;
   executeDeleteArtboards: (targets: Artboard[]) => Promise<void>;
+  onExecuteDeletePage?: (page: BoardPage) => Promise<void>;
   setShowCommandPalette: Dispatch<SetStateAction<boolean>>;
   setShowShortcutsModal: Dispatch<SetStateAction<boolean>>;
   setDecidedPromotePreview: Dispatch<SetStateAction<CanvasModalsProps['decidedPromotePreview']>>;
@@ -95,7 +104,7 @@ export function AppOverlays({
   workspaceMode,
   toolMode: _toolMode,
   uiPrefs,
-  setUiPrefs: _setUiPrefs,
+  setUiPrefs,
   toastCenterX,
   activeBoard,
   activeBoardId,
@@ -122,6 +131,7 @@ export function AppOverlays({
   setConfirmDelete,
   loadBoards,
   executeDeleteArtboards,
+  onExecuteDeletePage,
   setShowCommandPalette,
   setShowShortcutsModal,
   setDecidedPromotePreview,
@@ -167,6 +177,37 @@ export function AppOverlays({
   const versionPopoverTarget = versionPopoverArtboardId
     ? artboards.find((a) => a.id === versionPopoverArtboardId)
     : undefined;
+  const [tourStepIndex, setTourStepIndex] = useState(0);
+  const [tourManuallyReopened, setTourManuallyReopened] = useState(false);
+
+  const handleCompleteTour = useCallback(() => {
+    setTourManuallyReopened(false);
+    setUiPrefs((prev) => (prev.tourCompleted ? prev : { ...prev, tourCompleted: true }));
+  }, [setUiPrefs]);
+
+  const handleReplayTour = useCallback(() => {
+    setTourStepIndex(0);
+    setTourManuallyReopened(true);
+    setUiPrefs((prev) => ({ ...prev, tourCompleted: false }));
+  }, [setUiPrefs]);
+
+  const blockingOverlayOpen =
+    workspaceHome?.homeOpen === true ||
+    workspaceHome?.revokedWorkspaceName != null ||
+    singleViewArtboardId !== null ||
+    showCompareModal ||
+    showCommandPalette ||
+    showShortcutsModal ||
+    prefs.preferencesOpen ||
+    helpFeedback?.open === true ||
+    designSystemPanel?.open === true;
+
+  const tourAutoEligible =
+    !uiPrefs.tourCompleted && activeBoardId !== null && artboards.length >= 1;
+  const isTourOpen =
+    workspaceMode === 'design' &&
+    !blockingOverlayOpen &&
+    (tourManuallyReopened || tourAutoEligible);
 
   return (
     <>
@@ -226,6 +267,8 @@ export function AppOverlays({
                 window.history.replaceState(null, '', '/');
               }
             }
+          } else if (target.type === 'page') {
+            await onExecuteDeletePage?.(target.page);
           } else {
             await executeDeleteArtboards(target.artboards);
           }
@@ -341,8 +384,16 @@ export function AppOverlays({
           activeBoardId={activeBoardId}
           workspaceKind={auth?.workspace?.kind ?? null}
           workspaceRole={auth?.role ?? null}
+          onReplayTour={handleReplayTour}
         />
       )}
+
+      <FirstTimeTour
+        open={isTourOpen}
+        stepIndex={tourStepIndex}
+        onStepChange={setTourStepIndex}
+        onComplete={handleCompleteTour}
+      />
 
       {designSystemPanel && (
         <DesignSystemPanel

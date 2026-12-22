@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { DatabaseSync as DatabaseSyncType } from 'node:sqlite';
 import { isDesignSkillId } from '../../shared/design-skills.js';
 import {
@@ -7,10 +8,12 @@ import {
   type ArtboardVersion,
   type Board,
   type BoardBrief,
+  type BoardFlowStart,
   type BoardFont,
   type BoardFontFormat,
   type BoardFontStyle,
   type BoardNote,
+  type BoardPage,
   type BoardReference,
   type BoardReferenceKind,
   type BoardReferenceRole,
@@ -28,6 +31,7 @@ import {
   type Flow,
   type FlowTransition,
   LOCAL_WORKSPACE_ID,
+  MAX_FLOW_START_NAME_LENGTH,
   type NoteColor,
   type NoteFontSize,
   type ShareDefaultMode,
@@ -53,6 +57,7 @@ export interface BoardRow {
 export interface ArtboardRow {
   id: string;
   board_id: string;
+  page_id?: string | null;
   idempotency_key: string | null;
   title: string;
   html: string;
@@ -121,6 +126,9 @@ export interface BoardShareRow {
   enabled: number;
   default_mode: string;
   allow_comments: number;
+  allow_canvas?: number;
+  start_page_id?: string | null;
+  start_flow_start_id?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -221,6 +229,7 @@ export function mapArtboard(row: ArtboardRow): Artboard {
   return {
     id: row.id,
     boardId: row.board_id,
+    ...(row.page_id ? { pageId: row.page_id } : {}),
     idempotencyKey: row.idempotency_key,
     title: row.title,
     html: row.html,
@@ -289,14 +298,24 @@ export function mapComment(row: CommentRow): Comment {
   };
 }
 
+function mapShareDefaultMode(mode: string): ShareDefaultMode {
+  if (mode === 'app' || mode === 'prototype') {
+    return mode;
+  }
+  return 'canvas';
+}
+
 export function mapBoardShare(row: BoardShareRow): BoardShare {
   return {
     id: row.id,
     boardId: row.board_id,
     token: row.token,
     enabled: row.enabled === 1,
-    defaultMode: (row.default_mode === 'prototype' ? 'prototype' : 'canvas') as ShareDefaultMode,
+    defaultMode: mapShareDefaultMode(row.default_mode),
     allowComments: row.allow_comments === 1,
+    allowCanvas: row.allow_canvas === 1,
+    startPageId: row.start_page_id ?? null,
+    startFlowStartId: row.start_flow_start_id ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -375,6 +394,7 @@ export function mapFlow(row: FlowRow): Flow {
 export interface BoardNoteRow {
   id: string;
   board_id: string;
+  page_id?: string | null;
   title: string;
   body: string;
   x: number;
@@ -391,6 +411,7 @@ export function mapBoardNote(row: BoardNoteRow): BoardNote {
   return {
     id: row.id,
     boardId: row.board_id,
+    ...(row.page_id ? { pageId: row.page_id } : {}),
     title: row.title,
     body: row.body,
     x: row.x,
@@ -407,6 +428,7 @@ export function mapBoardNote(row: BoardNoteRow): BoardNote {
 export interface BoardSectionRow {
   id: string;
   board_id: string;
+  page_id?: string | null;
   title: string;
   x: number;
   y: number;
@@ -421,6 +443,7 @@ export function mapBoardSection(row: BoardSectionRow): BoardSection {
   return {
     id: row.id,
     boardId: row.board_id,
+    ...(row.page_id ? { pageId: row.page_id } : {}),
     title: row.title,
     x: row.x,
     y: row.y,
@@ -432,7 +455,57 @@ export function mapBoardSection(row: BoardSectionRow): BoardSection {
   };
 }
 
+export interface BoardPageRow {
+  id: string;
+  board_id: string;
+  name: string;
+  position: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export function mapBoardPage(row: BoardPageRow): BoardPage {
+  return {
+    id: row.id,
+    boardId: row.board_id,
+    name: row.name,
+    position: Number(row.position),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export interface BoardFlowStartRow {
+  id: string;
+  board_id: string;
+  artboard_id: string;
+  artboard_page_id?: string | null;
+  name: string;
+  position: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export function mapBoardFlowStart(row: BoardFlowStartRow): BoardFlowStart {
+  return {
+    id: row.id,
+    boardId: row.board_id,
+    artboardId: row.artboard_id,
+    ...(row.artboard_page_id ? { pageId: row.artboard_page_id } : {}),
+    name: row.name,
+    position: Number(row.position),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
 export function initializeSqliteSchema(db: DatabaseSyncType): void {
+  const hadFlowStartsTable = Boolean(
+    db
+      .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'board_flow_starts'")
+      .get(),
+  );
+
   db.exec(`
     PRAGMA busy_timeout = 5000;
     PRAGMA journal_mode = WAL;
@@ -452,9 +525,19 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
       updated_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS board_pages (
+      id TEXT PRIMARY KEY,
+      board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      position INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS artboards (
       id TEXT PRIMARY KEY,
       board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+      page_id TEXT REFERENCES board_pages(id) ON DELETE CASCADE,
       idempotency_key TEXT,
       title TEXT NOT NULL,
       html TEXT NOT NULL,
@@ -554,9 +637,21 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
       updated_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS board_flow_starts (
+      id TEXT PRIMARY KEY,
+      board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+      artboard_id TEXT NOT NULL REFERENCES artboards(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      position INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE(board_id, artboard_id)
+    );
+
     CREATE TABLE IF NOT EXISTS board_notes (
       id TEXT PRIMARY KEY,
       board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+      page_id TEXT REFERENCES board_pages(id) ON DELETE CASCADE,
       title TEXT NOT NULL DEFAULT '',
       body TEXT NOT NULL DEFAULT '',
       x REAL NOT NULL,
@@ -572,6 +667,7 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
     CREATE TABLE IF NOT EXISTS board_sections (
       id TEXT PRIMARY KEY,
       board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+      page_id TEXT REFERENCES board_pages(id) ON DELETE CASCADE,
       title TEXT NOT NULL,
       x REAL NOT NULL,
       y REAL NOT NULL,
@@ -582,10 +678,14 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
       updated_at TEXT NOT NULL
     );
 
+    CREATE INDEX IF NOT EXISTS idx_board_pages_board_pos
+      ON board_pages(board_id, position, created_at);
     CREATE INDEX IF NOT EXISTS idx_board_references_board ON board_references(board_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_board_fonts_board ON board_fonts(board_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_board_briefs_board_created ON board_briefs(board_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_flows_board ON flows(board_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_board_flow_starts_board_pos
+      ON board_flow_starts(board_id, position, created_at);
     CREATE INDEX IF NOT EXISTS idx_board_notes_board_id ON board_notes(board_id);
     CREATE INDEX IF NOT EXISTS idx_board_sections_board_id ON board_sections(board_id);
 
@@ -671,6 +771,9 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
       enabled INTEGER NOT NULL DEFAULT 1,
       default_mode TEXT NOT NULL DEFAULT 'canvas',
       allow_comments INTEGER NOT NULL DEFAULT 0,
+      allow_canvas INTEGER NOT NULL DEFAULT 0,
+      start_page_id TEXT,
+      start_flow_start_id TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -863,5 +966,145 @@ export function initializeSqliteSchema(db: DatabaseSyncType): void {
   }
   if (!userCols.some((c) => c.name === 'pro_source')) {
     db.exec('ALTER TABLE users ADD COLUMN pro_source TEXT;');
+  }
+
+  // board_shares migration (one-way, idempotent): add allow_canvas + start targets,
+  // and backfill allow_canvas = 1 for pre-existing legacy 'prototype' shares once.
+  const boardShareCols = db.prepare('PRAGMA table_info(board_shares)').all() as Array<{
+    name: string;
+  }>;
+  if (!boardShareCols.some((c) => c.name === 'allow_canvas')) {
+    db.exec('ALTER TABLE board_shares ADD COLUMN allow_canvas INTEGER NOT NULL DEFAULT 0;');
+    db.exec("UPDATE board_shares SET allow_canvas = 1 WHERE default_mode = 'prototype';");
+  }
+  if (!boardShareCols.some((c) => c.name === 'start_page_id')) {
+    db.exec('ALTER TABLE board_shares ADD COLUMN start_page_id TEXT;');
+  }
+  if (!boardShareCols.some((c) => c.name === 'start_flow_start_id')) {
+    db.exec('ALTER TABLE board_shares ADD COLUMN start_flow_start_id TEXT;');
+  }
+
+  // Board Pages migration (idempotent): add nullable page_id columns, create Page 1 per board, backfill NULLs.
+  if (!artboardCols.some((c) => c.name === 'page_id')) {
+    db.exec(
+      'ALTER TABLE artboards ADD COLUMN page_id TEXT REFERENCES board_pages(id) ON DELETE CASCADE;',
+    );
+  }
+  const sectionCols = db.prepare('PRAGMA table_info(board_sections)').all() as Array<{
+    name: string;
+  }>;
+  if (!sectionCols.some((c) => c.name === 'page_id')) {
+    db.exec(
+      'ALTER TABLE board_sections ADD COLUMN page_id TEXT REFERENCES board_pages(id) ON DELETE CASCADE;',
+    );
+  }
+  const noteCols = db.prepare('PRAGMA table_info(board_notes)').all() as Array<{ name: string }>;
+  if (!noteCols.some((c) => c.name === 'page_id')) {
+    db.exec(
+      'ALTER TABLE board_notes ADD COLUMN page_id TEXT REFERENCES board_pages(id) ON DELETE CASCADE;',
+    );
+  }
+
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_artboards_board_page ON artboards(board_id, page_id);
+    CREATE INDEX IF NOT EXISTS idx_board_sections_board_page ON board_sections(board_id, page_id);
+    CREATE INDEX IF NOT EXISTS idx_board_notes_board_page ON board_notes(board_id, page_id);
+  `);
+
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const boardsWithoutPages = db
+      .prepare(
+        `SELECT id, created_at, updated_at FROM boards
+         WHERE id NOT IN (SELECT DISTINCT board_id FROM board_pages)`,
+      )
+      .all() as Array<{ id: string; created_at: string; updated_at: string }>;
+    const insertPageStmt = db.prepare(
+      `INSERT INTO board_pages (id, board_id, name, position, created_at, updated_at)
+       VALUES (?, ?, 'Page 1', 0, ?, ?)`,
+    );
+    for (const board of boardsWithoutPages) {
+      insertPageStmt.run(randomUUID(), board.id, board.created_at, board.updated_at);
+    }
+
+    db.exec(`
+      UPDATE artboards
+      SET page_id = (
+        SELECT bp.id FROM board_pages bp
+        WHERE bp.board_id = artboards.board_id
+        ORDER BY bp.position ASC, bp.created_at ASC, bp.rowid ASC
+        LIMIT 1
+      )
+      WHERE page_id IS NULL;
+
+      UPDATE board_sections
+      SET page_id = (
+        SELECT bp.id FROM board_pages bp
+        WHERE bp.board_id = board_sections.board_id
+        ORDER BY bp.position ASC, bp.created_at ASC, bp.rowid ASC
+        LIMIT 1
+      )
+      WHERE page_id IS NULL;
+
+      UPDATE board_notes
+      SET page_id = (
+        SELECT bp.id FROM board_pages bp
+        WHERE bp.board_id = board_notes.board_id
+        ORDER BY bp.position ASC, bp.created_at ASC, bp.rowid ASC
+        LIMIT 1
+      )
+      WHERE page_id IS NULL;
+    `);
+    db.exec('COMMIT');
+  } catch (err) {
+    try {
+      db.exec('ROLLBACK');
+    } catch {
+      // Ignore rollback failure.
+    }
+    throw err;
+  }
+
+  // One-time seed of board_flow_starts from legacy boards.prototype_start_artboard_id when table is first created.
+  if (!hadFlowStartsTable) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const legacyStarts = db
+        .prepare(
+          `SELECT b.id AS board_id, b.prototype_start_artboard_id AS artboard_id, a.title AS artboard_title, b.updated_at AS updated_at
+           FROM boards b
+           INNER JOIN artboards a ON a.id = b.prototype_start_artboard_id AND a.board_id = b.id
+           WHERE b.prototype_start_artboard_id IS NOT NULL`,
+        )
+        .all() as Array<{
+        board_id: string;
+        artboard_id: string;
+        artboard_title: string;
+        updated_at: string;
+      }>;
+      const insertFlowStart = db.prepare(
+        `INSERT OR IGNORE INTO board_flow_starts (id, board_id, artboard_id, name, position, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 0, ?, ?)`,
+      );
+      for (const row of legacyStarts) {
+        const name = row.artboard_title.trim().slice(0, MAX_FLOW_START_NAME_LENGTH) || 'Flow 1';
+        insertFlowStart.run(
+          randomUUID(),
+          row.board_id,
+          row.artboard_id,
+          name,
+          row.updated_at,
+          row.updated_at,
+        );
+      }
+      db.exec('COMMIT');
+    } catch (err) {
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+        // Ignore rollback failure.
+      }
+      throw err;
+    }
   }
 }

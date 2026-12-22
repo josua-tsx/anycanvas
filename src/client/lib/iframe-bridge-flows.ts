@@ -18,7 +18,95 @@ export function buildFlowBridgeHelpers(): string {
     return flowLabelEl;
   }
 
+  function ensureHotspotLabelEl() {
+    if (hotspotLabelEl && hotspotLabelEl.isConnected) {
+      return hotspotLabelEl;
+    }
+    if (!document.body) {
+      return null;
+    }
+    hotspotLabelEl = document.createElement('div');
+    hotspotLabelEl.setAttribute('data-open-canvas-overlay', 'hotspot-label');
+    hotspotLabelEl.style.cssText = 'position:fixed;pointer-events:none;background:#0369a1;color:#ffffff;border:1px solid rgba(56,189,248,0.85);font:600 11px/1.2 system-ui,sans-serif;padding:4px 9px;border-radius:6px;z-index:2147483647;display:none;max-width:240px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 6px 16px rgba(15,23,42,0.35);';
+    document.body.appendChild(hotspotLabelEl);
+    return hotspotLabelEl;
+  }
+
+  function hideHotspotLabel() {
+    if (hotspotLabelEl) {
+      hotspotLabelEl.style.display = 'none';
+      hotspotLabelEl.removeAttribute('data-flow-id');
+    }
+    if (hotspotContainerEl) {
+      var boxes = hotspotContainerEl.querySelectorAll('[data-open-canvas-hotspot-id]');
+      for (var i = 0; i < boxes.length; i += 1) {
+        boxes[i].style.background = 'rgba(14,165,233,0.16)';
+        boxes[i].style.borderColor = '#38bdf8';
+      }
+    }
+  }
+
+  function updateHotspotHoverLabel(rawTarget) {
+    var el = rawTarget instanceof Element
+      ? rawTarget
+      : (rawTarget && rawTarget.parentElement ? rawTarget.parentElement : null);
+    if (!el || el.hasAttribute('data-open-canvas-overlay')) {
+      hideHotspotLabel();
+      return;
+    }
+    var matchedFlow = null;
+    var matchedTrigger = null;
+    for (var i = 0; i < prototypeFlows.length; i += 1) {
+      var pf = prototypeFlows[i];
+      if (!pf || !pf.triggerSelector) {
+        continue;
+      }
+      try {
+        if (el.matches && el.matches(pf.triggerSelector)) {
+          matchedFlow = pf;
+          matchedTrigger = el;
+          break;
+        }
+        var ancestor = el.closest ? el.closest(pf.triggerSelector) : null;
+        if (ancestor) {
+          matchedFlow = pf;
+          matchedTrigger = ancestor;
+          break;
+        }
+      } catch (_err) {}
+    }
+    if (!matchedFlow || !matchedTrigger) {
+      hideHotspotLabel();
+      return;
+    }
+    var labelEl = ensureHotspotLabelEl();
+    if (!labelEl) {
+      return;
+    }
+    var rect = matchedTrigger.getBoundingClientRect();
+    var targetName = typeof matchedFlow.targetTitle === 'string' && matchedFlow.targetTitle.trim().length > 0
+      ? matchedFlow.targetTitle.trim()
+      : 'Next';
+    labelEl.textContent = '\\u2192 ' + targetName;
+    labelEl.setAttribute('data-flow-id', matchedFlow.id);
+    var vw = window.innerWidth || 1280;
+    var left = Math.max(4, Math.min(rect.left, vw - 140));
+    var top = rect.top >= 32 ? rect.top - 28 : rect.bottom + 6;
+    labelEl.style.left = left + 'px';
+    labelEl.style.top = top + 'px';
+    labelEl.style.display = 'block';
+    if (hotspotContainerEl) {
+      var boxes = hotspotContainerEl.querySelectorAll('[data-open-canvas-hotspot-id]');
+      for (var j = 0; j < boxes.length; j += 1) {
+        var isMatch = boxes[j].getAttribute('data-open-canvas-hotspot-id') === matchedFlow.id;
+        boxes[j].style.background = isMatch ? 'rgba(3,105,161,0.24)' : 'rgba(14,165,233,0.16)';
+        boxes[j].style.borderColor = isMatch ? '#0369a1' : '#38bdf8';
+      }
+    }
+  }
+
   function clearHotspots() {
+    hideHotspotLabel();
     if (hotspotContainerEl && hotspotContainerEl.parentNode) {
       hotspotContainerEl.parentNode.removeChild(hotspotContainerEl);
     }
@@ -48,7 +136,9 @@ export function buildFlowBridgeHelpers(): string {
           continue;
         }
         var box = document.createElement('div');
-        box.style.cssText = 'position:fixed;pointer-events:none;border:2px solid #6ea8ff;background:rgba(110,168,255,0.18);border-radius:6px;box-shadow:0 0 0 2px rgba(110,168,255,0.2);left:' + rect.left + 'px;top:' + rect.top + 'px;width:' + rect.width + 'px;height:' + rect.height + 'px;';
+        box.setAttribute('data-open-canvas-hotspot-id', f.id);
+        box.setAttribute('data-target-title', typeof f.targetTitle === 'string' ? f.targetTitle : '');
+        box.style.cssText = 'position:fixed;pointer-events:none;border:2px solid #38bdf8;background:rgba(14,165,233,0.16);border-radius:6px;box-shadow:0 0 0 2px rgba(56,189,248,0.22);left:' + rect.left + 'px;top:' + rect.top + 'px;width:' + rect.width + 'px;height:' + rect.height + 'px;';
         container.appendChild(box);
       } catch (_err) {}
     }
@@ -178,6 +268,14 @@ export function buildFlowBridgeHelpers(): string {
     var raw = (el.getAttribute('aria-label') || el.textContent || el.getAttribute('data-flow') || el.tagName || '').replace(/\\s+/g, ' ').trim();
     return raw.slice(0, 60);
   }`;
+}
+
+export function buildFlowBridgeMousemoveBranch(): string {
+  return `
+    if (mode === 'prototype' && showHotspots && prototypeFlows.length > 0) {
+      updateHotspotHoverLabel(e.target);
+      return;
+    }`;
 }
 
 export function buildFlowBridgeClickBranch(): string {

@@ -1,7 +1,9 @@
 import {
   AlertTriangle,
   ArrowRight,
+  Check,
   Crosshair,
+  Flag,
   GitBranch,
   Navigation,
   Pencil,
@@ -10,14 +12,25 @@ import {
   X,
 } from 'lucide-react';
 import { type FormEvent, useMemo, useState } from 'react';
-import type { Artboard, Board, Flow, FlowTransition, UpdateFlowInput } from '../../shared/types.js';
+import type {
+  Artboard,
+  Board,
+  BoardPage,
+  Flow,
+  FlowTransition,
+  UpdateFlowInput,
+} from '../../shared/types.js';
+import type { BoardFlowStartsControl } from '../hooks/useBoardFlowStarts.js';
 import { groupFlowsBySource } from '../lib/flow-geometry.js';
 
 export interface FlowsPanelProps {
   board: Board;
   artboards: Artboard[];
   flows: Flow[];
+  pages?: BoardPage[];
   flowSelectorStatusById: Record<string, boolean>;
+  flowStartsControl?: BoardFlowStartsControl;
+  readOnly?: boolean;
   onTogglePrototypeStart: (artboardId: string, nextStart: boolean) => Promise<void>;
   onCreateFlow: (input: {
     fromArtboardId: string;
@@ -42,7 +55,10 @@ export function FlowsPanel({
   board,
   artboards,
   flows,
+  pages = [],
   flowSelectorStatusById,
+  flowStartsControl,
+  readOnly = false,
   onTogglePrototypeStart,
   onCreateFlow,
   onUpdateFlow,
@@ -64,8 +80,58 @@ export function FlowsPanel({
   const [editToId, setEditToId] = useState('');
   const [editTransition, setEditTransition] = useState<FlowTransition>('fade');
 
+  const [showAddStartForm, setShowAddStartForm] = useState(false);
+  const [newStartArtId, setNewStartArtId] = useState('');
+  const [newStartName, setNewStartName] = useState('');
+  const [creatingStart, setCreatingStart] = useState(false);
+  const [editingStartId, setEditingStartId] = useState<string | null>(null);
+  const [editStartName, setEditStartName] = useState('');
+
   const artboardById = useMemo(() => new Map(artboards.map((a) => [a.id, a])), [artboards]);
+  const pageNameById = useMemo(() => new Map(pages.map((p) => [p.id, p.name])), [pages]);
   const grouped = useMemo(() => groupFlowsBySource(artboards, flows), [artboards, flows]);
+  const flowStarts = flowStartsControl?.flowStarts ?? [];
+  const pinnedArtboardIds = useMemo(
+    () => new Set(flowStarts.map((fs) => fs.artboardId)),
+    [flowStarts],
+  );
+  const unpinnedArtboards = useMemo(
+    () => artboards.filter((a) => !pinnedArtboardIds.has(a.id)),
+    [artboards, pinnedArtboardIds],
+  );
+
+  const handleOpenAddStartForm = () => {
+    const firstUnpinned = unpinnedArtboards[0];
+    if (!firstUnpinned) return;
+    setNewStartArtId(firstUnpinned.id);
+    setNewStartName(firstUnpinned.title);
+    setShowAddStartForm((v) => !v);
+  };
+
+  const handleCreateStartSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!flowStartsControl || !newStartArtId || creatingStart) return;
+    setCreatingStart(true);
+    try {
+      const created = await flowStartsControl.onCreateFlowStart(
+        newStartArtId,
+        newStartName.trim() || undefined,
+      );
+      if (created) {
+        setShowAddStartForm(false);
+        setNewStartName('');
+      }
+    } finally {
+      setCreatingStart(false);
+    }
+  };
+
+  const handleCommitRenameStart = async (flowStartId: string) => {
+    const trimmed = editStartName.trim();
+    setEditingStartId(null);
+    if (!trimmed || !flowStartsControl) return;
+    await flowStartsControl.onRenameFlowStart(flowStartId, trimmed);
+  };
 
   const handleOpenNewForm = () => {
     const first = artboards[0]?.id ?? '';
@@ -210,6 +276,204 @@ export function FlowsPanel({
             ))}
           </select>
         </label>
+
+        {flowStartsControl && (
+          <div data-testid="flows-panel-flow-starts" className="flex flex-col gap-1.5">
+            <div className="flex items-center justify-between">
+              <span
+                className="text-[10px] font-semibold uppercase tracking-[0.07em]"
+                style={{ color: 'var(--oc-text-subtle)' }}
+              >
+                Flow Starting Points ({flowStarts.length})
+              </span>
+              {!readOnly && unpinnedArtboards.length > 0 && (
+                <button
+                  type="button"
+                  data-testid="flows-panel-add-start-btn"
+                  onClick={handleOpenAddStartForm}
+                  className="h-6 px-1.5 rounded text-[10.5px] font-medium border inline-flex items-center gap-1 cursor-pointer"
+                  style={{
+                    background: 'var(--oc-surface)',
+                    borderColor: 'var(--oc-border)',
+                    color: 'var(--oc-text-muted)',
+                  }}
+                >
+                  <Plus className="w-3 h-3" />
+                  <span>Add</span>
+                </button>
+              )}
+            </div>
+
+            {showAddStartForm && !readOnly && (
+              <form
+                data-testid="flows-panel-add-start-form"
+                onSubmit={handleCreateStartSubmit}
+                className="p-2 rounded-lg border flex flex-col gap-1.5"
+                style={{
+                  background: 'var(--oc-bg)',
+                  borderColor: 'var(--oc-border-strong)',
+                }}
+              >
+                <select
+                  aria-label="Flow start screen"
+                  value={newStartArtId}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    setNewStartArtId(nextId);
+                    const art = artboardById.get(nextId);
+                    if (art) setNewStartName(art.title);
+                  }}
+                  className="h-7 px-2 rounded text-[11px] border outline-none"
+                  style={{
+                    background: 'var(--oc-surface)',
+                    borderColor: 'var(--oc-border)',
+                    color: 'var(--oc-text)',
+                  }}
+                >
+                  {unpinnedArtboards.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.title}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  aria-label="Flow start name"
+                  value={newStartName}
+                  placeholder="Flow name"
+                  onChange={(e) => setNewStartName(e.target.value)}
+                  className="h-7 px-2 rounded text-[11px] border outline-none"
+                  style={{
+                    background: 'var(--oc-surface)',
+                    borderColor: 'var(--oc-border)',
+                    color: 'var(--oc-text)',
+                  }}
+                />
+                <div className="flex items-center justify-end gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowAddStartForm(false)}
+                    className="h-6 px-2 rounded text-[10.5px] border cursor-pointer"
+                    style={{ borderColor: 'var(--oc-border)', color: 'var(--oc-text-muted)' }}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={creatingStart || !newStartArtId}
+                    className="h-6 px-2 rounded text-[10.5px] font-medium text-white disabled:opacity-40 cursor-pointer"
+                    style={{ background: 'var(--oc-brand)' }}
+                  >
+                    Add
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {flowStarts.length > 0 && (
+              <div className="flex flex-col gap-1">
+                {flowStarts.map((fs) => {
+                  const art = artboardById.get(fs.artboardId);
+                  const isEditingThis = editingStartId === fs.id;
+                  return (
+                    <div
+                      key={fs.id}
+                      data-testid={`flows-panel-start-${fs.id}`}
+                      className="px-2 py-1.5 rounded-md border flex items-center justify-between gap-1.5"
+                      style={{
+                        background: 'var(--oc-bg)',
+                        borderColor: 'var(--oc-border)',
+                      }}
+                    >
+                      {isEditingThis ? (
+                        <div className="flex-1 flex items-center gap-1 min-w-0">
+                          <input
+                            type="text"
+                            autoFocus
+                            data-testid={`flows-panel-start-rename-input-${fs.id}`}
+                            aria-label="Rename flow starting point"
+                            value={editStartName}
+                            onChange={(e) => setEditStartName(e.target.value)}
+                            onBlur={() => void handleCommitRenameStart(fs.id)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                void handleCommitRenameStart(fs.id);
+                              } else if (e.key === 'Escape') {
+                                setEditingStartId(null);
+                              }
+                            }}
+                            className="flex-1 min-w-0 h-6 px-1.5 rounded text-[11px] border outline-none"
+                            style={{
+                              background: 'var(--oc-surface)',
+                              borderColor: 'var(--oc-brand)',
+                              color: 'var(--oc-text)',
+                            }}
+                          />
+                          <button
+                            type="button"
+                            aria-label="Save flow starting point"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => void handleCommitRenameStart(fs.id)}
+                            className="w-5 h-5 rounded inline-flex items-center justify-center cursor-pointer"
+                            style={{ color: 'var(--oc-accent)' }}
+                          >
+                            <Check className="w-3 h-3" />
+                          </button>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="min-w-0 flex items-center gap-1.5">
+                            <Flag
+                              className="w-3 h-3 shrink-0"
+                              style={{ color: 'var(--oc-accent)' }}
+                            />
+                            <div className="min-w-0 flex flex-col">
+                              <span className="text-[11.5px] font-medium truncate">{fs.name}</span>
+                              <span
+                                className="text-[10px] truncate"
+                                style={{ color: 'var(--oc-text-subtle)' }}
+                              >
+                                {art?.title ?? 'Screen'}
+                              </span>
+                            </div>
+                          </div>
+                          {!readOnly && (
+                            <div className="flex items-center gap-0.5 shrink-0">
+                              <button
+                                type="button"
+                                data-testid={`flows-panel-start-rename-${fs.id}`}
+                                aria-label={`Rename ${fs.name}`}
+                                onClick={() => {
+                                  setEditingStartId(fs.id);
+                                  setEditStartName(fs.name);
+                                }}
+                                className="w-6 h-6 rounded inline-flex items-center justify-center cursor-pointer hover:bg-white/5"
+                                style={{ color: 'var(--oc-text-muted)' }}
+                              >
+                                <Pencil className="w-3 h-3" />
+                              </button>
+                              <button
+                                type="button"
+                                data-testid={`flows-panel-start-remove-${fs.id}`}
+                                aria-label={`Remove ${fs.name}`}
+                                onClick={() => void flowStartsControl.onDeleteFlowStart(fs.id)}
+                                className="w-6 h-6 rounded inline-flex items-center justify-center cursor-pointer hover:bg-white/5"
+                                style={{ color: 'var(--oc-danger)' }}
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
 
         <button
           type="button"
@@ -406,6 +670,11 @@ export function FlowsPanel({
 
               {sourceFlows.map((flow) => {
                 const toArt = artboardById.get(flow.toArtboardId);
+                const isCrossPage = Boolean(
+                  sourceArtboard.pageId && toArt?.pageId && sourceArtboard.pageId !== toArt.pageId,
+                );
+                const targetPageName =
+                  isCrossPage && toArt?.pageId ? (pageNameById.get(toArt.pageId) ?? null) : null;
                 const isStale =
                   flow.triggerSelector !== null && flowSelectorStatusById[flow.id] === false;
                 const isEditing = editingFlowId === flow.id;
@@ -494,12 +763,27 @@ export function FlowsPanel({
                     ) : (
                       <>
                         <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-1 min-w-0 text-[12px] font-medium">
+                          <div className="flex items-center gap-1.5 min-w-0 text-[12px] font-medium">
                             <ArrowRight
                               className="w-3 h-3 shrink-0"
                               style={{ color: 'var(--oc-accent)' }}
                             />
                             <span className="truncate">{toArt?.title ?? 'Unknown screen'}</span>
+                            {targetPageName && (
+                              <span
+                                data-testid={`flow-cross-page-badge-${flow.id}`}
+                                className="px-1.5 py-0.5 rounded text-[9.5px] font-semibold uppercase tracking-[0.04em] shrink-0 border"
+                                style={{
+                                  background: 'var(--oc-soft)',
+                                  borderColor:
+                                    'color-mix(in srgb, var(--oc-sky-blue) 28%, transparent)',
+                                  color: 'var(--oc-accent)',
+                                }}
+                                title={`Cross-page link to ${targetPageName}`}
+                              >
+                                {targetPageName}
+                              </span>
+                            )}
                           </div>
                           <span
                             className="font-mono text-[10px] px-1.5 py-0.5 rounded shrink-0"

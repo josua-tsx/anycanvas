@@ -1,5 +1,6 @@
 export interface CanvasSection {
   id: string;
+  pageId?: string;
   title: string;
   x: number;
   y: number;
@@ -29,7 +30,7 @@ const DEFAULT_META: BoardMeta = {
   textNotes: [],
 };
 
-export const SECTION_COLORS = ['#0ea5e9', '#0369a1', '#10b981', '#a855f7', '#f59e0b'] as const;
+export { SECTION_COLOR_IDS as SECTION_COLORS } from '../../shared/section-colors.js';
 
 export const TEXT_NOTE_COLORS = [
   'var(--oc-text)',

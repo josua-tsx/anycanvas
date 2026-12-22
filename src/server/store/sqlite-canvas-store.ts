@@ -12,7 +12,10 @@ import type { CanvasStore, ScopedEntityKind } from './canvas-store.js';
 import { createAssetsFlowsOps } from './sqlite-assets-flows.js';
 import { createBoardsArtboardsOps } from './sqlite-boards-artboards.js';
 import { createFeedbackOps } from './sqlite-feedback.js';
+import { createFlowStartsOps } from './sqlite-flow-starts.js';
 import { createNotesOps } from './sqlite-notes.js';
+import { createOrganizeOps } from './sqlite-organize.js';
+import { createPagesOps } from './sqlite-pages.js';
 import { initializeSqliteSchema } from './sqlite-schema.js';
 import { createSectionsOps } from './sqlite-sections.js';
 import { createShareOps } from './sqlite-shares.js';
@@ -29,8 +32,11 @@ export class SqliteCanvasStore implements CanvasStore {
   private readonly boardsArtboards: ReturnType<typeof createBoardsArtboardsOps>;
   private readonly feedback: ReturnType<typeof createFeedbackOps>;
   private readonly assetsFlows: ReturnType<typeof createAssetsFlowsOps>;
+  private readonly flowStarts: ReturnType<typeof createFlowStartsOps>;
   private readonly notes: ReturnType<typeof createNotesOps>;
   private readonly sections: ReturnType<typeof createSectionsOps>;
+  private readonly pages: ReturnType<typeof createPagesOps>;
+  private readonly organize: ReturnType<typeof createOrganizeOps>;
   private readonly shares: ReturnType<typeof createShareOps>;
 
   listBoards: CanvasStore['listBoards'];
@@ -83,6 +89,12 @@ export class SqliteCanvasStore implements CanvasStore {
   updateFlow: CanvasStore['updateFlow'];
   deleteFlow: CanvasStore['deleteFlow'];
 
+  listBoardFlowStarts: CanvasStore['listBoardFlowStarts'];
+  getBoardFlowStart: CanvasStore['getBoardFlowStart'];
+  createBoardFlowStart: CanvasStore['createBoardFlowStart'];
+  updateBoardFlowStart: CanvasStore['updateBoardFlowStart'];
+  deleteBoardFlowStart: CanvasStore['deleteBoardFlowStart'];
+
   listBoardNotes: CanvasStore['listBoardNotes'];
   getBoardNote: CanvasStore['getBoardNote'];
   createBoardNote: CanvasStore['createBoardNote'];
@@ -94,6 +106,14 @@ export class SqliteCanvasStore implements CanvasStore {
   createBoardSection: CanvasStore['createBoardSection'];
   updateBoardSection: CanvasStore['updateBoardSection'];
   deleteBoardSection: CanvasStore['deleteBoardSection'];
+
+  listBoardPages: CanvasStore['listBoardPages'];
+  getBoardPage: CanvasStore['getBoardPage'];
+  createBoardPage: CanvasStore['createBoardPage'];
+  updateBoardPage: CanvasStore['updateBoardPage'];
+  reorderBoardPages: CanvasStore['reorderBoardPages'];
+  deleteBoardPage: CanvasStore['deleteBoardPage'];
+  organizeBoard: CanvasStore['organizeBoard'];
 
   getBoardShare: CanvasStore['getBoardShare'];
   getBoardShareByToken: CanvasStore['getBoardShareByToken'];
@@ -121,8 +141,11 @@ export class SqliteCanvasStore implements CanvasStore {
     this.boardsArtboards = createBoardsArtboardsOps(ctx);
     this.feedback = createFeedbackOps(ctx);
     this.assetsFlows = createAssetsFlowsOps(ctx);
+    this.flowStarts = createFlowStartsOps(ctx);
     this.notes = createNotesOps(ctx);
     this.sections = createSectionsOps(ctx);
+    this.pages = createPagesOps(ctx);
+    this.organize = createOrganizeOps(ctx);
     this.shares = createShareOps(ctx);
 
     this.listBoards = this.boardsArtboards.listBoards;
@@ -175,6 +198,12 @@ export class SqliteCanvasStore implements CanvasStore {
     this.updateFlow = this.assetsFlows.updateFlow;
     this.deleteFlow = this.assetsFlows.deleteFlow;
 
+    this.listBoardFlowStarts = this.flowStarts.listBoardFlowStarts;
+    this.getBoardFlowStart = this.flowStarts.getBoardFlowStart;
+    this.createBoardFlowStart = this.flowStarts.createBoardFlowStart;
+    this.updateBoardFlowStart = this.flowStarts.updateBoardFlowStart;
+    this.deleteBoardFlowStart = this.flowStarts.deleteBoardFlowStart;
+
     this.listBoardNotes = this.notes.listBoardNotes;
     this.getBoardNote = this.notes.getBoardNote;
     this.createBoardNote = this.notes.createBoardNote;
@@ -186,6 +215,14 @@ export class SqliteCanvasStore implements CanvasStore {
     this.createBoardSection = this.sections.createBoardSection;
     this.updateBoardSection = this.sections.updateBoardSection;
     this.deleteBoardSection = this.sections.deleteBoardSection;
+
+    this.listBoardPages = this.pages.listBoardPages;
+    this.getBoardPage = this.pages.getBoardPage;
+    this.createBoardPage = this.pages.createBoardPage;
+    this.updateBoardPage = this.pages.updateBoardPage;
+    this.reorderBoardPages = this.pages.reorderBoardPages;
+    this.deleteBoardPage = this.pages.deleteBoardPage;
+    this.organizeBoard = this.organize.organizeBoard;
 
     this.getBoardShare = this.shares.getBoardShare;
     this.getBoardShareByToken = this.shares.getBoardShareByToken;
@@ -319,6 +356,15 @@ export class SqliteCanvasStore implements CanvasStore {
           )
           .get(entityId) as { workspace_id: string } | undefined;
         break;
+      case 'flow-start':
+        row = this.db
+          .prepare(
+            `SELECT b.workspace_id AS workspace_id
+             FROM board_flow_starts bfs JOIN boards b ON b.id = bfs.board_id
+             WHERE bfs.id = ?`,
+          )
+          .get(entityId) as { workspace_id: string } | undefined;
+        break;
       case 'note':
         row = this.db
           .prepare(
@@ -334,6 +380,15 @@ export class SqliteCanvasStore implements CanvasStore {
             `SELECT b.workspace_id AS workspace_id
              FROM board_sections s JOIN boards b ON b.id = s.board_id
              WHERE s.id = ?`,
+          )
+          .get(entityId) as { workspace_id: string } | undefined;
+        break;
+      case 'page':
+        row = this.db
+          .prepare(
+            `SELECT b.workspace_id AS workspace_id
+             FROM board_pages p JOIN boards b ON b.id = p.board_id
+             WHERE p.id = ?`,
           )
           .get(entityId) as { workspace_id: string } | undefined;
         break;
@@ -421,6 +476,34 @@ export class SqliteCanvasStore implements CanvasStore {
     const versionRows = this.db
       .prepare('SELECT html FROM artboard_versions WHERE artboard_id = ?')
       .all(artboardId) as Array<{ html: string }>;
+    for (const v of versionRows) {
+      for (const k of extractOcAssetKeysFromText(v.html)) {
+        keys.add(k);
+      }
+    }
+    return Array.from(keys);
+  }
+
+  async collectPageAssetKeys(pageId: string): Promise<string[]> {
+    const keys = new Set<string>();
+    const artboardRows = this.db
+      .prepare('SELECT html, tokens_css FROM artboards WHERE page_id = ?')
+      .all(pageId) as Array<{ html: string; tokens_css: string | null }>;
+    for (const a of artboardRows) {
+      for (const k of extractOcAssetKeysFromText(a.html)) {
+        keys.add(k);
+      }
+      for (const k of extractOcAssetKeysFromText(a.tokens_css)) {
+        keys.add(k);
+      }
+    }
+    const versionRows = this.db
+      .prepare(
+        `SELECT av.html FROM artboard_versions av
+         INNER JOIN artboards a ON a.id = av.artboard_id
+         WHERE a.page_id = ?`,
+      )
+      .all(pageId) as Array<{ html: string }>;
     for (const v of versionRows) {
       for (const k of extractOcAssetKeysFromText(v.html)) {
         keys.add(k);

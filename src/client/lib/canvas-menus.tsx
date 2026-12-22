@@ -1,9 +1,11 @@
 import {
+  ArrowRightLeft,
   Clipboard,
   ClipboardCopy,
   Copy,
   CopyPlus,
   Download,
+  FolderPlus,
   History,
   Image as ImageIcon,
   Keyboard,
@@ -18,11 +20,13 @@ import {
   SquarePlus,
   Trash2,
   Type,
+  Ungroup,
   Unlock,
 } from 'lucide-react';
-import type { Artboard, Board, ViewportPreset } from '../../shared/types.js';
+import type { Artboard, Board, BoardPage, ViewportPreset } from '../../shared/types.js';
 import type { CommandPaletteAction } from '../components/CommandPalette.js';
 import type { ContextMenuEntry } from '../components/ContextMenu.js';
+import type { CanvasSection } from './board-meta.js';
 
 export type RightDrawerKind = 'comments' | 'flows' | 'artboard-inspect' | 'connect-agent' | null;
 
@@ -72,6 +76,11 @@ export interface ArtboardContextMenuParams {
   onCopyAgentPrompt: (targetIds: string[]) => void;
   onOpenHistory: (artboardId: string) => void;
   onDelete: (targets: Artboard[]) => void;
+  otherPages?: BoardPage[];
+  onMoveToPage?: (targetIds: string[], targetPageId: string) => void;
+  sharedSection?: CanvasSection | null;
+  onGroupSection?: (targets: Artboard[]) => void;
+  onUngroupSection?: (section: CanvasSection) => void;
 }
 
 export function buildArtboardContextMenuEntries(
@@ -98,6 +107,11 @@ export function buildArtboardContextMenuEntries(
     onCopyAgentPrompt,
     onOpenHistory,
     onDelete,
+    otherPages = [],
+    onMoveToPage,
+    sharedSection = null,
+    onGroupSection,
+    onUngroupSection,
   } = params;
 
   return [
@@ -161,6 +175,40 @@ export function buildArtboardContextMenuEntries(
       icon: allLocked ? <Unlock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />,
       onSelect: () => onToggleLock(targetIds),
     },
+    ...(targets.length >= 2 && (onGroupSection || (sharedSection && onUngroupSection))
+      ? [
+          {
+            id: 'ctx-group-section',
+            label: sharedSection ? 'Ungroup' : 'Group in Section',
+            icon: sharedSection ? (
+              <Ungroup className="w-3.5 h-3.5" />
+            ) : (
+              <FolderPlus className="w-3.5 h-3.5" />
+            ),
+            onSelect: () => {
+              if (sharedSection && onUngroupSection) {
+                onUngroupSection(sharedSection);
+              } else {
+                onGroupSection?.(targets);
+              }
+            },
+          } satisfies ContextMenuEntry,
+        ]
+      : []),
+    ...(onMoveToPage && otherPages.length > 0
+      ? [
+          { type: 'separator', id: 'ctx-sep-move-page' } satisfies ContextMenuEntry,
+          ...otherPages.map(
+            (page) =>
+              ({
+                id: `ctx-move-page-${page.id}`,
+                label: `Move to page: ${page.name}`,
+                icon: <ArrowRightLeft className="w-3.5 h-3.5" />,
+                onSelect: () => onMoveToPage(targetIds, page.id),
+              }) satisfies ContextMenuEntry,
+          ),
+        ]
+      : []),
     { type: 'separator', id: 'ctx-sep-2' },
     {
       id: 'ctx-html',
@@ -224,6 +272,10 @@ export interface CanvasContextMenuParams {
   onFitArtboards: () => void;
   onResetZoom: () => void;
   onOpenShortcuts: () => void;
+  selectedCount?: number;
+  sharedSection?: CanvasSection | null;
+  onGroupSelectedInSection?: () => void;
+  onUngroupSection?: (section: CanvasSection) => void;
 }
 
 export function buildCanvasContextMenuEntries(params: CanvasContextMenuParams): ContextMenuEntry[] {
@@ -239,9 +291,34 @@ export function buildCanvasContextMenuEntries(params: CanvasContextMenuParams): 
     onFitArtboards,
     onResetZoom,
     onOpenShortcuts,
+    selectedCount = 0,
+    sharedSection = null,
+    onGroupSelectedInSection,
+    onUngroupSection,
   } = params;
 
   return [
+    ...(selectedCount >= 2 && (onGroupSelectedInSection || (sharedSection && onUngroupSection))
+      ? [
+          {
+            id: 'canvas-group-section',
+            label: sharedSection ? 'Ungroup' : 'Group in Section',
+            icon: sharedSection ? (
+              <Ungroup className="w-3.5 h-3.5" />
+            ) : (
+              <FolderPlus className="w-3.5 h-3.5" />
+            ),
+            onSelect: () => {
+              if (sharedSection && onUngroupSection) {
+                onUngroupSection(sharedSection);
+              } else {
+                onGroupSelectedInSection?.();
+              }
+            },
+          } satisfies ContextMenuEntry,
+          { type: 'separator', id: 'canvas-sep-group' } satisfies ContextMenuEntry,
+        ]
+      : []),
     {
       id: 'canvas-new-artboard',
       label: 'New blank artboard here',

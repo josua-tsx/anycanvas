@@ -205,4 +205,53 @@ describe('MCP export_handoff scoping, assets & opt-in previews (AC-4, AC-5, AC-6
       await server2.close();
     }
   });
+
+  it('scopes export_handoff by pageId and rejects combined pageId + artboardIds', async () => {
+    const board = await store.createBoard({ name: 'Multi-Page Export' });
+    const page1 = (await store.listBoardPages(board.id))[0]!;
+    const page2 = await store.createBoardPage({ boardId: board.id, name: 'Settings' });
+
+    const a1 = await store.createArtboard({
+      boardId: board.id,
+      pageId: page1.id,
+      title: 'P1 Home',
+      html: '<main>P1</main>',
+      status: 'decided',
+    });
+    const a2 = await store.createArtboard({
+      boardId: board.id,
+      pageId: page2.id,
+      title: 'P2 Settings',
+      html: '<main>P2</main>',
+      status: 'decided',
+    });
+
+    const server = createCanvasMcpServer({ store, assetStore });
+    const [c, s] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: 'handoff-page-scope', version: '1.0.0' });
+    await Promise.all([server.connect(s), client.connect(c)]);
+
+    try {
+      const p1Res = await client.callTool({
+        name: 'export_handoff',
+        arguments: { boardId: board.id, pageId: page1.id },
+      });
+      expect(p1Res.isError).not.toBe(true);
+      const p1Payload = parseJson<HandoffPayload>(p1Res);
+      expect(p1Payload.scope.mode).toBe('page');
+      expect(p1Payload.scope.pageId).toBe(page1.id);
+      expect(p1Payload.artboards.map((a) => a.id)).toEqual([a1.id]);
+
+      const conflictRes = await client.callTool({
+        name: 'export_handoff',
+        arguments: { boardId: board.id, pageId: page2.id, artboardIds: [a2.id] },
+      });
+      expect(conflictRes.isError).toBe(true);
+      const err = parseJson<{ code: string }>(conflictRes);
+      expect(err.code).toBe('VALIDATION_ERROR');
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  });
 });

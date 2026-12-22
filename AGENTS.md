@@ -1,6 +1,6 @@
 # Open Canvas Agent Guide
 
-Canonical product overview, audiences, 11-tool MCP surface, Design Skills, and Cloud tiers live in [docs/overview.md](docs/overview.md) — read before drafting product copy, marketing pages, or onboarding docs.
+Canonical product overview, audiences, 12-tool MCP surface, Design Skills, and Cloud tiers live in [docs/overview.md](docs/overview.md) — read before drafting product copy, marketing pages, or onboarding docs.
 Original v1 architecture, FR/NFR specs, and invariants live in [docs/design.md](docs/design.md).
 Living feature map lives in [docs/features.md](docs/features.md), and feature specs live in [docs/specs/](docs/specs/).
 UI/UX visual tokens, WCAG AA contrast rules, UX psychology principles, and anti-slop rules (including no decorative mini-dots) live in [docs/ui-ux-principles.md](docs/ui-ux-principles.md).
@@ -20,5 +20,6 @@ Run `pnpm check` (or `pnpm check:local` for the sandbox-safe subset) before comp
 - **Sandboxed shell searches:** Prefer `grep -rn` over `rg` if `rg` is blocked by the sandbox.
 - **Loopback `curl`:** Pass `curl --noproxy '*'` when probing `http://127.0.0.1:*` or `http://localhost:*` so local HTTP proxies do not intercept loopback requests.
 - **MCP schema budget & validation:** Keep `src/server/mcp/tools-*.ts` Zod `inputSchema`s flat without `z.discriminatedUnion` or redundant `.min(1)` constraints (validate non-empty/kind-specific fields via `requireNonEmptyParam` and `store-validators.ts` for structured `StoreError` JSON) so `mcp-token-budget-guardrail.test.ts` stays under ceiling.
-- **Visual specs & verification:** When a spec declares `reference_board`, inspect its design system and artboards via the `open-canvas` MCP before implementing UI, and run `pnpm visual-check` after `pnpm build` to verify Light and Dark screenshots.
+- **Visual specs & verification:** For major new workspace chrome, mock in AnyCanvas (`reference_board`) before implementing. When a spec declares `reference_board`, inspect its design system and artboards via the `open-canvas` MCP first. After `pnpm build`, run `pnpm visual-check` and inspect the generated Light/Dark PNGs with `read_file`; run targeted `playwright test <spec>` inside each UI slice whose ACs specify browser E2E.
+- **Shift-left verification:** Before pushing or opening a PR, run the full local CI suite (`pnpm check`, plus `pnpm visual-check` for UI changes), investigate any failure or flake for its app-code root cause before adjusting tests, and reproduce a failure on the base branch before classifying it as pre-existing.
 - **Human-only notes (`docs/notes/`):** `docs/notes/` contains human-only explanations, infrastructure playbooks, and retrospectives. Do **not** read, scan, or load files inside `docs/notes/` unless the user explicitly asks you to.

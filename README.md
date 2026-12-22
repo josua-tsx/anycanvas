@@ -39,6 +39,21 @@ pnpm dev
 - Check server status and startup timestamp: `GET http://127.0.0.1:4321/api/health`
 - Use the in-app **Connect Agent** launchpad or drawer for ready-to-paste `"anycanvas"` MCP configs (Antigravity, Grok Build, Claude Code, Codex, Cursor, `stdio`) and `SKILL.md`.
 
+## Cloud & Chromium Vision Sidecar
+
+In local mode (`OPEN_CANVAS_MODE=local`, the default), headless Chromium runs in-process via Playwright. In Cloud mode (`OPEN_CANVAS_MODE=cloud`), screenshots, WCAG audits, and PDFs are offloaded to the isolated `open-canvas-vision` sidecar (`Dockerfile.vision`, port `4322`, enabled via the `vision` Docker Compose profile).
+
+```bash
+# Run the Vision sidecar locally (requires OPEN_CANVAS_VISION_TOKEN in env or .env)
+OPEN_CANVAS_VISION_TOKEN=dev-secret pnpm dev:vision
+
+# Or run with Docker Compose (Cloud / VPS) using .env.cloud
+docker compose -f deploy/docker-compose.yml --env-file .env.cloud --profile vision up -d --build open-canvas-vision
+```
+
+- Health check: `GET http://127.0.0.1:4322/health`
+- See [.env.cloud.example](.env.cloud.example) and [deploy/docker-compose.yml](deploy/docker-compose.yml) for Cloud environment variables (`OPEN_CANVAS_VISION_URL`, `OPEN_CANVAS_VISION_TOKEN`, `COMPOSE_PROFILES=backups,vision`).
+
 ## Verification & Checks
 
 ```bash

@@ -289,6 +289,8 @@ describe('SqliteCanvasStore flows & prototypeStartArtboardId', () => {
     const a3 = await store.createArtboard({ boardId: board.id, title: 'A3', html: '<div>3</div>' });
 
     await store.updateBoard(board.id, { prototypeStartArtboardId: a1.id });
+    const [syncedFlowStart] = await store.listBoardFlowStarts(board.id);
+    expect(syncedFlowStart?.artboardId).toBe(a1.id);
     const f12 = await store.createFlow({
       boardId: board.id,
       fromArtboardId: a1.id,
@@ -332,6 +334,7 @@ describe('SqliteCanvasStore flows & prototypeStartArtboardId', () => {
       { type: 'artboard:deleted', entityId: a1.id, boardStart: null, flowCount: 1 },
       { type: 'board:changed', entityId: board.id, boardStart: null, flowCount: 1 },
       { type: 'flow:deleted', entityId: f12.id, boardStart: null, flowCount: 1 },
+      { type: 'flow-start:deleted', entityId: syncedFlowStart!.id, boardStart: null, flowCount: 1 },
     ]);
     expect((await store.listFlows(board.id)).map((f) => f.id)).toEqual([f23.id]);
 

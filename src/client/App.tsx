@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type {
   AgentActivitySnapshot,
   Artboard,
@@ -14,6 +14,7 @@ import type {
 } from '../shared/types.js';
 import { AppOverlays } from './components/AppOverlays.js';
 import { CanvasDock } from './components/CanvasDock.js';
+import type { ConfirmDeleteTarget } from './components/CanvasModals.js';
 import { CanvasRightDrawers } from './components/CanvasRightDrawers.js';
 import { CanvasStage } from './components/CanvasStage.js';
 import { CanvasTopBar } from './components/CanvasTopBar.js';
@@ -24,15 +25,18 @@ import { FlowArrowPopover } from './components/FlowArrowPopover.js';
 import { PrototypePlayer } from './components/PrototypePlayer.js';
 import { Sidebar } from './components/Sidebar.js';
 import {
-  buildCenterSectionRect,
+  computeStudioLayoutMetrics,
   getViewportCenterWorld,
   handleCanvasImageDrop,
   useAppCommandPaletteActions,
   useSelectedFlowAnchor,
+  useSelectionActionScreenPos,
+  useViewportSize,
 } from './hooks/useAppStageHelpers.js';
 import { type AuthState, usePendingAuthNotice } from './hooks/useAuth.js';
 import { useBoardActions } from './hooks/useBoardActions.js';
 import { useBoardNotes } from './hooks/useBoardNotes.js';
+import { useBoardPages } from './hooks/useBoardPages.js';
 import { useBoardSections } from './hooks/useBoardSections.js';
 import { useBoardStage } from './hooks/useBoardStage.js';
 import { INITIAL_AGENT_ACTIVITY, useBoardSync } from './hooks/useBoardSync.js';
@@ -95,9 +99,7 @@ export function App({
   const [sections, setSections] = useState<BoardSection[]>([]);
   const [loadedBoardId, setLoadedBoardId] = useState<string | null>(null);
   const [agentActivity, setAgentActivity] = useState<AgentActivitySnapshot>(INITIAL_AGENT_ACTIVITY);
-  const [viewportSize, setViewportSize] = useState({ width: 1280, height: 800 });
-  const viewportSizeRef = useRef(viewportSize);
-  viewportSizeRef.current = viewportSize;
+  const viewportSizeRef = useRef({ width: 1280, height: 800 });
 
   const safeInsetsRef = useRef<CameraSafeInsets>({ left: 264, top: 68, right: 48, bottom: 92 });
 
@@ -118,6 +120,8 @@ export function App({
     applyZoomAtClientPoint,
     scheduleWheelFlush,
   } = useCamera(viewportSizeRef, safeInsetsRef);
+  const viewportSize = useViewportSize(canvasViewportRef, activeBoardId);
+  viewportSizeRef.current = viewportSize;
 
   const [toolMode, setToolMode] = useState<ToolMode>('select');
   useLayoutEffect(() => {
@@ -197,9 +201,7 @@ export function App({
     entries: ContextMenuEntry[];
   } | null>(null);
 
-  const [confirmDelete, setConfirmDelete] = useState<
-    { type: 'board'; board: Board } | { type: 'artboards'; artboards: Artboard[] } | null
-  >(null);
+  const [confirmDelete, setConfirmDelete] = useState<ConfirmDeleteTarget | null>(null);
 
   const iframeRefs = useRef<Map<string, HTMLIFrameElement>>(new Map());
   const activeBoardIdRef = useRef<string | null>(null);
@@ -323,6 +325,23 @@ export function App({
   }, []);
 
   const cancelDragRef = useRef<() => void>(() => {});
+  const reloadBoardEntitiesRef = useRef<(boardId: string) => void>(() => {});
+  const clearPageOverlaysRef = useRef<() => void>(() => {});
+  const boardPages = useBoardPages({
+    activeBoardId,
+    artboards,
+    sections,
+    notes,
+    setArtboards,
+    setSelectedArtboardIds,
+    setConfirmDelete,
+    markLocalMutation,
+    recordHistory,
+    showToast,
+    onReloadBoardAfterDelete: (boardId) => reloadBoardEntitiesRef.current(boardId),
+    onClearPageSelectionOverlays: () => clearPageOverlaysRef.current(),
+    readOnly: auth?.role === 'viewer',
+  });
   const {
     flowWiringState,
     setFlowWiringState,
@@ -345,8 +364,13 @@ export function App({
     handleFlowSelectorStatus,
     handleUpdateFlow,
     handleDeleteFlow,
+    handleJumpToFlow,
+    handleWireFlowsFromPrototype,
+    flowStartsControl,
+    setFlowStarts,
   } = useFlowWiring({
     toolMode,
+    activeBoardId,
     activeBoardIdRef,
     artboardsRef,
     flowsRef,
@@ -355,6 +379,11 @@ export function App({
     setBoards,
     setFlows,
     setToolMode,
+    setSelectedArtboardIds,
+    setWorkspaceMode,
+    fitArtboards,
+    focusWorldPoint,
+    readOnly: auth?.role === 'viewer',
     recordHistory,
     showToast,
   });
@@ -373,6 +402,7 @@ export function App({
     startResizeNote,
   } = useBoardNotes({
     activeBoardId,
+    activePageIdRef: boardPages.activePageIdRef,
     loadedBoardId,
     notes,
     setNotes,
@@ -395,6 +425,7 @@ export function App({
     moveSectionWithChildren,
   } = useBoardSections({
     activeBoardId,
+    activePageIdRef: boardPages.activePageIdRef,
     loadedBoardId,
     sections,
     setSections,
@@ -419,6 +450,7 @@ export function App({
     loadSections,
     loadComments,
     loadVersions,
+    reloadBoardEntities,
     presenceUsers,
     setPresenceEditing,
   } = useBoardSync({
@@ -440,8 +472,10 @@ export function App({
     setArtboards,
     setComments,
     setFlows,
+    setFlowStarts,
     setNotes,
     setSections,
+    setPages: boardPages.setPages,
     setLoadedBoardId,
     setAgentActivity,
     setBoardReferences,
@@ -485,6 +519,7 @@ export function App({
     },
     onArtboardChangedEvent: (e, meta) => liveCursors.handleArtboardChangedEventRef.current(e, meta),
   });
+  reloadBoardEntitiesRef.current = reloadBoardEntities;
 
   const workspaceRouting = useWorkspaceRouting({
     boards,
@@ -516,7 +551,7 @@ export function App({
     cloudMotion: uiPrefs.cloudMotion,
   });
 
-  const { isArtboardAnimating, registerIframe } = useIframeBridge({
+  const { isArtboardAnimating, registerIframe, contentHeightsByArtboard } = useIframeBridge({
     iframeRefs,
     pendingPngRequestsRef,
     cameraRef,
@@ -555,33 +590,13 @@ export function App({
       cancelCameraAnimationRef.current?.();
       setPendingCommentPick(null);
     },
+    onCommentToggle: () => setToolMode((m) => (m === 'comment' ? 'select' : 'comment')),
   });
-
-  // Measure canvas container for off-screen virtualization (NFR-Perf-Virt).
-  // biome-ignore lint/correctness/useExhaustiveDependencies: canvasViewportRef is a stable ref and activeBoardId re-attaches observer when board mounts
-  useEffect(() => {
-    const el = canvasViewportRef.current;
-    if (!el) {
-      return;
-    }
-    const updateSize = () => {
-      setViewportSize({
-        width: el.clientWidth || 1280,
-        height: el.clientHeight || 800,
-      });
-    };
-    updateSize();
-    const observer = new ResizeObserver(updateSize);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [activeBoardId]);
 
   const handleOpenHistoryDrawer = useCallback(
     (artId?: string) => {
       const targetId = artId ?? selectedArtboardIds[0] ?? artboards[0]?.id ?? null;
-      if (targetId) {
-        setVersionPopoverArtboardId(targetId);
-      }
+      if (targetId) setVersionPopoverArtboardId(targetId);
     },
     [artboards, selectedArtboardIds, setVersionPopoverArtboardId],
   );
@@ -595,6 +610,10 @@ export function App({
       setFlowWiringState({ kind: 'idle' });
     }
   }, []);
+  clearPageOverlaysRef.current = () => {
+    setSelectedNoteId(null);
+    handleClearOverlays();
+  };
 
   const {
     exportArtboardPng,
@@ -613,6 +632,7 @@ export function App({
     handleTidyRow,
     handleGroupIntoSection,
     handleRenameArtboardTitle,
+    handleToggleArtboardHeight,
     handleCreateBoard,
     handleRenameBoard,
     handleRequestDeleteBoard,
@@ -623,6 +643,7 @@ export function App({
     iframeRefs,
     pendingPngRequestsRef,
     activeBoardIdRef,
+    activePageIdRef: boardPages.activePageIdRef,
     artboardsRef,
     commentsRef,
     flowsRef,
@@ -700,7 +721,7 @@ export function App({
 
   useCanvasShortcuts({
     canvasViewportRef,
-    artboardsRef,
+    artboardsRef: boardPages.pageArtboardsRef,
     selectedArtboardIdsRef,
     boardMetaRef,
     clipboardRef,
@@ -770,10 +791,10 @@ export function App({
     zoomRef,
     canvasViewportRef,
     cancelCameraAnimationRef,
-    artboardsRef,
+    artboardsRef: boardPages.pageArtboardsRef,
     selectedArtboardIdsRef,
     boardMetaRef,
-    sectionsRef,
+    sectionsRef: boardPages.pageSectionsRef,
     activeBoardIdRef,
     isSpacePressedRef,
     toolModeRef,
@@ -806,7 +827,7 @@ export function App({
 
   const { openArtboardContextMenu, handleCanvasContextMenu } = useContextMenus({
     activeBoardIdRef,
-    artboardsRef,
+    artboardsRef: boardPages.pageArtboardsRef,
     selectedArtboardIdsRef,
     boardMetaRef,
     clipboardRef,
@@ -838,15 +859,19 @@ export function App({
     setHistoryArtboardId,
     onOpenHistoryDrawer: handleOpenHistoryDrawer,
     setShowShortcutsModal,
+    pagesControl: boardPages.sidebarProps,
+    sectionsRef: boardPages.pageSectionsRef,
+    onGroupSection: handleGroupIntoSection,
+    onUngroupSection: (sec) => void deleteSection(sec as BoardSection),
   });
 
   const displayedArtboards = useMemo(
-    () => projectDisplayedArtboards(artboards, dragState),
-    [artboards, dragState],
+    () => projectDisplayedArtboards(boardPages.pageArtboards, dragState),
+    [boardPages.pageArtboards, dragState],
   );
   const displayedSections = useMemo(
-    () => projectDisplayedSections(sections, dragState),
-    [sections, dragState],
+    () => projectDisplayedSections(boardPages.pageSections, dragState),
+    [boardPages.pageSections, dragState],
   );
   const selectedDisplayedArtboards = useMemo(
     () => displayedArtboards.filter((a) => selectedArtboardIds.includes(a.id)),
@@ -856,24 +881,13 @@ export function App({
     () => computeSelectionGroupBox(selectedDisplayedArtboards),
     [selectedDisplayedArtboards],
   );
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: canvasViewportRef is a stable ref and viewportSize triggers recomputation on resize
-  const selectionActionScreenPos = useMemo(() => {
-    if (!selectionGroupBox || dragState !== null) {
-      return null;
-    }
-    const rect = canvasViewportRef.current?.getBoundingClientRect();
-    if (!rect) {
-      return null;
-    }
-    const centerX =
-      rect.left + camera.panX + (selectionGroupBox.x + selectionGroupBox.width / 2) * camera.zoom;
-    const topY = rect.top + camera.panY + selectionGroupBox.y * camera.zoom;
-    return {
-      centerX: Math.min(Math.max(200, centerX), window.innerWidth - 200),
-      topY,
-    };
-  }, [camera, dragState, selectionGroupBox, viewportSize]);
+  const selectionActionScreenPos = useSelectionActionScreenPos(
+    selectionGroupBox,
+    dragState !== null,
+    camera,
+    canvasViewportRef,
+    viewportSize,
+  );
 
   const {
     navigateToComment,
@@ -973,6 +987,7 @@ export function App({
     auditByArtboardId,
     selectedArtboardIds,
     selectedSectionId,
+    pagesControl: boardPages.sidebarProps,
     showToast,
   });
   const designSystemPanel = useDesignSystemPanel({
@@ -1014,28 +1029,16 @@ export function App({
     canvasViewportRef,
   );
   const vendorBaseUrl = window.location.origin;
-  safeInsetsRef.current = {
-    left: effectiveSidebarCollapsed ? 48 : 272,
-    top: 68,
-    right: rightDrawer !== null ? Math.max(320, rightDrawerWidth + 24) : 48,
-    bottom: 92,
-  };
   const liveCam = cameraRef.current;
-  const invZoom = 1 / Math.max(liveCam.zoom, 0.1);
-  const sidebarOffset = effectiveSidebarCollapsed ? 12 : 272;
-  const effectiveDrawerWidth = workspaceMode === 'design' ? rightDrawerWidth : 0;
-  const canvasMidX =
-    workspaceMode === 'prototype'
-      ? viewportSize.width / 2
-      : sidebarOffset +
-        Math.max(240, viewportSize.width - sidebarOffset - effectiveDrawerWidth) / 2;
-  const toastCenterX =
-    workspaceMode === 'design' && viewportSize.width >= 640
-      ? Math.min(
-          canvasMidX,
-          Math.max(sidebarOffset + 140, viewportSize.width - effectiveDrawerWidth - 496),
-        )
-      : canvasMidX;
+  const { safeInsets, invZoom, effectiveDrawerWidth, toastCenterX } = computeStudioLayoutMetrics({
+    workspaceMode,
+    effectiveSidebarCollapsed,
+    rightDrawer,
+    rightDrawerWidth,
+    viewportWidth: viewportSize.width,
+    zoom: liveCam.zoom,
+  });
+  safeInsetsRef.current = safeInsets;
   const startRePickFlow = (flow: Flow) => {
     setSelectedFlowId(null);
     setToolMode('flow');
@@ -1081,7 +1084,7 @@ export function App({
         invZoom={invZoom}
         displayedSections={displayedSections}
         displayedArtboards={displayedArtboards}
-        artboards={artboards}
+        artboards={boardPages.pageArtboards}
         selectedSectionId={selectedSectionId}
         editingSectionId={editingSectionId}
         sectionDraftTitle={sectionDraftTitle}
@@ -1113,7 +1116,7 @@ export function App({
         activePinCommentId={effectivePinCommentId}
         highlightedCommentId={highlightedCommentId}
         runtimeErrors={runtimeErrors}
-        notes={notes}
+        notes={boardPages.pageNotes}
         selectedNoteId={selectedNoteId}
         editingNoteId={editingNoteId}
         resizingNoteId={resizingNoteId}
@@ -1137,6 +1140,9 @@ export function App({
         onChangeSectionDraftTitle={setSectionDraftTitle}
         onCommitSectionEdit={(section) => handleCommitSectionEdit(section, sectionDraftTitle)}
         onCancelSectionEdit={() => setEditingSectionId(null)}
+        onChangeSectionColor={(sec, color) =>
+          void updateSection(sec.id, { color }, 'Color section')
+        }
         onDeleteSection={handleDeleteSection}
         onEndRenameTitle={handleEndRenameTitle}
         onPromoteArtboard={promoteArtboard}
@@ -1260,9 +1266,15 @@ export function App({
           onCompare={openCompare}
           onTidyRow={(items) => void handleTidyRow(items)}
           onGroupSection={handleGroupIntoSection}
-          sharedSection={findSharedSectionForSelection(selectedArtboardIds, artboards, sections)}
+          sharedSection={findSharedSectionForSelection(
+            selectedArtboardIds,
+            boardPages.pageArtboards,
+            boardPages.pageSections,
+          )}
           onUngroupSection={handleDeleteSection}
           onRequestDelete={requestDeleteArtboards}
+          contentHeightsByArtboard={contentHeightsByArtboard}
+          onToggleArtboardHeight={handleToggleArtboardHeight}
           onSetComments={setComments}
           onSubmitInlineComment={handleSubmitInlineComment}
           onCancelPendingComment={() => setPendingCommentPick(null)}
@@ -1283,7 +1295,7 @@ export function App({
           rightDrawerWidth={rightDrawerWidth}
           viewportWidth={viewportSize.width}
           toolMode={toolMode}
-          artboardCount={artboards.length}
+          artboardCount={boardPages.pageArtboards.length}
           canUndo={historyStack.past.length > 0}
           canRedo={historyStack.future.length > 0}
           globalPlayAnimations={globalPlayAnimations}
@@ -1308,7 +1320,7 @@ export function App({
           onZoomIn={() =>
             commitCamera({ ...cameraRef.current, zoom: clampZoom(cameraRef.current.zoom + 0.1, 2) })
           }
-          onFitArtboards={() => fitArtboards(artboards, true)}
+          onFitArtboards={() => fitArtboards(boardPages.pageArtboards, true)}
           onResetZoom={() =>
             commitCamera({ panX: effectiveSidebarCollapsed ? 32 : 272, panY: 76, zoom: 1 })
           }
@@ -1341,6 +1353,7 @@ export function App({
           sections={sections}
           selectedArtboardIds={selectedArtboardIds}
           selectedSectionId={selectedSectionId}
+          pagesControl={boardPages.sidebarProps}
           resolveHandoffData={handoffWorkspace.resolveHandoffData}
           showToast={showToast}
           auth={auth}
@@ -1363,9 +1376,10 @@ export function App({
           resolvedTheme={resolvedTheme}
           boards={boards}
           activeBoard={activeBoard}
-          artboards={artboards}
-          sections={sections}
-          notes={notes}
+          artboards={boardPages.pageArtboards}
+          sections={boardPages.pageSections}
+          notes={boardPages.pageNotes}
+          pagesControl={boardPages.sidebarProps}
           selectedNoteId={selectedNoteId}
           selectedArtboardIds={selectedArtboardIds}
           lockedIds={boardMeta.lockedIds}
@@ -1400,11 +1414,7 @@ export function App({
             );
             void createNoteAt(c.x, c.y);
           }}
-          onAddSectionAtCenter={() =>
-            void createSection(
-              buildCenterSectionRect(canvasViewportRef.current, viewportSize, cameraRef.current),
-            )
-          }
+          onDrawSection={() => setToolMode('section')}
           maxTeamsPerOwner={runtimeConfig.teams?.maxTeamsPerOwner ?? 5}
           onSelectBoard={guardedSelectBoard}
           onCreateBoard={handleCreateBoard}
@@ -1453,6 +1463,8 @@ export function App({
         activeBoardIdRef={activeBoardIdRef}
         flows={flows}
         flowSelectorStatusById={flowSelectorStatusById}
+        flowStartsControl={flowStartsControl}
+        pagesControl={boardPages.sidebarProps}
         auditByArtboardId={auditByArtboardId}
         tweakArtboardId={tweakArtboardId}
         pendingCommentPick={pendingCommentPick}
@@ -1478,13 +1490,7 @@ export function App({
         onCreateFlow={handleCreateFlowFromDrawer}
         onUpdateFlow={handleUpdateFlow}
         onDeleteFlow={handleDeleteFlow}
-        onJumpToFlow={(flow) => {
-          const pair = artboards.filter(
-            (a) => a.id === flow.fromArtboardId || a.id === flow.toArtboardId,
-          );
-          if (pair.length > 0) fitArtboards(pair, true);
-          setSelectedFlowId(flow.id);
-        }}
+        onJumpToFlow={handleJumpToFlow}
         onStartRePickFlow={startRePickFlow}
         onShowArtboard={(artId) => {
           const target = artboards.find((a) => a.id === artId);
@@ -1506,6 +1512,8 @@ export function App({
           board={activeBoard}
           artboards={artboards}
           flows={flows}
+          pagesControl={boardPages.sidebarProps}
+          flowStartsControl={flowStartsControl}
           selectedArtboardIds={selectedArtboardIds}
           loadedBoardId={loadedBoardId}
           boardFonts={boardFonts}
@@ -1514,20 +1522,10 @@ export function App({
           cloudCsp={runtimeConfig.capabilities.cloudCsp}
           sidebarOpen={uiPrefs.prototypeSidebarOpen}
           reduceMotion={uiPrefs.reduceMotion}
+          readOnly={auth?.role === 'viewer'}
           onToggleSidebar={togglePrototypeSidebar}
-          onTogglePrototypeStart={(artId, nextStart) =>
-            void handleTogglePrototypeStart(artId, nextStart)
-          }
-          onWireFlows={(artId) => {
-            setWorkspaceMode('design');
-            setToolMode('flow');
-            setSelectedArtboardIds([artId]);
-            const target = artboards.find((a) => a.id === artId);
-            if (target)
-              void focusWorldPoint(target.x + target.width / 2, target.y + target.height / 2, 1.0, {
-                forcePan: true,
-              });
-          }}
+          onTogglePrototypeStart={handleTogglePrototypeStart}
+          onWireFlows={handleWireFlowsFromPrototype}
           onExit={() => setWorkspaceMode('design')}
         />
       )}
@@ -1562,6 +1560,7 @@ export function App({
         setConfirmDelete={setConfirmDelete}
         loadBoards={loadBoards}
         executeDeleteArtboards={executeDeleteArtboards}
+        onExecuteDeletePage={boardPages.executeDeletePage}
         setShowCommandPalette={setShowCommandPalette}
         setShowShortcutsModal={setShowShortcutsModal}
         setDecidedPromotePreview={setDecidedPromotePreview}

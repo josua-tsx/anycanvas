@@ -7,8 +7,10 @@ import type {
   AuthWorkspace,
   BillingStatusResponse,
   Board,
+  BoardFlowStart,
   BoardFont,
   BoardFontStyle,
+  BoardPage,
   BoardPreviewPayload,
   BoardReference,
   BoardReferenceRole,
@@ -17,7 +19,9 @@ import type {
   CodebaseScanResult,
   Comment,
   CreateArtboardInput,
+  CreateBoardFlowStartInput,
   CreateBoardInput,
+  CreateBoardPageInput,
   CreateCommentInput,
   CreateFlowInput,
   CreatePersonalAccessTokenResponse,
@@ -38,7 +42,9 @@ import type {
   SupportFeedbackStatus,
   UpdateArtboardInput,
   UpdateArtboardLayoutInput,
+  UpdateBoardFlowStartInput,
   UpdateBoardInput,
+  UpdateBoardPageInput,
   UpdateBoardShareInput,
   UpdateFlowInput,
   WorkspaceInvite,
@@ -512,6 +518,47 @@ export async function deleteFlow(flowId: string): Promise<void> {
   });
 }
 
+export async function listBoardFlowStarts(boardId: string): Promise<BoardFlowStart[]> {
+  const data = await requestJson<{ flowStarts: BoardFlowStart[] }>(
+    `/api/boards/${encodeURIComponent(boardId)}/flow-starts`,
+  );
+  return data.flowStarts;
+}
+
+export async function createBoardFlowStart(
+  boardId: string,
+  input: Omit<CreateBoardFlowStartInput, 'boardId'>,
+): Promise<BoardFlowStart> {
+  const data = await requestJson<{ flowStart: BoardFlowStart }>(
+    `/api/boards/${encodeURIComponent(boardId)}/flow-starts`,
+    {
+      method: 'POST',
+      body: JSON.stringify(input),
+    },
+  );
+  return data.flowStart;
+}
+
+export async function updateBoardFlowStart(
+  flowStartId: string,
+  input: UpdateBoardFlowStartInput,
+): Promise<BoardFlowStart> {
+  const data = await requestJson<{ flowStart: BoardFlowStart }>(
+    `/api/flow-starts/${encodeURIComponent(flowStartId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    },
+  );
+  return data.flowStart;
+}
+
+export async function deleteBoardFlowStart(flowStartId: string): Promise<void> {
+  await requestJson<{ deleted?: boolean }>(`/api/flow-starts/${encodeURIComponent(flowStartId)}`, {
+    method: 'DELETE',
+  });
+}
+
 export async function applyInlineTextPatch(
   artboardId: string,
   patch: InlineTextPatch,
@@ -775,6 +822,55 @@ export async function updateBoardSection(
 
 export async function deleteBoardSection(sectionId: string): Promise<void> {
   await requestJson<void>(`/api/sections/${encodeURIComponent(sectionId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function listBoardPages(boardId: string): Promise<BoardPage[]> {
+  const data = await requestJson<{ pages: BoardPage[] }>(
+    `/api/boards/${encodeURIComponent(boardId)}/pages`,
+  );
+  return data.pages;
+}
+
+export async function createBoardPage(
+  boardId: string,
+  input: Omit<CreateBoardPageInput, 'boardId'>,
+): Promise<BoardPage> {
+  const data = await requestJson<{ page: BoardPage }>(
+    `/api/boards/${encodeURIComponent(boardId)}/pages`,
+    {
+      method: 'POST',
+      body: JSON.stringify(input),
+    },
+  );
+  return data.page;
+}
+
+export async function updateBoardPage(
+  pageId: string,
+  input: UpdateBoardPageInput,
+): Promise<BoardPage> {
+  const data = await requestJson<{ page: BoardPage }>(`/api/pages/${encodeURIComponent(pageId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+  return data.page;
+}
+
+export async function reorderBoardPages(boardId: string, pageIds: string[]): Promise<BoardPage[]> {
+  const data = await requestJson<{ pages: BoardPage[] }>(
+    `/api/boards/${encodeURIComponent(boardId)}/pages/reorder`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({ pageIds }),
+    },
+  );
+  return data.pages;
+}
+
+export async function deleteBoardPage(pageId: string): Promise<void> {
+  await requestJson<{ deleted: boolean }>(`/api/pages/${encodeURIComponent(pageId)}`, {
     method: 'DELETE',
   });
 }

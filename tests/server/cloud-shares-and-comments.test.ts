@@ -462,4 +462,153 @@ describe('cloud shares, stakeholder commenting & MCP attribution (AC-2, AC-3)', 
     expect(del.status).toBe(200);
     expect((await httpJson(s.port, 'GET', `/api/shares/${token2}`, {})).status).toBe(404);
   });
+
+  it('validates share mode & start targets and degrades gracefully when start targets are deleted (AC-8)', async () => {
+    const s = await startCanvasServer({
+      port: 0,
+      host: '127.0.0.1',
+      dbPath: join(tempDir, 'cloud-modes.db'),
+      env: {
+        OPEN_CANVAS_MODE: 'cloud',
+        OPEN_CANVAS_PUBLIC_URL: ORIGIN,
+        ...CLOUD_TEST_OAUTH_ENV,
+      },
+    });
+    handles.push(s);
+
+    const owner = createCloudTestSession(s.authStore, {
+      providerUserId: 'gh-owner-modes',
+      email: 'modes@example.com',
+      name: 'Modes Owner',
+    });
+
+    const board = await s.store.createBoard({
+      name: 'Multi-page Share',
+      workspaceId: owner.workspace.id,
+    });
+    const otherBoard = await s.store.createBoard({
+      name: 'Foreign Board',
+      workspaceId: owner.workspace.id,
+    });
+    const page2 = await s.store.createBoardPage({ boardId: board.id, name: 'Flows' });
+    const foreignPage = await s.store.createBoardPage({
+      boardId: otherBoard.id,
+      name: 'Foreign Page',
+    });
+    const artboard = await s.store.createArtboard({
+      boardId: board.id,
+      pageId: page2.id,
+      title: 'Entry',
+      html: '<div>Entry</div>',
+    });
+    const foreignArtboard = await s.store.createArtboard({
+      boardId: otherBoard.id,
+      pageId: foreignPage.id,
+      title: 'Foreign Entry',
+      html: '<div>Foreign</div>',
+    });
+    const flowStart = await s.store.createBoardFlowStart({
+      boardId: board.id,
+      artboardId: artboard.id,
+      name: 'Onboarding',
+    });
+    const foreignFlowStart = await s.store.createBoardFlowStart({
+      boardId: otherBoard.id,
+      artboardId: foreignArtboard.id,
+      name: 'Foreign Flow',
+    });
+
+    // Invalid defaultMode -> 400 VALIDATION_ERROR
+    const badMode = await httpJson(
+      s.port,
+      'PUT',
+      `/api/boards/${board.id}/share`,
+      { Cookie: owner.cookieHeader, Origin: ORIGIN },
+      { defaultMode: 'bogus' },
+    );
+    expect(badMode.status).toBe(400);
+    expect(badMode.json.code).toBe('VALIDATION_ERROR');
+
+    // Cross-board startPageId -> 400 VALIDATION_ERROR
+    const badPage = await httpJson(
+      s.port,
+      'PUT',
+      `/api/boards/${board.id}/share`,
+      { Cookie: owner.cookieHeader, Origin: ORIGIN },
+      { startPageId: foreignPage.id },
+    );
+    expect(badPage.status).toBe(400);
+    expect(badPage.json.code).toBe('VALIDATION_ERROR');
+
+    // Cross-board startFlowStartId -> 400 VALIDATION_ERROR
+    const badFlow = await httpJson(
+      s.port,
+      'PUT',
+      `/api/boards/${board.id}/share`,
+      { Cookie: owner.cookieHeader, Origin: ORIGIN },
+      { startFlowStartId: foreignFlowStart.id },
+    );
+    expect(badFlow.status).toBe(400);
+    expect(badFlow.json.code).toBe('VALIDATION_ERROR');
+
+    // Valid 'app' share with pinned startPageId and startFlowStartId
+    const created = await httpJson(
+      s.port,
+      'PUT',
+      `/api/boards/${board.id}/share`,
+      { Cookie: owner.cookieHeader, Origin: ORIGIN },
+      {
+        enabled: true,
+        defaultMode: 'app',
+        startPageId: page2.id,
+        startFlowStartId: flowStart.id,
+      },
+    );
+    expect(created.status).toBe(200);
+    const createdShare = created.json.share as {
+      token: string;
+      defaultMode: string;
+      allowCanvas: boolean;
+      startPageId: string | null;
+      startFlowStartId: string | null;
+    };
+    expect(createdShare.defaultMode).toBe('app');
+    expect(createdShare.allowCanvas).toBe(false);
+    expect(createdShare.startPageId).toBe(page2.id);
+    expect(createdShare.startFlowStartId).toBe(flowStart.id);
+
+    // GET /api/shares/:token returns pages, flowStarts, allowCanvas, and pinned start targets
+    const fetched = await httpJson(s.port, 'GET', `/api/shares/${createdShare.token}`, {});
+    expect(fetched.status).toBe(200);
+    expect((fetched.json.share as Record<string, unknown>).allowCanvas).toBe(false);
+    expect((fetched.json.share as Record<string, unknown>).startPageId).toBe(page2.id);
+    expect((fetched.json.share as Record<string, unknown>).startFlowStartId).toBe(flowStart.id);
+    expect(Array.isArray(fetched.json.pages)).toBe(true);
+    expect((fetched.json.pages as Array<{ id: string }>).some((p) => p.id === page2.id)).toBe(true);
+    expect(Array.isArray(fetched.json.flowStarts)).toBe(true);
+    expect(
+      (fetched.json.flowStarts as Array<{ id: string }>).some((f) => f.id === flowStart.id),
+    ).toBe(true);
+
+    // Deleting the pinned flow start and page degrades gracefully (200, null start targets)
+    await s.store.deleteBoardFlowStart(flowStart.id);
+    await s.store.deleteBoardPage(page2.id);
+
+    const afterDelete = await httpJson(s.port, 'GET', `/api/shares/${createdShare.token}`, {});
+    expect(afterDelete.status).toBe(200);
+    expect((afterDelete.json.share as Record<string, unknown>).startFlowStartId).toBeNull();
+    expect((afterDelete.json.share as Record<string, unknown>).startPageId).toBeNull();
+
+    // Passing null clears persisted start targets cleanly
+    const cleared = await httpJson(
+      s.port,
+      'PUT',
+      `/api/boards/${board.id}/share`,
+      { Cookie: owner.cookieHeader, Origin: ORIGIN },
+      { startPageId: null, startFlowStartId: null },
+    );
+    expect(cleared.status).toBe(200);
+    expect((cleared.json.share as Record<string, unknown>).startPageId).toBeNull();
+    expect((cleared.json.share as Record<string, unknown>).startFlowStartId).toBeNull();
+  });
 });

@@ -4,10 +4,12 @@ import {
   type CreateBoardSectionInput,
   DEFAULT_SECTION_HEIGHT,
   DEFAULT_SECTION_WIDTH,
+  LOCAL_WORKSPACE_ID,
   SECTION_COLORS,
   StoreError,
   type UpdateBoardSectionInput,
 } from '../../shared/types.js';
+import { resolveBoardPageId } from './sqlite-pages.js';
 import { type BoardSectionRow, mapBoardSection } from './sqlite-schema.js';
 import type { SqliteStoreContext } from './sqlite-store-context.js';
 import {
@@ -57,9 +59,9 @@ export function createSectionsOps(ctx: SqliteStoreContext) {
       const ts = nowIso();
 
       const { section, created } = withTransaction(() => {
-        const board = db.prepare('SELECT id FROM boards WHERE id = ?').get(input.boardId) as
-          | { id: string }
-          | undefined;
+        const board = db
+          .prepare('SELECT id, workspace_id FROM boards WHERE id = ?')
+          .get(input.boardId) as { id: string; workspace_id: string } | undefined;
         if (!board) {
           throw new StoreError('NOT_FOUND', `Board not found: ${input.boardId}`);
         }
@@ -79,11 +81,19 @@ export function createSectionsOps(ctx: SqliteStoreContext) {
           }
         }
 
+        const pageId = resolveBoardPageId(
+          db,
+          input.boardId,
+          board.workspace_id ?? LOCAL_WORKSPACE_ID,
+          input.pageId,
+          ts,
+        );
+
         db.prepare(
           `INSERT INTO board_sections (
-             id, board_id, title, x, y, width, height, color, created_at, updated_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        ).run(id, input.boardId, title, x, y, width, height, color, ts, ts);
+             id, board_id, page_id, title, x, y, width, height, color, created_at, updated_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(id, input.boardId, pageId, title, x, y, width, height, color, ts, ts);
 
         const row = db
           .prepare('SELECT * FROM board_sections WHERE id = ?')
@@ -124,12 +134,25 @@ export function createSectionsOps(ctx: SqliteStoreContext) {
             : existing.height;
         const color =
           input.color !== undefined ? validateSectionColor(input.color) : existing.color;
+        let nextPageId = existing.page_id ?? null;
+        if (input.pageId !== undefined) {
+          const boardRow = db
+            .prepare('SELECT workspace_id FROM boards WHERE id = ?')
+            .get(existing.board_id) as { workspace_id: string } | undefined;
+          nextPageId = resolveBoardPageId(
+            db,
+            existing.board_id,
+            boardRow?.workspace_id ?? LOCAL_WORKSPACE_ID,
+            input.pageId,
+            ts,
+          );
+        }
 
         db.prepare(
           `UPDATE board_sections
-           SET title = ?, x = ?, y = ?, width = ?, height = ?, color = ?, updated_at = ?
+           SET page_id = ?, title = ?, x = ?, y = ?, width = ?, height = ?, color = ?, updated_at = ?
            WHERE id = ?`,
-        ).run(title, x, y, width, height, color, ts, sectionId);
+        ).run(nextPageId, title, x, y, width, height, color, ts, sectionId);
 
         const row = db
           .prepare('SELECT * FROM board_sections WHERE id = ?')

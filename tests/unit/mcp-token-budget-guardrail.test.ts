@@ -59,12 +59,12 @@ describe('MCP token-budget guardrail (AC-1, AC-10)', () => {
       const promptsRes = await client.listPrompts();
       const instructions = client.getInstructions() ?? '';
 
-      expect(toolsRes.tools).toHaveLength(11);
+      expect(toolsRes.tools).toHaveLength(12);
       const schemaOverheadChars =
         JSON.stringify(toolsRes.tools).length +
         instructions.length +
         JSON.stringify(promptsRes.prompts).length;
-      expect(schemaOverheadChars).toBeLessThanOrEqual(9_400);
+      expect(schemaOverheadChars).toBeLessThanOrEqual(10_400);
 
       const skillMd = buildAnyCanvasSkillMd('http://127.0.0.1:4321/mcp');
       expect(skillMd.length).toBeLessThanOrEqual(2_800);
@@ -158,7 +158,7 @@ describe('MCP token-budget guardrail (AC-1, AC-10)', () => {
     }
   });
 
-  it('exposes strict OpenAPI-safe JSON schemas across all 11 tools (AC-1)', async () => {
+  it('exposes strict OpenAPI-safe JSON schemas across all 12 tools (AC-1)', async () => {
     const store = new SqliteCanvasStore(':memory:');
     const server = createCanvasMcpServer({ store });
     const [cTrans, sTrans] = InMemoryTransport.createLinkedPair();
@@ -207,10 +207,21 @@ describe('MCP token-budget guardrail (AC-1, AC-10)', () => {
 
     try {
       const { tools } = await client.listTools();
-      expect(tools).toHaveLength(11);
+      expect(tools).toHaveLength(12);
       for (const tool of tools) {
         assertStrictSchema(tool.inputSchema, tool.name);
       }
+
+      const organizeBoard = tools.find((t) => t.name === 'organize_board');
+      const organizeProps = (
+        organizeBoard?.inputSchema as {
+          properties?: {
+            sections?: { items?: { properties?: Record<string, unknown> } };
+          };
+        }
+      )?.properties;
+      expect(organizeProps?.sections?.items?.properties).toHaveProperty('title');
+      expect(organizeProps?.sections?.items?.properties).toHaveProperty('artboardIds');
 
       const createArtboards = tools.find((t) => t.name === 'create_artboards');
       const createProps = (

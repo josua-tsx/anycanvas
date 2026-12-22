@@ -2,7 +2,6 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
-  ClipboardCopy,
   Folder,
   FolderOpen,
   GitBranch,
@@ -13,14 +12,13 @@ import {
   Lock,
   MessageSquare,
   Monitor,
+  MoreHorizontal,
   PanelLeftClose,
-  Pencil,
   Search,
   Smartphone,
   Sparkles,
   StickyNote,
   Tablet,
-  Trash2,
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -35,6 +33,7 @@ import type {
 } from '../../shared/types.js';
 import { useAnimatedPresence } from '../hooks/useAnimatedPresence.js';
 import type { AuthState } from '../hooks/useAuth.js';
+import type { SidebarPagesControl } from '../hooks/useBoardPages.js';
 import type { useWorkspaceHome } from '../hooks/useWorkspaceHome.js';
 import type { CanvasSection } from '../lib/board-meta.js';
 import type { ActiveFloatingMenu, RightDrawerKind } from '../lib/canvas-menus.js';
@@ -45,6 +44,12 @@ import { BoardSwitcherMenu } from './BoardSwitcherMenu.js';
 import { CloudEmblem } from './CloudEmblem.js';
 import { GuestStatusMenu } from './GuestStatusMenu.js';
 import { SidebarAddMenu } from './SidebarAddMenu.js';
+import {
+  SidebarItemMenus,
+  type SidebarScreenMenuState,
+  type SidebarSectionMenuState,
+} from './SidebarItemMenus.js';
+import { SidebarPagesSection } from './SidebarPagesSection.js';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher.js';
 
 export interface SidebarProps {
@@ -99,6 +104,8 @@ export interface SidebarProps {
   onTriggerUploadImage?: () => void;
   onAddNoteAtCenter?: () => void;
   onAddSectionAtCenter?: () => void;
+  onDrawSection?: () => void;
+  pagesControl?: SidebarPagesControl;
 }
 
 export function Sidebar({
@@ -148,6 +155,8 @@ export function Sidebar({
   onTriggerUploadImage,
   onAddNoteAtCenter,
   onAddSectionAtCenter,
+  onDrawSection,
+  pagesControl,
 }: SidebarProps) {
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
   const [filterQuery, setFilterQuery] = useState('');
@@ -171,6 +180,58 @@ export function Sidebar({
       committingRef.current = false;
     }
   }, [renamingArtboardId]);
+
+  const [screenMenu, setScreenMenu] = useState<SidebarScreenMenuState | null>(null);
+  const screenMenuRef = useRef<HTMLDivElement | null>(null);
+
+  const [sectionMenu, setSectionMenu] = useState<SidebarSectionMenuState | null>(null);
+  const sectionMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!sectionMenu) {
+      return;
+    }
+    const onPointerDown = (e: PointerEvent) => {
+      if (sectionMenuRef.current && !sectionMenuRef.current.contains(e.target as Node)) {
+        setSectionMenu(null);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setSectionMenu(null);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [sectionMenu]);
+
+  useEffect(() => {
+    if (!screenMenu) {
+      return;
+    }
+    const onPointerDown = (e: PointerEvent) => {
+      if (screenMenuRef.current && !screenMenuRef.current.contains(e.target as Node)) {
+        setScreenMenu(null);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setScreenMenu(null);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [screenMenu]);
 
   useEffect(() => {
     if (collapsed || !isDrawerOverlay) {
@@ -292,17 +353,25 @@ export function Sidebar({
           </div>
         ) : (
           <div
-            className="oc-tree-row w-full min-h-[34px] px-2 py-1.5 rounded-[10px] flex items-center justify-between gap-1.5"
+            onContextMenu={(e) => {
+              if (auth?.role === 'viewer') return;
+              e.preventDefault();
+              e.stopPropagation();
+              const x = Math.min(window.innerWidth - 200, e.clientX + 4);
+              const y = Math.min(window.innerHeight - 140, Math.max(12, e.clientY));
+              setScreenMenu({ artboardId: artboard.id, x, y, showMoveSubmenu: false });
+            }}
+            className="oc-tree-row w-full min-h-[30px] px-2 py-1 rounded-[7px] flex items-center justify-between gap-1.5"
             data-active={isSelected ? 'true' : 'false'}
           >
             <button
               type="button"
               data-testid={`outline-artboard-${artboard.id}`}
               onClick={() => onFocusArtboard(artboard)}
-              className="flex-1 min-w-0 flex items-center gap-2 text-left text-[13px] cursor-pointer"
+              className="flex-1 min-w-0 flex items-center gap-2 text-left text-[12.5px] cursor-pointer"
               style={{
                 color: isSelected || isWorking ? 'var(--oc-accent)' : 'var(--oc-text-muted)',
-                fontWeight: isSelected || isWorking ? 650 : 500,
+                fontWeight: isSelected || isWorking ? 600 : 500,
               }}
             >
               {artboard.width >= 1024 ? (
@@ -318,16 +387,33 @@ export function Sidebar({
               {auth?.role !== 'viewer' && (
                 <button
                   type="button"
-                  data-testid={`sidebar-rename-btn-${artboard.id}`}
-                  aria-label={`Rename ${artboard.title}`}
+                  data-testid={`sidebar-screen-menu-btn-${artboard.id}`}
+                  aria-label={`Screen actions for ${artboard.title}`}
+                  aria-expanded={screenMenu?.artboardId === artboard.id}
+                  title="Screen actions"
                   onClick={(e) => {
                     e.stopPropagation();
-                    onStartRenameArtboard(artboard.id);
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const x = Math.min(window.innerWidth - 200, rect.right + 8);
+                    const y = Math.min(window.innerHeight - 140, Math.max(12, rect.top));
+                    setScreenMenu((curr) =>
+                      curr?.artboardId === artboard.id
+                        ? null
+                        : { artboardId: artboard.id, x, y, showMoveSubmenu: false },
+                    );
                   }}
-                  className="w-5 h-5 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer transition-opacity"
-                  style={{ color: 'var(--oc-text-muted)' }}
+                  className={`w-5 h-5 rounded flex items-center justify-center cursor-pointer transition-opacity hover:bg-[var(--oc-active)] ${
+                    screenMenu?.artboardId === artboard.id
+                      ? 'opacity-100'
+                      : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
+                  }`}
+                  style={{
+                    color: 'var(--oc-text-muted)',
+                    background:
+                      screenMenu?.artboardId === artboard.id ? 'var(--oc-surface-2)' : undefined,
+                  }}
                 >
-                  <Pencil className="w-3 h-3" />
+                  <MoreHorizontal className="w-3.5 h-3.5" />
                 </button>
               )}
               {isWorking ? (
@@ -555,7 +641,7 @@ export function Sidebar({
               onCreateBoard={onCreateBoard}
               onRenameBoard={onRenameBoard}
               onDeleteBoard={onDeleteBoard}
-              screenCount={artboards.length}
+              screenCount={pagesControl?.totalBoardScreenCount ?? artboards.length}
               v5Title
               readOnly={auth?.role === 'viewer'}
               open={onSetActiveFloatingMenu ? activeFloatingMenu === 'sidebar-board' : undefined}
@@ -568,8 +654,17 @@ export function Sidebar({
             />
           </div>
 
+          {pagesControl && pagesControl.pages.length > 0 && (
+            <SidebarPagesSection
+              control={pagesControl}
+              selectedArtboardIds={selectedArtboardIds}
+              disabled={!activeBoard}
+              readOnly={auth?.role === 'viewer'}
+            />
+          )}
+
           {/* Row 4: Screens List */}
-          <div className="oc-thin-scroll oc-cloud-fade-list relative z-10 flex-1 min-h-0 overflow-y-auto mt-[26px] pb-4 flex flex-col gap-3">
+          <div className="oc-thin-scroll oc-cloud-fade-list relative z-10 flex-1 min-h-0 overflow-y-auto mt-3.5 pb-4 flex flex-col gap-3">
             <div className="flex items-center justify-between px-[7px]">
               <span className="text-[12px] font-semibold" style={{ color: 'var(--oc-text-muted)' }}>
                 {artboards.length > 0 ? `Screens (${artboards.length})` : 'Screens'}
@@ -596,6 +691,7 @@ export function Sidebar({
                   onTriggerUploadImage={() => onTriggerUploadImage?.()}
                   onAddNoteAtCenter={onAddNoteAtCenter}
                   onAddSectionAtCenter={onAddSectionAtCenter}
+                  onDrawSection={onDrawSection}
                 />
               )}
             </div>
@@ -648,16 +744,32 @@ export function Sidebar({
                 No matching screens
               </p>
             ) : (
-              <div className="flex flex-col gap-2.5">
+              <div className="flex flex-col gap-0.5">
                 {displayedGroups.map(({ section, items }) => {
                   const isClosed =
                     !forceExpandSectionIds.has(section.id) &&
                     collapsedSections[section.id] === true;
                   const hasActiveChild = items.some((a) => selectedArtboardIds.includes(a.id));
                   return (
-                    <div key={section.id} className="flex flex-col gap-1">
+                    <div key={section.id} className="flex flex-col gap-0.5">
                       <div
-                        className="oc-section-pill group flex items-center justify-between gap-1 px-2 py-1.5 rounded-[10px]"
+                        onContextMenu={(e) => {
+                          if (
+                            !onOpenSectionHandoff &&
+                            !(onDeleteSection && auth?.role !== 'viewer')
+                          )
+                            return;
+                          e.preventDefault();
+                          e.stopPropagation();
+                          const x = Math.min(window.innerWidth - 196, e.clientX + 4);
+                          const y = Math.min(window.innerHeight - 120, Math.max(12, e.clientY));
+                          setSectionMenu({ sectionId: section.id, x, y });
+                        }}
+                        className="group h-7 flex items-center justify-between gap-1 px-1.5 rounded-[7px] transition-colors hover:bg-[var(--oc-active)]"
+                        style={{
+                          background:
+                            sectionMenu?.sectionId === section.id ? 'var(--oc-active)' : undefined,
+                        }}
                         data-active={hasActiveChild ? 'true' : 'false'}
                       >
                         <button
@@ -665,79 +777,102 @@ export function Sidebar({
                           onClick={() =>
                             setCollapsedSections((prev) => ({ ...prev, [section.id]: !isClosed }))
                           }
-                          className="flex-1 min-w-0 flex items-center justify-between text-[12px] font-semibold cursor-pointer"
+                          className="flex-1 min-w-0 flex items-center gap-1.5 text-[12.5px] font-medium cursor-pointer"
                           style={{ color: hasActiveChild ? 'var(--oc-accent)' : 'var(--oc-text)' }}
                         >
-                          <span className="flex items-center gap-1.5 truncate">
-                            {isClosed ? (
-                              <ChevronRight
-                                className="w-3 h-3 shrink-0"
-                                style={{ color: 'var(--oc-accent)' }}
-                              />
-                            ) : (
-                              <ChevronDown
-                                className="w-3 h-3 shrink-0"
-                                style={{ color: 'var(--oc-accent)' }}
-                              />
-                            )}
-                            {isClosed ? (
-                              <Folder
-                                className="w-3.5 h-3.5 shrink-0"
-                                style={{ color: 'var(--oc-accent)' }}
-                              />
-                            ) : (
-                              <FolderOpen
-                                className="w-3.5 h-3.5 shrink-0"
-                                style={{ color: 'var(--oc-accent)' }}
-                              />
-                            )}
-                            <span className="truncate">{section.title}</span>
-                          </span>
+                          {isClosed ? (
+                            <ChevronRight
+                              className="w-3 h-3 shrink-0 opacity-70"
+                              style={{
+                                color: hasActiveChild
+                                  ? 'var(--oc-accent)'
+                                  : 'var(--oc-text-subtle)',
+                              }}
+                            />
+                          ) : (
+                            <ChevronDown
+                              className="w-3 h-3 shrink-0 opacity-70"
+                              style={{
+                                color: hasActiveChild
+                                  ? 'var(--oc-accent)'
+                                  : 'var(--oc-text-subtle)',
+                              }}
+                            />
+                          )}
+                          {isClosed ? (
+                            <Folder
+                              className="w-3.5 h-3.5 shrink-0"
+                              style={{
+                                color: hasActiveChild
+                                  ? 'var(--oc-accent)'
+                                  : 'var(--oc-text-subtle)',
+                              }}
+                            />
+                          ) : (
+                            <FolderOpen
+                              className="w-3.5 h-3.5 shrink-0"
+                              style={{ color: 'var(--oc-accent)' }}
+                            />
+                          )}
+                          <span className="truncate">{section.title}</span>
+                        </button>
+                        <span className="relative flex items-center justify-end shrink-0 min-w-[22px] h-5">
                           <span
-                            className="oc-font-mono tabular-nums shrink-0 text-[10.5px] px-1.5 py-0.5 rounded-full"
+                            className={`oc-font-mono tabular-nums text-[11px] text-right transition-opacity ${
+                              onOpenSectionHandoff || (onDeleteSection && auth?.role !== 'viewer')
+                                ? sectionMenu?.sectionId === section.id
+                                  ? 'opacity-0'
+                                  : 'group-hover:opacity-0'
+                                : ''
+                            }`}
                             style={{
-                              background: 'color-mix(in srgb, var(--oc-sky-blue) 14%, transparent)',
-                              color: 'var(--oc-accent)',
+                              color: hasActiveChild ? 'var(--oc-accent)' : 'var(--oc-text-subtle)',
                             }}
                           >
                             {items.length}
                           </span>
-                        </button>
-                        {onOpenSectionHandoff && (
-                          <button
-                            type="button"
-                            data-testid={`sidebar-handoff-section-${section.id}`}
-                            aria-label={`Handoff ${section.title}`}
-                            title={`Handoff ${section.title}`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onOpenSectionHandoff(section);
-                            }}
-                            className="w-5 h-5 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer shrink-0 transition-opacity"
-                            style={{ color: 'var(--oc-accent)' }}
-                          >
-                            <ClipboardCopy className="w-3 h-3" />
-                          </button>
-                        )}
-                        {onDeleteSection && auth?.role !== 'viewer' && (
-                          <button
-                            type="button"
-                            data-testid={`sidebar-delete-section-${section.id}`}
-                            aria-label={`Delete section ${section.title}`}
-                            title={`Delete section ${section.title}`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onDeleteSection(section);
-                            }}
-                            className="w-5 h-5 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer shrink-0 transition-opacity"
-                            style={{ color: 'var(--oc-text-muted)' }}
-                          >
-                            <Trash2 className="w-3 h-3" />
-                          </button>
-                        )}
+                          {(onOpenSectionHandoff ||
+                            (onDeleteSection && auth?.role !== 'viewer')) && (
+                            <button
+                              type="button"
+                              data-testid={`sidebar-section-menu-btn-${section.id}`}
+                              aria-label={`Section actions for ${section.title}`}
+                              aria-expanded={sectionMenu?.sectionId === section.id}
+                              title="Section actions"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                const rect = e.currentTarget.getBoundingClientRect();
+                                const x = Math.min(window.innerWidth - 196, rect.right + 8);
+                                const y = Math.min(
+                                  window.innerHeight - 120,
+                                  Math.max(12, rect.top),
+                                );
+                                setSectionMenu((curr) =>
+                                  curr?.sectionId === section.id
+                                    ? null
+                                    : { sectionId: section.id, x, y },
+                                );
+                              }}
+                              className={`absolute right-0 w-5 h-5 rounded inline-flex items-center justify-center cursor-pointer transition-opacity hover:bg-[var(--oc-active)] ${
+                                sectionMenu?.sectionId === section.id
+                                  ? 'opacity-100'
+                                  : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
+                              }`}
+                              style={{
+                                color: 'var(--oc-text-muted)',
+                                background:
+                                  sectionMenu?.sectionId === section.id
+                                    ? 'var(--oc-surface-2)'
+                                    : undefined,
+                              }}
+                            >
+                              <MoreHorizontal className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </span>
                       </div>
                       {!isClosed && items.length > 0 && (
-                        <div className="flex flex-col gap-0.5 pl-2">
+                        <div className="flex flex-col gap-0.5 pl-4">
                           {items.map((item) => renderArtboardRow(item))}
                         </div>
                       )}
@@ -907,6 +1042,22 @@ export function Sidebar({
           </div>
         </div>
       </aside>
+
+      <SidebarItemMenus
+        sections={sections}
+        artboards={artboards}
+        pagesControl={pagesControl}
+        isViewer={auth?.role === 'viewer'}
+        sectionMenu={sectionMenu}
+        sectionMenuRef={sectionMenuRef}
+        onCloseSectionMenu={() => setSectionMenu(null)}
+        onOpenSectionHandoff={onOpenSectionHandoff}
+        onDeleteSection={onDeleteSection}
+        screenMenu={screenMenu}
+        setScreenMenu={setScreenMenu}
+        screenMenuRef={screenMenuRef}
+        onStartRenameArtboard={onStartRenameArtboard}
+      />
     </>
   );
 }

@@ -15,6 +15,7 @@ const TOOL_BY_KEY: Record<string, ToolMode> = {
   v: 'select',
   h: 'hand',
   a: 'artboard',
+  s: 'section',
   c: 'comment',
   n: 'edit',
   t: 'edit',
@@ -300,7 +301,10 @@ export function useCanvasShortcuts(options: UseCanvasShortcutsOptions): void {
           if (nextMode) {
             if (
               readOnly &&
-              (nextMode === 'edit' || nextMode === 'flow' || nextMode === 'artboard')
+              (nextMode === 'edit' ||
+                nextMode === 'flow' ||
+                nextMode === 'artboard' ||
+                nextMode === 'section')
             ) {
               return;
             }

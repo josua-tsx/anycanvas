@@ -20,7 +20,10 @@ import {
   type VisionEngineLike,
   type VisionServerHandle,
 } from '../../src/server/vision/server.js';
-import { MAX_SCREENSHOT_HEIGHT_PX } from '../../src/shared/types.js';
+import {
+  MAX_FULL_PAGE_SCREENSHOT_HEIGHT_PX,
+  MAX_SCREENSHOT_HEIGHT_PX,
+} from '../../src/shared/types.js';
 
 const handles: VisionServerHandle[] = [];
 const httpServers: http.Server[] = [];
@@ -598,6 +601,115 @@ describe('open-canvas-vision sidecar HTTP contract (AC-2)', () => {
         expect(brokenIssues).toHaveLength(1);
         expect(brokenIssues[0]?.message).toContain('https://evil.example/oc-assets/');
       }
+    } finally {
+      store.close();
+    }
+  });
+
+  it('allows fullPage maxHeight up to 8000px while keeping regular height capped at 4096px and degrades cleanly', async () => {
+    const capturedInputs: Array<{
+      height: number;
+      fullPage?: boolean;
+      maxHeight?: number;
+    }> = [];
+    const server = await startVisionServer({
+      port: 0,
+      host: '127.0.0.1',
+      token: 'fullpage-cap-token',
+      engine: {
+        checkExecutable: async () => true,
+        getStats: () => ({ activeRenders: 0, rendersSinceLaunch: 0 }),
+        captureHtml: async (input) => {
+          capturedInputs.push({
+            height: input.height,
+            fullPage: input.fullPage,
+            maxHeight: input.maxHeight,
+          });
+          return {
+            mode: 'chromium',
+            imageBytes: new Uint8Array([255, 216, 255]),
+            mimeType: 'image/jpeg',
+            domMetrics: {
+              horizontalOverflowPx: 0,
+              clippedSelectors: [],
+              lowContrastSelectors: [],
+              brokenImages: [],
+              runtimeErrors: [],
+            },
+          };
+        },
+        renderPdfPages: async () => [],
+        close: async () => {},
+      },
+    });
+    handles.push(server);
+
+    const renderer = new RemoteVisionRenderer({
+      url: server.url,
+      token: 'fullpage-cap-token',
+      rateLimitPerMin: 30,
+      thumbnailRateLimitPerMin: 60,
+      timeoutMs: 10_000,
+    });
+
+    await renderer.captureHtml({
+      html: '<div>Tall</div>',
+      width: 1280,
+      height: 9999,
+      fullPage: true,
+      maxHeight: 12_000,
+      serverOrigin: VIRTUAL_VISION_ORIGIN,
+    });
+
+    expect(capturedInputs[0]).toEqual({
+      height: MAX_SCREENSHOT_HEIGHT_PX,
+      fullPage: true,
+      maxHeight: MAX_FULL_PAGE_SCREENSHOT_HEIGHT_PX,
+    });
+
+    const store = new SqliteCanvasStore(':memory:');
+    try {
+      const board = await store.createBoard({ name: 'FullPage Board' });
+      const artboard = await store.createArtboard({
+        boardId: board.id,
+        title: 'Tall Screen',
+        viewportPreset: 'desktop',
+        html: '<main><h1>Hello</h1></main>',
+      });
+
+      const okRes = await captureArtboardScreenshot(
+        store,
+        renderer,
+        () => server.url,
+        artboard.id,
+        {
+          includeScreenshot: true,
+          domAudit: true,
+          fullPage: true,
+        },
+      );
+      expect(okRes.report.mode).toBe('chromium');
+      expect(capturedInputs[1]).toEqual({
+        height: 800,
+        fullPage: true,
+        maxHeight: MAX_FULL_PAGE_SCREENSHOT_HEIGHT_PX,
+      });
+
+      const unavailableRenderer = new RemoteVisionRenderer({
+        url: 'http://127.0.0.1:1',
+        token: 'unused',
+        rateLimitPerMin: 30,
+        thumbnailRateLimitPerMin: 60,
+        timeoutMs: 2_000,
+      });
+      const fallbackRes = await captureArtboardScreenshot(
+        store,
+        unavailableRenderer,
+        () => 'http://127.0.0.1:1',
+        artboard.id,
+        { includeScreenshot: true, domAudit: true, fullPage: true },
+      );
+      expect(fallbackRes.report.mode).toBe('static_fallback');
     } finally {
       store.close();
     }

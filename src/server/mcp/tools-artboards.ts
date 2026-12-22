@@ -20,6 +20,7 @@ import {
 } from './agent-input.js';
 import {
   artboardEditSchema,
+  assertMcpWriteRole,
   buildArtboardWriteResponse,
   buildMcpVisionContext,
   errorResult,
@@ -93,6 +94,8 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
       description: 'Create or clone artboards.',
       inputSchema: {
         boardId: z.string(),
+        pageId: z.string().optional(),
+        sectionId: z.string().optional(),
         screens: z.array(screenInputSchema),
         flows: z.array(flowInputSchema).optional(),
         prototypeStartRef: z.string().optional(),
@@ -103,6 +106,8 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
     },
     async ({
       boardId,
+      pageId,
+      sectionId,
       screens,
       flows,
       prototypeStartRef,
@@ -111,7 +116,12 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
       fullRes,
     }) => {
       try {
+        assertMcpWriteRole(deps);
         await store.assertEntityInWorkspace('board', boardId, workspaceId);
+        const resolvedPageId =
+          pageId !== undefined ? requireNonEmptyParam(pageId, 'pageId') : undefined;
+        const resolvedSectionId =
+          sectionId !== undefined ? requireNonEmptyParam(sectionId, 'sectionId') : undefined;
         if (!Array.isArray(screens) || screens.length === 0) {
           throw new StoreError('VALIDATION_ERROR', 'screens must contain at least 1 item.');
         }
@@ -274,6 +284,8 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
 
         const batch = await store.createArtboardsBatch({
           boardId,
+          ...(resolvedPageId !== undefined ? { pageId: resolvedPageId } : {}),
+          ...(resolvedSectionId !== undefined ? { sectionId: resolvedSectionId } : {}),
           screens: resolvedScreens,
           ...(parsedFlows !== undefined ? { flows: parsedFlows } : {}),
           ...(prototypeStartRef !== undefined ? { prototypeStartRef } : {}),
@@ -325,6 +337,7 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
       description: 'Update or patch artboard.',
       inputSchema: {
         artboardId: z.string(),
+        pageId: z.string().optional(),
         title: z.string().optional(),
         html: z.string().optional(),
         edits: z.array(artboardEditSchema).optional(),
@@ -342,6 +355,7 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
     },
     async ({
       artboardId,
+      pageId,
       includeScreenshot,
       fullRes,
       edits,
@@ -351,7 +365,10 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
       ...rest
     }) => {
       try {
+        assertMcpWriteRole(deps);
         await store.assertEntityInWorkspace('artboard', artboardId, workspaceId);
+        const resolvedPageId =
+          pageId !== undefined ? requireNonEmptyParam(pageId, 'pageId') : undefined;
         if (html !== undefined && edits !== undefined) {
           throw new StoreError('VALIDATION_ERROR', 'Provide either html or edits, not both.');
         }
@@ -365,6 +382,7 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
 
         const artboard = await store.updateArtboard(artboardId, {
           ...rest,
+          ...(resolvedPageId !== undefined ? { pageId: resolvedPageId } : {}),
           ...(validatedStatus !== undefined ? { status: validatedStatus } : {}),
           ...(html !== undefined ? { html } : {}),
           ...(edits !== undefined ? { edits } : {}),
@@ -403,6 +421,7 @@ export function registerArtboardTools(server: McpServer, deps: ResolvedCanvasMcp
     },
     async ({ artboardId }) => {
       try {
+        assertMcpWriteRole(deps);
         await store.assertEntityInWorkspace('artboard', artboardId, workspaceId);
         const shouldReconcile = deps.runtimeConfig.mode === 'cloud' && deps.authStore !== undefined;
         const cutoffIso = shouldReconcile ? deps.authStore?.nowIso() : undefined;

@@ -16,10 +16,12 @@ import {
   resolveInitialHandoffScope,
   type ScopedHandoffPromptResult,
 } from '../lib/handoff-prompt-extras.js';
+import type { SidebarPagesControl } from './useBoardPages.js';
 
 export interface HandoffScopeOverride {
   scope?: HandoffScopeMode;
   sectionId?: string | null;
+  pageId?: string | null;
   artboardIds?: string[];
 }
 
@@ -40,6 +42,7 @@ export interface UseHandoffWorkspaceOptions {
   auditByArtboardId: Record<string, ArtboardAuditReport>;
   selectedArtboardIds: readonly string[];
   selectedSectionId: string | null;
+  pagesControl?: Pick<SidebarPagesControl, 'pages' | 'activePageId'>;
   showToast: (text: string, opts?: { variant?: 'success' | 'info' | 'error' }) => void;
 }
 
@@ -53,6 +56,7 @@ export function useHandoffWorkspace({
   auditByArtboardId,
   selectedArtboardIds,
   selectedSectionId: canvasSelectedSectionId,
+  pagesControl,
   showToast,
 }: UseHandoffWorkspaceOptions) {
   const resolveHandoffData = useCallback(
@@ -63,6 +67,11 @@ export function useHandoffWorkspace({
       const effectiveArtboardIds = override?.artboardIds ?? [...selectedArtboardIds];
       const effectiveSectionId =
         override?.sectionId !== undefined ? override.sectionId : canvasSelectedSectionId;
+      const effectivePageId =
+        override?.pageId !== undefined ? override.pageId : (pagesControl?.activePageId ?? null);
+      const effectivePageName = effectivePageId
+        ? (pagesControl?.pages.find((p) => p.id === effectivePageId)?.name ?? null)
+        : null;
       const effectiveScope =
         override?.scope ??
         resolveInitialHandoffScope({
@@ -87,6 +96,8 @@ export function useHandoffWorkspace({
         scope: effectiveScope,
         selectedArtboardIds: effectiveArtboardIds,
         selectedSectionId: effectiveSectionId,
+        activePageId: effectivePageId,
+        activePageName: effectivePageName,
         extras: DEFAULT_HANDOFF_PROMPT_EXTRAS,
       });
 
@@ -122,6 +133,7 @@ export function useHandoffWorkspace({
       flows,
       notesCount,
       openComments,
+      pagesControl,
       sections,
       selectedArtboardIds,
     ],

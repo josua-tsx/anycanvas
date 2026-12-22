@@ -216,6 +216,14 @@ function formatPlainEnglishSummary(
         : 'Updated prototype flows';
   }
 
+  if (meta.toolName === 'organize_board') {
+    return phase === 'running'
+      ? 'Organizing board'
+      : phase === 'error'
+        ? 'Couldn’t organize board'
+        : 'Organized board';
+  }
+
   if (meta.toolName === 'export_handoff') {
     return phase === 'running'
       ? 'Exporting handoff'

@@ -276,6 +276,17 @@ export function useArtboardHistory({
           await loadSections(boardId);
           break;
         }
+        case 'page-move': {
+          const updatedList = await Promise.all(
+            cmd.moves.map((m) => {
+              markLocalMutation(m.artboardId);
+              return api.updateArtboard(m.artboardId, { pageId: m.beforePageId });
+            }),
+          );
+          const byId = new Map(updatedList.map((a) => [a.id, a]));
+          setArtboards((prev) => prev.map((a) => byId.get(a.id) ?? a));
+          break;
+        }
       }
       setHistoryStack(nextStack);
       showToast(`Undid ${cmd.label}`);
@@ -474,6 +485,17 @@ export function useArtboardHistory({
         case 'section-delete': {
           await api.deleteBoardSection(cmd.sectionId);
           setSections((prev) => prev.filter((s) => s.id !== cmd.sectionId));
+          break;
+        }
+        case 'page-move': {
+          const updatedList = await Promise.all(
+            cmd.moves.map((m) => {
+              markLocalMutation(m.artboardId);
+              return api.updateArtboard(m.artboardId, { pageId: m.afterPageId });
+            }),
+          );
+          const byId = new Map(updatedList.map((a) => [a.id, a]));
+          setArtboards((prev) => prev.map((a) => byId.get(a.id) ?? a));
           break;
         }
       }

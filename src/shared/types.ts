@@ -1,3 +1,5 @@
+import { SECTION_COLOR_IDS } from './section-colors.js';
+
 export const MAX_ARTBOARD_HTML_BYTES = 512 * 1024;
 export const MAX_TWEAK_CONTROLS_PER_ARTBOARD = 24;
 export const MAX_DESIGN_MD_BYTES = 256 * 1024;
@@ -13,11 +15,14 @@ export const MIN_SECTION_HEIGHT = 200;
 export const DEFAULT_SECTION_WIDTH = 640;
 export const DEFAULT_SECTION_HEIGHT = 520;
 export const MAX_SECTION_TITLE_LENGTH = 200;
-export const SECTION_COLORS = ['#0ea5e9', '#0369a1', '#10b981', '#a855f7', '#f59e0b'] as const;
+export const MAX_PAGE_NAME_LENGTH = 120;
+export const MAX_FLOW_START_NAME_LENGTH = 120;
+export const SECTION_COLORS = SECTION_COLOR_IDS;
 export const MAX_FLOWS_PER_BOARD = 100;
 export const MAX_BINARY_ASSET_BYTES = 10 * 1024 * 1024;
 export const MAX_PDF_PREVIEW_PAGES = 5;
 export const MAX_SCREENSHOT_HEIGHT_PX = 4096;
+export const MAX_FULL_PAGE_SCREENSHOT_HEIGHT_PX = 8000;
 export const DEFAULT_PORT = 4321;
 export const DEFAULT_HOST = '127.0.0.1';
 export const LOCAL_WORKSPACE_ID = 'local';
@@ -28,7 +33,7 @@ export type OAuthProvider = 'github' | 'google';
 export type WorkspaceKind = 'personal' | 'guest' | 'team';
 export type WorkspacePlan = 'free' | 'pro';
 export type WorkspaceRole = 'owner' | 'editor' | 'viewer';
-export type ShareDefaultMode = 'canvas' | 'prototype';
+export type ShareDefaultMode = 'canvas' | 'prototype' | 'app';
 export type CommentAuthorType = 'owner' | 'member' | 'stakeholder';
 
 export interface PublicRuntimeAuthConfig {
@@ -245,6 +250,12 @@ export const VIEWPORT_WIDTHS = {
   mobile: 390,
 } as const;
 
+export const VIEWPORT_HEIGHTS = {
+  desktop: 800,
+  tablet: 1024,
+  mobile: 844,
+} as const;
+
 export type ViewportPreset = keyof typeof VIEWPORT_WIDTHS;
 export type ArtboardStatus = 'draft' | 'decided';
 export type CommentStatus = 'open' | 'resolved';
@@ -340,6 +351,7 @@ export type TweakControl =
 export interface Artboard {
   id: string;
   boardId: string;
+  pageId?: string;
   idempotencyKey: string | null;
   title: string;
   html: string;
@@ -455,12 +467,17 @@ export type StoreChangeEventType =
   | 'font:deleted'
   | 'flow:changed'
   | 'flow:deleted'
+  | 'flow-start:changed'
+  | 'flow-start:deleted'
   | 'note:created'
   | 'note:updated'
   | 'note:deleted'
   | 'section:created'
   | 'section:updated'
-  | 'section:deleted';
+  | 'section:deleted'
+  | 'page:created'
+  | 'page:updated'
+  | 'page:deleted';
 
 export interface ArtboardLayoutDelta {
   x: number;
@@ -582,6 +599,7 @@ export interface UpdateBoardInput {
 
 export interface CreateArtboardInput {
   boardId: string;
+  pageId?: string;
   title: string;
   html: string;
   idempotencyKey?: string | null;
@@ -629,6 +647,8 @@ export interface CreateArtboardsBatchFlowInput {
 
 export interface CreateArtboardsBatchInput {
   boardId: string;
+  pageId?: string;
+  sectionId?: string;
   screens: CreateArtboardsBatchScreenInput[];
   flows?: CreateArtboardsBatchFlowInput[];
   prototypeStartRef?: string;
@@ -645,6 +665,7 @@ export interface CreateArtboardsBatchResult {
 
 export interface UpdateArtboardInput {
   title?: string;
+  pageId?: string;
   html?: string;
   edits?: Array<{ oldText: string; newText: string; replaceAll?: boolean }>;
   tokensCss?: string | null;
@@ -762,6 +783,29 @@ export interface UpdateFlowInput {
   transition?: FlowTransition;
 }
 
+export interface BoardFlowStart {
+  id: string;
+  boardId: string;
+  artboardId: string;
+  pageId?: string;
+  name: string;
+  position: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateBoardFlowStartInput {
+  boardId: string;
+  artboardId: string;
+  name?: string;
+  position?: number;
+}
+
+export interface UpdateBoardFlowStartInput {
+  name?: string;
+  position?: number;
+}
+
 export type HandoffAssetSourceKind = 'upload' | 'data-uri';
 
 export interface HandoffAsset {
@@ -786,9 +830,11 @@ export interface HandoffPreviewMeta {
 export type HandoffStatusFilter = 'decided' | 'all';
 
 export interface HandoffScope {
-  mode: 'selection' | 'section' | 'board';
+  mode: 'selection' | 'section' | 'page' | 'board';
   sectionId?: string;
   sectionTitle?: string;
+  pageId?: string;
+  pageName?: string;
   status: HandoffStatusFilter;
   fallbackToDrafts: boolean;
 }
@@ -987,6 +1033,7 @@ export type NoteFontSize = 'sm' | 'md' | 'lg';
 export interface BoardNote {
   id: string;
   boardId: string;
+  pageId?: string;
   title: string;
   body: string;
   x: number;
@@ -1001,6 +1048,7 @@ export interface BoardNote {
 
 export interface CreateBoardNoteInput {
   boardId: string;
+  pageId?: string;
   title?: string;
   body?: string;
   x: number;
@@ -1012,6 +1060,7 @@ export interface CreateBoardNoteInput {
 }
 
 export interface UpdateBoardNoteInput {
+  pageId?: string;
   title?: string;
   body?: string;
   x?: number;
@@ -1025,6 +1074,7 @@ export interface UpdateBoardNoteInput {
 export interface BoardSection {
   id: string;
   boardId: string;
+  pageId?: string;
   title: string;
   x: number;
   y: number;
@@ -1038,6 +1088,7 @@ export interface BoardSection {
 export interface CreateBoardSectionInput {
   id?: string;
   boardId: string;
+  pageId?: string;
   title: string;
   x: number;
   y: number;
@@ -1047,12 +1098,51 @@ export interface CreateBoardSectionInput {
 }
 
 export interface UpdateBoardSectionInput {
+  pageId?: string;
   title?: string;
   x?: number;
   y?: number;
   width?: number;
   height?: number;
   color?: string;
+}
+
+export interface BoardPage {
+  id: string;
+  boardId: string;
+  name: string;
+  position: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateBoardPageInput {
+  boardId: string;
+  name: string;
+  position?: number;
+}
+
+export interface UpdateBoardPageInput {
+  name?: string;
+  position?: number;
+}
+
+export interface OrganizeBoardSectionInput {
+  title: string;
+  color?: string;
+  artboardIds: string[];
+}
+
+export interface OrganizeBoardInput {
+  boardId: string;
+  pageId?: string;
+  sections: OrganizeBoardSectionInput[];
+}
+
+export interface OrganizeBoardResult {
+  page: BoardPage;
+  sections: BoardSection[];
+  artboards: Artboard[];
 }
 
 export interface BoardShare {
@@ -1062,6 +1152,9 @@ export interface BoardShare {
   enabled: boolean;
   defaultMode: ShareDefaultMode;
   allowComments: boolean;
+  allowCanvas: boolean;
+  startPageId: string | null;
+  startFlowStartId: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -1070,12 +1163,18 @@ export interface UpdateBoardShareInput {
   enabled?: boolean;
   defaultMode?: ShareDefaultMode;
   allowComments?: boolean;
+  allowCanvas?: boolean;
+  startPageId?: string | null;
+  startFlowStartId?: string | null;
 }
 
 export interface SharedBoardPayload {
   share: {
     defaultMode: ShareDefaultMode;
     allowComments: boolean;
+    allowCanvas: boolean;
+    startPageId: string | null;
+    startFlowStartId: string | null;
   };
   board: {
     id: string;
@@ -1083,6 +1182,8 @@ export interface SharedBoardPayload {
     tokensCss: string;
     prototypeStartArtboardId: string | null;
   };
+  pages: BoardPage[];
+  flowStarts: BoardFlowStart[];
   artboards: Artboard[];
   flows: Flow[];
   sections: BoardSection[];

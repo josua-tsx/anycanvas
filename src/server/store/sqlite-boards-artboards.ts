@@ -20,7 +20,6 @@ import {
   type CreateArtboardsBatchInput,
   type CreateArtboardsBatchResult,
   type CreateBoardInput,
-  DEFAULT_ARTBOARD_HEIGHT,
   type Flow,
   LOCAL_WORKSPACE_ID,
   MAX_FLOWS_PER_BOARD,
@@ -30,10 +29,18 @@ import {
   type UpdateArtboardInput,
   type UpdateArtboardLayoutInput,
   type UpdateBoardInput,
+  VIEWPORT_HEIGHTS,
   VIEWPORT_WIDTHS,
   type ViewportPreset,
 } from '../../shared/types.js';
 import { quotaLimitMessage } from '../quota-messages.js';
+import {
+  deleteFlowStartForLegacyClear,
+  normalizeFlowStartPositions,
+  syncLegacyPrototypeStartFromFlowStarts,
+  upsertFlowStartFromLegacyPrototypeStart,
+} from './sqlite-flow-starts.js';
+import { resolveBoardPageId } from './sqlite-pages.js';
 import {
   type ArtboardRow,
   type ArtboardVersionRow,
@@ -140,6 +147,10 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
           ts,
           ts,
         );
+        db.prepare(
+          `INSERT INTO board_pages (id, board_id, name, position, created_at, updated_at)
+           VALUES (?, ?, 'Page 1', 0, ?, ?)`,
+        ).run(randomUUID(), id, ts, ts);
         const row = db.prepare('SELECT * FROM boards WHERE id = ?').get(id) as unknown as BoardRow;
         return mapBoard(row);
       });
@@ -151,6 +162,8 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
     async updateBoard(boardId: string, input: UpdateBoardInput): Promise<Board> {
       const ts = nowIso();
       let markedDecidedArtboardId: string | null = null;
+      let syncedFlowStartId: string | null = null;
+      let deletedFlowStartId: string | null = null;
       const updated = withTransaction(() => {
         const existing = db.prepare('SELECT * FROM boards WHERE id = ?').get(boardId) as
           | BoardRow
@@ -222,6 +235,11 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
         if (input.prototypeStartArtboardId !== undefined) {
           if (input.prototypeStartArtboardId === null) {
             prototypeStartArtboardId = null;
+            deletedFlowStartId = deleteFlowStartForLegacyClear(
+              db,
+              boardId,
+              existing.prototype_start_artboard_id ?? null,
+            );
           } else {
             const candidateId = validateNonEmpty(
               input.prototypeStartArtboardId,
@@ -244,6 +262,12 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
               );
             }
             prototypeStartArtboardId = candidateId;
+            syncedFlowStartId = upsertFlowStartFromLegacyPrototypeStart(
+              db,
+              boardId,
+              candidateId,
+              ts,
+            );
           }
         }
 
@@ -272,6 +296,12 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
       emit('board:changed', updated.id, updated.id, ts);
       if (markedDecidedArtboardId !== null) {
         emit('artboard:changed', updated.id, markedDecidedArtboardId, ts);
+      }
+      if (syncedFlowStartId !== null) {
+        emit('flow-start:changed', updated.id, syncedFlowStartId, ts);
+      }
+      if (deletedFlowStartId !== null) {
+        emit('flow-start:deleted', updated.id, deletedFlowStartId, ts);
       }
       return updated;
     },
@@ -316,7 +346,7 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
       const height =
         input.height !== undefined
           ? validatePositive(input.height, 'height')
-          : DEFAULT_ARTBOARD_HEIGHT;
+          : VIEWPORT_HEIGHTS[viewportPreset];
       const idempotencyKey =
         typeof input.idempotencyKey === 'string' && input.idempotencyKey.trim().length > 0
           ? input.idempotencyKey.trim()
@@ -369,6 +399,7 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
 
         let x: number;
         let y: number;
+        let pageId: string;
         let expandedSecId: string | null = null;
 
         if (sectionId !== null) {
@@ -386,13 +417,32 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
               `Section ${sectionId} does not belong to board ${input.boardId}`,
             );
           }
+          const sectionPageId =
+            secRow.page_id ??
+            resolveBoardPageId(db, input.boardId, boardExists.workspace_id, undefined, ts);
+          if (input.pageId !== undefined) {
+            const explicitPageId = resolveBoardPageId(
+              db,
+              input.boardId,
+              boardExists.workspace_id,
+              input.pageId,
+              ts,
+            );
+            if (explicitPageId !== sectionPageId) {
+              throw new StoreError(
+                'VALIDATION_ERROR',
+                `pageId ${explicitPageId} conflicts with section ${sectionId} on page ${sectionPageId}`,
+              );
+            }
+          }
+          pageId = sectionPageId;
           const section = mapBoardSection(secRow);
           const boardArtboards = (
             db
               .prepare(
-                'SELECT * FROM artboards WHERE board_id = ? ORDER BY created_at ASC, rowid ASC',
+                'SELECT * FROM artboards WHERE board_id = ? AND page_id = ? ORDER BY created_at ASC, rowid ASC',
               )
-              .all(input.boardId) as unknown as ArtboardRow[]
+              .all(input.boardId, pageId) as unknown as ArtboardRow[]
           ).map(mapArtboard);
           const inSection = boardArtboards.filter((a) => isArtboardInSection(a, section));
 
@@ -430,12 +480,21 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
             expandedSecId = section.id;
           }
         } else {
+          pageId = resolveBoardPageId(
+            db,
+            input.boardId,
+            boardExists.workspace_id,
+            input.pageId,
+            ts,
+          );
           if (input.x !== undefined) {
             x = validateFinite(input.x, 'x');
           } else {
             const rightRow = db
-              .prepare('SELECT MAX(x + width) AS max_right FROM artboards WHERE board_id = ?')
-              .get(input.boardId) as { max_right: number | null } | undefined;
+              .prepare(
+                'SELECT MAX(x + width) AS max_right FROM artboards WHERE board_id = ? AND page_id = ?',
+              )
+              .get(input.boardId, pageId) as { max_right: number | null } | undefined;
             x =
               rightRow && rightRow.max_right !== null
                 ? rightRow.max_right + AUTO_STAGGER_GAP_PX
@@ -450,13 +509,14 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
 
         db.prepare(
           `INSERT INTO artboards (
-             id, board_id, idempotency_key, title, html, tokens_css, tweak_controls_json,
+             id, board_id, page_id, idempotency_key, title, html, tokens_css, tweak_controls_json,
              x, y, width, height, viewport_preset, status, source_json,
              current_version_id, created_at, updated_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).run(
           artboardId,
           input.boardId,
+          pageId,
           idempotencyKey,
           title,
           input.html,
@@ -545,7 +605,12 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
 
       const ts = nowIso();
       const pendingEmits: Array<{
-        type: 'artboard:changed' | 'flow:changed' | 'board:changed';
+        type:
+          | 'artboard:changed'
+          | 'flow:changed'
+          | 'flow-start:changed'
+          | 'board:changed'
+          | 'section:updated';
         boardId: string;
         entityId: string;
       }> = [];
@@ -556,6 +621,71 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
           | undefined;
         if (!boardRow) {
           throw new StoreError('NOT_FOUND', `Board not found: ${input.boardId}`);
+        }
+        const boardWorkspaceId = boardRow.workspace_id ?? LOCAL_WORKSPACE_ID;
+
+        let batchPageId: string;
+        let targetSection: ReturnType<typeof mapBoardSection> | null = null;
+        let sectionCursorRight: number | null = null;
+        let sectionBounds: { left: number; top: number; right: number; bottom: number } | null =
+          null;
+
+        if (input.sectionId !== undefined) {
+          const trimmedSectionId = validateNonEmpty(input.sectionId, 'sectionId');
+          const secRow = db
+            .prepare(
+              'SELECT s.*, b.workspace_id AS board_workspace_id FROM board_sections s JOIN boards b ON b.id = s.board_id WHERE s.id = ?',
+            )
+            .get(trimmedSectionId) as
+            | (BoardSectionRow & { board_workspace_id: string })
+            | undefined;
+          if (!secRow || (secRow.board_workspace_id ?? LOCAL_WORKSPACE_ID) !== boardWorkspaceId) {
+            throw new StoreError('NOT_FOUND', `Section not found: ${trimmedSectionId}`);
+          }
+          if (secRow.board_id !== input.boardId) {
+            throw new StoreError(
+              'VALIDATION_ERROR',
+              `Section ${trimmedSectionId} does not belong to board ${input.boardId}`,
+            );
+          }
+          const sectionPageId =
+            secRow.page_id ??
+            resolveBoardPageId(db, input.boardId, boardWorkspaceId, undefined, ts);
+          if (input.pageId !== undefined) {
+            const explicitPageId = resolveBoardPageId(
+              db,
+              input.boardId,
+              boardWorkspaceId,
+              input.pageId,
+              ts,
+            );
+            if (explicitPageId !== sectionPageId) {
+              throw new StoreError(
+                'VALIDATION_ERROR',
+                `pageId ${explicitPageId} conflicts with section ${trimmedSectionId} on page ${sectionPageId}`,
+              );
+            }
+          }
+          batchPageId = sectionPageId;
+          targetSection = mapBoardSection(secRow);
+          const pageArtboards = (
+            db
+              .prepare(
+                'SELECT * FROM artboards WHERE board_id = ? AND page_id = ? ORDER BY created_at ASC, rowid ASC',
+              )
+              .all(input.boardId, batchPageId) as unknown as ArtboardRow[]
+          ).map(mapArtboard);
+          const inSection = pageArtboards.filter((a) => isArtboardInSection(a, targetSection!));
+          sectionCursorRight =
+            inSection.length > 0 ? Math.max(...inSection.map((a) => a.x + a.width)) : null;
+          sectionBounds = {
+            left: targetSection.x,
+            top: targetSection.y,
+            right: targetSection.x + targetSection.width,
+            bottom: targetSection.y + targetSection.height,
+          };
+        } else {
+          batchPageId = resolveBoardPageId(db, input.boardId, boardWorkspaceId, input.pageId, ts);
         }
 
         const countRow = db
@@ -627,7 +757,7 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
           const height =
             insertInput.height !== undefined
               ? validatePositive(insertInput.height, 'height')
-              : DEFAULT_ARTBOARD_HEIGHT;
+              : VIEWPORT_HEIGHTS[viewportPreset];
           const idempotencyKey =
             typeof insertInput.idempotencyKey === 'string' &&
             insertInput.idempotencyKey.trim().length > 0
@@ -661,30 +791,56 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
           }
 
           let x: number;
-          if (insertInput.x !== undefined) {
-            x = validateFinite(insertInput.x, 'x');
+          let y: number;
+          if (targetSection !== null && sectionBounds !== null) {
+            if (insertInput.x !== undefined) {
+              x = validateFinite(insertInput.x, 'x');
+            } else if (sectionCursorRight !== null) {
+              x = sectionCursorRight + AUTO_STAGGER_GAP_PX;
+            } else {
+              x = targetSection.x + SECTION_PADDING_X;
+            }
+            y =
+              insertInput.y !== undefined
+                ? validateFinite(insertInput.y, 'y')
+                : targetSection.y + SECTION_PADDING_TOP;
+            sectionCursorRight = Math.max(sectionCursorRight ?? x + width, x + width);
+            sectionBounds.left = Math.min(sectionBounds.left, x - SECTION_PADDING_X);
+            sectionBounds.top = Math.min(sectionBounds.top, y - SECTION_PADDING_TOP);
+            sectionBounds.right = Math.max(sectionBounds.right, x + width + SECTION_PADDING_X);
+            sectionBounds.bottom = Math.max(
+              sectionBounds.bottom,
+              y + height + SECTION_PADDING_BOTTOM,
+            );
           } else {
-            const rightRow = db
-              .prepare('SELECT MAX(x + width) AS max_right FROM artboards WHERE board_id = ?')
-              .get(input.boardId) as { max_right: number | null } | undefined;
-            x =
-              rightRow && rightRow.max_right !== null
-                ? rightRow.max_right + AUTO_STAGGER_GAP_PX
-                : 0;
+            if (insertInput.x !== undefined) {
+              x = validateFinite(insertInput.x, 'x');
+            } else {
+              const rightRow = db
+                .prepare(
+                  'SELECT MAX(x + width) AS max_right FROM artboards WHERE board_id = ? AND page_id = ?',
+                )
+                .get(input.boardId, batchPageId) as { max_right: number | null } | undefined;
+              x =
+                rightRow && rightRow.max_right !== null
+                  ? rightRow.max_right + AUTO_STAGGER_GAP_PX
+                  : 0;
+            }
+            y = insertInput.y !== undefined ? validateFinite(insertInput.y, 'y') : 0;
           }
-          const y = insertInput.y !== undefined ? validateFinite(insertInput.y, 'y') : 0;
 
           const artboardId = randomUUID();
           const versionId = randomUUID();
           db.prepare(
             `INSERT INTO artboards (
-               id, board_id, idempotency_key, title, html, tokens_css, tweak_controls_json,
+               id, board_id, page_id, idempotency_key, title, html, tokens_css, tweak_controls_json,
                x, y, width, height, viewport_preset, status, source_json,
                current_version_id, created_at, updated_at
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           ).run(
             artboardId,
             input.boardId,
+            batchPageId,
             idempotencyKey,
             title,
             insertInput.html,
@@ -718,6 +874,35 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
           });
           if (screen.ref !== undefined) {
             refToId.set(screen.ref.trim(), mapped.id);
+          }
+        }
+
+        if (targetSection !== null && sectionBounds !== null) {
+          const nextWidth = Math.max(MIN_SECTION_WIDTH, sectionBounds.right - sectionBounds.left);
+          const nextHeight = Math.max(MIN_SECTION_HEIGHT, sectionBounds.bottom - sectionBounds.top);
+          if (
+            sectionBounds.left !== targetSection.x ||
+            sectionBounds.top !== targetSection.y ||
+            nextWidth !== targetSection.width ||
+            nextHeight !== targetSection.height
+          ) {
+            db.prepare(
+              `UPDATE board_sections
+               SET x = ?, y = ?, width = ?, height = ?, updated_at = ?
+               WHERE id = ?`,
+            ).run(
+              sectionBounds.left,
+              sectionBounds.top,
+              nextWidth,
+              nextHeight,
+              ts,
+              targetSection.id,
+            );
+            pendingEmits.push({
+              type: 'section:updated',
+              boardId: input.boardId,
+              entityId: targetSection.id,
+            });
           }
         }
 
@@ -854,6 +1039,19 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
                updated_at = ?
              WHERE id = ?`,
           ).run(prototypeStartId ?? null, decidedId ?? null, ts, input.boardId);
+          if (prototypeStartId !== undefined) {
+            const flowStartId = upsertFlowStartFromLegacyPrototypeStart(
+              db,
+              input.boardId,
+              prototypeStartId,
+              ts,
+            );
+            pendingEmits.push({
+              type: 'flow-start:changed',
+              boardId: input.boardId,
+              entityId: flowStartId,
+            });
+          }
           pendingEmits.push({
             type: 'board:changed',
             boardId: input.boardId,
@@ -906,6 +1104,19 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
 
         const title =
           input.title !== undefined ? validateNonEmpty(input.title, 'title') : existing.title;
+        let nextPageId = existing.page_id ?? null;
+        if (input.pageId !== undefined) {
+          const boardRow = db
+            .prepare('SELECT workspace_id FROM boards WHERE id = ?')
+            .get(existing.board_id) as { workspace_id: string } | undefined;
+          nextPageId = resolveBoardPageId(
+            db,
+            existing.board_id,
+            boardRow?.workspace_id ?? LOCAL_WORKSPACE_ID,
+            input.pageId,
+            ts,
+          );
+        }
         const viewportPreset =
           input.viewportPreset !== undefined
             ? validateViewportPreset(input.viewportPreset)
@@ -972,11 +1183,12 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
 
         db.prepare(
           `UPDATE artboards
-           SET title = ?, html = ?, tokens_css = ?, tweak_controls_json = ?, width = ?, height = ?,
+           SET title = ?, page_id = ?, html = ?, tokens_css = ?, tweak_controls_json = ?, width = ?, height = ?,
                viewport_preset = ?, status = ?, source_json = ?, current_version_id = ?, updated_at = ?
            WHERE id = ?`,
         ).run(
           title,
+          nextPageId,
           html,
           tokensCss,
           tweakControlsJson,
@@ -1071,44 +1283,58 @@ export function createBoardsArtboardsOps(ctx: SqliteStoreContext) {
 
     async deleteArtboard(artboardId: string): Promise<void> {
       const ts = nowIso();
-      const { boardId, clearedBoardRef, deletedFlowIds } = withTransaction(() => {
-        const existing = db
-          .prepare('SELECT board_id FROM artboards WHERE id = ?')
-          .get(artboardId) as { board_id: string } | undefined;
-        if (!existing) {
-          throw new StoreError('NOT_FOUND', `Artboard not found: ${artboardId}`);
-        }
-        const flowRows = db
-          .prepare('SELECT id FROM flows WHERE from_artboard_id = ? OR to_artboard_id = ?')
-          .all(artboardId, artboardId) as Array<{ id: string }>;
-        const clearDecidedRes = db
-          .prepare(
-            `UPDATE boards
-             SET decided_artboard_id = NULL, updated_at = ?
-             WHERE id = ? AND decided_artboard_id = ?`,
-          )
-          .run(ts, existing.board_id, artboardId);
-        const clearStartRes = db
-          .prepare(
-            `UPDATE boards
-             SET prototype_start_artboard_id = NULL, updated_at = ?
-             WHERE id = ? AND prototype_start_artboard_id = ?`,
-          )
-          .run(ts, existing.board_id, artboardId);
-        db.prepare('DELETE FROM artboards WHERE id = ?').run(artboardId);
-        db.prepare('UPDATE boards SET updated_at = ? WHERE id = ?').run(ts, existing.board_id);
-        return {
-          boardId: existing.board_id,
-          clearedBoardRef: Number(clearDecidedRes.changes) > 0 || Number(clearStartRes.changes) > 0,
-          deletedFlowIds: flowRows.map((r) => r.id),
-        };
-      });
+      const { boardId, clearedBoardRef, deletedFlowIds, deletedFlowStartIds } = withTransaction(
+        () => {
+          const existing = db
+            .prepare('SELECT board_id FROM artboards WHERE id = ?')
+            .get(artboardId) as { board_id: string } | undefined;
+          if (!existing) {
+            throw new StoreError('NOT_FOUND', `Artboard not found: ${artboardId}`);
+          }
+          const flowRows = db
+            .prepare('SELECT id FROM flows WHERE from_artboard_id = ? OR to_artboard_id = ?')
+            .all(artboardId, artboardId) as Array<{ id: string }>;
+          const flowStartRows = db
+            .prepare('SELECT id FROM board_flow_starts WHERE artboard_id = ?')
+            .all(artboardId) as Array<{ id: string }>;
+          const clearDecidedRes = db
+            .prepare(
+              `UPDATE boards
+               SET decided_artboard_id = NULL, updated_at = ?
+               WHERE id = ? AND decided_artboard_id = ?`,
+            )
+            .run(ts, existing.board_id, artboardId);
+          const clearStartRes = db
+            .prepare(
+              `UPDATE boards
+               SET prototype_start_artboard_id = NULL, updated_at = ?
+               WHERE id = ? AND prototype_start_artboard_id = ?`,
+            )
+            .run(ts, existing.board_id, artboardId);
+          db.prepare('DELETE FROM artboards WHERE id = ?').run(artboardId);
+          normalizeFlowStartPositions(db, existing.board_id);
+          const syncedStart = syncLegacyPrototypeStartFromFlowStarts(db, existing.board_id, ts);
+          db.prepare('UPDATE boards SET updated_at = ? WHERE id = ?').run(ts, existing.board_id);
+          return {
+            boardId: existing.board_id,
+            clearedBoardRef:
+              Number(clearDecidedRes.changes) > 0 ||
+              Number(clearStartRes.changes) > 0 ||
+              syncedStart,
+            deletedFlowIds: flowRows.map((r) => r.id),
+            deletedFlowStartIds: flowStartRows.map((r) => r.id),
+          };
+        },
+      );
       emit('artboard:deleted', boardId, artboardId, ts);
       if (clearedBoardRef) {
         emit('board:changed', boardId, boardId, ts);
       }
       for (const flowId of deletedFlowIds) {
         emit('flow:deleted', boardId, flowId, ts);
+      }
+      for (const flowStartId of deletedFlowStartIds) {
+        emit('flow-start:deleted', boardId, flowStartId, ts);
       }
     },
 

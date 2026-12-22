@@ -3,8 +3,10 @@ import {
   type ArtboardVersion,
   type Board,
   type BoardBrief,
+  type BoardFlowStart,
   type BoardFont,
   type BoardNote,
+  type BoardPage,
   type BoardPreviewPayload,
   type BoardReference,
   type BoardSection,
@@ -17,23 +19,29 @@ import {
   type CreateArtboardsBatchInput,
   type CreateArtboardsBatchResult,
   type CreateBoardBriefInput,
+  type CreateBoardFlowStartInput,
   type CreateBoardFontInput,
   type CreateBoardInput,
   type CreateBoardNoteInput,
+  type CreateBoardPageInput,
   type CreateBoardReferenceInput,
   type CreateBoardSectionInput,
   type CreateCommentInput,
   type CreateFlowInput,
   type Flow,
   LOCAL_WORKSPACE_ID,
+  type OrganizeBoardInput,
+  type OrganizeBoardResult,
   type ResolveFeedbackBatchInput,
   type ResolveFeedbackBatchResult,
   type StoreChangeEvent,
   type UpdateArtboardInput,
   type UpdateArtboardLayoutInput,
   type UpdateBoardBriefInput,
+  type UpdateBoardFlowStartInput,
   type UpdateBoardInput,
   type UpdateBoardNoteInput,
+  type UpdateBoardPageInput,
   type UpdateBoardSectionInput,
   type UpdateBoardShareInput,
   type UpdateFlowInput,
@@ -49,8 +57,10 @@ export type ScopedEntityKind =
   | 'reference'
   | 'font'
   | 'flow'
+  | 'flow-start'
   | 'note'
-  | 'section';
+  | 'section'
+  | 'page';
 
 export interface ListCommentsOptions {
   artboardId?: string;
@@ -112,6 +122,15 @@ export interface CanvasStore {
   updateFlow(flowId: string, input: UpdateFlowInput): Promise<Flow>;
   deleteFlow(flowId: string): Promise<void>;
 
+  listBoardFlowStarts(boardId: string): Promise<BoardFlowStart[]>;
+  getBoardFlowStart(flowStartId: string): Promise<BoardFlowStart | null>;
+  createBoardFlowStart(input: CreateBoardFlowStartInput): Promise<BoardFlowStart>;
+  updateBoardFlowStart(
+    flowStartId: string,
+    input: UpdateBoardFlowStartInput,
+  ): Promise<BoardFlowStart>;
+  deleteBoardFlowStart(flowStartId: string): Promise<void>;
+
   listBoardNotes(boardId: string): Promise<BoardNote[]>;
   getBoardNote(noteId: string): Promise<BoardNote | null>;
   createBoardNote(input: CreateBoardNoteInput): Promise<BoardNote>;
@@ -124,6 +143,14 @@ export interface CanvasStore {
   updateBoardSection(sectionId: string, input: UpdateBoardSectionInput): Promise<BoardSection>;
   deleteBoardSection(sectionId: string): Promise<void>;
 
+  listBoardPages(boardId: string): Promise<BoardPage[]>;
+  getBoardPage(pageId: string): Promise<BoardPage | null>;
+  createBoardPage(input: CreateBoardPageInput): Promise<BoardPage>;
+  updateBoardPage(pageId: string, input: UpdateBoardPageInput): Promise<BoardPage>;
+  reorderBoardPages(boardId: string, pageIds: string[]): Promise<BoardPage[]>;
+  deleteBoardPage(pageId: string): Promise<void>;
+  organizeBoard(input: OrganizeBoardInput): Promise<OrganizeBoardResult>;
+
   getBoardShare(boardId: string): Promise<BoardShare | null>;
   getBoardShareByToken(token: string): Promise<BoardShare | null>;
   upsertBoardShare(boardId: string, input: UpdateBoardShareInput): Promise<BoardShare>;
@@ -134,6 +161,7 @@ export interface CanvasStore {
   getBoardWorkspaceId(boardId: string): Promise<string | null>;
   collectBoardAssetKeys(boardId: string): Promise<string[]>;
   collectArtboardAssetKeys(artboardId: string): Promise<string[]>;
+  collectPageAssetKeys(pageId: string): Promise<string[]>;
   assertEntityInWorkspace(
     kind: ScopedEntityKind,
     entityId: string,

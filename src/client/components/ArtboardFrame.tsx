@@ -1,4 +1,4 @@
-import { AlertTriangle, History, Lock, Plus, RotateCcw, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, Eye, History, Lock, Plus, RotateCcw, ShieldAlert } from 'lucide-react';
 import {
   type MouseEvent,
   memo,
@@ -219,7 +219,8 @@ export const ArtboardFrame = memo(function ArtboardFrame({
     isFlowRePickingOther ||
     toolMode === 'select' ||
     toolMode === 'hand' ||
-    toolMode === 'artboard';
+    toolMode === 'artboard' ||
+    toolMode === 'section';
 
   const commitTitleRename = async () => {
     if (committingTitleRef.current) {
@@ -268,6 +269,17 @@ export const ArtboardFrame = memo(function ArtboardFrame({
           }
           onStartDrag(artboard, e);
         }}
+        onDoubleClick={(e) => {
+          if (readOnly || toolMode === 'flow' || editingTitle) {
+            return;
+          }
+          if ((e.target as HTMLElement).closest('button, input')) {
+            return;
+          }
+          e.stopPropagation();
+          setTitleDraft(artboard.title);
+          setEditingTitle(true);
+        }}
         onContextMenu={(e) => onContextMenu(artboard, e)}
         className={`flex items-center justify-between gap-2 px-0.5 py-1.5 select-none ${
           toolMode === 'flow'
@@ -310,14 +322,6 @@ export const ArtboardFrame = memo(function ArtboardFrame({
             />
           ) : (
             <span
-              onDoubleClick={(e) => {
-                if (readOnly) {
-                  return;
-                }
-                e.stopPropagation();
-                setTitleDraft(artboard.title);
-                setEditingTitle(true);
-              }}
               title={readOnly ? undefined : 'Double-click to rename'}
               style={{
                 color: isSelected ? 'var(--oc-accent)' : 'var(--oc-ink)',
@@ -381,6 +385,24 @@ export const ArtboardFrame = memo(function ArtboardFrame({
           className="flex items-center gap-1 shrink-0"
           onPointerDown={(e) => e.stopPropagation()}
         >
+          {readOnly && (
+            <button
+              type="button"
+              data-testid={`artboard-view-btn-${artboard.id}`}
+              aria-label={`View ${artboard.title}`}
+              title="Open in Single View"
+              onClick={() => onOpenSingleView(artboard)}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium cursor-pointer transition-colors hover:bg-[var(--oc-active)]"
+              style={{
+                background: 'var(--oc-surface)',
+                border: '1px solid var(--oc-border)',
+                color: 'var(--oc-text-muted)',
+              }}
+            >
+              <Eye className="w-3 h-3" />
+              <span>View</span>
+            </button>
+          )}
           {auditReport && auditReport.issues.length > 0 && (
             <button
               type="button"
@@ -667,7 +689,7 @@ export const ArtboardFrame = memo(function ArtboardFrame({
             className={`absolute inset-0 rounded-xl ${
               toolMode === 'hand'
                 ? 'cursor-grab'
-                : toolMode === 'artboard'
+                : toolMode === 'artboard' || toolMode === 'section'
                   ? 'cursor-crosshair'
                   : ''
             }`}

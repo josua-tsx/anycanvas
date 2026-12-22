@@ -8,6 +8,7 @@ import {
   useState,
 } from 'react';
 import { auditArtboardStatic } from '../../shared/artboard-audit.js';
+import type { SectionColorId } from '../../shared/section-colors.js';
 import type {
   Artboard,
   ArtboardAuditReport,
@@ -112,6 +113,7 @@ export interface CanvasStageProps {
   onChangeSectionDraftTitle: (title: string) => void;
   onCommitSectionEdit: (section: CanvasSection) => void;
   onCancelSectionEdit: () => void;
+  onChangeSectionColor?: (section: CanvasSection, color: SectionColorId) => void;
   onDeleteSection: (section: CanvasSection) => void;
   onEndRenameTitle: (artboardId: string) => void;
   onPromoteArtboard: (artboardId: string) => void;
@@ -218,6 +220,7 @@ export function CanvasStage({
   onChangeSectionDraftTitle,
   onCommitSectionEdit,
   onCancelSectionEdit,
+  onChangeSectionColor,
   onDeleteSection,
   onEndRenameTitle,
   onPromoteArtboard,
@@ -267,7 +270,7 @@ export function CanvasStage({
           ? 'cursor-grabbing'
           : isSpacePressed || toolMode === 'hand'
             ? 'cursor-grab'
-            : toolMode === 'artboard' || toolMode === 'edit'
+            : toolMode === 'artboard' || toolMode === 'section' || toolMode === 'edit'
               ? 'cursor-crosshair'
               : toolMode === 'comment'
                 ? 'oc-comment-cursor'
@@ -312,6 +315,7 @@ export function CanvasStage({
             onChangeDraftTitle={onChangeSectionDraftTitle}
             onCommitEdit={onCommitSectionEdit}
             onCancelEdit={onCancelSectionEdit}
+            onChangeColor={onChangeSectionColor}
             onDeleteSection={onDeleteSection}
           />
 

@@ -50,13 +50,14 @@ test('Single View SV01-SV04: 3 top pills, single Export menu, bottom dock, focus
   const modal = page.getByTestId('single-view-modal');
   await expect(modal).toBeVisible();
 
-  // Floating top pills: Back + Title | Export menu (no Single/3-Up toggle, no second Close button, no Live mode)
+  // Floating top pills: Back + Title | Export menu (no Single/3-Up toggle, no second Close button, no Live/Full Screen mode in top bar)
   const topBar = modal.getByTestId('single-view-top-bar');
   await expect(topBar.getByTestId('single-view-back-btn')).toBeVisible();
   await expect(topBar).toContainText('Home Hero');
   await expect(topBar.getByRole('button', { name: 'Close Single View' })).toHaveCount(0);
   await expect(topBar.getByTestId('single-view-mode-single')).toHaveCount(0);
   await expect(topBar.getByTestId('single-view-mode-three-up')).toHaveCount(0);
+  await expect(topBar.getByTestId('single-view-mode-fullscreen')).toHaveCount(0);
   await expect(topBar.getByTestId('single-view-mode-live')).toHaveCount(0);
   await expect(topBar.getByTestId('single-view-export-menu-btn')).toBeVisible();
 
@@ -85,17 +86,19 @@ test('Single View SV01-SV04: 3 top pills, single Export menu, bottom dock, focus
   expect(pngRequested).toBe(true);
   expect(download.suggestedFilename()).toBe('home-hero.png');
 
-  // Bottom dock navigation: pager + read-only dimensions (no Desktop/Tablet/Mobile buttons) + Fit/100%
+  // Bottom dock navigation: pager + read-only dimensions (no Desktop/Tablet/Mobile buttons) + Fit/100% | Full Screen (no "Live" label)
   const bottomDock = modal.getByTestId('single-view-bottom-dock');
   await expect(bottomDock).toContainText('1 / 2');
   await expect(bottomDock.getByTestId('single-view-dimensions')).toHaveText('Desktop 1280×800');
   await expect(bottomDock.getByRole('button', { name: /Desktop viewport/ })).toHaveCount(0);
   await expect(bottomDock.getByRole('button', { name: /Tablet viewport/ })).toHaveCount(0);
   await expect(bottomDock.getByRole('button', { name: /Mobile viewport/ })).toHaveCount(0);
+  await expect(bottomDock.getByTestId('single-view-mode-fullscreen')).toHaveText('Full Screen');
+  await expect(bottomDock).not.toContainText(/\bLive\b/);
   await bottomDock.getByRole('button', { name: 'Next artboard' }).click();
   await expect(topBar).toContainText('Checkout');
   await expect(bottomDock).toContainText('2 / 2');
-  await expect(bottomDock.getByTestId('single-view-dimensions')).toHaveText('Mobile 390×800');
+  await expect(bottomDock.getByTestId('single-view-dimensions')).toHaveText('Mobile 390×844');
 
   // Fit / 100% zoom toggle preserves artboard width
   const frame = modal.locator('iframe[data-single-view-artboard-id]').first();

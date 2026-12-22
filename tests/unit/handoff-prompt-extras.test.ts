@@ -213,4 +213,38 @@ describe('handoff-prompt-extras (AC-11)', () => {
     expect(custom.prompt).toContain('Assets: include');
     expect(custom.prompt).toContain('Prototype links: exclude');
   });
+
+  it('scopes prompt and zipQueryParams strictly to activePageId when scope is page', () => {
+    const p1Art = makeArtboard({ id: 'p1', pageId: 'page-1', title: 'Home' });
+    const p2Art = makeArtboard({ id: 'p2', pageId: 'page-2', title: 'Billing' });
+    const p1Sec = makeSection({ id: 'sec-p1', pageId: 'page-1', x: 0, y: 0 });
+    const p2Sec = makeSection({ id: 'sec-p2', pageId: 'page-2', x: 0, y: 0 });
+
+    const pageScoped = buildScopedHandoffPrompt({
+      board,
+      artboards: [p1Art, p2Art],
+      sections: [p1Sec, p2Sec],
+      flows,
+      scope: 'page',
+      activePageId: 'page-1',
+      activePageName: 'Page 1',
+    });
+    expect(pageScoped.scopeMode).toBe('page');
+    expect(pageScoped.scopedArtboardIds).toEqual(['p1']);
+    expect(pageScoped.zipQueryParams).toBe('pageId=page-1');
+    expect(pageScoped.prompt).toContain('Scope: Page "Page 1"');
+    expect(pageScoped.prompt).toContain('pageId: "page-1"');
+    expect(pageScoped.prompt).not.toContain('Billing');
+
+    const emptyPage = buildScopedHandoffPrompt({
+      board,
+      artboards: [p1Art, p2Art],
+      sections: [p1Sec, p2Sec],
+      scope: 'page',
+      activePageId: 'page-empty',
+      activePageName: 'Empty',
+    });
+    expect(emptyPage.isEmpty).toBe(true);
+    expect(emptyPage.zipQueryParams).toBeNull();
+  });
 });

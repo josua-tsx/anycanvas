@@ -17,6 +17,8 @@ test.beforeEach(async ({ page }) => {
         'open-canvas:ui-prefs',
         JSON.stringify({
           ...existing,
+          tourCompleted:
+            typeof existing.tourCompleted === 'boolean' ? existing.tourCompleted : true,
           hasSeenQuickTour: true,
           dismissedModeTips: ['flow', 'comment', 'edit'],
         }),
@@ -126,7 +128,8 @@ test('Spec A AC-5, AC-7, AC-9: Top-center Radial Toast + Undo, dark CodeViewerMo
 
   // Sidebar inline rename
   await page.getByTestId(`outline-artboard-${art.id}`).hover();
-  await page.getByTestId(`sidebar-rename-btn-${art.id}`).click();
+  await page.getByTestId(`sidebar-screen-menu-btn-${art.id}`).click();
+  await page.getByTestId(`sidebar-screen-menu-rename-${art.id}`).click();
   const sidebarInput = page.getByTestId(`sidebar-rename-input-${art.id}`);
   await sidebarInput.fill('Renamed Hero');
   await sidebarInput.press('Enter');

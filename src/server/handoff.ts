@@ -1,5 +1,6 @@
 import { resolveHandoffScope } from '../shared/handoff-scope.js';
 import {
+  type BoardPage,
   type BoardSection,
   type HandoffArtboard,
   type HandoffPayload,
@@ -25,6 +26,7 @@ export const TOTAL_PREVIEW_BUDGET_MS = 20_000;
 export interface BuildHandoffInput {
   boardId: string;
   sectionId?: string;
+  pageId?: string;
   artboardIds?: string[];
   status?: string;
   includePreviews?: boolean;
@@ -124,8 +126,15 @@ export async function buildHandoffBundle(
     throw new StoreError('NOT_FOUND', `Board not found: ${input.boardId}`);
   }
 
-  if (input.sectionId !== undefined && input.artboardIds !== undefined) {
-    throw new StoreError('VALIDATION_ERROR', 'Provide either sectionId or artboardIds, not both.');
+  const selectorCount =
+    (input.sectionId !== undefined ? 1 : 0) +
+    (input.pageId !== undefined ? 1 : 0) +
+    (input.artboardIds !== undefined ? 1 : 0);
+  if (selectorCount > 1) {
+    throw new StoreError(
+      'VALIDATION_ERROR',
+      'Provide at most one of pageId, sectionId, or artboardIds.',
+    );
   }
   if (input.artboardIds !== undefined && input.artboardIds.length === 0) {
     throw new StoreError('VALIDATION_ERROR', 'artboardIds must not be empty.');
@@ -158,9 +167,10 @@ export async function buildHandoffBundle(
     ]),
   );
 
-  let mode: 'selection' | 'section' | 'board' = 'board';
+  let mode: 'selection' | 'section' | 'page' | 'board' = 'board';
   let selectedArtboardIds: string[] | undefined;
   let targetSection: BoardSection | undefined;
+  let targetPage: BoardPage | undefined;
   let scopedSections = allSections;
 
   if (input.artboardIds !== undefined) {
@@ -197,6 +207,24 @@ export async function buildHandoffBundle(
     }
     targetSection = foundSection;
     scopedSections = [foundSection];
+  } else if (input.pageId !== undefined) {
+    mode = 'page';
+    const trimmedPageId = input.pageId.trim();
+    if (trimmedPageId.length === 0) {
+      throw new StoreError('VALIDATION_ERROR', 'pageId must be a non-empty string.');
+    }
+    const foundPage = await store.getBoardPage(trimmedPageId);
+    if (!foundPage) {
+      throw new StoreError('NOT_FOUND', `Page not found: ${trimmedPageId}`);
+    }
+    if (foundPage.boardId !== input.boardId) {
+      throw new StoreError(
+        'VALIDATION_ERROR',
+        `Page ${trimmedPageId} does not belong to board ${input.boardId}`,
+      );
+    }
+    targetPage = foundPage;
+    scopedSections = allSections.filter((s) => s.pageId === foundPage.id);
   }
 
   const resolved = resolveHandoffScope({
@@ -206,6 +234,7 @@ export async function buildHandoffBundle(
     mode,
     selectedArtboardIds,
     targetSection,
+    targetPage,
     statusFilter,
   });
   warnings.push(...resolved.warnings);
