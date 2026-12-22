@@ -162,17 +162,6 @@ export function useWorkspaceChrome({ workspaceMode, rightDrawer }: UseWorkspaceC
     setActiveFloatingMenu((prev) => (prev === 'radial-add' ? 'none' : 'radial-add'));
   }, []);
 
-  const [tourReplayNonce, setTourReplayNonce] = useState(0);
-
-  const completeTour = useCallback(() => {
-    setUiPrefs((prev) => (prev.tourCompleted ? prev : { ...prev, tourCompleted: true }));
-  }, []);
-
-  const replayTour = useCallback(() => {
-    setUiPrefs((prev) => ({ ...prev, tourCompleted: false }));
-    setTourReplayNonce((n) => n + 1);
-  }, []);
-
   return {
     uiPrefs,
     setUiPrefs,
@@ -184,9 +173,6 @@ export function useWorkspaceChrome({ workspaceMode, rightDrawer }: UseWorkspaceC
     togglePrototypeSidebar,
     toggleFlowArrows,
     toggleRadialAdd,
-    tourReplayNonce,
-    completeTour,
-    replayTour,
     activeFloatingMenu,
     setActiveFloatingMenu,
     activeFloatingMenuRef,

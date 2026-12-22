@@ -590,14 +590,13 @@ export function App({
       cancelCameraAnimationRef.current?.();
       setPendingCommentPick(null);
     },
+    onCommentToggle: () => setToolMode((m) => (m === 'comment' ? 'select' : 'comment')),
   });
 
   const handleOpenHistoryDrawer = useCallback(
     (artId?: string) => {
       const targetId = artId ?? selectedArtboardIds[0] ?? artboards[0]?.id ?? null;
-      if (targetId) {
-        setVersionPopoverArtboardId(targetId);
-      }
+      if (targetId) setVersionPopoverArtboardId(targetId);
     },
     [artboards, selectedArtboardIds, setVersionPopoverArtboardId],
   );

@@ -127,7 +127,16 @@ export function SharePopover({
   const uiMode: ShareUiMode = normalizeUiMode(share?.defaultMode);
   const effectiveAllowCanvas = optimisticAllowCanvas ?? share?.allowCanvas ?? false;
 
-  const handleUpdate = async (patch: UpdateBoardShareInput) => {
+  const handleUpdate = async (rawPatch: UpdateBoardShareInput) => {
+    const patch: UpdateBoardShareInput =
+      share?.defaultMode === 'prototype' &&
+      (rawPatch.defaultMode === undefined || rawPatch.defaultMode === 'app')
+        ? {
+            ...rawPatch,
+            defaultMode: 'app',
+            allowCanvas: rawPatch.allowCanvas ?? share.allowCanvas,
+          }
+        : rawPatch;
     if (patch.enabled !== undefined) {
       setOptimisticEnabled(patch.enabled);
     }
@@ -318,14 +327,7 @@ export function SharePopover({
                           checked={effectiveAllowCanvas}
                           disabled={saving}
                           onChange={(e) => {
-                            const patch: UpdateBoardShareInput = {
-                              allowCanvas: e.target.checked,
-                            };
-                            // Normalize legacy 'prototype' share to 'app' on next save
-                            if (share.defaultMode === 'prototype') {
-                              patch.defaultMode = 'app';
-                            }
-                            void handleUpdate(patch);
+                            void handleUpdate({ allowCanvas: e.target.checked });
                           }}
                           className="oc-switch focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oc-brand)]"
                         />
@@ -352,12 +354,7 @@ export function SharePopover({
                                 ...pages.map((p) => ({ value: p.id, label: p.name })),
                               ]}
                               onChange={(raw) => {
-                                const value = raw || null;
-                                const patch: UpdateBoardShareInput = { startPageId: value };
-                                if (share.defaultMode === 'prototype') {
-                                  patch.defaultMode = 'app';
-                                }
-                                void handleUpdate(patch);
+                                void handleUpdate({ startPageId: raw || null });
                               }}
                             />
                           </div>
@@ -381,12 +378,7 @@ export function SharePopover({
                                 ...flowStarts.map((fs) => ({ value: fs.id, label: fs.name })),
                               ]}
                               onChange={(raw) => {
-                                const value = raw || null;
-                                const patch: UpdateBoardShareInput = { startFlowStartId: value };
-                                if (share.defaultMode === 'prototype') {
-                                  patch.defaultMode = 'app';
-                                }
-                                void handleUpdate(patch);
+                                void handleUpdate({ startFlowStartId: raw || null });
                               }}
                             />
                           </div>
@@ -402,13 +394,7 @@ export function SharePopover({
                         checked={optimisticAllowComments ?? share.allowComments}
                         disabled={saving}
                         onChange={(e) => {
-                          const patch: UpdateBoardShareInput = {
-                            allowComments: e.target.checked,
-                          };
-                          if (share.defaultMode === 'prototype') {
-                            patch.defaultMode = 'app';
-                          }
-                          void handleUpdate(patch);
+                          void handleUpdate({ allowComments: e.target.checked });
                         }}
                         className="oc-switch focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oc-brand)]"
                       />

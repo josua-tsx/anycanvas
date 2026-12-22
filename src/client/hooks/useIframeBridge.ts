@@ -71,6 +71,7 @@ export interface UseIframeBridgeOptions {
   onFlowSelectorStatus?: (artboardId: string, statusByFlowId: Record<string, boolean>) => void;
   onCommentPickFocus?: (artboard: Artboard, worldX: number, worldY: number) => Promise<boolean>;
   onCommentEscape?: () => void;
+  onCommentToggle?: () => void;
 }
 
 export interface IframeSyncSignature {
@@ -178,6 +179,7 @@ export function useIframeBridge(options: UseIframeBridgeOptions) {
     onFlowSelectorStatus,
     onCommentPickFocus,
     onCommentEscape,
+    onCommentToggle,
   } = options;
 
   const lastSyncSignatureRef = useRef<Map<string, IframeSyncSignature>>(new Map());
@@ -313,6 +315,10 @@ export function useIframeBridge(options: UseIframeBridgeOptions) {
       }
       if (msg.type === 'oc:comment-escape') {
         onCommentEscape?.();
+        return;
+      }
+      if (msg.type === 'oc:comment-toggle') {
+        onCommentToggle?.();
         return;
       }
       if (

@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import type { Artboard, Comment, PublicRuntimeConfig } from '../../shared/types.js';
+import type { Artboard, Comment, CommentTag, PublicRuntimeConfig } from '../../shared/types.js';
 import { useAnimatedPresence, useRetainedValue } from '../hooks/useAnimatedPresence.js';
 import { computeVisibleBounds } from '../hooks/useAppStageHelpers.js';
 import { filterEntitiesByPage, resolveFallbackPageId } from '../hooks/useBoardPages.js';
@@ -649,7 +649,7 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
   );
 
   const handleSubmitPendingComment = useCallback(
-    async (commentBody: string, name: string) => {
+    async (commentBody: string, name: string, tag?: CommentTag | null) => {
       if (!pendingPick) {
         return;
       }
@@ -663,6 +663,7 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
           wPct: pendingPick.wPct,
           hPct: pendingPick.hPct,
           body: commentBody,
+          ...(tag ? { tag } : {}),
         },
         name,
       );
@@ -899,8 +900,8 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
           authorName={authorName}
           onChangeAuthorName={setAuthorName}
           requireAuthorName
-          onSubmitPending={async ({ body }) => {
-            await handleSubmitPendingComment(body, authorName.trim());
+          onSubmitPending={async ({ body, tag }) => {
+            await handleSubmitPendingComment(body, authorName.trim(), tag);
           }}
           onCancelPending={() => {
             setPendingPick(null);
