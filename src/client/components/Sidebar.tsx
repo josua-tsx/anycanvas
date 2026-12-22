@@ -15,7 +15,6 @@ import {
   Monitor,
   MoreHorizontal,
   PanelLeftClose,
-  Pencil,
   Search,
   Smartphone,
   Sparkles,
@@ -187,6 +186,36 @@ export function Sidebar({
     showMoveSubmenu: boolean;
   } | null>(null);
   const screenMenuRef = useRef<HTMLDivElement | null>(null);
+
+  const [sectionMenu, setSectionMenu] = useState<{
+    sectionId: string;
+    x: number;
+    y: number;
+  } | null>(null);
+  const sectionMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!sectionMenu) {
+      return;
+    }
+    const onPointerDown = (e: PointerEvent) => {
+      if (sectionMenuRef.current && !sectionMenuRef.current.contains(e.target as Node)) {
+        setSectionMenu(null);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setSectionMenu(null);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [sectionMenu]);
 
   useEffect(() => {
     if (!screenMenu) {
@@ -361,53 +390,38 @@ export function Sidebar({
               )}
               <span className="truncate">{artboard.title}</span>
             </button>
-            <span className="flex items-center gap-0.5 shrink-0">
+            <span className="flex items-center gap-1 shrink-0">
               {auth?.role !== 'viewer' && (
-                <>
-                  <button
-                    type="button"
-                    data-testid={`sidebar-rename-btn-${artboard.id}`}
-                    aria-label={`Rename ${artboard.title}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onStartRenameArtboard(artboard.id);
-                    }}
-                    className="w-5 h-5 rounded flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer transition-opacity hover:bg-[var(--oc-active)]"
-                    style={{ color: 'var(--oc-text-muted)' }}
-                  >
-                    <Pencil className="w-3 h-3" />
-                  </button>
-                  <button
-                    type="button"
-                    data-testid={`sidebar-screen-menu-btn-${artboard.id}`}
-                    aria-label={`Screen actions for ${artboard.title}`}
-                    aria-expanded={screenMenu?.artboardId === artboard.id}
-                    title="Screen actions"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      const rect = e.currentTarget.getBoundingClientRect();
-                      const x = Math.min(window.innerWidth - 200, rect.right + 8);
-                      const y = Math.min(window.innerHeight - 140, Math.max(12, rect.top));
-                      setScreenMenu((curr) =>
-                        curr?.artboardId === artboard.id
-                          ? null
-                          : { artboardId: artboard.id, x, y, showMoveSubmenu: false },
-                      );
-                    }}
-                    className={`w-5 h-5 rounded flex items-center justify-center cursor-pointer transition-opacity hover:bg-[var(--oc-active)] ${
-                      screenMenu?.artboardId === artboard.id
-                        ? 'opacity-100'
-                        : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
-                    }`}
-                    style={{
-                      color: 'var(--oc-text-muted)',
-                      background:
-                        screenMenu?.artboardId === artboard.id ? 'var(--oc-surface-2)' : undefined,
-                    }}
-                  >
-                    <MoreHorizontal className="w-3.5 h-3.5" />
-                  </button>
-                </>
+                <button
+                  type="button"
+                  data-testid={`sidebar-screen-menu-btn-${artboard.id}`}
+                  aria-label={`Screen actions for ${artboard.title}`}
+                  aria-expanded={screenMenu?.artboardId === artboard.id}
+                  title="Screen actions"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const x = Math.min(window.innerWidth - 200, rect.right + 8);
+                    const y = Math.min(window.innerHeight - 140, Math.max(12, rect.top));
+                    setScreenMenu((curr) =>
+                      curr?.artboardId === artboard.id
+                        ? null
+                        : { artboardId: artboard.id, x, y, showMoveSubmenu: false },
+                    );
+                  }}
+                  className={`w-5 h-5 rounded flex items-center justify-center cursor-pointer transition-opacity hover:bg-[var(--oc-active)] ${
+                    screenMenu?.artboardId === artboard.id
+                      ? 'opacity-100'
+                      : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
+                  }`}
+                  style={{
+                    color: 'var(--oc-text-muted)',
+                    background:
+                      screenMenu?.artboardId === artboard.id ? 'var(--oc-surface-2)' : undefined,
+                  }}
+                >
+                  <MoreHorizontal className="w-3.5 h-3.5" />
+                </button>
               )}
               {isWorking ? (
                 <span
@@ -746,7 +760,23 @@ export function Sidebar({
                   return (
                     <div key={section.id} className="flex flex-col gap-0.5">
                       <div
+                        onContextMenu={(e) => {
+                          if (
+                            !onOpenSectionHandoff &&
+                            !(onDeleteSection && auth?.role !== 'viewer')
+                          )
+                            return;
+                          e.preventDefault();
+                          e.stopPropagation();
+                          const x = Math.min(window.innerWidth - 196, e.clientX + 4);
+                          const y = Math.min(window.innerHeight - 120, Math.max(12, e.clientY));
+                          setSectionMenu({ sectionId: section.id, x, y });
+                        }}
                         className="group h-7 flex items-center justify-between gap-1 px-1.5 rounded-[7px] transition-colors hover:bg-[var(--oc-active)]"
+                        style={{
+                          background:
+                            sectionMenu?.sectionId === section.id ? 'var(--oc-active)' : undefined,
+                        }}
                         data-active={hasActiveChild ? 'true' : 'false'}
                       >
                         <button
@@ -754,89 +784,99 @@ export function Sidebar({
                           onClick={() =>
                             setCollapsedSections((prev) => ({ ...prev, [section.id]: !isClosed }))
                           }
-                          className="flex-1 min-w-0 flex items-center justify-between gap-1.5 text-[12.5px] font-medium cursor-pointer"
+                          className="flex-1 min-w-0 flex items-center gap-1.5 text-[12.5px] font-medium cursor-pointer"
                           style={{ color: hasActiveChild ? 'var(--oc-accent)' : 'var(--oc-text)' }}
                         >
-                          <span className="flex items-center gap-1.5 truncate">
-                            {isClosed ? (
-                              <ChevronRight
-                                className="w-3 h-3 shrink-0 opacity-70"
-                                style={{
-                                  color: hasActiveChild
-                                    ? 'var(--oc-accent)'
-                                    : 'var(--oc-text-subtle)',
-                                }}
-                              />
-                            ) : (
-                              <ChevronDown
-                                className="w-3 h-3 shrink-0 opacity-70"
-                                style={{
-                                  color: hasActiveChild
-                                    ? 'var(--oc-accent)'
-                                    : 'var(--oc-text-subtle)',
-                                }}
-                              />
-                            )}
-                            {isClosed ? (
-                              <Folder
-                                className="w-3.5 h-3.5 shrink-0"
-                                style={{
-                                  color: hasActiveChild
-                                    ? 'var(--oc-accent)'
-                                    : 'var(--oc-text-subtle)',
-                                }}
-                              />
-                            ) : (
-                              <FolderOpen
-                                className="w-3.5 h-3.5 shrink-0"
-                                style={{
-                                  color: hasActiveChild ? 'var(--oc-accent)' : 'var(--oc-accent)',
-                                }}
-                              />
-                            )}
-                            <span className="truncate">{section.title}</span>
-                          </span>
+                          {isClosed ? (
+                            <ChevronRight
+                              className="w-3 h-3 shrink-0 opacity-70"
+                              style={{
+                                color: hasActiveChild
+                                  ? 'var(--oc-accent)'
+                                  : 'var(--oc-text-subtle)',
+                              }}
+                            />
+                          ) : (
+                            <ChevronDown
+                              className="w-3 h-3 shrink-0 opacity-70"
+                              style={{
+                                color: hasActiveChild
+                                  ? 'var(--oc-accent)'
+                                  : 'var(--oc-text-subtle)',
+                              }}
+                            />
+                          )}
+                          {isClosed ? (
+                            <Folder
+                              className="w-3.5 h-3.5 shrink-0"
+                              style={{
+                                color: hasActiveChild
+                                  ? 'var(--oc-accent)'
+                                  : 'var(--oc-text-subtle)',
+                              }}
+                            />
+                          ) : (
+                            <FolderOpen
+                              className="w-3.5 h-3.5 shrink-0"
+                              style={{ color: 'var(--oc-accent)' }}
+                            />
+                          )}
+                          <span className="truncate">{section.title}</span>
+                        </button>
+                        <span className="relative flex items-center justify-end shrink-0 min-w-[22px] h-5">
                           <span
-                            className="oc-font-mono tabular-nums shrink-0 text-[11px]"
+                            className={`oc-font-mono tabular-nums text-[11px] text-right transition-opacity ${
+                              onOpenSectionHandoff || (onDeleteSection && auth?.role !== 'viewer')
+                                ? sectionMenu?.sectionId === section.id
+                                  ? 'opacity-0'
+                                  : 'group-hover:opacity-0'
+                                : ''
+                            }`}
                             style={{
                               color: hasActiveChild ? 'var(--oc-accent)' : 'var(--oc-text-subtle)',
                             }}
                           >
                             {items.length}
                           </span>
-                        </button>
-                        {onOpenSectionHandoff && (
-                          <button
-                            type="button"
-                            data-testid={`sidebar-handoff-section-${section.id}`}
-                            aria-label={`Handoff ${section.title}`}
-                            title={`Handoff ${section.title}`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onOpenSectionHandoff(section);
-                            }}
-                            className="w-5 h-5 rounded flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer shrink-0 transition-opacity hover:bg-[var(--oc-active)]"
-                            style={{ color: 'var(--oc-accent)' }}
-                          >
-                            <ClipboardCopy className="w-3 h-3" />
-                          </button>
-                        )}
-                        {onDeleteSection && auth?.role !== 'viewer' && (
-                          <button
-                            type="button"
-                            data-testid={`sidebar-delete-section-${section.id}`}
-                            aria-label={`Delete section ${section.title}`}
-                            title={`Delete section ${section.title}`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onDeleteSection(section);
-                            }}
-                            className="w-5 h-5 rounded flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer shrink-0 transition-opacity hover:bg-[var(--oc-active)]"
-                            style={{ color: 'var(--oc-text-muted)' }}
-                          >
-                            <Trash2 className="w-3 h-3" />
-                          </button>
-                        )}
+                          {(onOpenSectionHandoff ||
+                            (onDeleteSection && auth?.role !== 'viewer')) && (
+                            <button
+                              type="button"
+                              data-testid={`sidebar-section-menu-btn-${section.id}`}
+                              aria-label={`Section actions for ${section.title}`}
+                              aria-expanded={sectionMenu?.sectionId === section.id}
+                              title="Section actions"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                const rect = e.currentTarget.getBoundingClientRect();
+                                const x = Math.min(window.innerWidth - 196, rect.right + 8);
+                                const y = Math.min(
+                                  window.innerHeight - 120,
+                                  Math.max(12, rect.top),
+                                );
+                                setSectionMenu((curr) =>
+                                  curr?.sectionId === section.id
+                                    ? null
+                                    : { sectionId: section.id, x, y },
+                                );
+                              }}
+                              className={`absolute right-0 w-5 h-5 rounded inline-flex items-center justify-center cursor-pointer transition-opacity hover:bg-[var(--oc-active)] ${
+                                sectionMenu?.sectionId === section.id
+                                  ? 'opacity-100'
+                                  : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
+                              }`}
+                              style={{
+                                color: 'var(--oc-text-muted)',
+                                background:
+                                  sectionMenu?.sectionId === section.id
+                                    ? 'var(--oc-surface-2)'
+                                    : undefined,
+                              }}
+                            >
+                              <MoreHorizontal className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </span>
                       </div>
                       {!isClosed && items.length > 0 && (
                         <div className="flex flex-col gap-0.5 pl-4">
@@ -1009,6 +1049,69 @@ export function Sidebar({
           </div>
         </div>
       </aside>
+
+      {sectionMenu &&
+        typeof document !== 'undefined' &&
+        (() => {
+          const targetSec = sections.find((s) => s.id === sectionMenu.sectionId);
+          if (!targetSec) return null;
+          return createPortal(
+            <div
+              ref={sectionMenuRef}
+              role="menu"
+              data-testid={`sidebar-section-menu-${targetSec.id}`}
+              className="fixed z-[65] w-[184px] rounded-[11px] border p-1 flex flex-col gap-0.5 shadow-xl"
+              style={{
+                left: `${sectionMenu.x}px`,
+                top: `${sectionMenu.y}px`,
+                background: 'var(--oc-surface)',
+                borderColor: 'var(--oc-border-strong)',
+                color: 'var(--oc-text)',
+              }}
+            >
+              {onOpenSectionHandoff && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid={`sidebar-handoff-section-${targetSec.id}`}
+                  onClick={() => {
+                    setSectionMenu(null);
+                    onOpenSectionHandoff(targetSec);
+                  }}
+                  className="w-full h-7 px-2.5 rounded-[7px] text-left text-[12px] flex items-center gap-2 cursor-pointer transition-colors hover:bg-[var(--oc-active)]"
+                >
+                  <ClipboardCopy
+                    className="w-3.5 h-3.5 shrink-0"
+                    style={{ color: 'var(--oc-accent)' }}
+                  />
+                  <span>Handoff section</span>
+                </button>
+              )}
+              {onDeleteSection && auth?.role !== 'viewer' && (
+                <>
+                  {onOpenSectionHandoff && (
+                    <div className="my-1 mx-1.5 h-px" style={{ background: 'var(--oc-border)' }} />
+                  )}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid={`sidebar-delete-section-${targetSec.id}`}
+                    onClick={() => {
+                      setSectionMenu(null);
+                      onDeleteSection(targetSec);
+                    }}
+                    className="w-full h-7 px-2.5 rounded-[7px] text-left text-[12px] flex items-center gap-2 cursor-pointer transition-colors hover:bg-[var(--oc-active)]"
+                    style={{ color: 'var(--oc-danger)' }}
+                  >
+                    <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>Ungroup section</span>
+                  </button>
+                </>
+              )}
+            </div>,
+            document.body,
+          );
+        })()}
 
       {screenMenu &&
         typeof document !== 'undefined' &&

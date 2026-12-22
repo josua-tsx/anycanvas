@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { type FormEvent, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { Artboard, Board, BoardPage, Flow, FlowTransition } from '../../shared/types.js';
 import type { BoardFlowStartsControl } from '../hooks/useBoardFlowStarts.js';
 import type { ClusteredPrototypeFlows, PrototypeNamedFlow } from '../lib/prototype-flows.js';
@@ -252,95 +253,146 @@ export function PrototypeSidebar({
               </div>
             </div>
 
-            {addingStart && !readOnly && flowStartsControl && (
-              <form
-                data-testid="proto-add-flow-start-form"
-                onSubmit={handleCreateStartSubmit}
-                className="p-2 rounded-xl border flex flex-col gap-1.5"
-                style={{
-                  background: 'var(--oc-surface)',
-                  borderColor: 'var(--oc-border-strong)',
-                }}
-              >
-                <label className="flex flex-col gap-0.5">
-                  <span
-                    className="text-[10px] font-medium"
-                    style={{ color: 'var(--oc-text-subtle)' }}
-                  >
-                    Start screen
-                  </span>
-                  <select
-                    aria-label="Start screen"
-                    value={newStartArtboardId}
-                    onChange={(e) => {
-                      const nextId = e.target.value;
-                      setNewStartArtboardId(nextId);
-                      const art = unpinnedPageScreens.find((a) => a.id === nextId);
-                      if (art) {
-                        setNewStartName(art.title);
-                      }
-                    }}
-                    className="h-7 px-1.5 rounded text-[11px] border outline-none"
+            {addingStart &&
+              !readOnly &&
+              flowStartsControl &&
+              typeof document !== 'undefined' &&
+              createPortal(
+                <div
+                  className="fixed inset-0 z-[70] flex items-center justify-center p-4"
+                  style={{ background: 'rgba(9, 10, 14, 0.56)', backdropFilter: 'blur(2px)' }}
+                  onPointerDown={(e) => {
+                    if (e.target === e.currentTarget) {
+                      setAddingStart(false);
+                    }
+                  }}
+                >
+                  <form
+                    data-testid="proto-add-flow-start-form"
+                    onSubmit={handleCreateStartSubmit}
+                    className="w-full max-w-[400px] rounded-2xl border p-5 flex flex-col gap-4 shadow-2xl"
                     style={{
-                      background: 'var(--oc-bg)',
-                      borderColor: 'var(--oc-border)',
+                      background: 'var(--oc-surface)',
+                      borderColor: 'var(--oc-border-strong)',
                       color: 'var(--oc-text)',
                     }}
                   >
-                    {unpinnedPageScreens.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.title}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="flex flex-col gap-0.5">
-                  <span
-                    className="text-[10px] font-medium"
-                    style={{ color: 'var(--oc-text-subtle)' }}
-                  >
-                    Flow name
-                  </span>
-                  <input
-                    type="text"
-                    aria-label="Flow name"
-                    value={newStartName}
-                    placeholder="e.g. Onboarding"
-                    onChange={(e) => setNewStartName(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Escape') {
-                        e.stopPropagation();
-                        setAddingStart(false);
-                      }
-                    }}
-                    className="h-7 px-2 rounded text-[11px] border outline-none"
-                    style={{
-                      background: 'var(--oc-bg)',
-                      borderColor: 'var(--oc-border)',
-                      color: 'var(--oc-text)',
-                    }}
-                  />
-                </label>
-                <div className="flex items-center justify-end gap-1 pt-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setAddingStart(false)}
-                    className="h-6 px-2 rounded text-[10.5px] border cursor-pointer"
-                    style={{ borderColor: 'var(--oc-border)', color: 'var(--oc-text-muted)' }}
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={submittingStart || !newStartArtboardId}
-                    className="h-6 px-2.5 rounded text-[10.5px] font-semibold text-white disabled:opacity-40 cursor-pointer"
-                    style={{ background: 'var(--oc-brand)' }}
-                  >
-                    Add
-                  </button>
-                </div>
-              </form>
-            )}
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-col gap-0.5">
+                        <h3 className="text-[15px] font-semibold leading-tight">New flow</h3>
+                        <p
+                          className="text-[12px] leading-snug"
+                          style={{ color: 'var(--oc-text-subtle)' }}
+                        >
+                          Choose a starting screen and give this user journey a name.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        aria-label="Close new flow modal"
+                        onClick={() => setAddingStart(false)}
+                        className="w-7 h-7 rounded-lg inline-flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--oc-active)]"
+                        style={{ color: 'var(--oc-text-muted)' }}
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <div className="flex flex-col gap-3">
+                      <label className="flex flex-col gap-1.5">
+                        <span
+                          className="text-[12px] font-medium"
+                          style={{ color: 'var(--oc-text-muted)' }}
+                        >
+                          Start screen
+                        </span>
+                        <div className="relative flex items-center">
+                          <select
+                            aria-label="Start screen"
+                            value={newStartArtboardId}
+                            onChange={(e) => {
+                              const nextId = e.target.value;
+                              setNewStartArtboardId(nextId);
+                              const art = unpinnedPageScreens.find((a) => a.id === nextId);
+                              if (art) {
+                                setNewStartName(art.title);
+                              }
+                            }}
+                            className="w-full h-9 pl-3 pr-8 rounded-lg text-[13px] border appearance-none outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)] cursor-pointer"
+                            style={{
+                              background: 'var(--oc-bg)',
+                              borderColor: 'var(--oc-border-strong)',
+                              color: 'var(--oc-text)',
+                            }}
+                          >
+                            {unpinnedPageScreens.map((a) => (
+                              <option key={a.id} value={a.id}>
+                                {a.title}
+                              </option>
+                            ))}
+                          </select>
+                          <ChevronDown
+                            className="w-4 h-4 pointer-events-none absolute right-2.5"
+                            style={{ color: 'var(--oc-text-subtle)' }}
+                          />
+                        </div>
+                      </label>
+
+                      <label className="flex flex-col gap-1.5">
+                        <span
+                          className="text-[12px] font-medium"
+                          style={{ color: 'var(--oc-text-muted)' }}
+                        >
+                          Flow name
+                        </span>
+                        <input
+                          type="text"
+                          autoFocus
+                          aria-label="Flow name"
+                          value={newStartName}
+                          placeholder="e.g. Onboarding"
+                          onChange={(e) => setNewStartName(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Escape') {
+                              e.stopPropagation();
+                              setAddingStart(false);
+                            }
+                          }}
+                          className="w-full h-9 px-3 rounded-lg text-[13px] border outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]"
+                          style={{
+                            background: 'var(--oc-bg)',
+                            borderColor: 'var(--oc-border-strong)',
+                            color: 'var(--oc-text)',
+                          }}
+                        />
+                      </label>
+                    </div>
+
+                    <div className="flex items-center justify-end gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setAddingStart(false)}
+                        className="h-8 px-3.5 rounded-full text-[12.5px] font-medium border cursor-pointer transition-colors hover:bg-[var(--oc-active)]"
+                        style={{
+                          borderColor: 'var(--oc-border-strong)',
+                          color: 'var(--oc-text-muted)',
+                        }}
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={submittingStart || !newStartArtboardId}
+                        className="h-8 px-4 rounded-full text-[12.5px] font-semibold text-white disabled:opacity-40 cursor-pointer transition-opacity hover:opacity-90"
+                        style={{ background: 'var(--oc-brand)' }}
+                      >
+                        Add flow
+                      </button>
+                    </div>
+                  </form>
+                </div>,
+                document.body,
+              )}
 
             {clustered.namedFlows.length === 0 ? (
               <p
@@ -603,12 +655,6 @@ export function PrototypeSidebar({
                       }}
                     >
                       <span className="truncate">{a.title}</span>
-                      <span
-                        className="text-[10px] font-medium shrink-0"
-                        style={{ color: 'var(--oc-text-subtle)' }}
-                      >
-                        Unlinked
-                      </span>
                     </button>
                   );
                 })}

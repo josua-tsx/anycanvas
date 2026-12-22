@@ -325,9 +325,15 @@ export function SidebarPagesSection({
                   <span className="truncate">{page.name}</span>
                 </button>
 
-                <span className="flex items-center gap-1 shrink-0">
+                <span className="relative flex items-center justify-end shrink-0 min-w-[22px] h-5">
                   <span
-                    className="oc-font-mono tabular-nums text-[11px] min-w-[16px] text-right"
+                    className={`oc-font-mono tabular-nums text-[11px] text-right transition-opacity ${
+                      !readOnly
+                        ? pageMenu?.pageId === page.id
+                          ? 'opacity-0'
+                          : 'group-hover:opacity-0'
+                        : ''
+                    }`}
                     style={{ color: isActive ? 'var(--oc-accent)' : 'var(--oc-text-subtle)' }}
                   >
                     {screenCount}
@@ -344,7 +350,7 @@ export function SidebarPagesSection({
                         e.stopPropagation();
                         openPageMenuAt(page.id, e.currentTarget.getBoundingClientRect());
                       }}
-                      className={`w-5 h-5 rounded inline-flex items-center justify-center cursor-pointer transition-opacity hover:bg-[var(--oc-active)] ${
+                      className={`absolute right-0 w-5 h-5 rounded inline-flex items-center justify-center cursor-pointer transition-opacity hover:bg-[var(--oc-active)] ${
                         pageMenu?.pageId === page.id
                           ? 'opacity-100'
                           : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'

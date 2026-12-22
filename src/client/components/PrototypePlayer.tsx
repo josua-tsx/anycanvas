@@ -667,7 +667,9 @@ export function PrototypePlayer({
       {/* Top mode switcher: Edit flow | Play | Watch */}
       <div
         data-testid="prototype-mode-bar"
-        className="fixed top-4 left-1/2 -translate-x-1/2 z-40 oc-glass-pill px-1 py-1 rounded-full flex items-center gap-0.5 select-none max-w-[calc(100vw-2rem)]"
+        className={`fixed top-4 left-1/2 -translate-x-1/2 z-40 oc-glass-pill px-1 py-1 rounded-full flex items-center gap-0.5 select-none max-w-[calc(100vw-2rem)] ${
+          sidebarOpen ? 'sm:left-[calc(50%+124px)]' : ''
+        }`}
         style={{ color: 'var(--oc-text)' }}
       >
         {!readOnly && currentArtboard && (
