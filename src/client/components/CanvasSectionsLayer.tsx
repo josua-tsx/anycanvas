@@ -140,7 +140,7 @@ export function CanvasSectionsLayer({
                   onStartDrag(section, e);
                 }
               }}
-              className={`oc-glass-pill pointer-events-auto absolute -top-[18px] left-[18px] h-[34px] pl-3 pr-2 rounded-full inline-flex items-center gap-1.5 text-[12px] font-semibold select-none ${
+              className={`oc-glass-pill pointer-events-auto absolute -top-[18px] left-[18px] z-10 h-[34px] pl-3 pr-2 rounded-full inline-flex items-center gap-1.5 text-[12px] font-semibold select-none ${
                 readOnly ? 'cursor-default' : 'cursor-grab active:cursor-grabbing'
               }`}
               style={{
