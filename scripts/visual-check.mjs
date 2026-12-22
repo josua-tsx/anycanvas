@@ -188,6 +188,16 @@ async function run() {
 
     browser = await chromium.launch({ headless: true });
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.addInitScript(() => {
+      try {
+        window.localStorage.setItem(
+          'open-canvas:ui-prefs',
+          JSON.stringify({ prefsVersion: 3, tourCompleted: true }),
+        );
+      } catch {
+        // Ignore storage errors in restricted contexts.
+      }
+    });
     await page.route('**/*', (route) => {
       const url = route.request().url();
       if (url.startsWith(`${server.url}/`) || url.startsWith('data:') || url.startsWith('blob:')) {
