@@ -63,7 +63,7 @@ export interface CanvasViewportOverlaysProps {
   rightDrawer: string | null;
   rightDrawerWidth?: number;
   inlineEditWarning: string | null;
-  selectionActionScreenPos: { centerX: number; topY: number } | null;
+  selectionActionScreenPos: { centerX: number; topY: number; bottomY: number } | null;
   selectedDisplayedArtboards: Artboard[];
   lockedSet: Set<string>;
   activePinPopoverData: ActivePinPopoverData | null;
@@ -225,6 +225,7 @@ export function CanvasViewportOverlays({
           lockedIds={lockedSet}
           screenCenterX={selectionActionScreenPos.centerX}
           screenTopY={selectionActionScreenPos.topY}
+          screenBottomY={selectionActionScreenPos.bottomY}
           moreMenuOpen={moreMenuOpen}
           onSetMoreMenuOpen={onSetMoreMenuOpen}
           onInspectArtboard={onInspectArtboard}
