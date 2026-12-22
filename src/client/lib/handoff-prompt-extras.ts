@@ -1,7 +1,7 @@
 import type { Artboard, Board, BoardSection, Flow } from '../../shared/types.js';
 import { buildImplementPrompt, type ImplementPromptResult } from './feedback-prompt.js';
 
-export type HandoffScopeMode = 'board' | 'section' | 'selection';
+export type HandoffScopeMode = 'board' | 'page' | 'section' | 'selection';
 
 export interface HandoffPromptExtras {
   includeSharedStyles: boolean;
@@ -24,6 +24,8 @@ export interface BuildScopedHandoffPromptInput {
   scope: HandoffScopeMode;
   selectedArtboardIds?: string[];
   selectedSectionId?: string | null;
+  activePageId?: string | null;
+  activePageName?: string | null;
   extras?: Partial<HandoffPromptExtras>;
 }
 
@@ -86,6 +88,8 @@ export function buildScopedHandoffPrompt(
     scope,
     selectedArtboardIds = [],
     selectedSectionId = null,
+    activePageId = null,
+    activePageName = null,
   } = input;
 
   const extras: HandoffPromptExtras = {
@@ -109,7 +113,7 @@ export function buildScopedHandoffPrompt(
       selectedArtboardIds: validIds,
       selectedSectionId: null,
     });
-    return finalizeResult(base, 'selection', flows, extras, null);
+    return finalizeResult(base, 'selection', flows, extras, null, null);
   }
 
   if (scope === 'section') {
@@ -127,7 +131,28 @@ export function buildScopedHandoffPrompt(
       selectedArtboardIds: [],
       selectedSectionId: section.id,
     });
-    return finalizeResult(base, 'section', flows, extras, section.id);
+    return finalizeResult(base, 'section', flows, extras, section.id, null);
+  }
+
+  if (scope === 'page') {
+    if (!activePageId) {
+      return emptyScopedResult('page', 'Select a page to hand off.', extras);
+    }
+    const pageArtboards = artboards.filter((a) => a.pageId === activePageId);
+    const pageSections = sections.filter((s) => s.pageId === activePageId);
+    if (pageArtboards.length === 0) {
+      const label = activePageName ? `"${activePageName}"` : 'this page';
+      return emptyScopedResult('page', `No screens on ${label} to hand off.`, extras);
+    }
+    const base = buildImplementPrompt({
+      board,
+      artboards: pageArtboards,
+      sections: pageSections,
+      notesCount,
+      selectedArtboardIds: [],
+      selectedSectionId: null,
+    });
+    return finalizeResult(base, 'page', flows, extras, null, activePageId, activePageName);
   }
 
   const base = buildImplementPrompt({
@@ -138,7 +163,7 @@ export function buildScopedHandoffPrompt(
     selectedArtboardIds: [],
     selectedSectionId: null,
   });
-  return finalizeResult(base, 'board', flows, extras, null);
+  return finalizeResult(base, 'board', flows, extras, null, null, null);
 }
 
 function finalizeResult(
@@ -147,6 +172,8 @@ function finalizeResult(
   flows: readonly Flow[],
   extras: HandoffPromptExtras,
   sectionId: string | null,
+  pageId: string | null,
+  pageName: string | null = null,
 ): ScopedHandoffPromptResult {
   if (base.isEmpty) {
     return {
@@ -167,6 +194,8 @@ function finalizeResult(
   let zipQueryParams = '';
   if (scopeMode === 'section' && sectionId) {
     zipQueryParams = `sectionId=${encodeURIComponent(sectionId)}`;
+  } else if (scopeMode === 'page' && pageId) {
+    zipQueryParams = `pageId=${encodeURIComponent(pageId)}`;
   } else if (scopeMode === 'selection') {
     zipQueryParams = `artboardIds=${scopedArtboardIds.map((id) => encodeURIComponent(id)).join(',')}`;
   }
@@ -184,9 +213,22 @@ function finalizeResult(
     `- Prototype links: ${extras.includePrototypeLinks ? `include screen flow transitions${flowSuffix}` : 'exclude prototype flow wiring'}`,
   ];
 
+  const promptBody =
+    scopeMode === 'page' && pageId
+      ? base.prompt
+          .replace(
+            /^Scope: .+$/m,
+            `Scope: Page "${pageName ?? pageId}" (${base.targetArtboards.length} ${base.targetArtboards.length === 1 ? 'screen' : 'screens'})`,
+          )
+          .replace(
+            /export_handoff\(\{ boardId: "([^"]+)", includePreviews: true \}\)/,
+            `export_handoff({ boardId: "$1", pageId: "${pageId}", includePreviews: true })`,
+          )
+      : base.prompt;
+
   return {
     ...base,
-    prompt: `${base.prompt}\n${optionLines.join('\n')}`,
+    prompt: `${promptBody}\n${optionLines.join('\n')}`,
     scopeMode,
     scopedArtboardIds,
     extras,

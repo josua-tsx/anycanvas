@@ -12,7 +12,14 @@ import {
   X,
 } from 'lucide-react';
 import { type FormEvent, useMemo, useState } from 'react';
-import type { Artboard, Board, Flow, FlowTransition, UpdateFlowInput } from '../../shared/types.js';
+import type {
+  Artboard,
+  Board,
+  BoardPage,
+  Flow,
+  FlowTransition,
+  UpdateFlowInput,
+} from '../../shared/types.js';
 import type { BoardFlowStartsControl } from '../hooks/useBoardFlowStarts.js';
 import { groupFlowsBySource } from '../lib/flow-geometry.js';
 
@@ -20,6 +27,7 @@ export interface FlowsPanelProps {
   board: Board;
   artboards: Artboard[];
   flows: Flow[];
+  pages?: BoardPage[];
   flowSelectorStatusById: Record<string, boolean>;
   flowStartsControl?: BoardFlowStartsControl;
   readOnly?: boolean;
@@ -47,6 +55,7 @@ export function FlowsPanel({
   board,
   artboards,
   flows,
+  pages = [],
   flowSelectorStatusById,
   flowStartsControl,
   readOnly = false,
@@ -79,6 +88,7 @@ export function FlowsPanel({
   const [editStartName, setEditStartName] = useState('');
 
   const artboardById = useMemo(() => new Map(artboards.map((a) => [a.id, a])), [artboards]);
+  const pageNameById = useMemo(() => new Map(pages.map((p) => [p.id, p.name])), [pages]);
   const grouped = useMemo(() => groupFlowsBySource(artboards, flows), [artboards, flows]);
   const flowStarts = flowStartsControl?.flowStarts ?? [];
   const pinnedArtboardIds = useMemo(
@@ -660,6 +670,11 @@ export function FlowsPanel({
 
               {sourceFlows.map((flow) => {
                 const toArt = artboardById.get(flow.toArtboardId);
+                const isCrossPage = Boolean(
+                  sourceArtboard.pageId && toArt?.pageId && sourceArtboard.pageId !== toArt.pageId,
+                );
+                const targetPageName =
+                  isCrossPage && toArt?.pageId ? (pageNameById.get(toArt.pageId) ?? null) : null;
                 const isStale =
                   flow.triggerSelector !== null && flowSelectorStatusById[flow.id] === false;
                 const isEditing = editingFlowId === flow.id;
@@ -748,12 +763,27 @@ export function FlowsPanel({
                     ) : (
                       <>
                         <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-1 min-w-0 text-[12px] font-medium">
+                          <div className="flex items-center gap-1.5 min-w-0 text-[12px] font-medium">
                             <ArrowRight
                               className="w-3 h-3 shrink-0"
                               style={{ color: 'var(--oc-accent)' }}
                             />
                             <span className="truncate">{toArt?.title ?? 'Unknown screen'}</span>
+                            {targetPageName && (
+                              <span
+                                data-testid={`flow-cross-page-badge-${flow.id}`}
+                                className="px-1.5 py-0.5 rounded text-[9.5px] font-semibold uppercase tracking-[0.04em] shrink-0 border"
+                                style={{
+                                  background: 'var(--oc-soft)',
+                                  borderColor:
+                                    'color-mix(in srgb, var(--oc-sky-blue) 28%, transparent)',
+                                  color: 'var(--oc-accent)',
+                                }}
+                                title={`Cross-page link to ${targetPageName}`}
+                              >
+                                {targetPageName}
+                              </span>
+                            )}
                           </div>
                           <span
                             className="font-mono text-[10px] px-1.5 py-0.5 rounded shrink-0"

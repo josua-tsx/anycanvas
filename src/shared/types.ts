@@ -823,9 +823,11 @@ export interface HandoffPreviewMeta {
 export type HandoffStatusFilter = 'decided' | 'all';
 
 export interface HandoffScope {
-  mode: 'selection' | 'section' | 'board';
+  mode: 'selection' | 'section' | 'page' | 'board';
   sectionId?: string;
   sectionTitle?: string;
+  pageId?: string;
+  pageName?: string;
   status: HandoffStatusFilter;
   fallbackToDrafts: boolean;
 }

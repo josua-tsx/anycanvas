@@ -108,4 +108,68 @@ describe('GET /api/boards/:boardId/handoff.zip scoping & previews (AC-4, AC-5, A
     );
     expect(missingSec.status).toBe(404);
   });
+
+  it('supports pageId scoping and rejects conflicting pageId selectors with 400 VALIDATION_ERROR', async () => {
+    tempDir = mkdtempSync(join(tmpdir(), 'open-canvas-zip-page-'));
+    server = await startCanvasServer({
+      port: 0,
+      dbPath: join(tempDir, 'canvas.db'),
+      assetsDir: join(tempDir, 'assets'),
+    });
+
+    const board = await server.store.createBoard({ name: 'Multi-Page Zip' });
+    const page1 = (await server.store.listBoardPages(board.id))[0]!;
+    const page2 = await server.store.createBoardPage({ boardId: board.id, name: 'Settings' });
+    const sec1 = await server.store.createBoardSection({
+      boardId: board.id,
+      pageId: page1.id,
+      title: 'Core',
+      x: 0,
+      y: 0,
+      width: 800,
+      height: 600,
+    });
+    const a1 = await server.store.createArtboard({
+      boardId: board.id,
+      pageId: page1.id,
+      title: 'Home',
+      html: '<main>Home</main>',
+      status: 'decided',
+    });
+    await server.store.createArtboard({
+      boardId: board.id,
+      pageId: page2.id,
+      title: 'Account',
+      html: '<main>Account</main>',
+      status: 'decided',
+    });
+
+    const p1Res = await fetch(
+      `${server.url}/api/boards/${board.id}/handoff.zip?pageId=${encodeURIComponent(page1.id)}`,
+    );
+    expect(p1Res.status).toBe(200);
+    const p1Files = unzipSync(new Uint8Array(await p1Res.arrayBuffer()));
+    expect(p1Files['home.html']).toBeDefined();
+    expect(p1Files['account.html']).toBeUndefined();
+
+    // Conflicting pageId + sectionId -> 400 VALIDATION_ERROR
+    const pageAndSec = await fetch(
+      `${server.url}/api/boards/${board.id}/handoff.zip?pageId=${page1.id}&sectionId=${sec1.id}`,
+    );
+    expect(pageAndSec.status).toBe(400);
+    expect(((await pageAndSec.json()) as { code: string }).code).toBe('VALIDATION_ERROR');
+
+    // Conflicting pageId + artboardIds -> 400 VALIDATION_ERROR
+    const pageAndArt = await fetch(
+      `${server.url}/api/boards/${board.id}/handoff.zip?pageId=${page1.id}&artboardIds=${a1.id}`,
+    );
+    expect(pageAndArt.status).toBe(400);
+    expect(((await pageAndArt.json()) as { code: string }).code).toBe('VALIDATION_ERROR');
+
+    // Unknown pageId -> 404
+    const missingPage = await fetch(
+      `${server.url}/api/boards/${board.id}/handoff.zip?pageId=missing-page`,
+    );
+    expect(missingPage.status).toBe(404);
+  });
 });

@@ -498,15 +498,23 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
       description: 'Export handoff JSON.',
       inputSchema: {
         boardId: z.string(),
+        pageId: z.string().optional(),
         artboardIds: z.array(z.string()).optional(),
         status: z.string().optional(),
         includeHtml: z.boolean().optional(),
         includePreviews: z.boolean().optional(),
       },
     },
-    async ({ boardId, artboardIds, status, includeHtml, includePreviews }) => {
+    async ({ boardId, pageId, artboardIds, status, includeHtml, includePreviews }) => {
       try {
         await store.assertEntityInWorkspace('board', boardId, workspaceId);
+        if (
+          deps.runtimeConfig.mode === 'cloud' &&
+          typeof pageId === 'string' &&
+          pageId.trim().length > 0
+        ) {
+          await store.assertEntityInWorkspace('page', pageId.trim(), workspaceId);
+        }
         if (deps.runtimeConfig.mode === 'cloud' && Array.isArray(artboardIds)) {
           for (const id of artboardIds) {
             if (typeof id === 'string' && id.trim().length > 0) {
@@ -525,6 +533,7 @@ export function registerFeedbackTools(server: McpServer, deps: ResolvedCanvasMcp
           store,
           {
             boardId,
+            ...(pageId !== undefined ? { pageId } : {}),
             artboardIds,
             status,
             includePreviews: includePreviews ?? false,

@@ -2,6 +2,7 @@ import { isArtboardInSection } from './section-geometry.js';
 import type {
   Artboard,
   Board,
+  BoardPage,
   BoardSection,
   HandoffArtboardRole,
   HandoffScope,
@@ -12,9 +13,10 @@ export interface ResolveHandoffScopeInput {
   board: Pick<Board, 'id' | 'name' | 'prototypeStartArtboardId'>;
   artboards: Artboard[];
   sections: BoardSection[];
-  mode: 'selection' | 'section' | 'board';
+  mode: 'selection' | 'section' | 'page' | 'board';
   selectedArtboardIds?: string[];
   targetSection?: BoardSection;
+  targetPage?: Pick<BoardPage, 'id' | 'name'>;
   statusFilter: HandoffStatusFilter;
 }
 
@@ -56,7 +58,7 @@ function compareSpatialOrder<T extends { x: number; y: number }>(
 
 function orderTargets(
   targets: Artboard[],
-  mode: 'selection' | 'section' | 'board',
+  mode: 'selection' | 'section' | 'page' | 'board',
   board: Pick<Board, 'prototypeStartArtboardId'>,
   artboardIndex: Map<Artboard, number>,
   sections: BoardSection[],
@@ -109,8 +111,16 @@ function orderTargets(
  * responsive-reference matching.
  */
 export function resolveHandoffScope(input: ResolveHandoffScopeInput): ResolveHandoffScopeResult {
-  const { board, artboards, sections, mode, selectedArtboardIds, targetSection, statusFilter } =
-    input;
+  const {
+    board,
+    artboards,
+    sections,
+    mode,
+    selectedArtboardIds,
+    targetSection,
+    targetPage,
+    statusFilter,
+  } = input;
   const warnings: string[] = [];
   const artboardIndex = new Map<Artboard, number>(artboards.map((a, idx) => [a, idx]));
 
@@ -162,6 +172,33 @@ export function resolveHandoffScope(input: ResolveHandoffScopeInput): ResolveHan
       status: statusFilter,
       fallbackToDrafts,
     };
+  } else if (mode === 'page' && targetPage) {
+    const inPage = artboards.filter((a) => a.pageId === targetPage.id);
+    let fallbackToDrafts = false;
+    if (inPage.length === 0) {
+      warnings.push(`Page "${targetPage.name}" contains 0 artboards.`);
+      rawTargets = [];
+    } else if (statusFilter === 'all') {
+      rawTargets = inPage;
+    } else {
+      const decidedOnPage = inPage.filter((a) => a.status === 'decided');
+      if (decidedOnPage.length > 0) {
+        rawTargets = decidedOnPage;
+      } else {
+        fallbackToDrafts = true;
+        rawTargets = inPage;
+        warnings.push(
+          `No decided screens on page "${targetPage.name}"; falling back to ${inPage.length} draft(s) on that page.`,
+        );
+      }
+    }
+    scope = {
+      mode: 'page',
+      pageId: targetPage.id,
+      pageName: targetPage.name,
+      status: statusFilter,
+      fallbackToDrafts,
+    };
   } else {
     let fallbackToDrafts = false;
     if (artboards.length === 0) {
@@ -188,7 +225,9 @@ export function resolveHandoffScope(input: ResolveHandoffScopeInput): ResolveHan
     };
   }
 
-  const orderedTargets = orderTargets(rawTargets, mode, board, artboardIndex, sections);
+  const sectionsForOrdering =
+    mode === 'page' && targetPage ? sections.filter((s) => s.pageId === targetPage.id) : sections;
+  const orderedTargets = orderTargets(rawTargets, mode, board, artboardIndex, sectionsForOrdering);
   const targetIds = new Set(orderedTargets.map((t) => t.id));
   const targetOrderIndex = new Map<string, number>(orderedTargets.map((t, idx) => [t.id, idx]));
 
@@ -198,6 +237,9 @@ export function resolveHandoffScope(input: ResolveHandoffScopeInput): ResolveHan
     }
     if (mode === 'section' && targetSection) {
       return isArtboardInSection(a, targetSection);
+    }
+    if (mode === 'page' && targetPage) {
+      return a.pageId === targetPage.id;
     }
     return true;
   });

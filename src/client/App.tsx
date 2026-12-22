@@ -987,6 +987,7 @@ export function App({
     auditByArtboardId,
     selectedArtboardIds,
     selectedSectionId,
+    pagesControl: boardPages.sidebarProps,
     showToast,
   });
   const designSystemPanel = useDesignSystemPanel({
@@ -1350,6 +1351,7 @@ export function App({
           sections={sections}
           selectedArtboardIds={selectedArtboardIds}
           selectedSectionId={selectedSectionId}
+          pagesControl={boardPages.sidebarProps}
           resolveHandoffData={handoffWorkspace.resolveHandoffData}
           showToast={showToast}
           auth={auth}
@@ -1460,6 +1462,7 @@ export function App({
         flows={flows}
         flowSelectorStatusById={flowSelectorStatusById}
         flowStartsControl={flowStartsControl}
+        pagesControl={boardPages.sidebarProps}
         auditByArtboardId={auditByArtboardId}
         tweakArtboardId={tweakArtboardId}
         pendingCommentPick={pendingCommentPick}

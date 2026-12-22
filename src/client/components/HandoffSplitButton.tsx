@@ -2,6 +2,7 @@ import { Box, ChevronDown, ClipboardCopy, Download, MessageSquare } from 'lucide
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Artboard, Board } from '../../shared/types.js';
 import { useAnimatedPresence } from '../hooks/useAnimatedPresence.js';
+import type { SidebarPagesControl } from '../hooks/useBoardPages.js';
 import type { HandoffScopeOverride, ResolvedHandoffData } from '../hooks/useHandoffWorkspace.js';
 import type { CanvasSection } from '../lib/board-meta.js';
 import type { ActiveFloatingMenu } from '../lib/canvas-menus.js';
@@ -13,6 +14,7 @@ export interface HandoffSplitButtonProps {
   sections: readonly CanvasSection[];
   selectedArtboardIds: readonly string[];
   canvasSelectedSectionId: string | null;
+  pagesControl?: Pick<SidebarPagesControl, 'pages' | 'activePageId'>;
   resolveHandoffData: (override?: HandoffScopeOverride) => ResolvedHandoffData | null;
   showToast: (text: string) => void;
   activeFloatingMenu?: ActiveFloatingMenu;
@@ -25,6 +27,7 @@ export function HandoffSplitButton({
   sections,
   selectedArtboardIds,
   canvasSelectedSectionId,
+  pagesControl,
   resolveHandoffData,
   showToast,
   activeFloatingMenu,
@@ -63,13 +66,21 @@ export function HandoffSplitButton({
     }
   }, [fallbackPromptText, open]);
 
+  const activePageId = pagesControl?.activePageId ?? null;
+  const hasMultiplePages = (pagesControl?.pages.length ?? 0) > 1 && activePageId !== null;
+  const activePageName = hasMultiplePages
+    ? (pagesControl?.pages.find((p) => p.id === activePageId)?.name ?? 'Current Page')
+    : null;
+  const scopeColumnCount = 2 + (hasMultiplePages ? 1 : 0) + (sections.length > 0 ? 1 : 0);
+
   const resolvedData = useMemo(
     () =>
       resolveHandoffData({
         scope,
         sectionId: scope === 'section' ? sectionId || null : null,
+        pageId: scope === 'page' ? activePageId : null,
       }),
-    [resolveHandoffData, scope, sectionId],
+    [activePageId, resolveHandoffData, scope, sectionId],
   );
 
   const isBoardEmpty = !board || artboards.length === 0;
@@ -199,7 +210,7 @@ export function HandoffSplitButton({
           data-origin="top-right"
           role="menu"
           aria-label="Handoff options"
-          className="oc-glass-panel oc-popover-surface oc-menu-frosted absolute right-0 top-10 w-[296px] max-w-[calc(100vw-24px)] rounded-2xl p-2 z-50 flex flex-col gap-2"
+          className="oc-glass-panel oc-popover-surface oc-menu-frosted absolute right-0 top-10 w-[316px] max-w-[calc(100vw-24px)] rounded-2xl p-2 z-50 flex flex-col gap-2"
           style={{ color: 'var(--oc-text)' }}
         >
           {/* Inline scope selector */}
@@ -207,8 +218,7 @@ export function HandoffSplitButton({
             <div
               className="grid gap-1 p-1 rounded-xl"
               style={{
-                gridTemplateColumns:
-                  sections.length > 0 ? 'repeat(3, minmax(0, 1fr))' : 'repeat(2, minmax(0, 1fr))',
+                gridTemplateColumns: `repeat(${scopeColumnCount}, minmax(0, 1fr))`,
                 background: 'var(--oc-seg-track)',
               }}
             >
@@ -229,6 +239,27 @@ export function HandoffSplitButton({
               >
                 Board
               </button>
+              {hasMultiplePages && (
+                <button
+                  type="button"
+                  data-testid="handoff-scope-page-btn"
+                  aria-label={`Current Page: ${activePageName}`}
+                  aria-pressed={scope === 'page'}
+                  title={`Hand off current page (${activePageName})`}
+                  onClick={() => {
+                    setFallbackPromptText(null);
+                    setScope('page');
+                  }}
+                  className="h-7 px-1.5 rounded-lg text-[11.5px] font-semibold cursor-pointer transition-all truncate"
+                  style={{
+                    background: scope === 'page' ? 'var(--oc-seg-active-bg)' : 'transparent',
+                    boxShadow: scope === 'page' ? 'var(--oc-seg-active-shadow)' : 'none',
+                    color: scope === 'page' ? 'var(--oc-text)' : 'var(--oc-text-muted)',
+                  }}
+                >
+                  Page
+                </button>
+              )}
               {sections.length > 0 && (
                 <button
                   type="button"

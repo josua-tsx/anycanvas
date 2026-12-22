@@ -19,6 +19,7 @@ import type {
 } from '../../shared/types.js';
 import { useAnimatedPresence } from '../hooks/useAnimatedPresence.js';
 import type { AuthState } from '../hooks/useAuth.js';
+import type { SidebarPagesControl } from '../hooks/useBoardPages.js';
 import type { HandoffScopeOverride, ResolvedHandoffData } from '../hooks/useHandoffWorkspace.js';
 import type { useWorkspaceHome } from '../hooks/useWorkspaceHome.js';
 import type { CanvasSection } from '../lib/board-meta.js';
@@ -48,6 +49,7 @@ export interface CanvasTopBarProps {
   sections: readonly CanvasSection[];
   selectedArtboardIds: readonly string[];
   selectedSectionId: string | null;
+  pagesControl?: Pick<SidebarPagesControl, 'pages' | 'activePageId'>;
   resolveHandoffData: (override?: HandoffScopeOverride) => ResolvedHandoffData | null;
   showToast: (text: string, opts?: { variant?: 'success' | 'info' | 'error' }) => void;
   auth?: AuthState;
@@ -84,6 +86,7 @@ export function CanvasTopBar({
   sections,
   selectedArtboardIds,
   selectedSectionId,
+  pagesControl,
   resolveHandoffData,
   showToast,
   auth,
@@ -267,6 +270,7 @@ export function CanvasTopBar({
                   sections={sections}
                   selectedArtboardIds={selectedArtboardIds}
                   canvasSelectedSectionId={selectedSectionId}
+                  pagesControl={pagesControl}
                   resolveHandoffData={resolveHandoffData}
                   showToast={showToast}
                   activeFloatingMenu={activeFloatingMenu}

@@ -213,6 +213,10 @@ export function mountBoardRoutes(app: Hono, deps: ApiRouteDeps): void {
       if (sectionId !== undefined && sectionId.trim().length > 0) {
         await store.assertEntityInWorkspace('section', sectionId.trim(), workspaceId);
       }
+      const pageId = c.req.query('pageId');
+      if (pageId !== undefined && pageId.trim().length > 0) {
+        await store.assertEntityInWorkspace('page', pageId.trim(), workspaceId);
+      }
       const status = c.req.query('status');
       const rawIds = c.req.query('artboardIds');
       const artboardIds =
@@ -243,6 +247,7 @@ export function mountBoardRoutes(app: Hono, deps: ApiRouteDeps): void {
         {
           boardId,
           ...(sectionId !== undefined ? { sectionId } : {}),
+          ...(pageId !== undefined ? { pageId } : {}),
           ...(artboardIds !== undefined ? { artboardIds } : {}),
           ...(status !== undefined ? { status } : {}),
           includePreviews: true,
