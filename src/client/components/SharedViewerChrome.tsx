@@ -3,6 +3,7 @@ import type { RefObject } from 'react';
 import type { BoardPage } from '../../shared/types.js';
 import type { ResolvedUiTheme } from '../lib/ui-prefs.js';
 import { CloudEmblem } from './CloudEmblem.js';
+import { OcSelect } from './OcSelect.js';
 
 export interface SharedViewerChromeProps {
   boardName: string;
@@ -68,24 +69,15 @@ export function SharedViewerChrome({
               className="hidden sm:inline-block w-px h-4 shrink-0"
               style={{ background: 'var(--oc-border)' }}
             />
-            <select
-              data-testid="shared-page-picker"
-              aria-label="Select page"
+            <OcSelect
+              testId="shared-page-picker"
+              ariaLabel="Select page"
+              variant="ghost"
+              className="max-w-[140px]"
               value={activePageId ?? pages[0]?.id ?? ''}
-              onChange={(e) => onSelectPage(e.target.value)}
-              className="h-7 px-2 rounded-full text-[12px] font-medium cursor-pointer outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-[var(--oc-brand)] max-w-[140px] truncate"
-              style={{
-                background: 'var(--oc-surface-2)',
-                color: 'var(--oc-text)',
-                border: '1px solid var(--oc-border)',
-              }}
-            >
-              {pages.map((page) => (
-                <option key={page.id} value={page.id}>
-                  {page.name}
-                </option>
-              ))}
-            </select>
+              options={pages.map((page) => ({ value: page.id, label: page.name }))}
+              onChange={onSelectPage}
+            />
           </>
         )}
       </div>
@@ -150,6 +142,7 @@ export function SharedViewerChrome({
               type="button"
               data-testid="shared-comment-mode-btn"
               aria-pressed={commentMode}
+              title={commentMode ? 'Exit comment mode (Esc)' : 'Add comment (C)'}
               onClick={onToggleCommentMode}
               className="h-7 px-2.5 rounded-full text-[11.5px] sm:text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors whitespace-nowrap"
               style={{

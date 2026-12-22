@@ -242,6 +242,58 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
     broadcastMode();
   }, [broadcastMode]);
 
+  const handleToggleCommentMode = useCallback(() => {
+    if (!allowComments || singleViewArtboardId) {
+      return;
+    }
+    setCommentMode((prev) => {
+      const next = !prev;
+      syncCommentToolCursor(next);
+      if (!next) {
+        setPendingPick(null);
+        setPendingAnchorOverride(null);
+      }
+      return next;
+    });
+  }, [allowComments, singleViewArtboardId]);
+
+  const handleEscape = useCallback(() => {
+    if (singleViewArtboardId) {
+      return;
+    }
+    if (pendingPick) {
+      setPendingPick(null);
+      setPendingAnchorOverride(null);
+      return;
+    }
+    if (effectiveCommentId) {
+      clearAllPins();
+      return;
+    }
+    if (commentMode) {
+      setCommentMode(false);
+      syncCommentToolCursor(false);
+      return;
+    }
+    if (commentsOpen) {
+      setCommentsOpen(false);
+      return;
+    }
+    if (isAppMode && canViewCanvas) {
+      setViewMode('canvas');
+    }
+  }, [
+    canViewCanvas,
+    clearAllPins,
+    commentMode,
+    commentsOpen,
+    effectiveCommentId,
+    isAppMode,
+    pendingPick,
+    setViewMode,
+    singleViewArtboardId,
+  ]);
+
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       const data = event.data as Partial<IframeBridgeEvent> | null;
@@ -259,6 +311,14 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
       }
       if (data.type === 'oc:ready') {
         broadcastMode();
+        return;
+      }
+      if (data.type === 'oc:comment-escape') {
+        handleEscape();
+        return;
+      }
+      if (data.type === 'oc:comment-toggle') {
+        handleToggleCommentMode();
         return;
       }
       if (
@@ -294,8 +354,8 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
         typeof data.xPct === 'number' &&
         typeof data.yPct === 'number'
       ) {
-        setPendingAnchorOverride(null);
-        setPendingPick({
+        const art = allArtboards.find((a) => a.id === data.artboardId);
+        const pick: PendingCommentPick = {
           artboardId: data.artboardId,
           artboardTitle: artboardTitles[data.artboardId] ?? 'Screen',
           selector: data.selector,
@@ -304,13 +364,36 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
           yPct: data.yPct,
           wPct: null,
           hPct: null,
-        });
+        };
+        if (art) {
+          const worldX = art.x + (data.xPct / 100) * art.width;
+          const worldY = art.y + (data.yPct / 100) * art.height;
+          void focusWorldPoint(worldX, worldY, 1.0).then((ok) => {
+            if (ok) {
+              setPendingAnchorOverride(null);
+              setPendingPick(pick);
+            }
+          });
+        } else {
+          setPendingAnchorOverride(null);
+          setPendingPick(pick);
+        }
         return;
       }
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [allowComments, applyZoomAtClientPoint, artboardTitles, broadcastMode, zoomRef]);
+  }, [
+    allArtboards,
+    allowComments,
+    applyZoomAtClientPoint,
+    artboardTitles,
+    broadcastMode,
+    focusWorldPoint,
+    handleEscape,
+    handleToggleCommentMode,
+    zoomRef,
+  ]);
 
   const fittedInitialRef = useRef(false);
   useEffect(() => {
@@ -352,20 +435,40 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
   }, []);
 
   useEffect(() => {
-    if (!effectiveCommentId && !pendingPick) return;
+    if (status !== 'ready' || singleViewArtboardId) {
+      return;
+    }
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !singleViewArtboardId) {
-        if (pendingPick) {
-          setPendingPick(null);
-          setPendingAnchorOverride(null);
-        } else {
-          clearAllPins();
-        }
+      if (e.defaultPrevented) {
+        return;
+      }
+      const target = e.target;
+      const isTyping =
+        target instanceof HTMLElement &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        handleEscape();
+        return;
+      }
+      if (
+        !isTyping &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        e.key.toLowerCase() === 'c' &&
+        allowComments
+      ) {
+        e.preventDefault();
+        handleToggleCommentMode();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [clearAllPins, effectiveCommentId, pendingPick, singleViewArtboardId]);
+  }, [allowComments, handleEscape, handleToggleCommentMode, singleViewArtboardId, status]);
 
   const activeGuestComment = useMemo(
     () => (effectiveCommentId ? (comments.find((c) => c.id === effectiveCommentId) ?? null) : null),
@@ -625,17 +728,7 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
         onToggleTheme={handleToggleTheme}
         allowComments={allowComments}
         commentMode={commentMode}
-        onToggleCommentMode={() => {
-          setCommentMode((prev) => {
-            const next = !prev;
-            syncCommentToolCursor(next && allowComments);
-            if (!next) {
-              setPendingPick(null);
-              setPendingAnchorOverride(null);
-            }
-            return next;
-          });
-        }}
+        onToggleCommentMode={handleToggleCommentMode}
         openCommentCount={openCommentCount}
         commentsOpen={commentsOpen}
         onToggleCommentsDrawer={() => setCommentsOpen((prev) => !prev)}
@@ -670,6 +763,8 @@ export function SharedBoardViewer({ token, runtimeConfig }: SharedBoardViewerPro
             setPendingPick(pick);
             setPendingAnchorOverride(anchor);
           }}
+          onEscape={handleEscape}
+          onToggleCommentMode={allowComments ? handleToggleCommentMode : undefined}
         />
       ) : (
         <div

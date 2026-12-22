@@ -36,9 +36,11 @@ export function OcSelect({
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const [pos, setPos] = useState<{
-    left: number;
+    left?: number;
+    right?: number;
     top: number;
     minWidth: number;
+    maxWidth: number;
     openUp: boolean;
   } | null>(null);
 
@@ -50,15 +52,25 @@ export function OcSelect({
       return;
     }
     const rect = btn.getBoundingClientRect();
-    const minWidth = Math.max(rect.width, 148);
+    const maxWidth = Math.min(320, Math.max(148, window.innerWidth - 24));
+    const minWidth = Math.min(maxWidth, Math.max(rect.width, 148));
     const estHeight = Math.min(248, options.length * 32 + 14);
     const spaceBelow = window.innerHeight - rect.bottom - 12;
     const openUp = spaceBelow < estHeight && rect.top > estHeight;
-    const left = Math.min(Math.max(12, Math.round(rect.left)), window.innerWidth - minWidth - 12);
+    const alignRight = rect.left + maxWidth > window.innerWidth - 12;
+    const left = alignRight ? undefined : Math.max(12, Math.round(rect.left));
+    const right = alignRight ? Math.max(12, Math.round(window.innerWidth - rect.right)) : undefined;
     const top = openUp
       ? Math.max(12, Math.round(rect.top - estHeight - 6))
       : Math.min(Math.round(rect.bottom + 6), window.innerHeight - estHeight - 12);
-    setPos({ left, top, minWidth: Math.round(minWidth), openUp });
+    setPos({
+      left,
+      right,
+      top,
+      minWidth: Math.round(minWidth),
+      maxWidth: Math.round(maxWidth),
+      openUp,
+    });
   }, [options.length]);
 
   useEffect(() => {
@@ -124,13 +136,23 @@ export function OcSelect({
             role="listbox"
             aria-label={ariaLabel}
             data-state={presence.state}
-            data-origin={pos.openUp ? 'bottom-right' : 'top-left'}
+            data-origin={
+              pos.openUp
+                ? pos.right !== undefined
+                  ? 'bottom-right'
+                  : 'bottom-left'
+                : pos.right !== undefined
+                  ? 'top-right'
+                  : 'top-left'
+            }
             onPointerDown={(e) => e.stopPropagation()}
             className="oc-glass-panel oc-popover-surface oc-menu-frosted oc-menu-cascade fixed z-[110] rounded-2xl p-1.5 border max-h-[248px] overflow-y-auto oc-thin-scroll flex flex-col gap-0.5 select-none"
             style={{
-              left: `${pos.left}px`,
+              left: pos.left !== undefined ? `${pos.left}px` : undefined,
+              right: pos.right !== undefined ? `${pos.right}px` : undefined,
               top: `${pos.top}px`,
               minWidth: `${pos.minWidth}px`,
+              maxWidth: `${pos.maxWidth}px`,
               borderColor: 'var(--oc-border-strong)',
               color: 'var(--oc-text)',
             }}

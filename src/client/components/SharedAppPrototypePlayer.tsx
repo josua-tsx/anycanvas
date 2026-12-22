@@ -12,6 +12,7 @@ import { clusterPrototypeFlows, resolveInitialPrototypeScreen } from '../lib/pro
 import { type LiveWidthMode, resolveDefaultLiveWidthMode } from '../lib/single-view-layout.js';
 import { CanvasAtmosphere } from './CanvasAtmosphere.js';
 import type { PendingCommentPick } from './CommentsPanel.js';
+import { OcSelect } from './OcSelect.js';
 
 export interface SharedAppPrototypePlayerProps {
   boardTokensCss: string;
@@ -30,6 +31,8 @@ export interface SharedAppPrototypePlayerProps {
   allowComments: boolean;
   navigateRequest?: { artboardId: string; nonce: number } | null;
   onPickElement?: (pick: PendingCommentPick, anchor: { screenX: number; screenY: number }) => void;
+  onEscape?: () => void;
+  onToggleCommentMode?: () => void;
 }
 
 export function SharedAppPrototypePlayer({
@@ -49,6 +52,8 @@ export function SharedAppPrototypePlayer({
   allowComments,
   navigateRequest = null,
   onPickElement,
+  onEscape,
+  onToggleCommentMode,
 }: SharedAppPrototypePlayerProps) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [contentHeight, setContentHeight] = useState<number | null>(null);
@@ -183,6 +188,29 @@ export function SharedAppPrototypePlayer({
     syncIframeMode();
   }, [syncIframeMode]);
 
+  const handleRestart = useCallback(() => {
+    const start = resolveConfiguredStartScreen();
+    setCurrentArtboardId(start.artboardId);
+    setSelectedFlowId(start.flowId);
+    setHistoryStack([]);
+  }, [resolveConfiguredStartScreen]);
+
+  const handleBack = useCallback(() => {
+    setHistoryStack((prev) => {
+      if (prev.length === 0) {
+        return prev;
+      }
+      const next = prev.slice(0, -1);
+      const targetId = prev[prev.length - 1]!;
+      const target = artboards.find((a) => a.id === targetId);
+      if (target?.pageId && pages.some((p) => p.id === target.pageId)) {
+        setActivePageId(target.pageId);
+      }
+      setCurrentArtboardId(targetId);
+      return next;
+    });
+  }, [artboards, pages]);
+
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       const iframe = iframeRef.current;
@@ -226,6 +254,24 @@ export function SharedAppPrototypePlayer({
         }
         return;
       }
+      if (data.type === 'oc:comment-escape') {
+        onEscape?.();
+        return;
+      }
+      if (data.type === 'oc:comment-toggle') {
+        onToggleCommentMode?.();
+        return;
+      }
+      if (data.type === 'oc:prototype-shortcut') {
+        if (data.shortcut === 'escape') {
+          onEscape?.();
+        } else if (data.shortcut === 'back') {
+          handleBack();
+        } else if (data.shortcut === 'restart') {
+          handleRestart();
+        }
+        return;
+      }
       if (
         data.type === 'oc:element-picked' &&
         commentMode &&
@@ -262,33 +308,14 @@ export function SharedAppPrototypePlayer({
     commentMode,
     currentArtboard,
     flows,
+    handleBack,
+    handleRestart,
+    onEscape,
     onPickElement,
+    onToggleCommentMode,
     pages,
     syncIframeMode,
   ]);
-
-  const handleRestart = () => {
-    const start = resolveConfiguredStartScreen();
-    setCurrentArtboardId(start.artboardId);
-    setSelectedFlowId(start.flowId);
-    setHistoryStack([]);
-  };
-
-  const handleBack = () => {
-    setHistoryStack((prev) => {
-      if (prev.length === 0) {
-        return prev;
-      }
-      const next = prev.slice(0, -1);
-      const targetId = prev[prev.length - 1]!;
-      const target = artboards.find((a) => a.id === targetId);
-      if (target?.pageId && pages.some((p) => p.id === target.pageId)) {
-        setActivePageId(target.pageId);
-      }
-      setCurrentArtboardId(targetId);
-      return next;
-    });
-  };
 
   const handleSelectPage = (nextPageId: string) => {
     setActivePageId(nextPageId);
@@ -357,12 +384,20 @@ export function SharedAppPrototypePlayer({
     >
       <CanvasAtmosphere />
 
-      <div className="relative z-10 flex-1 w-full overflow-auto pt-16 pb-16 px-3 sm:px-6 flex">
+      <div
+        className={`relative z-10 flex-1 w-full h-full overflow-y-hidden flex p-0 ${
+          widthMode === 'fixed' ? 'overflow-x-auto' : 'overflow-x-hidden'
+        }`}
+      >
         <div
-          className="m-auto flex flex-col items-center w-full"
+          className={
+            widthMode === 'responsive'
+              ? 'w-full h-full relative'
+              : 'm-auto shrink-0 h-full relative'
+          }
           style={{
-            maxWidth: widthMode === 'fixed' ? `${currentArtboard.width}px` : '100%',
-            height: widthMode === 'responsive' ? '100%' : undefined,
+            width: widthMode === 'responsive' ? '100%' : `${currentArtboard.width}px`,
+            height: '100%',
           }}
         >
           <iframe
@@ -373,22 +408,21 @@ export function SharedAppPrototypePlayer({
             title={currentArtboard.title}
             sandbox="allow-scripts"
             srcDoc={srcdoc}
-            className="block w-full border-0 rounded-xl shadow-xl"
+            className="block border-0"
             style={{
-              width: widthMode === 'fixed' ? `${currentArtboard.width}px` : '100%',
-              height: widthMode === 'fixed' ? `${currentArtboard.height}px` : 'max(100%, 720px)',
-              minHeight: `${Math.min(currentArtboard.height, 844)}px`,
+              width: '100%',
+              height: '100%',
               background: 'var(--oc-surface)',
-              boxShadow: 'var(--oc-artboard-shadow)',
+              boxShadow: widthMode === 'fixed' ? 'var(--oc-artboard-shadow)' : undefined,
             }}
           />
         </div>
       </div>
 
-      {/* Bottom floating control dock */}
+      {/* Bottom-right ghost control dock matching SingleViewLiveChrome */}
       <div
         data-testid="shared-app-dock"
-        className="oc-glass-pill fixed bottom-4 left-1/2 -translate-x-1/2 z-40 rounded-full px-2 py-1 flex items-center gap-1.5 max-w-[calc(100vw-24px)] overflow-x-auto"
+        className="oc-glass-pill fixed bottom-4 right-4 z-40 rounded-full px-1.5 py-1 flex items-center gap-1 max-w-[calc(100vw-24px)] overflow-x-auto select-none opacity-35 hover:opacity-100 focus-within:opacity-100 transition-opacity duration-150"
         style={{ color: 'var(--oc-text)' }}
       >
         {historyStack.length > 0 && (
@@ -443,48 +477,30 @@ export function SharedAppPrototypePlayer({
         {pages.length > 1 && (
           <>
             <span className="w-px h-3.5 shrink-0" style={{ background: 'var(--oc-border)' }} />
-            <select
-              data-testid="shared-app-page-select"
-              aria-label="Prototype page"
+            <OcSelect
+              testId="shared-app-page-select"
+              ariaLabel="Prototype page"
+              variant="ghost"
+              className="shrink-0 max-w-[140px]"
               value={effectivePageId ?? ''}
-              onChange={(e) => handleSelectPage(e.target.value)}
-              className="h-7 px-2 rounded-full text-[11.5px] font-medium cursor-pointer outline-none shrink-0 max-w-[140px]"
-              style={{
-                background: 'var(--oc-surface-2)',
-                color: 'var(--oc-text)',
-                border: '1px solid var(--oc-border)',
-              }}
-            >
-              {pages.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
+              options={pages.map((p) => ({ value: p.id, label: p.name }))}
+              onChange={handleSelectPage}
+            />
           </>
         )}
 
         {clustered.namedFlows.length > 1 && (
           <>
             <span className="w-px h-3.5 shrink-0" style={{ background: 'var(--oc-border)' }} />
-            <select
-              data-testid="shared-app-flow-select"
-              aria-label="Prototype flow"
+            <OcSelect
+              testId="shared-app-flow-select"
+              ariaLabel="Prototype flow"
+              variant="ghost"
+              className="shrink-0 max-w-[140px]"
               value={selectedFlowId ?? clustered.namedFlows[0]?.id ?? ''}
-              onChange={(e) => handleSelectFlow(e.target.value)}
-              className="h-7 px-2 rounded-full text-[11.5px] font-medium cursor-pointer outline-none shrink-0 max-w-[140px]"
-              style={{
-                background: 'var(--oc-surface-2)',
-                color: 'var(--oc-text)',
-                border: '1px solid var(--oc-border)',
-              }}
-            >
-              {clustered.namedFlows.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.name}
-                </option>
-              ))}
-            </select>
+              options={clustered.namedFlows.map((f) => ({ value: f.id, label: f.name }))}
+              onChange={handleSelectFlow}
+            />
           </>
         )}
       </div>

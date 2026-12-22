@@ -10,6 +10,7 @@ import { useAnimatedPresence } from '../hooks/useAnimatedPresence.js';
 import type { SidebarPagesControl } from '../hooks/useBoardPages.js';
 import * as api from '../lib/api.js';
 import type { ActiveFloatingMenu } from '../lib/canvas-menus.js';
+import { OcSelect } from './OcSelect.js';
 
 export interface SharePopoverProps {
   boardId: string;
@@ -65,11 +66,17 @@ export function SharePopover({
       return;
     }
     const handlePointerDown = (e: PointerEvent) => {
+      if (e.target instanceof Element && e.target.closest('[role="listbox"]')) {
+        return;
+      }
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setInternalOpen(false);
       }
     };
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) {
+        return;
+      }
       if (e.key === 'Escape') {
         setInternalOpen(false);
       }
@@ -328,79 +335,61 @@ export function SharePopover({
                     {(pages.length > 0 || flowStarts.length > 0) && (
                       <div className="space-y-2 pt-0.5">
                         {pages.length > 0 && (
-                          <label className="block space-y-1">
+                          <div className="space-y-1">
                             <span
-                              className="text-[11px] font-medium"
+                              className="block text-[11px] font-medium"
                               style={{ color: 'var(--oc-text-muted)' }}
                             >
                               Starting page
                             </span>
-                            <select
-                              data-testid="share-start-page-select"
-                              aria-label="Starting page"
+                            <OcSelect
+                              testId="share-start-page-select"
+                              ariaLabel="Starting page"
                               value={share.startPageId ?? ''}
                               disabled={saving}
-                              onChange={(e) => {
-                                const value = e.target.value || null;
+                              options={[
+                                { value: '', label: 'Board default' },
+                                ...pages.map((p) => ({ value: p.id, label: p.name })),
+                              ]}
+                              onChange={(raw) => {
+                                const value = raw || null;
                                 const patch: UpdateBoardShareInput = { startPageId: value };
                                 if (share.defaultMode === 'prototype') {
                                   patch.defaultMode = 'app';
                                 }
                                 void handleUpdate(patch);
                               }}
-                              className="w-full h-8 px-2.5 rounded-xl text-[11.5px] outline-none cursor-pointer"
-                              style={{
-                                background: 'var(--oc-surface-2)',
-                                border: '1px solid var(--oc-border)',
-                                color: 'var(--oc-text)',
-                              }}
-                            >
-                              <option value="">Board default</option>
-                              {pages.map((p) => (
-                                <option key={p.id} value={p.id}>
-                                  {p.name}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
+                            />
+                          </div>
                         )}
 
                         {flowStarts.length > 0 && (
-                          <label className="block space-y-1">
+                          <div className="space-y-1">
                             <span
-                              className="text-[11px] font-medium"
+                              className="block text-[11px] font-medium"
                               style={{ color: 'var(--oc-text-muted)' }}
                             >
                               Starting flow
                             </span>
-                            <select
-                              data-testid="share-start-flow-select"
-                              aria-label="Starting flow"
+                            <OcSelect
+                              testId="share-start-flow-select"
+                              ariaLabel="Starting flow"
                               value={share.startFlowStartId ?? ''}
                               disabled={saving}
-                              onChange={(e) => {
-                                const value = e.target.value || null;
+                              options={[
+                                { value: '', label: 'Default flow' },
+                                ...flowStarts.map((fs) => ({ value: fs.id, label: fs.name })),
+                              ]}
+                              onChange={(raw) => {
+                                const value = raw || null;
                                 const patch: UpdateBoardShareInput = { startFlowStartId: value };
                                 if (share.defaultMode === 'prototype') {
                                   patch.defaultMode = 'app';
                                 }
                                 void handleUpdate(patch);
                               }}
-                              className="w-full h-8 px-2.5 rounded-xl text-[11.5px] outline-none cursor-pointer"
-                              style={{
-                                background: 'var(--oc-surface-2)',
-                                border: '1px solid var(--oc-border)',
-                                color: 'var(--oc-text)',
-                              }}
-                            >
-                              <option value="">Default flow</option>
-                              {flowStarts.map((fs) => (
-                                <option key={fs.id} value={fs.id}>
-                                  {fs.name}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
+                            />
+                          </div>
                         )}
                       </div>
                     )}

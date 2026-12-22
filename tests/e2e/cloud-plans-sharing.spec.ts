@@ -234,7 +234,7 @@ test('Guest Share CTA, Owner AccountMenu Free badge + SharePopover, unauthentica
     'light',
   );
 
-  // Lands in Interactive Prototype (SharedAppPrototypePlayer), supports inline comment pinning anchored to iframe
+  // Lands in Interactive Prototype (SharedAppPrototypePlayer), fills viewport edge-to-edge, supports inline comment pinning anchored to iframe
   await expect(viewerPage.getByTestId('shared-app-prototype-player')).toBeVisible();
   await expect(viewerPage.getByTestId('shared-mode-prototype-btn')).toHaveAttribute(
     'aria-pressed',
@@ -243,16 +243,32 @@ test('Guest Share CTA, Owner AccountMenu Free badge + SharePopover, unauthentica
   await expect(viewerPage.getByTestId('shared-app-width-toggle')).toBeVisible();
   await expect(viewerPage.getByTestId('shared-app-restart-btn')).toBeVisible();
   await expect(viewerPage.getByTestId('shared-comment-mode-btn')).toBeVisible();
-  await viewerPage.getByTestId('shared-comment-mode-btn').click();
+  const protoBox = await viewerPage.getByTestId('prototype-iframe').boundingBox();
+  const vp = viewerPage.viewportSize() ?? { width: 1280, height: 720 };
+  expect(protoBox).not.toBeNull();
+  expect(protoBox!.x).toBeLessThanOrEqual(1);
+  expect(protoBox!.y).toBeLessThanOrEqual(1);
+  expect(protoBox!.width).toBeGreaterThanOrEqual(vp.width - 2);
+  expect(protoBox!.height).toBeGreaterThanOrEqual(vp.height - 2);
+
+  // 'c' toggles comment mode on, 'Escape' closes inline popover then exits comment mode, and 'Escape' returns to Canvas when canViewCanvas
+  await viewerPage.keyboard.press('c');
+  await expect(viewerPage.getByTestId('shared-comment-mode-btn')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   const protoFrame = viewerPage.frameLocator('[data-testid="prototype-iframe"]');
   await expect(protoFrame.locator('body')).toBeVisible();
-  await protoFrame.locator('body').click({ position: { x: 80, y: 80 } });
+  await protoFrame.locator('body').click({ position: { x: 80, y: 120 } });
   await expect(viewerPage.getByTestId('inline-comment-popover')).toBeVisible();
-  await viewerPage.getByRole('button', { name: 'Cancel inline comment' }).click();
+  await viewerPage.keyboard.press('Escape');
   await expect(viewerPage.getByTestId('inline-comment-popover')).toHaveCount(0);
-
-  // Switch to Canvas mode (allowed because allowCanvas is true)
-  await viewerPage.getByTestId('shared-mode-canvas-btn').click();
+  await viewerPage.keyboard.press('Escape');
+  await expect(viewerPage.getByTestId('shared-comment-mode-btn')).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+  await viewerPage.keyboard.press('Escape');
   await expect(viewerPage.getByTestId('shared-canvas-viewport')).toBeVisible();
   await expect(viewerPage.getByTestId('shared-zoom-pill')).toBeVisible();
 
@@ -289,7 +305,12 @@ test('Guest Share CTA, Owner AccountMenu Free badge + SharePopover, unauthentica
   await viewerPage.getByTestId('single-view-back-btn').click();
   await expect(viewerPage.getByTestId('single-view-modal')).toHaveCount(0);
 
-  // AC-6: Wheel zoom over iframe in Comment mode forwards oc:wheel-zoom and zooms canvas
+  // AC-6: Press 'c' to enter Comment mode, wheel zoom over iframe forwards oc:wheel-zoom and zooms canvas
+  await viewerPage.keyboard.press('c');
+  await expect(viewerPage.getByTestId('shared-comment-mode-btn')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   const zoomBeforeWheel = Number.parseInt(
     (await viewerPage.getByTestId('shared-zoom-percent').textContent()) ?? '0',
     10,
@@ -313,9 +334,27 @@ test('Guest Share CTA, Owner AccountMenu Free badge + SharePopover, unauthentica
     )
     .not.toBe(zoomBeforeWheel);
 
+  // Zoom out below 95%, then tap an element in Comment mode -> smoothly zooms in (>= 95%) and opens popover
+  for (let i = 0; i < 6; i += 1) {
+    await zoomOutBtn.click();
+  }
+  const zoomBeforePick = Number.parseInt(
+    (await viewerPage.getByTestId('shared-zoom-percent').textContent()) ?? '0',
+    10,
+  );
+  expect(zoomBeforePick).toBeLessThan(95);
+
   // Stakeholder picks an element in Canvas mode (comment mode already active), validates required name & error preservation, and posts comment
   await frame.locator('body').click({ position: { x: 100, y: 100 } });
   await expect(viewerPage.getByTestId('inline-comment-popover')).toBeVisible();
+  await expect
+    .poll(async () =>
+      Number.parseInt(
+        (await viewerPage.getByTestId('shared-zoom-percent').textContent()) ?? '0',
+        10,
+      ),
+    )
+    .toBeGreaterThanOrEqual(95);
   await viewerPage.getByTestId('inline-comment-input').fill('Make the hero button larger');
   await viewerPage.getByTestId('inline-comment-submit').click();
   await expect(viewerPage.getByTestId('inline-comment-error')).toBeVisible();

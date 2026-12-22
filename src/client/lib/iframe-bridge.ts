@@ -74,6 +74,10 @@ export type IframeBridgeEvent =
       artboardId: string;
     }
   | {
+      type: 'oc:comment-toggle';
+      artboardId: string;
+    }
+  | {
       type: 'oc:runtime-error';
       artboardId: string;
       message: string;
@@ -894,6 +898,19 @@ ${buildFlowBridgeClickBranch()}
       e.stopPropagation();
       hideSelected();
       post({ type: 'oc:comment-escape', artboardId: artboardId });
+      return;
+    }
+    if (
+      (mode === 'comment' || mode === 'prototype') &&
+      !isTypingTarget(e.target) &&
+      !e.metaKey &&
+      !e.ctrlKey &&
+      !e.altKey &&
+      e.key.toLowerCase() === 'c'
+    ) {
+      e.preventDefault();
+      e.stopPropagation();
+      post({ type: 'oc:comment-toggle', artboardId: artboardId });
       return;
     }
 ${buildFlowBridgeKeydownBranch()}
