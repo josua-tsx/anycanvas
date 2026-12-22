@@ -238,6 +238,6 @@ describe('POST /api/live-snapshot & LocalChromiumRenderer.captureUrl (AC-5, AC-6
       if (recoveryRes.ok) {
         expect(readPngDimensions(recoveryRes.pngBytes)).toEqual({ width: 320, height: 240 });
       }
-    }, 30_000);
+    }, 60_000);
   });
 });

@@ -2,7 +2,6 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
-  ClipboardCopy,
   Folder,
   FolderOpen,
   GitBranch,
@@ -20,11 +19,9 @@ import {
   Sparkles,
   StickyNote,
   Tablet,
-  Trash2,
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { normalizeAgentClientName } from '../../shared/agent-name.js';
 import type {
   AgentActivitySnapshot,
@@ -47,6 +44,11 @@ import { BoardSwitcherMenu } from './BoardSwitcherMenu.js';
 import { CloudEmblem } from './CloudEmblem.js';
 import { GuestStatusMenu } from './GuestStatusMenu.js';
 import { SidebarAddMenu } from './SidebarAddMenu.js';
+import {
+  SidebarItemMenus,
+  type SidebarScreenMenuState,
+  type SidebarSectionMenuState,
+} from './SidebarItemMenus.js';
 import { SidebarPagesSection } from './SidebarPagesSection.js';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher.js';
 
@@ -179,19 +181,10 @@ export function Sidebar({
     }
   }, [renamingArtboardId]);
 
-  const [screenMenu, setScreenMenu] = useState<{
-    artboardId: string;
-    x: number;
-    y: number;
-    showMoveSubmenu: boolean;
-  } | null>(null);
+  const [screenMenu, setScreenMenu] = useState<SidebarScreenMenuState | null>(null);
   const screenMenuRef = useRef<HTMLDivElement | null>(null);
 
-  const [sectionMenu, setSectionMenu] = useState<{
-    sectionId: string;
-    x: number;
-    y: number;
-  } | null>(null);
+  const [sectionMenu, setSectionMenu] = useState<SidebarSectionMenuState | null>(null);
   const sectionMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -1050,178 +1043,21 @@ export function Sidebar({
         </div>
       </aside>
 
-      {sectionMenu &&
-        typeof document !== 'undefined' &&
-        (() => {
-          const targetSec = sections.find((s) => s.id === sectionMenu.sectionId);
-          if (!targetSec) return null;
-          return createPortal(
-            <div
-              ref={sectionMenuRef}
-              role="menu"
-              data-testid={`sidebar-section-menu-${targetSec.id}`}
-              className="fixed z-[65] w-[184px] rounded-[11px] border p-1 flex flex-col gap-0.5 shadow-xl"
-              style={{
-                left: `${sectionMenu.x}px`,
-                top: `${sectionMenu.y}px`,
-                background: 'var(--oc-surface)',
-                borderColor: 'var(--oc-border-strong)',
-                color: 'var(--oc-text)',
-              }}
-            >
-              {onOpenSectionHandoff && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  data-testid={`sidebar-handoff-section-${targetSec.id}`}
-                  onClick={() => {
-                    setSectionMenu(null);
-                    onOpenSectionHandoff(targetSec);
-                  }}
-                  className="w-full h-7 px-2.5 rounded-[7px] text-left text-[12px] flex items-center gap-2 cursor-pointer transition-colors hover:bg-[var(--oc-active)]"
-                >
-                  <ClipboardCopy
-                    className="w-3.5 h-3.5 shrink-0"
-                    style={{ color: 'var(--oc-accent)' }}
-                  />
-                  <span>Handoff section</span>
-                </button>
-              )}
-              {onDeleteSection && auth?.role !== 'viewer' && (
-                <>
-                  {onOpenSectionHandoff && (
-                    <div className="my-1 mx-1.5 h-px" style={{ background: 'var(--oc-border)' }} />
-                  )}
-                  <button
-                    type="button"
-                    role="menuitem"
-                    data-testid={`sidebar-delete-section-${targetSec.id}`}
-                    onClick={() => {
-                      setSectionMenu(null);
-                      onDeleteSection(targetSec);
-                    }}
-                    className="w-full h-7 px-2.5 rounded-[7px] text-left text-[12px] flex items-center gap-2 cursor-pointer transition-colors hover:bg-[var(--oc-active)]"
-                    style={{ color: 'var(--oc-danger)' }}
-                  >
-                    <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                    <span>Ungroup section</span>
-                  </button>
-                </>
-              )}
-            </div>,
-            document.body,
-          );
-        })()}
-
-      {screenMenu &&
-        typeof document !== 'undefined' &&
-        (() => {
-          const targetArt = artboards.find((a) => a.id === screenMenu.artboardId);
-          if (!targetArt) return null;
-          const allPages = pagesControl?.pages ?? [];
-          const canMoveToPage = allPages.length > 1 && pagesControl != null;
-          const submenuLeft =
-            screenMenu.x + 192 + 168 > window.innerWidth ? screenMenu.x - 168 : screenMenu.x + 192;
-          return createPortal(
-            <div ref={screenMenuRef}>
-              <div
-                role="menu"
-                data-testid={`sidebar-screen-menu-${targetArt.id}`}
-                className="fixed z-[65] w-[188px] rounded-[11px] border p-1 flex flex-col gap-0.5 shadow-xl"
-                style={{
-                  left: `${screenMenu.x}px`,
-                  top: `${screenMenu.y}px`,
-                  background: 'var(--oc-surface)',
-                  borderColor: 'var(--oc-border-strong)',
-                  color: 'var(--oc-text)',
-                }}
-              >
-                <button
-                  type="button"
-                  role="menuitem"
-                  data-testid={`sidebar-screen-menu-rename-${targetArt.id}`}
-                  onClick={() => {
-                    setScreenMenu(null);
-                    onStartRenameArtboard(targetArt.id);
-                  }}
-                  onMouseEnter={() =>
-                    setScreenMenu((curr) => (curr ? { ...curr, showMoveSubmenu: false } : null))
-                  }
-                  className="w-full h-7 px-2.5 rounded-[7px] text-left text-[12px] flex items-center justify-between cursor-pointer transition-colors hover:bg-[var(--oc-active)]"
-                >
-                  <span>Rename screen</span>
-                </button>
-
-                {canMoveToPage && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    data-testid={`sidebar-screen-menu-move-${targetArt.id}`}
-                    aria-expanded={screenMenu.showMoveSubmenu}
-                    onMouseEnter={() =>
-                      setScreenMenu((curr) => (curr ? { ...curr, showMoveSubmenu: true } : null))
-                    }
-                    onClick={() =>
-                      setScreenMenu((curr) => (curr ? { ...curr, showMoveSubmenu: true } : null))
-                    }
-                    className="w-full h-7 px-2.5 rounded-[7px] text-left text-[12px] flex items-center justify-between cursor-pointer transition-colors hover:bg-[var(--oc-active)]"
-                    style={{
-                      background: screenMenu.showMoveSubmenu ? 'var(--oc-accent-soft)' : undefined,
-                      color: screenMenu.showMoveSubmenu ? 'var(--oc-accent)' : 'var(--oc-text)',
-                    }}
-                  >
-                    <span>Move to page</span>
-                    <ChevronRight className="w-3.5 h-3.5 opacity-75" />
-                  </button>
-                )}
-              </div>
-
-              {canMoveToPage && screenMenu.showMoveSubmenu && (
-                <div
-                  role="menu"
-                  data-testid={`sidebar-screen-move-submenu-${targetArt.id}`}
-                  className="fixed z-[66] w-[164px] rounded-[11px] border p-1 flex flex-col gap-0.5 shadow-xl"
-                  style={{
-                    left: `${submenuLeft}px`,
-                    top: `${screenMenu.y + 28}px`,
-                    background: 'var(--oc-surface)',
-                    borderColor: 'var(--oc-border-strong)',
-                    color: 'var(--oc-text)',
-                  }}
-                >
-                  {allPages.map((p) => {
-                    const isCurrent = p.id === (targetArt.pageId ?? pagesControl.activePageId);
-                    return (
-                      <button
-                        key={p.id}
-                        type="button"
-                        role="menuitem"
-                        data-testid={`sidebar-screen-move-option-${targetArt.id}-${p.id}`}
-                        disabled={isCurrent}
-                        onClick={() => {
-                          setScreenMenu(null);
-                          if (!isCurrent) {
-                            void pagesControl.onMoveArtboardsToPage([targetArt.id], p.id);
-                          }
-                        }}
-                        className="w-full h-7 px-2.5 rounded-[7px] text-left text-[12px] flex items-center justify-between gap-2 cursor-pointer transition-colors hover:bg-[var(--oc-active)] disabled:opacity-60 disabled:cursor-default"
-                      >
-                        <span className="truncate">{p.name}</span>
-                        {isCurrent && (
-                          <Check
-                            className="w-3.5 h-3.5 shrink-0"
-                            style={{ color: 'var(--oc-accent)' }}
-                          />
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>,
-            document.body,
-          );
-        })()}
+      <SidebarItemMenus
+        sections={sections}
+        artboards={artboards}
+        pagesControl={pagesControl}
+        isViewer={auth?.role === 'viewer'}
+        sectionMenu={sectionMenu}
+        sectionMenuRef={sectionMenuRef}
+        onCloseSectionMenu={() => setSectionMenu(null)}
+        onOpenSectionHandoff={onOpenSectionHandoff}
+        onDeleteSection={onDeleteSection}
+        screenMenu={screenMenu}
+        setScreenMenu={setScreenMenu}
+        screenMenuRef={screenMenuRef}
+        onStartRenameArtboard={onStartRenameArtboard}
+      />
     </>
   );
 }

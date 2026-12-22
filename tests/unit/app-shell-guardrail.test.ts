@@ -176,4 +176,23 @@ describe('app-shell guardrail', () => {
       `Use postToIframe(win, message) from src/client/lib/iframe-bridge.ts instead of raw .postMessage({ type: 'oc:...' }, '*') so host-to-iframe messages stay type-checked.\nFound:\n  - ${violations.join('\n  - ')}`,
     ).toEqual([]);
   });
+
+  it('forbids combining opacity-0 with disabled:opacity-* on the same element', () => {
+    const violations: string[] = [];
+    const pattern =
+      /className\s*=\s*(?:"[^"]*opacity-0[^"]*disabled:opacity-[^"]*"|'[^']*opacity-0[^']*disabled:opacity-[^']*'|`[^`]*opacity-0[^`]*disabled:opacity-[^`]*`|"[^"]*disabled:opacity-[^"]*opacity-0[^"]*"|'[^']*disabled:opacity-[^']*opacity-0[^']*'|`[^`]*disabled:opacity-[^`]*opacity-0[^`]*`)/g;
+
+    for (const file of collectClientFiles(CLIENT_DIR)) {
+      const source = readFileSync(file, 'utf8');
+      for (const match of source.matchAll(pattern)) {
+        const line = source.slice(0, match.index ?? 0).split('\n').length;
+        violations.push(`${relative(REPO_ROOT, file)}:${line}`);
+      }
+    }
+
+    expect(
+      violations,
+      `Combining opacity-0 with disabled:opacity-* on the same element makes disabled hover-actions permanently visible at rest. Wrap hover actions in an opacity-0 group-hover:opacity-100 container instead.\nFound:\n  - ${violations.join('\n  - ')}`,
+    ).toEqual([]);
+  });
 });
