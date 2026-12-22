@@ -269,6 +269,17 @@ export const ArtboardFrame = memo(function ArtboardFrame({
           }
           onStartDrag(artboard, e);
         }}
+        onDoubleClick={(e) => {
+          if (readOnly || toolMode === 'flow' || editingTitle) {
+            return;
+          }
+          if ((e.target as HTMLElement).closest('button, input')) {
+            return;
+          }
+          e.stopPropagation();
+          setTitleDraft(artboard.title);
+          setEditingTitle(true);
+        }}
         onContextMenu={(e) => onContextMenu(artboard, e)}
         className={`flex items-center justify-between gap-2 px-0.5 py-1.5 select-none ${
           toolMode === 'flow'
@@ -311,14 +322,6 @@ export const ArtboardFrame = memo(function ArtboardFrame({
             />
           ) : (
             <span
-              onDoubleClick={(e) => {
-                if (readOnly) {
-                  return;
-                }
-                e.stopPropagation();
-                setTitleDraft(artboard.title);
-                setEditingTitle(true);
-              }}
               title={readOnly ? undefined : 'Double-click to rename'}
               style={{
                 color: isSelected ? 'var(--oc-accent)' : 'var(--oc-ink)',
