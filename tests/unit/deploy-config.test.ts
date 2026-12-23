@@ -111,5 +111,6 @@ describe('deploy container and compose configuration (AC-2, AC-4)', () => {
 
     expect(envExample).toContain('OPEN_CANVAS_MEM_LIMIT=1536m');
     expect(envExample).toContain('OPEN_CANVAS_NODE_OPTIONS=--max-old-space-size=1024');
+    expect(envExample).toContain('OPEN_CANVAS_TAILWIND_WORKERS=2');
   });
 });

@@ -1,7 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
   clearCompiledCssCache,
   compileArtboardTailwindCss,
+  configureTailwindCompilerPool,
+  getCachedCompiledArtboardTailwindCss,
   getCompiledCssCacheSize,
   getCustomCompilerCacheSize,
   MAX_CACHE_ENTRIES,
@@ -9,9 +11,22 @@ import {
   prewarmArtboardTailwindCss,
   prewarmTailwindCompiler,
   scheduleArtboardTailwindPrewarm,
+  setCompiledCssCacheMaxEntriesForTest,
+  shutdownTailwindCompilerPool,
 } from '../../src/server/tailwind-compiler.js';
+import {
+  DEFAULT_TAILWIND_COMPILE_TIMEOUT_MS,
+  MAX_PENDING_JOBS,
+  TailwindWorkerPool,
+} from '../../src/server/tailwind-worker-pool.js';
 
-describe('tailwind-compiler (AC-5, AC-6)', () => {
+describe('tailwind-compiler (AC-2, AC-3, AC-5, AC-6)', () => {
+  afterEach(async () => {
+    setCompiledCssCacheMaxEntriesForTest(null);
+    await shutdownTailwindCompilerPool();
+    configureTailwindCompilerPool({ workerCount: 2 });
+    clearCompiledCssCache();
+  });
   it('compiles utility classes, responsive/hover variants, and arbitrary values', async () => {
     clearCompiledCssCache();
     const html = `
@@ -106,9 +121,10 @@ describe('tailwind-compiler (AC-5, AC-6)', () => {
     expect(siblingTraversal).toEqual({ eligible: false, reason: 'compile_error' });
   });
 
-  it('shares cache entries across copy edits and reordered class lists, and bounds LRU at MAX_CACHE_ENTRIES (256)', async () => {
+  it('shares cache entries across copy edits and reordered class lists, and bounds LRU at MAX_CACHE_ENTRIES (2000)', async () => {
     clearCompiledCssCache();
-    expect(MAX_CACHE_ENTRIES).toBe(256);
+    expect(MAX_CACHE_ENTRIES).toBe(2000);
+    setCompiledCssCacheMaxEntriesForTest(12);
 
     const first = await compileArtboardTailwindCss(
       '<div class="p-1 text-white bg-blue-500">Hello</div>',
@@ -123,13 +139,21 @@ describe('tailwind-compiler (AC-5, AC-6)', () => {
     expect(reordered).toEqual(first);
     expect(getCompiledCssCacheSize()).toBe(1);
 
-    for (let i = 1; i <= MAX_CACHE_ENTRIES + 10; i += 1) {
+    for (let i = 1; i <= 20; i += 1) {
       await compileArtboardTailwindCss(`<div class="p-2 m-[${i}px]">item-${i}</div>`);
     }
-    expect(getCompiledCssCacheSize()).toBe(MAX_CACHE_ENTRIES);
+    expect(getCompiledCssCacheSize()).toBe(12);
+    // Oldest entry evicted, newest entry retained synchronously
+    expect(
+      getCachedCompiledArtboardTailwindCss('<div class="p-1 text-white bg-blue-500">Hello</div>'),
+    ).toBeUndefined();
+    expect(
+      getCachedCompiledArtboardTailwindCss('<div class="p-2 m-[20px]">item-20</div>')?.eligible,
+    ).toBe(true);
   });
 
-  it('caches custom @theme compilers in a bounded LRU and deduplicates in-flight compiles', async () => {
+  it('caches custom @theme compilers in a bounded LRU (in-process mode) and deduplicates in-flight compiles', async () => {
+    configureTailwindCompilerPool({ workerCount: 0 });
     clearCompiledCssCache();
     expect(MAX_COMPILER_CACHE_ENTRIES).toBe(32);
 
@@ -191,5 +215,214 @@ describe('tailwind-compiler (AC-5, AC-6)', () => {
     ]);
     await new Promise((r) => setTimeout(r, 25));
     expect(getCompiledCssCacheSize()).toBe(2);
+  });
+
+  it('produces identical CSS and SHA-256 hash between worker pool (2) and in-process mode (AC-2)', async () => {
+    const html = `
+      <style type="text/tailwindcss">
+        @theme { --color-brand: #2563eb; }
+      </style>
+      <div class="bg-brand p-6 rounded-xl text-white md:grid hover:opacity-90">Parity</div>
+    `;
+
+    configureTailwindCompilerPool({ workerCount: 0 });
+    clearCompiledCssCache();
+    const inProcess = await compileArtboardTailwindCss(html);
+    expect(inProcess.eligible).toBe(true);
+
+    configureTailwindCompilerPool({ workerCount: 2 });
+    clearCompiledCssCache();
+    const pooled = await compileArtboardTailwindCss(html);
+    expect(pooled).toEqual(inProcess);
+    expect(getCachedCompiledArtboardTailwindCss(html)).toEqual(inProcess);
+  });
+
+  it('keeps main-thread timer ticks responsive during concurrent worker compiles and safely prewarms/clears (AC-2)', async () => {
+    configureTailwindCompilerPool({ workerCount: 2 });
+    clearCompiledCssCache();
+
+    // Prewarm racing with shutdown must never reject
+    const prewarmPromise = prewarmTailwindCompiler();
+    await shutdownTailwindCompilerPool();
+    await expect(prewarmPromise).resolves.toBeUndefined();
+
+    configureTailwindCompilerPool({ workerCount: 2 });
+    await prewarmTailwindCompiler();
+
+    let maxLagMs = 0;
+    let lastTick = performance.now();
+    const interval = setInterval(() => {
+      const now = performance.now();
+      const lag = now - lastTick - 10;
+      if (lag > maxLagMs) {
+        maxLagMs = lag;
+      }
+      lastTick = now;
+    }, 10);
+
+    try {
+      const jobs = Array.from({ length: 6 }, (_, idx) =>
+        compileArtboardTailwindCss(
+          `<style type="text/tailwindcss">@theme { --color-t${idx}: #0${idx}a5e9; }</style><div class="bg-t${idx} p-${idx + 1} m-[${idx}px]">${idx}</div>`,
+        ),
+      );
+      const results = await Promise.all(jobs);
+      expect(results.every((r) => r.eligible)).toBe(true);
+      expect(getCompiledCssCacheSize()).toBe(6);
+    } finally {
+      clearInterval(interval);
+    }
+
+    // Event loop should not suffer a long synchronous stall from Tailwind compilation
+    expect(maxLagMs).toBeLessThan(500);
+
+    clearCompiledCssCache();
+    expect(getCompiledCssCacheSize()).toBe(0);
+    expect(
+      getCachedCompiledArtboardTailwindCss(
+        '<style type="text/tailwindcss">@theme { --color-t0: #00a5e9; }</style><div class="bg-t0 p-1 m-[0px]">0</div>',
+      ),
+    ).toBeUndefined();
+  });
+
+  it('resolves uncached compile_error on worker crash, timeout, and queue overflow and replaces workers lazily (AC-3)', async () => {
+    expect(MAX_PENDING_JOBS).toBe(512);
+    expect(DEFAULT_TAILWIND_COMPILE_TIMEOUT_MS).toBe(10_000);
+
+    // Worker crash mid-job
+    const crashScript = `data:text/javascript,${encodeURIComponent(`
+      import { parentPort } from 'node:worker_threads';
+      let count = 0;
+      parentPort.on('message', (msg) => {
+        if (msg.type === 'compile') {
+          if (msg.candidates.includes('trigger-crash')) {
+            process.exit(1);
+          }
+          parentPort.postMessage({ type: 'result', id: msg.id, ok: true, css: '.ok{}', hash: 'abc' });
+        } else if (msg.type === 'reset') {
+          parentPort.postMessage({ type: 'reset_done', id: msg.id });
+        }
+      });
+    `)}`;
+    const crashPool = new TailwindWorkerPool({
+      workerCount: 1,
+      workerScriptUrl: new URL(crashScript),
+      inProcessCompile: async () => ({ eligible: true, css: '.fallback{}', hash: 'fb' }),
+      inProcessPrewarm: async () => undefined,
+    });
+    try {
+      const crashed = await crashPool.compile({
+        styleInput: '',
+        styleKey: 'base',
+        candidates: ['trigger-crash'],
+      });
+      expect(crashed).toEqual({ eligible: false, reason: 'compile_error' });
+
+      // Next job lazily spawns a replacement worker
+      const recovered = await crashPool.compile({
+        styleInput: '',
+        styleKey: 'base',
+        candidates: ['p-4'],
+      });
+      expect(recovered).toEqual({ eligible: true, css: '.ok{}', hash: 'abc' });
+    } finally {
+      await crashPool.shutdown();
+    }
+
+    // Compile timeout terminates hung worker and replaces lazily
+    const hangScript = `data:text/javascript,${encodeURIComponent(`
+      import { parentPort } from 'node:worker_threads';
+      parentPort.on('message', (msg) => {
+        if (msg.type === 'compile' && msg.candidates.includes('trigger-hang')) {
+          return; // never reply
+        }
+        if (msg.type === 'compile') {
+          parentPort.postMessage({ type: 'result', id: msg.id, ok: true, css: '.recovered{}', hash: 'rec' });
+        }
+      });
+    `)}`;
+    const timeoutPool = new TailwindWorkerPool({
+      workerCount: 1,
+      compileTimeoutMs: 60,
+      workerScriptUrl: new URL(hangScript),
+      inProcessCompile: async () => ({ eligible: true, css: '.fallback{}', hash: 'fb' }),
+      inProcessPrewarm: async () => undefined,
+    });
+    try {
+      const timedOut = await timeoutPool.compile({
+        styleInput: '',
+        styleKey: 'base',
+        candidates: ['trigger-hang'],
+      });
+      expect(timedOut).toEqual({ eligible: false, reason: 'compile_error' });
+
+      const recovered = await timeoutPool.compile({
+        styleInput: '',
+        styleKey: 'base',
+        candidates: ['p-4'],
+      });
+      expect(recovered).toEqual({ eligible: true, css: '.recovered{}', hash: 'rec' });
+    } finally {
+      await timeoutPool.shutdown();
+    }
+
+    // Queue overflow when pending queue exceeds maxPendingJobs
+    const slowScript = `data:text/javascript,${encodeURIComponent(`
+      import { parentPort } from 'node:worker_threads';
+      parentPort.on('message', (msg) => {
+        if (msg.type === 'compile') {
+          setTimeout(() => {
+            parentPort.postMessage({ type: 'result', id: msg.id, ok: true, css: '.slow{}', hash: 'slw' });
+          }, 80);
+        }
+      });
+    `)}`;
+    const overflowPool = new TailwindWorkerPool({
+      workerCount: 1,
+      maxPendingJobs: 1,
+      workerScriptUrl: new URL(slowScript),
+      inProcessCompile: async () => ({ eligible: true, css: '.fallback{}', hash: 'fb' }),
+      inProcessPrewarm: async () => undefined,
+    });
+    try {
+      const [j1, j2, j3] = await Promise.all([
+        overflowPool.compile({ styleInput: '', styleKey: 'base', candidates: ['a'] }),
+        overflowPool.compile({ styleInput: '', styleKey: 'base', candidates: ['b'] }),
+        overflowPool.compile({ styleInput: '', styleKey: 'base', candidates: ['c'] }),
+      ]);
+      expect(j1.eligible).toBe(true);
+      expect(j2.eligible).toBe(true);
+      expect(j3).toEqual({ eligible: false, reason: 'compile_error' });
+    } finally {
+      await overflowPool.shutdown();
+    }
+  });
+
+  it('falls back to in-process compilation when worker script path is unavailable and does not cache compile_error (AC-3)', async () => {
+    const missingPool = new TailwindWorkerPool({
+      workerCount: 1,
+      workerScriptUrl: new URL('./does-not-exist-tailwind-worker.js', import.meta.url),
+      inProcessCompile: async () => ({ eligible: true, css: '.in-process{}', hash: 'ip' }),
+      inProcessPrewarm: async () => undefined,
+    });
+    try {
+      const res = await missingPool.compile({
+        styleInput: '',
+        styleKey: 'base',
+        candidates: ['p-4'],
+      });
+      expect(res).toEqual({ eligible: true, css: '.in-process{}', hash: 'ip' });
+    } finally {
+      await missingPool.shutdown();
+    }
+
+    configureTailwindCompilerPool({ workerCount: 2 });
+    clearCompiledCssCache();
+    const malformedHtml =
+      '<style type="text/tailwindcss">@utility broken { ;;; {{{ </style><div class="p-4">Hi</div>';
+    const malformed = await compileArtboardTailwindCss(malformedHtml);
+    expect(malformed).toEqual({ eligible: false, reason: 'compile_error' });
+    expect(getCompiledCssCacheSize()).toBe(0);
+    expect(getCachedCompiledArtboardTailwindCss(malformedHtml)).toBeUndefined();
   });
 });

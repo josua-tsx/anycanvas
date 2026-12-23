@@ -6,8 +6,15 @@ import { type DefaultTreeAdapterTypes, defaultTreeAdapter, parse, parseFragment 
 import { compile } from 'tailwindcss';
 import { extractGoogleFontImports } from '../shared/google-fonts.js';
 import { isExternalCdnTailwindOrLucideScript } from '../shared/html-runtime.js';
+import {
+  DEFAULT_TAILWIND_WORKERS,
+  type PoolCompileResult,
+  type TailwindCompileJob,
+  TailwindWorkerPool,
+  type TailwindWorkerPoolOptions,
+} from './tailwind-worker-pool.js';
 
-export const MAX_CACHE_ENTRIES = 256;
+export const MAX_CACHE_ENTRIES = 2000;
 export const MAX_COMPILER_CACHE_ENTRIES = 32;
 
 export type CompiledTailwindResult =
@@ -28,6 +35,49 @@ const cache = new Map<string, CompiledTailwindResult>();
 const customCompilerCache = new Map<string, ReturnType<typeof compile>>();
 const inFlightCompiles = new Map<string, Promise<CompiledTailwindResult>>();
 let baseCompilerPromise: ReturnType<typeof compile> | null = null;
+let maxCacheEntriesOverride: number | null = null;
+
+async function compileInProcess(job: TailwindCompileJob): Promise<PoolCompileResult> {
+  try {
+    const compiler =
+      job.styleInput.length > 0
+        ? await getCustomCompiler(job.styleInput, job.styleKey)
+        : await getBaseCompiler();
+    const css = compiler.build(job.candidates);
+    const hash = createHash('sha256').update(css).digest('hex');
+    return { eligible: true, css, hash };
+  } catch {
+    return { eligible: false, reason: 'compile_error' };
+  }
+}
+
+function prewarmInProcess(): Promise<void> {
+  return getBaseCompiler()
+    .then(() => undefined)
+    .catch(() => undefined);
+}
+
+const workerPool = new TailwindWorkerPool({
+  workerCount: DEFAULT_TAILWIND_WORKERS,
+  inProcessCompile: compileInProcess,
+  inProcessPrewarm: prewarmInProcess,
+});
+
+export function configureTailwindCompilerPool(options: TailwindWorkerPoolOptions): void {
+  workerPool.configure(options);
+}
+
+export function shutdownTailwindCompilerPool(): Promise<void> {
+  return workerPool.shutdown();
+}
+
+export function getTailwindCompilerPoolWorkerCount(): number {
+  return workerPool.getLiveWorkerCount();
+}
+
+export function setCompiledCssCacheMaxEntriesForTest(maxEntries: number | null): void {
+  maxCacheEntriesOverride = maxEntries;
+}
 
 export function getCompiledCssCacheSize(): number {
   return cache.size;
@@ -41,6 +91,7 @@ export function clearCompiledCssCache(): void {
   cache.clear();
   customCompilerCache.clear();
   inFlightCompiles.clear();
+  workerPool.resetCaches();
 }
 
 function getLruEntry<T>(map: Map<string, T>, key: string): T | undefined {
@@ -73,7 +124,7 @@ function getCached(key: string): CompiledTailwindResult | undefined {
 }
 
 function setCached(key: string, value: CompiledTailwindResult): void {
-  setLruEntry(cache, key, value, MAX_CACHE_ENTRIES);
+  setLruEntry(cache, key, value, maxCacheEntriesOverride ?? MAX_CACHE_ENTRIES);
 }
 
 async function loadTailwindStylesheet(
@@ -124,8 +175,7 @@ function getBaseCompiler(): ReturnType<typeof compile> {
   return baseCompilerPromise;
 }
 
-function getCustomCompiler(styleInput: string): ReturnType<typeof compile> {
-  const styleKey = createHash('sha256').update(styleInput).digest('hex');
+function getCustomCompiler(styleInput: string, styleKey: string): ReturnType<typeof compile> {
   const cached = getLruEntry(customCompilerCache, styleKey);
   if (cached) {
     return cached;
@@ -267,12 +317,15 @@ function extractHtmlInfo(html: string): ExtractedHtmlInfo {
 
 function computeCompileKey(info: ExtractedHtmlInfo): {
   styleInput: string;
+  styleKey: string;
   cacheKey: string;
 } {
   info.candidates.sort();
   const styleInput = normalizeStyleInput(info.tailwindCssBlocks);
+  const styleKey =
+    styleInput.length > 0 ? createHash('sha256').update(styleInput).digest('hex') : 'base';
   const cacheKey = buildCandidateCacheKey(info.candidates, styleInput);
-  return { styleInput, cacheKey };
+  return { styleInput, styleKey, cacheKey };
 }
 
 /**
@@ -296,7 +349,7 @@ export async function compileArtboardTailwindCss(html: string): Promise<Compiled
     return { eligible: false, reason: info.ineligibleReason };
   }
 
-  const { styleInput, cacheKey } = computeCompileKey(info);
+  const { styleInput, styleKey, cacheKey } = computeCompileKey(info);
 
   const cached = getCached(cacheKey);
   if (cached) {
@@ -308,36 +361,31 @@ export async function compileArtboardTailwindCss(html: string): Promise<Compiled
     return existing;
   }
 
-  const promise: Promise<CompiledTailwindResult> = (async (): Promise<CompiledTailwindResult> => {
-    try {
-      const compiler =
-        styleInput.length > 0 ? await getCustomCompiler(styleInput) : await getBaseCompiler();
-      const css = compiler.build(info.candidates);
-      const hash = createHash('sha256').update(css).digest('hex');
-      const result: CompiledTailwindResult = { eligible: true, css, hash };
-      setCached(cacheKey, result);
+  const promise: Promise<CompiledTailwindResult> = workerPool
+    .compile({ styleInput, styleKey, candidates: info.candidates })
+    .then((result): CompiledTailwindResult => {
+      if (result.eligible) {
+        setCached(cacheKey, result);
+      }
       return result;
-    } catch {
-      return { eligible: false, reason: 'compile_error' };
-    }
-  })().finally(() => {
-    if (inFlightCompiles.get(cacheKey) === promise) {
-      inFlightCompiles.delete(cacheKey);
-    }
-  });
+    })
+    .catch((): CompiledTailwindResult => ({ eligible: false, reason: 'compile_error' }))
+    .finally(() => {
+      if (inFlightCompiles.get(cacheKey) === promise) {
+        inFlightCompiles.delete(cacheKey);
+      }
+    });
 
   inFlightCompiles.set(cacheKey, promise);
   return promise;
 }
 
 /**
- * Non-blocking warm-up of the base Tailwind v4 compiler during server startup.
+ * Non-blocking warm-up of the active Tailwind v4 compiler pool during server startup.
  * Never rejects so callers can safely invoke it fire-and-forget.
  */
 export function prewarmTailwindCompiler(): Promise<void> {
-  return getBaseCompiler()
-    .then(() => undefined)
-    .catch(() => undefined);
+  return workerPool.prewarm().catch(() => undefined);
 }
 
 /**

@@ -248,3 +248,4 @@ For the concise cross-release overview, see [docs/features.md](features.md).
 - [Cloud Open Guest Mode](specs/cloud-open-guest-mode/spec.md) — `status: shipped`
 - [Canvas Pages, Sections & Multi-Flow Prototype Clarity](specs/canvas-pages-sections-multiflow/spec.md) — `status: shipped`
 - [Scrollable Fixed-Height Screens, Preview & Share Overhaul, and First-Time Tour](specs/scrollable-preview-share-tour/spec.md) — `status: shipped`
+- [Zero-Cost VPS Scaling & Runtime Tuning](specs/zero-cost-vps-scaling/spec.md) — `status: shipped`

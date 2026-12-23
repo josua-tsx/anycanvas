@@ -4,6 +4,13 @@ import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { startCanvasServer } from '../../src/server/server.js';
+import {
+  clearCompiledCssCache,
+  compileArtboardTailwindCss,
+  getTailwindCompilerPoolWorkerCount,
+  shutdownTailwindCompilerPool,
+} from '../../src/server/tailwind-compiler.js';
 import { CLOUD_TEST_OAUTH_ENV } from '../helpers/cloud-auth.js';
 
 const REPO_ROOT = resolve(import.meta.dirname, '../..');
@@ -202,5 +209,73 @@ describe('compiled server smoke test (node dist/server/index.js)', () => {
 
     expect(exitCode).toBe(1);
     expect(stderr).toContain('OPEN_CANVAS_PUBLIC_URL');
+  });
+
+  it('ships compiled dist/server/tailwind-worker.js and ref-counts Tailwind worker pool shutdown across startCanvasServer handles (AC-4)', async () => {
+    const compiledWorker = join(REPO_ROOT, 'dist', 'server', 'tailwind-worker.js');
+    expect(existsSync(compiledWorker)).toBe(true);
+
+    await shutdownTailwindCompilerPool();
+    clearCompiledCssCache();
+
+    const s1 = await startCanvasServer({
+      host: '127.0.0.1',
+      port: 0,
+      dbPath: join(tempDir, 'refcount-1.db'),
+      env: { OPEN_CANVAS_TAILWIND_WORKERS: '2' },
+    });
+    const s2 = await startCanvasServer({
+      host: '127.0.0.1',
+      port: 0,
+      dbPath: join(tempDir, 'refcount-2.db'),
+      env: { OPEN_CANVAS_TAILWIND_WORKERS: '2' },
+    });
+
+    try {
+      const compiled = await compileArtboardTailwindCss('<div class="p-4 bg-blue-500">Hi</div>');
+      expect(compiled.eligible).toBe(true);
+      expect(getTailwindCompilerPoolWorkerCount()).toBeGreaterThan(0);
+
+      // Closing first handle must keep workers alive for second handle
+      await s1.close();
+      expect(getTailwindCompilerPoolWorkerCount()).toBeGreaterThan(0);
+
+      // Listen failure cleanup must not kill workers held by s2
+      await expect(
+        startCanvasServer({
+          host: '127.0.0.1',
+          port: s2.port,
+          dbPath: join(tempDir, 'refcount-fail.db'),
+          env: { OPEN_CANVAS_TAILWIND_WORKERS: '2' },
+        }),
+      ).rejects.toThrow();
+      expect(getTailwindCompilerPoolWorkerCount()).toBeGreaterThan(0);
+
+      // Closing the last handle shuts down all worker threads
+      await s2.close();
+      expect(getTailwindCompilerPoolWorkerCount()).toBe(0);
+
+      // Pool remains lazily re-usable for subsequent compiles/servers
+      const s3 = await startCanvasServer({
+        host: '127.0.0.1',
+        port: 0,
+        dbPath: join(tempDir, 'refcount-3.db'),
+        env: { OPEN_CANVAS_TAILWIND_WORKERS: '1' },
+      });
+      try {
+        clearCompiledCssCache();
+        const compiledAgain = await compileArtboardTailwindCss(
+          '<div class="p-6 text-emerald-500">Again</div>',
+        );
+        expect(compiledAgain.eligible).toBe(true);
+        expect(getTailwindCompilerPoolWorkerCount()).toBe(1);
+      } finally {
+        await s3.close();
+      }
+      expect(getTailwindCompilerPoolWorkerCount()).toBe(0);
+    } finally {
+      await s1.close().catch(() => {});
+      await s2.close().catch(() => {});
+    }
   });
 });

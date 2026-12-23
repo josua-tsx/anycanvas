@@ -42,7 +42,14 @@ import {
 } from './security.js';
 import type { CanvasStore } from './store/canvas-store.js';
 import { SqliteCanvasStore } from './store/sqlite-canvas-store.js';
-import { prewarmTailwindCompiler } from './tailwind-compiler.js';
+import {
+  configureTailwindCompilerPool,
+  prewarmTailwindCompiler,
+  shutdownTailwindCompilerPool,
+} from './tailwind-compiler.js';
+
+let activeServerHandles = 0;
+
 import { ThumbnailService } from './thumbnail-service.js';
 import { mountVendorRoutes } from './vendor.js';
 import { VisionPriorityGate, wrapInteractiveScreenshotRenderer } from './vision-priority-gate.js';
@@ -448,6 +455,19 @@ export async function startCanvasServer(
       host: options.host,
       dbPath: options.dbPath,
     });
+  configureTailwindCompilerPool({ workerCount: runtimeConfig.tailwindWorkers });
+  activeServerHandles += 1;
+  let releasedPool = false;
+  const releaseTailwindPool = async (): Promise<void> => {
+    if (releasedPool) {
+      return;
+    }
+    releasedPool = true;
+    activeServerHandles = Math.max(0, activeServerHandles - 1);
+    if (activeServerHandles === 0) {
+      await shutdownTailwindCompilerPool();
+    }
+  };
   const host = options.host ?? runtimeConfig.host;
   const requestedPort =
     options.port !== undefined ? resolveServerPort(options.port) : runtimeConfig.port;
@@ -582,6 +602,7 @@ export async function startCanvasServer(
     if (ownsStore) {
       store.close();
     }
+    await releaseTailwindPool();
     throw err;
   }
 
@@ -626,6 +647,7 @@ export async function startCanvasServer(
       if (ownsStore) {
         store.close();
       }
+      await releaseTailwindPool();
     },
   };
 }
