@@ -42,6 +42,19 @@ import {
   seedCompiledArtboardCss,
 } from './useCompiledArtboardCss.js';
 
+function isAbortOrUnauthorized(err: unknown, signal?: AbortSignal): boolean {
+  if (signal?.aborted) {
+    return true;
+  }
+  if (err instanceof Error && err.name === 'AbortError') {
+    return true;
+  }
+  if (err instanceof api.ApiError && err.status === 401) {
+    return true;
+  }
+  return false;
+}
+
 export const INITIAL_AGENT_ACTIVITY: AgentActivitySnapshot = {
   status: 'idle',
   activeCount: 0,
@@ -164,6 +177,8 @@ export function useBoardSync(options: UseBoardSyncOptions) {
   const [boardLoadError, setBoardLoadError] = useState<string | null>(null);
   const [wsStatus, setWsStatus] = useState<WsConnectionStatus>('connecting');
   const retryInFlightRef = useRef(false);
+  const workspaceAbortRef = useRef<AbortController | null>(null);
+  const boardAbortRef = useRef<AbortController | null>(null);
   const presenceSendRef = useRef<(payload: unknown) => void>(() => {});
   const wsReconnectRef = useRef<() => void>(() => {});
   const editingArtboardIdRef = useRef<string | null>(null);
@@ -183,37 +198,58 @@ export function useBoardSync(options: UseBoardSyncOptions) {
   onArtboardChangedEventRef.current = onArtboardChangedEvent;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: React state setters are stable
-  const loadBoards = useCallback(async (preferredBoardId?: string | null): Promise<boolean> => {
-    try {
-      const nextBoards = await api.listBoards();
-      setBoardLoadError(null);
-      setBoards(nextBoards);
-      setActiveBoardId((prev) => {
-        const target = preferredBoardId !== undefined ? preferredBoardId : prev;
-        if (target && nextBoards.some((b) => b.id === target)) {
-          return target;
+  const loadBoards = useCallback(
+    async (preferredBoardId?: string | null, signal?: AbortSignal): Promise<boolean> => {
+      const effectiveSignal = signal ?? workspaceAbortRef.current?.signal;
+      let shouldMarkLoaded = true;
+      try {
+        const nextBoards = await api.listBoards(
+          effectiveSignal ? { signal: effectiveSignal } : undefined,
+        );
+        if (effectiveSignal?.aborted) {
+          shouldMarkLoaded = false;
+          return false;
         }
-        return null;
-      });
-      return true;
-    } catch (err) {
-      setBoardLoadError(err instanceof Error ? err.message : 'Failed to load boards.');
-      return false;
-    } finally {
-      setBoardsLoaded(true);
-    }
-  }, []);
+        setBoardLoadError(null);
+        setBoards(nextBoards);
+        setActiveBoardId((prev) => {
+          const target = preferredBoardId !== undefined ? preferredBoardId : prev;
+          if (target && nextBoards.some((b) => b.id === target)) {
+            return target;
+          }
+          return null;
+        });
+        return true;
+      } catch (err) {
+        if (isAbortOrUnauthorized(err, effectiveSignal)) {
+          shouldMarkLoaded = false;
+          return false;
+        }
+        setBoardLoadError(err instanceof Error ? err.message : 'Failed to load boards.');
+        return false;
+      } finally {
+        if (shouldMarkLoaded && !effectiveSignal?.aborted) {
+          setBoardsLoaded(true);
+        }
+      }
+    },
+    [],
+  );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: refs and React state setters are stable
   const loadArtboards = useCallback(
-    async (boardId: string | null): Promise<boolean> => {
+    async (boardId: string | null, signal?: AbortSignal): Promise<boolean> => {
       if (!boardId) {
         setArtboards([]);
         return true;
       }
+      const effectiveSignal = signal ?? boardAbortRef.current?.signal;
       try {
-        const next = await api.listArtboards(boardId);
-        if (activeBoardIdRef.current !== boardId) {
+        const next = await api.listArtboards(
+          boardId,
+          effectiveSignal ? { signal: effectiveSignal } : undefined,
+        );
+        if (effectiveSignal?.aborted || activeBoardIdRef.current !== boardId) {
           return false;
         }
         setBoardLoadError(null);
@@ -253,6 +289,9 @@ export function useBoardSync(options: UseBoardSyncOptions) {
         }
         return true;
       } catch (err) {
+        if (isAbortOrUnauthorized(err, effectiveSignal)) {
+          return false;
+        }
         if (activeBoardIdRef.current === boardId) {
           setBoardLoadError(err instanceof Error ? err.message : 'Failed to load screens.');
         }
@@ -263,18 +302,25 @@ export function useBoardSync(options: UseBoardSyncOptions) {
   );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: React state setters are stable
-  const loadComments = useCallback(async (boardId: string | null) => {
+  const loadComments = useCallback(async (boardId: string | null, signal?: AbortSignal) => {
     if (!boardId) {
       setComments([]);
       return;
     }
+    const effectiveSignal = signal ?? boardAbortRef.current?.signal;
     try {
-      const next = await api.listComments(boardId);
-      if (activeBoardIdRef.current !== boardId) {
+      const next = await api.listComments(
+        boardId,
+        effectiveSignal ? { signal: effectiveSignal } : undefined,
+      );
+      if (effectiveSignal?.aborted || activeBoardIdRef.current !== boardId) {
         return;
       }
       setComments(next);
-    } catch {
+    } catch (err) {
+      if (isAbortOrUnauthorized(err, effectiveSignal)) {
+        return;
+      }
       if (activeBoardIdRef.current === boardId) {
         setComments([]);
       }
@@ -282,18 +328,25 @@ export function useBoardSync(options: UseBoardSyncOptions) {
   }, []);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: React state setters are stable
-  const loadFlows = useCallback(async (boardId: string | null) => {
+  const loadFlows = useCallback(async (boardId: string | null, signal?: AbortSignal) => {
     if (!boardId) {
       setFlows([]);
       return;
     }
+    const effectiveSignal = signal ?? boardAbortRef.current?.signal;
     try {
-      const next = await api.listFlows(boardId);
-      if (activeBoardIdRef.current !== boardId) {
+      const next = await api.listFlows(
+        boardId,
+        effectiveSignal ? { signal: effectiveSignal } : undefined,
+      );
+      if (effectiveSignal?.aborted || activeBoardIdRef.current !== boardId) {
         return;
       }
       setFlows(next);
-    } catch {
+    } catch (err) {
+      if (isAbortOrUnauthorized(err, effectiveSignal)) {
+        return;
+      }
       if (activeBoardIdRef.current === boardId) {
         setFlows([]);
       }
@@ -301,18 +354,25 @@ export function useBoardSync(options: UseBoardSyncOptions) {
   }, []);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: React state setters are stable
-  const loadFlowStarts = useCallback(async (boardId: string | null) => {
+  const loadFlowStarts = useCallback(async (boardId: string | null, signal?: AbortSignal) => {
     if (!boardId) {
       setFlowStarts?.([]);
       return;
     }
+    const effectiveSignal = signal ?? boardAbortRef.current?.signal;
     try {
-      const next = await api.listBoardFlowStarts(boardId);
-      if (activeBoardIdRef.current !== boardId) {
+      const next = await api.listBoardFlowStarts(
+        boardId,
+        effectiveSignal ? { signal: effectiveSignal } : undefined,
+      );
+      if (effectiveSignal?.aborted || activeBoardIdRef.current !== boardId) {
         return;
       }
       setFlowStarts?.(next);
-    } catch {
+    } catch (err) {
+      if (isAbortOrUnauthorized(err, effectiveSignal)) {
+        return;
+      }
       if (activeBoardIdRef.current === boardId) {
         setFlowStarts?.([]);
       }
@@ -320,18 +380,25 @@ export function useBoardSync(options: UseBoardSyncOptions) {
   }, []);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: React state setters are stable
-  const loadNotes = useCallback(async (boardId: string | null) => {
+  const loadNotes = useCallback(async (boardId: string | null, signal?: AbortSignal) => {
     if (!boardId) {
       setNotes([]);
       return;
     }
+    const effectiveSignal = signal ?? boardAbortRef.current?.signal;
     try {
-      const next = await api.listBoardNotes(boardId);
-      if (activeBoardIdRef.current !== boardId) {
+      const next = await api.listBoardNotes(
+        boardId,
+        effectiveSignal ? { signal: effectiveSignal } : undefined,
+      );
+      if (effectiveSignal?.aborted || activeBoardIdRef.current !== boardId) {
         return;
       }
       setNotes(next);
-    } catch {
+    } catch (err) {
+      if (isAbortOrUnauthorized(err, effectiveSignal)) {
+        return;
+      }
       if (activeBoardIdRef.current === boardId) {
         setNotes([]);
       }
@@ -339,18 +406,25 @@ export function useBoardSync(options: UseBoardSyncOptions) {
   }, []);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: React state setters are stable
-  const loadSections = useCallback(async (boardId: string | null) => {
+  const loadSections = useCallback(async (boardId: string | null, signal?: AbortSignal) => {
     if (!boardId) {
       setSections([]);
       return;
     }
+    const effectiveSignal = signal ?? boardAbortRef.current?.signal;
     try {
-      const next = await api.listBoardSections(boardId);
-      if (activeBoardIdRef.current !== boardId) {
+      const next = await api.listBoardSections(
+        boardId,
+        effectiveSignal ? { signal: effectiveSignal } : undefined,
+      );
+      if (effectiveSignal?.aborted || activeBoardIdRef.current !== boardId) {
         return;
       }
       setSections(next);
-    } catch {
+    } catch (err) {
+      if (isAbortOrUnauthorized(err, effectiveSignal)) {
+        return;
+      }
       if (activeBoardIdRef.current === boardId) {
         setSections([]);
       }
@@ -358,18 +432,25 @@ export function useBoardSync(options: UseBoardSyncOptions) {
   }, []);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: React state setters are stable
-  const loadPages = useCallback(async (boardId: string | null) => {
+  const loadPages = useCallback(async (boardId: string | null, signal?: AbortSignal) => {
     if (!boardId) {
       setPages?.([]);
       return;
     }
+    const effectiveSignal = signal ?? boardAbortRef.current?.signal;
     try {
-      const next = await api.listBoardPages(boardId);
-      if (activeBoardIdRef.current !== boardId) {
+      const next = await api.listBoardPages(
+        boardId,
+        effectiveSignal ? { signal: effectiveSignal } : undefined,
+      );
+      if (effectiveSignal?.aborted || activeBoardIdRef.current !== boardId) {
         return;
       }
       setPages?.(next);
-    } catch {
+    } catch (err) {
+      if (isAbortOrUnauthorized(err, effectiveSignal)) {
+        return;
+      }
       if (activeBoardIdRef.current === boardId) {
         setPages?.([]);
       }
@@ -377,18 +458,25 @@ export function useBoardSync(options: UseBoardSyncOptions) {
   }, []);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: React state setters are stable
-  const loadBoardReferences = useCallback(async (boardId: string | null) => {
+  const loadBoardReferences = useCallback(async (boardId: string | null, signal?: AbortSignal) => {
     if (!boardId) {
       setBoardReferences([]);
       return;
     }
+    const effectiveSignal = signal ?? boardAbortRef.current?.signal;
     try {
-      const next = await api.listBoardReferences(boardId);
-      if (activeBoardIdRef.current !== boardId) {
+      const next = await api.listBoardReferences(
+        boardId,
+        effectiveSignal ? { signal: effectiveSignal } : undefined,
+      );
+      if (effectiveSignal?.aborted || activeBoardIdRef.current !== boardId) {
         return;
       }
       setBoardReferences(next);
-    } catch {
+    } catch (err) {
+      if (isAbortOrUnauthorized(err, effectiveSignal)) {
+        return;
+      }
       if (activeBoardIdRef.current === boardId) {
         setBoardReferences([]);
       }
@@ -396,18 +484,25 @@ export function useBoardSync(options: UseBoardSyncOptions) {
   }, []);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: React state setters are stable
-  const loadBoardFonts = useCallback(async (boardId: string | null) => {
+  const loadBoardFonts = useCallback(async (boardId: string | null, signal?: AbortSignal) => {
     if (!boardId) {
       setBoardFonts([]);
       return;
     }
+    const effectiveSignal = signal ?? boardAbortRef.current?.signal;
     try {
-      const next = await api.listBoardFonts(boardId);
-      if (activeBoardIdRef.current !== boardId) {
+      const next = await api.listBoardFonts(
+        boardId,
+        effectiveSignal ? { signal: effectiveSignal } : undefined,
+      );
+      if (effectiveSignal?.aborted || activeBoardIdRef.current !== boardId) {
         return;
       }
       setBoardFonts(next);
-    } catch {
+    } catch (err) {
+      if (isAbortOrUnauthorized(err, effectiveSignal)) {
+        return;
+      }
       if (activeBoardIdRef.current === boardId) {
         setBoardFonts([]);
       }
@@ -415,13 +510,19 @@ export function useBoardSync(options: UseBoardSyncOptions) {
   }, []);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: React state setters are stable
-  const loadAgentActivity = useCallback(async () => {
+  const loadAgentActivity = useCallback(async (signal?: AbortSignal) => {
+    const effectiveSignal = signal ?? workspaceAbortRef.current?.signal;
     try {
-      const next = await api.getAgentActivity();
+      const next = await api.getAgentActivity(
+        effectiveSignal ? { signal: effectiveSignal } : undefined,
+      );
+      if (effectiveSignal?.aborted) {
+        return;
+      }
       agentActivityRef.current = next;
       setAgentActivity(next);
     } catch {
-      // Ignore transient polling failure on startup/reconnect.
+      // Ignore transient/aborted polling failure on startup/reconnect.
     }
   }, []);
 
@@ -440,10 +541,19 @@ export function useBoardSync(options: UseBoardSyncOptions) {
     if (workspaceId === undefined) {
       return;
     }
+    workspaceAbortRef.current?.abort();
+    const controller = new AbortController();
+    workspaceAbortRef.current = controller;
     clearSeededCompiledArtboardCss();
     setBoardsLoaded(false);
-    void loadBoards();
-    void loadAgentActivity();
+    void loadBoards(undefined, controller.signal);
+    void loadAgentActivity(controller.signal);
+    return () => {
+      controller.abort();
+      if (workspaceAbortRef.current === controller) {
+        workspaceAbortRef.current = null;
+      }
+    };
   }, [loadBoards, loadAgentActivity, workspaceId]);
 
   const onBoardChangedRef = useRef(onBoardChanged);
@@ -514,21 +624,30 @@ export function useBoardSync(options: UseBoardSyncOptions) {
     onBoardChangedRef.current(activeBoardId);
     setBoardLoadError(null);
     setLoadedBoardId(null);
+    boardAbortRef.current?.abort();
+    const controller = new AbortController();
+    boardAbortRef.current = controller;
     void Promise.all([
-      loadArtboards(activeBoardId),
-      loadPages(activeBoardId),
-      loadFlows(activeBoardId),
-      loadFlowStarts(activeBoardId),
-      loadNotes(activeBoardId),
-      loadSections(activeBoardId),
+      loadArtboards(activeBoardId, controller.signal),
+      loadPages(activeBoardId, controller.signal),
+      loadFlows(activeBoardId, controller.signal),
+      loadFlowStarts(activeBoardId, controller.signal),
+      loadNotes(activeBoardId, controller.signal),
+      loadSections(activeBoardId, controller.signal),
     ]).then(([artboardsOk]) => {
-      if (artboardsOk && activeBoardIdRef.current === activeBoardId) {
+      if (artboardsOk && !controller.signal.aborted && activeBoardIdRef.current === activeBoardId) {
         setLoadedBoardId(activeBoardId);
       }
     });
-    void loadComments(activeBoardId);
-    void loadBoardReferences(activeBoardId);
-    void loadBoardFonts(activeBoardId);
+    void loadComments(activeBoardId, controller.signal);
+    void loadBoardReferences(activeBoardId, controller.signal);
+    void loadBoardFonts(activeBoardId, controller.signal);
+    return () => {
+      controller.abort();
+      if (boardAbortRef.current === controller) {
+        boardAbortRef.current = null;
+      }
+    };
   }, [
     activeBoardId,
     loadArtboards,
