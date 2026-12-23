@@ -190,6 +190,7 @@ test('supports full cloud OAuth sign-in, PAT creation/revocation, multi-tab 4401
   await expect(page.getByTestId('cloud-sign-in-modal')).toBeVisible();
   await expect(page.getByTestId('sign-in-github-btn')).toBeVisible();
   await expect(page.getByTestId('sign-in-google-btn')).toHaveCount(0);
+  await expect(page.getByTestId('continue-as-guest-btn')).toHaveCount(0);
   expect(forbiddenWhenSignedOut).toEqual([]);
 
   // Click GitHub sign-in -> real PKCE redirect -> authenticated canvas
@@ -245,7 +246,9 @@ test('supports full cloud OAuth sign-in, PAT creation/revocation, multi-tab 4401
   await page.getByTestId('account-menu-logout-btn').click();
 
   await expect(page.getByTestId('cloud-sign-in-modal')).toBeVisible();
+  await expect(page.getByTestId('continue-as-guest-btn')).toHaveCount(0);
   await expect(page2.getByTestId('cloud-sign-in-modal')).toBeVisible({ timeout: 5000 });
+  await expect(page2.getByTestId('continue-as-guest-btn')).toHaveCount(0);
   await page2.close();
 
   // /invite/:token does NOT reset URL to '/' when unauthenticated
@@ -271,4 +274,85 @@ test('supports full cloud OAuth sign-in, PAT creation/revocation, multi-tab 4401
   await expect(localPage.getByTestId('cloud-sign-in-modal')).toHaveCount(0);
   await expect(localPage.getByTestId('account-menu-btn')).toHaveCount(0);
   await localPage.close();
+});
+
+test('6x consecutive sign-in and sign-out cycles mint zero guest sessions and hit zero 429s or unauthenticated API/WS traffic (AC-1)', async ({
+  page,
+}) => {
+  await suppressQuickTour(page);
+  const idp = await startMockGitHubIdp();
+  closeCallbacks.push(idp.close);
+
+  const port = await reserveEphemeralPort();
+  const server = await startCanvasServer({
+    port,
+    host: '127.0.0.1',
+    dbPath: join(tempDir, 'cloud-6x.db'),
+    oauthEndpoints: idp.endpoints,
+    env: {
+      OPEN_CANVAS_MODE: 'cloud',
+      OPEN_CANVAS_GUEST_ENABLED: 'true',
+      OPEN_CANVAS_PUBLIC_URL: `http://127.0.0.1:${port}`,
+      OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
+      OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
+    },
+  });
+  servers.push(server);
+  await blockExternalNetwork(page, server.url);
+
+  let guestCreatePosts = 0;
+  let rateLimitedCount = 0;
+  let trackSignedOutTraffic = false;
+  const forbiddenWhenSignedOut: string[] = [];
+
+  page.on('request', (req) => {
+    const pathname = new URL(req.url()).pathname;
+    if (req.method() === 'POST' && pathname === '/api/auth/guest') {
+      guestCreatePosts += 1;
+    }
+    if (
+      trackSignedOutTraffic &&
+      (pathname.startsWith('/api/boards') ||
+        pathname === '/api/agent-activity' ||
+        pathname === '/ws')
+    ) {
+      forbiddenWhenSignedOut.push(pathname);
+    }
+  });
+  page.on('response', (res) => {
+    if (res.status() === 429) {
+      rateLimitedCount += 1;
+    }
+  });
+  page.on('websocket', (ws) => {
+    if (trackSignedOutTraffic) {
+      forbiddenWhenSignedOut.push(`ws:${ws.url()}`);
+    }
+  });
+
+  // Start directly via OAuth so we only measure sign-in/sign-out cycles
+  await page.goto(`${server.url}/auth/github`);
+  await expect(page.getByTestId('account-menu-btn')).toBeVisible();
+
+  for (let i = 1; i <= 6; i += 1) {
+    await page.getByTestId('account-menu-btn').click();
+    await page.getByTestId('account-menu-logout-btn').click();
+
+    await expect(page.getByTestId('cloud-sign-in-modal')).toBeVisible();
+    await expect(page.getByTestId('continue-as-guest-btn')).toBeVisible();
+    expect(new URL(page.url()).pathname).toBe('/');
+
+    trackSignedOutTraffic = true;
+    await page.waitForTimeout(100);
+    expect(forbiddenWhenSignedOut).toEqual([]);
+    trackSignedOutTraffic = false;
+
+    if (i < 6) {
+      await page.getByTestId('sign-in-github-btn').click();
+      await expect(page.getByTestId('account-menu-btn')).toBeVisible();
+    }
+  }
+
+  expect(guestCreatePosts).toBe(0);
+  expect(rateLimitedCount).toBe(0);
 });

@@ -140,6 +140,9 @@ export function CloudAuthGate() {
       <CloudSignInModal
         providers={runtimeConfig.auth?.providers ?? []}
         errorMessage={auth.authNotice}
+        canContinueAsGuest={runtimeConfig.auth?.guestEnabled === true && !isUpgradePath}
+        continuingAsGuest={auth.continuingAsGuest}
+        onContinueAsGuest={() => void auth.continueAsGuest()}
       />
     );
   }

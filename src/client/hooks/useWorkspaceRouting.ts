@@ -6,6 +6,79 @@ import {
   type WorkspaceRoute,
 } from '../lib/workspace-routes.js';
 
+const LAST_WORKSPACE_ID_KEY = 'oc:last-workspace-id';
+const KNOWN_WORKSPACE_BOARDS_KEY = 'oc:known-workspace-boards';
+const MAX_KNOWN_WORKSPACE_BOARDS = 100;
+
+function readSessionLastWorkspaceId(): string | null {
+  try {
+    return window.sessionStorage.getItem(LAST_WORKSPACE_ID_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeSessionLastWorkspaceId(workspaceId: string): void {
+  try {
+    window.sessionStorage.setItem(LAST_WORKSPACE_ID_KEY, workspaceId);
+  } catch {
+    // Ignore storage errors (strict private browsing).
+  }
+}
+
+function readSessionKnownWorkspaceBoards(): Map<string, string> {
+  const map = new Map<string, string>();
+  try {
+    const raw = window.sessionStorage.getItem(KNOWN_WORKSPACE_BOARDS_KEY);
+    if (!raw) {
+      return map;
+    }
+    const parsed: unknown = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      for (const [boardId, wsId] of Object.entries(parsed)) {
+        if (typeof wsId === 'string' && wsId.length > 0) {
+          map.set(boardId, wsId);
+        }
+      }
+    }
+  } catch {
+    // Ignore corrupt or inaccessible sessionStorage.
+  }
+  return map;
+}
+
+function writeSessionKnownWorkspaceBoards(map: Map<string, string>): void {
+  try {
+    const obj: Record<string, string> = {};
+    for (const [boardId, wsId] of map.entries()) {
+      obj[boardId] = wsId;
+    }
+    window.sessionStorage.setItem(KNOWN_WORKSPACE_BOARDS_KEY, JSON.stringify(obj));
+  } catch {
+    // Ignore storage errors (strict private browsing).
+  }
+}
+
+function updateKnownWorkspaceBoardsMap(
+  current: Map<string, string>,
+  workspaceId: string,
+  boards: Board[],
+): Map<string, string> {
+  const next = new Map(current);
+  for (const board of boards) {
+    next.delete(board.id);
+    next.set(board.id, workspaceId);
+  }
+  while (next.size > MAX_KNOWN_WORKSPACE_BOARDS) {
+    const oldestKey = next.keys().next().value;
+    if (oldestKey === undefined) {
+      break;
+    }
+    next.delete(oldestKey);
+  }
+  return next;
+}
+
 export interface UseWorkspaceRoutingOptions {
   boards: Board[];
   boardsLoaded: boolean;
@@ -39,9 +112,26 @@ export function useWorkspaceRouting({
   showToast,
 }: UseWorkspaceRoutingOptions) {
   const prevWorkspaceIdRef = useRef<string | null>(workspaceId);
+  const initialLastWorkspaceIdRef = useRef<string | null>(readSessionLastWorkspaceId());
+  const knownWorkspaceBoardsRef = useRef<Map<string, string>>(readSessionKnownWorkspaceBoards());
   const homeOpenRef = useRef(homeOpen);
   homeOpenRef.current = homeOpen;
   const lockToSingleBoard = isGuest && !guestHomeEnabled;
+
+  const persistWorkspaceRoutingState = useCallback(
+    (targetWorkspaceId: string, targetBoards: Board[]) => {
+      initialLastWorkspaceIdRef.current = targetWorkspaceId;
+      writeSessionLastWorkspaceId(targetWorkspaceId);
+      const nextMap = updateKnownWorkspaceBoardsMap(
+        knownWorkspaceBoardsRef.current,
+        targetWorkspaceId,
+        targetBoards,
+      );
+      knownWorkspaceBoardsRef.current = nextMap;
+      writeSessionKnownWorkspaceBoards(nextMap);
+    },
+    [],
+  );
 
   const navigate = useCallback((route: WorkspaceRoute, replace = false) => {
     const target = formatWorkspacePath(route);
@@ -61,6 +151,7 @@ export function useWorkspaceRouting({
     const prev = prevWorkspaceIdRef.current;
     prevWorkspaceIdRef.current = workspaceId;
     if (prev && workspaceId && prev !== workspaceId) {
+      initialLastWorkspaceIdRef.current = prev;
       setActiveBoardId(null);
       const parsed = parseWorkspaceRoute(window.location);
       const onGalleryRoute = parsed?.route.kind === 'boards';
@@ -94,7 +185,20 @@ export function useWorkspaceRouting({
           }
           return;
         }
-        showToast('Board not found', { variant: 'error' });
+        const lastWorkspaceId = initialLastWorkspaceIdRef.current ?? readSessionLastWorkspaceId();
+        const knownWorkspaceId = knownWorkspaceBoardsRef.current.get(route.boardId);
+        const crossWorkspaceInitial =
+          source === 'initial' &&
+          lastWorkspaceId !== null &&
+          workspaceId !== null &&
+          lastWorkspaceId !== workspaceId;
+        const crossWorkspaceBoard =
+          workspaceId !== null &&
+          knownWorkspaceId !== undefined &&
+          knownWorkspaceId !== workspaceId;
+        if (!crossWorkspaceInitial && !crossWorkspaceBoard) {
+          showToast('Board not found', { variant: 'error' });
+        }
         if (lockToSingleBoard) {
           const first = boards[0];
           if (first) {
@@ -180,18 +284,41 @@ export function useWorkspaceRouting({
       setHomeOpenState,
       setTeamSettingsOpenState,
       showToast,
+      workspaceId,
     ],
   );
 
   const applyRouteRef = useRef(applyRoute);
   applyRouteRef.current = applyRoute;
+  const initialPersistedForRef = useRef<string | null>(null);
+  const boardsRef = useRef(boards);
+  boardsRef.current = boards;
+  const workspaceIdRef = useRef(workspaceId);
+  workspaceIdRef.current = workspaceId;
 
   useEffect(() => {
     if (!boardsLoaded) {
       return;
     }
     applyRouteRef.current('initial');
-  }, [boardsLoaded]);
+    const currentWorkspaceId = workspaceIdRef.current;
+    if (currentWorkspaceId !== null) {
+      persistWorkspaceRoutingState(currentWorkspaceId, boardsRef.current);
+      initialPersistedForRef.current = currentWorkspaceId;
+    }
+  }, [boardsLoaded, persistWorkspaceRoutingState]);
+
+  useEffect(() => {
+    if (
+      !boardsLoaded ||
+      workspaceId === null ||
+      initialPersistedForRef.current !== workspaceId ||
+      prevWorkspaceIdRef.current !== workspaceId
+    ) {
+      return;
+    }
+    persistWorkspaceRoutingState(workspaceId, boards);
+  }, [boards, boardsLoaded, workspaceId, persistWorkspaceRoutingState]);
 
   useEffect(() => {
     const onPopState = () => {

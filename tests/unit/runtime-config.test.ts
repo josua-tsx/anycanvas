@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { RemoteVisionRenderer } from '../../src/server/remote-vision-renderer.js';
 import {
   ConfigError,
+  DEFAULT_GUEST_CREATES_PER_IP_PER_HOUR,
   DEFAULT_MAX_ARTBOARDS_PER_BOARD,
   DEFAULT_MAX_ASSET_BYTES_PER_WORKSPACE,
   DEFAULT_MAX_BOARDS_PER_WORKSPACE,
@@ -416,6 +417,7 @@ describe('parseRuntimeConfig', () => {
   });
 
   it('parses guest limit defaults and env overrides', () => {
+    expect(DEFAULT_GUEST_CREATES_PER_IP_PER_HOUR).toBe(15);
     const defaults = parseRuntimeConfig({});
     expect(defaults.guest).toEqual({
       enabled: false,
@@ -427,7 +429,7 @@ describe('parseRuntimeConfig', () => {
       maxPats: 1,
       patCountMode: 'lifetime',
       writesPerMin: 60,
-      createsPerIpPerHour: 5,
+      createsPerIpPerHour: 15,
     });
 
     const custom = parseRuntimeConfig({
@@ -504,7 +506,7 @@ describe('parseRuntimeConfig', () => {
         maxPats: 1,
         patCountMode: 'lifetime',
         writesPerMin: 60,
-        createsPerIpPerHour: 5,
+        createsPerIpPerHour: 15,
       });
       expect(toPublicRuntimeConfig(cfg).auth.guestMode).toBe('standard');
     }
@@ -522,7 +524,7 @@ describe('parseRuntimeConfig', () => {
         maxPats: DEFAULT_OPEN_GUEST_MAX_PATS,
         patCountMode: 'active',
         writesPerMin: DEFAULT_OPEN_GUEST_WRITES_PER_MIN,
-        createsPerIpPerHour: 5,
+        createsPerIpPerHour: 15,
       });
       expect(cfg.guest.maxBoards).toBe(20);
       expect(cfg.guest.maxArtboards).toBe(40);
@@ -558,7 +560,7 @@ describe('parseRuntimeConfig', () => {
       maxPats: 5,
       patCountMode: 'active',
       writesPerMin: 180,
-      createsPerIpPerHour: 5,
+      createsPerIpPerHour: 15,
     });
 
     // Local mode clamps guest.mode and public auth.guestMode to standard even if OPEN_CANVAS_GUEST_MODE=open

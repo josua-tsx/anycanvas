@@ -146,8 +146,9 @@ test.afterEach(async () => {
   rmSync(tempDir, { recursive: true, force: true });
 });
 
-test('auto-enters guest playground, supports 1-lifetime PAT, restricts binary uploads, upgrades via OAuth, and resets directly to Guest on Sign Out & authError (AC-5, AC-6)', async ({
+test('auto-enters guest playground, supports 1-lifetime PAT, restricts binary uploads, upgrades via OAuth, lands on CloudSignInModal on Sign Out, and handles authError (AC-1, AC-2, AC-6)', async ({
   page,
+  context,
 }) => {
   await suppressQuickTour(page);
   const idp = await startMockGitHubIdp();
@@ -298,8 +299,8 @@ test('auto-enters guest playground, supports 1-lifetime PAT, restricts binary up
   await expect(page.getByTestId('account-menu-btn')).toBeVisible();
   await expect(page.locator('iframe[data-artboard-id]')).toHaveCount(1);
 
-  // 5. AC-5: Create a non-starter personal board, navigate to /boards/:id, then Sign out ->
-  //    resets URL to '/', mounts fresh Guest Playground immediately, no CloudSignInModal, no "Board not found"
+  // 5. AC-1: Create a non-starter personal board, navigate to /boards/:id, then Sign out ->
+  //    resets URL to '/', renders CloudSignInModal with Continue as guest, zero guest POSTs, no "Board not found"
   const createBoardRes = await page.request.post(`${server.url}/api/boards`, {
     data: { name: 'Personal Secret Board' },
     headers: { Origin: server.url },
@@ -323,19 +324,51 @@ test('auto-enters guest playground, supports 1-lifetime PAT, restricts binary up
     observer.observe(document.body, { childList: true, subtree: true, characterData: true });
   });
 
+  const guestCreatesBeforeSignOut = guestCreateCount;
   await page.getByTestId('account-menu-btn').click();
   await page.getByTestId('account-menu-logout-btn').click();
 
-  await expect(page.getByTestId('guest-status-btn')).toBeVisible();
-  await expect(page.getByTestId('cloud-sign-in-modal')).toHaveCount(0);
-  expect(page.url()).not.toContain(personalBoard.id);
+  await expect(page.getByTestId('cloud-sign-in-modal')).toBeVisible();
+  await expect(page.getByTestId('continue-as-guest-btn')).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe('/');
+  expect(guestCreateCount).toBe(guestCreatesBeforeSignOut);
   const sawBoardNotFound = await page.evaluate(
     () => (window as unknown as { __sawBoardNotFound?: boolean }).__sawBoardNotFound === true,
   );
   expect(sawBoardNotFound).toBe(false);
   await expect(page.getByTestId('canvas-toast')).toHaveCount(0);
 
-  // 6. AC-6: ?authError=oauth_denied strips query param, boots into Guest Playground, and shows non-blocking error toast
+  // AC-6: Optional Light & Dark screenshot capture of CloudSignInModal (with Continue as guest visible)
+  const screenshotDir = process.env.SAVE_SIGNIN_SCREENSHOTS_DIR;
+  if (screenshotDir) {
+    await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+    await page.screenshot({ path: join(screenshotDir, 'cloud-signin-modal-dark.png') });
+    await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
+    await page.screenshot({ path: join(screenshotDir, 'cloud-signin-modal-light.png') });
+    await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+  }
+
+  // 5b. AC-2: Reloading in the same signed-out tab stays on CloudSignInModal with zero guest POSTs
+  await page.reload();
+  await expect(page.getByTestId('cloud-sign-in-modal')).toBeVisible();
+  await expect(page.getByTestId('continue-as-guest-btn')).toBeVisible();
+  expect(guestCreateCount).toBe(guestCreatesBeforeSignOut);
+
+  // 6a. AC-2: ?authError=oauth_denied while signed out shows error inside auth-error-banner on CloudSignInModal (zero guest POSTs)
+  await page.goto(`${server.url}/?authError=oauth_denied`);
+  await expect(page.getByTestId('cloud-sign-in-modal')).toBeVisible();
+  await expect(page.getByTestId('auth-error-banner')).toBeVisible();
+  await expect(page.getByTestId('auth-error-banner')).toContainText('cancelled');
+  expect(page.url()).not.toContain('authError');
+  expect(guestCreateCount).toBe(guestCreatesBeforeSignOut);
+
+  // 6b. AC-2: Clicking "Continue as guest" opens a fresh Guest Studio and clears oc:signed-out
+  await page.getByTestId('continue-as-guest-btn').click();
+  await expect(page.getByTestId('guest-status-btn')).toBeVisible();
+  await expect(page.getByTestId('cloud-sign-in-modal')).toHaveCount(0);
+  expect(guestCreateCount).toBe(guestCreatesBeforeSignOut + 1);
+
+  // 6c. AC-2: ?authError=oauth_denied from an active guest session preserves Guest Playground + canvas-toast
   await page.goto(`${server.url}/?authError=oauth_denied`);
   await expect(page.getByTestId('guest-status-btn')).toBeVisible();
   await expect(page.getByTestId('cloud-sign-in-modal')).toHaveCount(0);
@@ -344,6 +377,20 @@ test('auto-enters guest playground, supports 1-lifetime PAT, restricts binary up
   await expect(authToast).toBeVisible();
   await expect(authToast).toHaveAttribute('data-variant', 'error');
   await expect(authToast).toContainText('cancelled');
+
+  // 6d. AC-2: ?authError=oauth_denied in a fresh tab (no oc:signed-out) preserves Guest Playground + canvas-toast
+  const freshAuthErrorPage = await context.newPage();
+  await suppressQuickTour(freshAuthErrorPage);
+  await blockExternalNetwork(freshAuthErrorPage, server.url);
+  await freshAuthErrorPage.goto(`${server.url}/?authError=oauth_denied`);
+  await expect(freshAuthErrorPage.getByTestId('guest-status-btn')).toBeVisible();
+  await expect(freshAuthErrorPage.getByTestId('cloud-sign-in-modal')).toHaveCount(0);
+  expect(freshAuthErrorPage.url()).not.toContain('authError');
+  await expect(freshAuthErrorPage.getByTestId('canvas-toast')).toHaveAttribute(
+    'data-variant',
+    'error',
+  );
+  await freshAuthErrorPage.close();
 
   // 7. AC-6: /invite/:token (allowGuestBootstrap = false) does NOT reset pathname to '/' on ?authError
   await page.goto(`${server.url}/invite/fake-token-123?authError=oauth_denied`);
@@ -420,11 +467,22 @@ test('recovers into fresh guest session on mid-session 4401 expiry and blocks on
     'Too many guest sessions',
   );
   await expect(blockedPage.getByTestId('sign-in-github-btn')).toBeVisible();
+  await expect(blockedPage.getByTestId('continue-as-guest-btn')).toBeVisible();
+  expect(forbiddenWhenBlocked).toEqual([]);
+
+  // AC-2: Clicking "Continue as guest" while rate-limited keeps modal mounted with inline error banner and reload stays stable
+  await blockedPage.getByTestId('continue-as-guest-btn').click();
+  await expect(blockedPage.getByTestId('cloud-sign-in-modal')).toBeVisible();
+  await expect(blockedPage.getByTestId('auth-error-banner')).toContainText(
+    'Too many guest sessions',
+  );
+  await blockedPage.reload();
+  await expect(blockedPage.getByTestId('cloud-sign-in-modal')).toBeVisible();
   expect(forbiddenWhenBlocked).toEqual([]);
   await blockedPage.close();
 });
 
-test('multi-tab sign-out resets Tab 2 into Guest Playground when guestEnabled is true (AC-6)', async ({
+test('multi-tab sign-out lands both tabs on CloudSignInModal with zero guest POSTs (AC-1)', async ({
   page,
   context,
 }) => {
@@ -449,6 +507,13 @@ test('multi-tab sign-out resets Tab 2 into Guest Playground when guestEnabled is
   servers.push(server);
   await blockExternalNetwork(page, server.url);
 
+  let guestCreateCount = 0;
+  page.on('request', (req) => {
+    if (req.method() === 'POST' && new URL(req.url()).pathname === '/api/auth/guest') {
+      guestCreateCount += 1;
+    }
+  });
+
   // Sign in via GitHub on Tab 1
   await page.goto(server.url);
   await expect(page.getByTestId('guest-top-signin-btn')).toBeVisible();
@@ -461,17 +526,25 @@ test('multi-tab sign-out resets Tab 2 into Guest Playground when guestEnabled is
   const page2 = await context.newPage();
   await suppressQuickTour(page2);
   await blockExternalNetwork(page2, server.url);
+  page2.on('request', (req) => {
+    if (req.method() === 'POST' && new URL(req.url()).pathname === '/api/auth/guest') {
+      guestCreateCount += 1;
+    }
+  });
   await page2.goto(server.url);
   await expect(page2.getByTestId('account-menu-btn')).toBeVisible();
 
-  // Sign out in Tab 1 -> both Tab 1 and Tab 2 enter fresh Guest Playground without CloudSignInModal
+  const guestCreatesBeforeSignOut = guestCreateCount;
+
+  // Sign out in Tab 1 -> both Tab 1 and Tab 2 land on CloudSignInModal with zero guest POSTs
   await page.getByTestId('account-menu-btn').click();
   await page.getByTestId('account-menu-logout-btn').click();
 
-  await expect(page.getByTestId('guest-status-btn')).toBeVisible();
-  await expect(page.getByTestId('cloud-sign-in-modal')).toHaveCount(0);
-  await expect(page2.getByTestId('guest-status-btn')).toBeVisible({ timeout: 5000 });
-  await expect(page2.getByTestId('cloud-sign-in-modal')).toHaveCount(0);
+  await expect(page.getByTestId('cloud-sign-in-modal')).toBeVisible();
+  await expect(page.getByTestId('continue-as-guest-btn')).toBeVisible();
+  await expect(page2.getByTestId('cloud-sign-in-modal')).toBeVisible({ timeout: 5000 });
+  await expect(page2.getByTestId('continue-as-guest-btn')).toBeVisible();
+  expect(guestCreateCount).toBe(guestCreatesBeforeSignOut);
   await page2.close();
 });
 
@@ -600,4 +673,196 @@ test('open guest mode unlocks /boards, multi-board creation, binary uploads, 3 a
   await expect(page).toHaveURL(/\/boards$/);
   await expect(page.getByTestId('workspace-home-guest-badge')).toHaveCount(0);
   await expect(page.getByTestId('workspace-home-overlay')).toContainText('Second Open Guest Board');
+});
+
+test('AC-4: aborts in-flight board fetches on sign-out and suppresses cross-workspace Board not found toasts', async ({
+  page,
+}) => {
+  await suppressQuickTour(page);
+  const idp = await startMockGitHubIdp();
+  closeCallbacks.push(idp.close);
+
+  const dbPath = join(tempDir, 'guest-ac4-e2e.db');
+  const port = await reserveEphemeralPort();
+  const server = await startCanvasServer({
+    port,
+    host: '127.0.0.1',
+    dbPath,
+    oauthEndpoints: idp.endpoints,
+    env: {
+      OPEN_CANVAS_MODE: 'cloud',
+      OPEN_CANVAS_PUBLIC_URL: `http://127.0.0.1:${port}`,
+      OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
+      OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
+      OPEN_CANVAS_PRO_EMAILS: 'graduate@example.com',
+    },
+  });
+  servers.push(server);
+  await blockExternalNetwork(page, server.url);
+
+  // Track any spurious error toast or load-error screen across transitions.
+  await page.addInitScript(() => {
+    const win = window as unknown as {
+      __ac4SawBoardNotFound?: boolean;
+      __ac4SawLoadError?: boolean;
+    };
+    win.__ac4SawBoardNotFound = false;
+    win.__ac4SawLoadError = false;
+    const check = () => {
+      const toast = document.querySelector('[data-testid="canvas-toast"]');
+      if (toast?.textContent?.includes('Board not found')) {
+        win.__ac4SawBoardNotFound = true;
+      }
+      if (/Couldn['’]t open/.test(document.body?.textContent ?? '')) {
+        win.__ac4SawLoadError = true;
+      }
+    };
+    const observer = new MutationObserver(check);
+    const start = () => {
+      if (document.body) {
+        observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+        check();
+      }
+    };
+    if (document.body) {
+      start();
+    } else {
+      window.addEventListener('DOMContentLoaded', start, { once: true });
+    }
+  });
+
+  // 1. Pre-create an existing personal account + board so guest->OAuth switches workspaces
+  //    (instead of upgrading the guest workspace in-place).
+  const existingUser = server.authStore!.upsertOAuthUser({
+    provider: 'github',
+    providerUserId: '9191',
+    email: 'graduate@example.com',
+    emailVerified: true,
+    name: 'Guest Graduate',
+    avatarUrl: null,
+  });
+  const personalBoard = await server.store.createBoard({
+    name: 'Existing Personal Board',
+    workspaceId: existingUser.workspace.id,
+  });
+
+  // 2. Enter guest playground on /boards/:guestBoardId
+  await page.goto(server.url);
+  await expect(page.getByTestId('guest-status-btn')).toBeVisible();
+  await expect(page).toHaveURL(/\/boards\/[0-9a-f-]+$/);
+  const guestBoardId = new URL(page.url()).pathname.replace('/boards/', '');
+  expect(guestBoardId).not.toBe(personalBoard.id);
+
+  // 3. Sign in to the EXISTING account from /boards/:guestBoardId -> no "Board not found"
+  await page.getByTestId('guest-top-signin-btn').click();
+  await expect(page.getByTestId('guest-signin-popover')).toBeVisible();
+  await page.getByTestId('guest-signin-github-btn').click();
+  await expect(page.getByTestId('account-menu-btn')).toBeVisible();
+  await expect(page.getByTestId('active-board-title')).toHaveText('Existing Personal Board');
+
+  // Navigating directly to the previous guest board ID on initial load suppresses "Board not found"
+  // and lands cleanly on Workspace Home (/boards)
+  await page.goto(`${server.url}/boards/${guestBoardId}`);
+  await expect(page.getByTestId('workspace-home-overlay')).toBeVisible();
+  await expect(page.getByTestId('workspace-home-overlay')).toContainText('Existing Personal Board');
+  await expect(page.getByTestId('canvas-toast')).toHaveCount(0);
+
+  // 4. Switch to a second (Team) workspace, then press Back to a Personal board -> no "Board not found"
+  const createTeamRes = await page.request.post(`${server.url}/api/workspaces`, {
+    data: { name: 'AC4 Team Workspace' },
+    headers: { Origin: server.url },
+  });
+  expect(createTeamRes.status()).toBe(201);
+  const { workspace: teamWs } = (await createTeamRes.json()) as {
+    workspace: { id: string; name: string };
+  };
+  await page.request.post(`${server.url}/api/workspaces/${personalBoard.workspaceId}/switch`, {
+    headers: { Origin: server.url },
+  });
+  await page.goto(`${server.url}/boards/${personalBoard.id}`);
+  await expect(page.getByTestId('active-board-title')).toHaveText('Existing Personal Board');
+
+  // Switch to the team workspace via API then simulate in-app reload/switch & browser Back
+  const teamBoard = await server.store.createBoard({
+    name: 'Team Board Alpha',
+    workspaceId: teamWs.id,
+  });
+  const switchRes = await page.request.post(`${server.url}/api/workspaces/${teamWs.id}/switch`, {
+    headers: { Origin: server.url },
+  });
+  expect(switchRes.status()).toBe(200);
+  await page.goto(`${server.url}/boards/${teamBoard.id}`);
+  await expect(page.getByTestId('active-board-title')).toHaveText('Team Board Alpha');
+
+  // Navigate to the personal board URL in the same tab (different workspace) via History API popstate
+  await page.evaluate((boardId) => {
+    window.history.pushState(null, '', `/boards/${boardId}`);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  }, personalBoard.id);
+  await expect(page.getByTestId('workspace-home-overlay')).toBeVisible();
+  await expect(page.getByTestId('workspace-home-overlay')).toContainText('Team Board Alpha');
+  await expect(page.getByTestId('canvas-toast')).toHaveCount(0);
+
+  const sawCrossWorkspaceErrors = await page.evaluate(() => {
+    const win = window as unknown as {
+      __ac4SawBoardNotFound?: boolean;
+      __ac4SawLoadError?: boolean;
+    };
+    return {
+      sawBoardNotFound: win.__ac4SawBoardNotFound === true,
+      sawLoadError: win.__ac4SawLoadError === true,
+    };
+  });
+  expect(sawCrossWorkspaceErrors).toEqual({ sawBoardNotFound: false, sawLoadError: false });
+
+  // 5. Genuine invalid /boards/does-not-exist within the same active workspace STILL shows "Board not found"
+  await page.goto(`${server.url}/boards/does-not-exist-ac4`);
+  await expect(page.getByTestId('canvas-toast')).toContainText('Board not found');
+
+  // 6. In-flight logout abort: hold a live background /api/boards/:id/artboards refetch open
+  //    while clicking Sign out -> fetch is aborted, no "Couldn't open board" error screen appears,
+  //    and the user lands cleanly on CloudSignInModal.
+  await page.goto(`${server.url}/boards/${teamBoard.id}`);
+  await expect(page.getByTestId('account-menu-btn')).toBeVisible();
+  await expect(page.getByTestId('empty-stage-loading')).toHaveCount(0);
+
+  const throwawayPage = await server.store.createBoardPage({
+    boardId: teamBoard.id,
+    name: 'Throwaway Refresh Page',
+  });
+
+  let releaseInFlight: (() => void) | null = null;
+  let sawInFlightRequest = false;
+  let requestAborted = false;
+  page.on('requestfailed', (req) => {
+    if (new URL(req.url()).pathname.endsWith('/artboards')) {
+      requestAborted = true;
+    }
+  });
+  await page.route(`**/api/boards/${teamBoard.id}/artboards`, async (route) => {
+    sawInFlightRequest = true;
+    await new Promise<void>((resolve) => {
+      releaseInFlight = resolve;
+    });
+    await route.abort('aborted').catch(() => {});
+  });
+
+  // Deleting a page broadcasts WS page:deleted -> reloadBoardEntities -> in-flight GET /artboards
+  await server.store.deleteBoardPage(throwawayPage.id);
+  await expect.poll(() => sawInFlightRequest, { timeout: 5000 }).toBe(true);
+
+  await page.getByTestId('account-menu-btn').click();
+  await page.getByTestId('account-menu-logout-btn').click();
+  await expect(page.getByTestId('cloud-sign-in-modal')).toBeVisible();
+  if (releaseInFlight) {
+    (releaseInFlight as () => void)();
+  }
+  await page.unroute(`**/api/boards/${teamBoard.id}/artboards`);
+
+  const sawLogoutLoadError = await page.evaluate(() => {
+    const win = window as unknown as { __ac4SawLoadError?: boolean };
+    return win.__ac4SawLoadError === true;
+  });
+  expect(sawLogoutLoadError).toBe(false);
+  expect(requestAborted).toBe(true);
 });
