@@ -16,6 +16,7 @@ import type { SlidingWindowRateLimiter } from '../rate-limit.js';
 import { CapabilityDisabledError, type ServerRuntimeConfig } from '../runtime-config.js';
 import type { ScreenshotRenderer } from '../screenshot-renderer.js';
 import type { CanvasStore } from '../store/canvas-store.js';
+import { TeamAccessError } from '../team-access-store.js';
 import type { ThumbnailService } from '../thumbnail-service.js';
 import { formatFreeQuotaUpgradeMessage } from '../workspace-quota.js';
 
@@ -165,6 +166,9 @@ export function handleError(c: Context, err: unknown): Response {
     return c.json({ error: message, code: err.code }, storeErrorStatus(err.code));
   }
   if (err instanceof BillingError) {
+    return c.json({ error: err.message, code: err.code }, err.status as ContentfulStatusCode);
+  }
+  if (err instanceof TeamAccessError) {
     return c.json({ error: err.message, code: err.code }, err.status as ContentfulStatusCode);
   }
   if (err instanceof DesignMdFileError) {

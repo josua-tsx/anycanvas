@@ -1260,10 +1260,18 @@ export class SqliteAuthStore {
     nowMs: number = this.nowMs(),
   ): WorkspacePlan {
     const userRow = this.db
-      .prepare('SELECT email, email_verified, pro_expires_at FROM users WHERE id = ?')
+      .prepare('SELECT email, email_verified, pro_expires_at, pro_source FROM users WHERE id = ?')
       .get(ownerUserId) as
-      | { email: string | null; email_verified: number; pro_expires_at: string | null }
+      | {
+          email: string | null;
+          email_verified: number;
+          pro_expires_at: string | null;
+          pro_source: string | null;
+        }
       | undefined;
+    if (userRow?.pro_source === 'admin_grant' && userRow.pro_expires_at === null) {
+      return 'pro';
+    }
     if (userRow?.pro_expires_at) {
       const expiresMs = Date.parse(userRow.pro_expires_at);
       if (Number.isFinite(expiresMs) && expiresMs > nowMs) {

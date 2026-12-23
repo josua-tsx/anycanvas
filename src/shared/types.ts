@@ -185,6 +185,16 @@ export interface PaymentSubmissionSummary {
   updatedAt: string;
 }
 
+export type AdminTeamUserSource = 'admin_grant' | 'env_allowlist' | 'legacy_timed';
+
+export interface AdminTeamUser {
+  userId: string | null;
+  name: string;
+  email: string;
+  source: AdminTeamUserSource;
+  expiresAt: string | null;
+}
+
 export interface BillingStatusResponse {
   plan: WorkspacePlan;
   proExpiresAt: string | null;

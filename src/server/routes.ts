@@ -6,7 +6,7 @@ import { type AssetStore, LocalDiskAssetStore } from './asset-store.js';
 import { getRequestPrincipal } from './auth-middleware.js';
 import type { SqliteAuthStore } from './auth-store.js';
 import type { SlidingWindowRateLimiter } from './rate-limit.js';
-import { mountAdminBillingRoutes } from './routes/admin-billing.js';
+import { mountAdminTeamAccessRoutes } from './routes/admin-team-access.js';
 import { mountArtboardRoutes } from './routes/artboards.js';
 import { mountAssetRoutes } from './routes/assets.js';
 import { mountBillingRoutes } from './routes/billing.js';
@@ -119,5 +119,5 @@ export function mountApiRoutes(
   mountWorkspaceMemberRoutes(app, deps);
   mountSupportFeedbackRoutes(app, deps);
   mountBillingRoutes(app, deps);
-  mountAdminBillingRoutes(app, deps);
+  mountAdminTeamAccessRoutes(app, deps);
 }

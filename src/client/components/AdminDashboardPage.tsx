@@ -1,8 +1,8 @@
-import { ArrowLeft, MessageSquare, Receipt } from 'lucide-react';
+import { ArrowLeft, MessageSquare, ShieldCheck } from 'lucide-react';
 import { useState } from 'react';
 import type { AuthState } from '../hooks/useAuth.js';
 import { AdminFeedbackTab } from './AdminFeedbackTab.js';
-import { AdminPaymentsTab } from './AdminPaymentsTab.js';
+import { AdminTeamAccessTab } from './AdminTeamAccessTab.js';
 import { CloudEmblem } from './CloudEmblem.js';
 
 export interface AdminDashboardPageProps {
@@ -10,14 +10,16 @@ export interface AdminDashboardPageProps {
   onBackToWorkspace?: () => void;
 }
 
-type AdminTab = 'payments' | 'feedback';
+type AdminTab = 'team' | 'feedback';
 
 const FOCUS_RING =
   'outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oc-brand)]';
 
 export function AdminDashboardPage({ auth, onBackToWorkspace }: AdminDashboardPageProps) {
-  const [activeTab, setActiveTab] = useState<AdminTab>('payments');
-  const [pendingPaymentsCount, setPendingPaymentsCount] = useState<number | null>(null);
+  const [activeTab, setActiveTab] = useState<AdminTab>('team');
+  const [teamCounts, setTeamCounts] = useState<{ total: number; envAllowlisted: number } | null>(
+    null,
+  );
   const [openFeedbackCount, setOpenFeedbackCount] = useState<number | null>(null);
 
   const handleBack = () => {
@@ -36,7 +38,7 @@ export function AdminDashboardPage({ auth, onBackToWorkspace }: AdminDashboardPa
     >
       <header
         className="h-[58px] px-4 sm:px-6 border-b flex items-center justify-between gap-3 shrink-0"
-        style={{ background: 'var(--oc-surface)', borderColor: 'var(--oc-border)' }}
+        style={{ background: 'var(--oc-surface)', borderColor: 'var(--oc-border-strong)' }}
       >
         <div className="flex items-center gap-3 sm:gap-5 min-w-0">
           <div className="flex items-center gap-2.5 shrink-0">
@@ -45,7 +47,7 @@ export function AdminDashboardPage({ auth, onBackToWorkspace }: AdminDashboardPa
             <span
               className="text-[11px] font-medium px-2 py-0.5 rounded-md border"
               style={{
-                background: 'var(--oc-soft)',
+                background: 'var(--oc-accent-soft)',
                 borderColor: 'color-mix(in srgb, var(--oc-sky-bright) 32%, transparent)',
                 color: 'var(--oc-accent)',
               }}
@@ -58,36 +60,36 @@ export function AdminDashboardPage({ auth, onBackToWorkspace }: AdminDashboardPa
             role="tablist"
             aria-label="Admin sections"
             className="inline-flex items-center gap-1 p-1 rounded-xl border"
-            style={{ background: 'var(--oc-seg-track)', borderColor: 'var(--oc-border)' }}
+            style={{ background: 'var(--oc-seg-track)', borderColor: 'var(--oc-border-strong)' }}
           >
             <button
               type="button"
               role="tab"
-              aria-selected={activeTab === 'payments'}
-              data-testid="admin-tab-payments"
-              onClick={() => setActiveTab('payments')}
-              className={`h-7 px-3 rounded-lg text-[12px] inline-flex items-center gap-1.5 cursor-pointer transition-colors ${activeTab === 'payments' ? 'font-semibold' : 'font-medium'} ${FOCUS_RING}`}
+              aria-selected={activeTab === 'team'}
+              data-testid="admin-tab-team"
+              onClick={() => setActiveTab('team')}
+              className={`h-7 px-3 rounded-lg text-[12px] inline-flex items-center gap-1.5 cursor-pointer transition-colors ${activeTab === 'team' ? 'font-semibold' : 'font-medium'} ${FOCUS_RING}`}
               style={{
-                background: activeTab === 'payments' ? 'var(--oc-surface-2)' : 'transparent',
-                color: activeTab === 'payments' ? 'var(--oc-text)' : 'var(--oc-text-muted)',
+                background: activeTab === 'team' ? 'var(--oc-seg-active-bg)' : 'transparent',
+                color: activeTab === 'team' ? 'var(--oc-text)' : 'var(--oc-text-muted)',
+                boxShadow: activeTab === 'team' ? 'var(--oc-seg-active-shadow)' : undefined,
               }}
             >
-              <Receipt
+              <ShieldCheck
                 className="w-3.5 h-3.5"
-                style={{ color: activeTab === 'payments' ? 'var(--oc-accent)' : undefined }}
+                style={{ color: activeTab === 'team' ? 'var(--oc-accent)' : undefined }}
                 aria-hidden="true"
               />
-              <span>Payments</span>
-              {pendingPaymentsCount !== null && (
+              <span>Team Access</span>
+              {teamCounts !== null && (
                 <span
                   className="oc-font-mono text-[10.5px] px-1.5 rounded font-semibold tabular-nums"
                   style={{
-                    background:
-                      pendingPaymentsCount > 0 ? 'var(--oc-warning-bg)' : 'var(--oc-surface-2)',
-                    color: pendingPaymentsCount > 0 ? 'var(--oc-warning)' : 'var(--oc-text-muted)',
+                    background: 'var(--oc-accent-soft)',
+                    color: 'var(--oc-accent)',
                   }}
                 >
-                  {pendingPaymentsCount}
+                  {teamCounts.total}
                 </span>
               )}
             </button>
@@ -100,8 +102,9 @@ export function AdminDashboardPage({ auth, onBackToWorkspace }: AdminDashboardPa
               onClick={() => setActiveTab('feedback')}
               className={`h-7 px-3 rounded-lg text-[12px] inline-flex items-center gap-1.5 cursor-pointer transition-colors ${activeTab === 'feedback' ? 'font-semibold' : 'font-medium'} ${FOCUS_RING}`}
               style={{
-                background: activeTab === 'feedback' ? 'var(--oc-surface-2)' : 'transparent',
+                background: activeTab === 'feedback' ? 'var(--oc-seg-active-bg)' : 'transparent',
                 color: activeTab === 'feedback' ? 'var(--oc-text)' : 'var(--oc-text-muted)',
+                boxShadow: activeTab === 'feedback' ? 'var(--oc-seg-active-shadow)' : undefined,
               }}
             >
               <MessageSquare
@@ -116,7 +119,8 @@ export function AdminDashboardPage({ auth, onBackToWorkspace }: AdminDashboardPa
                   style={{
                     background:
                       openFeedbackCount > 0 ? 'var(--oc-warning-bg)' : 'var(--oc-surface-2)',
-                    color: openFeedbackCount > 0 ? 'var(--oc-warning)' : 'var(--oc-text-muted)',
+                    color:
+                      openFeedbackCount > 0 ? 'var(--oc-warning-text)' : 'var(--oc-text-muted)',
                   }}
                 >
                   {openFeedbackCount}
@@ -131,7 +135,7 @@ export function AdminDashboardPage({ auth, onBackToWorkspace }: AdminDashboardPa
           data-testid="admin-back-to-studio-btn"
           onClick={handleBack}
           className={`h-8 px-3 rounded-lg border text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer hover:bg-[var(--oc-surface-2)] shrink-0 ${FOCUS_RING}`}
-          style={{ borderColor: 'var(--oc-border)', color: 'var(--oc-text-muted)' }}
+          style={{ borderColor: 'var(--oc-border-strong)', color: 'var(--oc-text-muted)' }}
         >
           <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Studio</span>
@@ -139,22 +143,27 @@ export function AdminDashboardPage({ auth, onBackToWorkspace }: AdminDashboardPa
       </header>
 
       <div
-        className="px-4 sm:px-6 py-2.5 border-b flex flex-wrap items-center justify-between gap-3 text-[12px] shrink-0"
-        style={{ background: 'var(--oc-stage-bg)', borderColor: 'var(--oc-border)' }}
+        className="min-h-[42px] px-4 sm:px-6 py-2 border-b flex flex-wrap items-center justify-between gap-3 text-[12px] shrink-0"
+        style={{ background: 'var(--oc-stage-bg)', borderColor: 'var(--oc-border-strong)' }}
       >
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-4">
           <div className="flex items-center gap-2">
-            <span style={{ color: 'var(--oc-text-subtle)' }}>Pending payments</span>
+            <span style={{ color: 'var(--oc-text-subtle)' }}>Active Team accounts</span>
             <span
               className="oc-font-mono font-semibold tabular-nums px-2 py-0.5 rounded-md"
               style={{
-                background:
-                  (pendingPaymentsCount ?? 0) > 0 ? 'var(--oc-warning-bg)' : 'var(--oc-surface-2)',
-                color:
-                  (pendingPaymentsCount ?? 0) > 0 ? 'var(--oc-warning)' : 'var(--oc-text-muted)',
+                background: 'var(--oc-accent-soft)',
+                color: 'var(--oc-accent)',
               }}
             >
-              {pendingPaymentsCount ?? '--'}
+              {teamCounts?.total ?? '--'}
+            </span>
+          </div>
+          <div className="w-px h-4" style={{ background: 'var(--oc-border-strong)' }} />
+          <div className="flex items-center gap-2">
+            <span style={{ color: 'var(--oc-text-subtle)' }}>Env allowlisted</span>
+            <span className="oc-font-mono font-semibold tabular-nums">
+              {teamCounts?.envAllowlisted ?? '--'}
             </span>
           </div>
           {openFeedbackCount !== null && (
@@ -168,15 +177,15 @@ export function AdminDashboardPage({ auth, onBackToWorkspace }: AdminDashboardPa
           )}
         </div>
         <div
-          className="oc-font-mono text-[11px] truncate"
+          className="oc-font-mono text-[11.5px] truncate"
           style={{ color: 'var(--oc-text-subtle)' }}
         >
           Signed in as {auth.user?.email ?? auth.user?.name ?? 'Admin'}
         </div>
       </div>
 
-      {activeTab === 'payments' ? (
-        <AdminPaymentsTab onPendingCountChange={setPendingPaymentsCount} />
+      {activeTab === 'team' ? (
+        <AdminTeamAccessTab onCountsChange={setTeamCounts} />
       ) : (
         <AdminFeedbackTab onOpenCountChange={setOpenFeedbackCount} />
       )}
