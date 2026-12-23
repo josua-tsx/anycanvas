@@ -1268,3 +1268,253 @@ describe('SqliteAuthStore & workspace migration', () => {
     ).toThrow(/Guest workspaces include 3 lifetime MCP tokens\./);
   });
 });
+
+describe('Plan reconciliation: permanent admin_grant, legacy timed expiry, and env allowlist', () => {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+
+  function setUserPlanState(
+    userId: string,
+    expiresAt: string | null,
+    source: 'manual_payment' | 'admin_grant' | null,
+  ) {
+    authStore
+      .getDatabase()
+      .prepare('UPDATE users SET pro_expires_at = ?, pro_source = ? WHERE id = ?')
+      .run(expiresAt, source, userId);
+  }
+
+  function getWorkspacePlan(workspaceId: string): string {
+    const row = authStore
+      .getDatabase()
+      .prepare('SELECT plan FROM workspaces WHERE id = ?')
+      .get(workspaceId) as { plan: string } | undefined;
+    return row?.plan ?? 'missing';
+  }
+
+  function createVerifiedUser(opts: { providerUserId: string; email: string; name: string }) {
+    const upserted = authStore.upsertOAuthUser({
+      provider: 'github',
+      providerUserId: opts.providerUserId,
+      email: opts.email,
+      emailVerified: true,
+      name: opts.name,
+      avatarUrl: null,
+    });
+    const session = authStore.createSession({
+      userId: upserted.user.id,
+      workspaceId: upserted.workspace.id,
+    });
+    return { ...upserted, session };
+  }
+
+  it('migrates legacy users table by adding pro_expires_at and pro_source columns', () => {
+    const legacyPath = join(tempDir, 'legacy-plan.db');
+    const raw = new DatabaseSync(legacyPath);
+    raw.exec(`
+      CREATE TABLE users (
+        id TEXT PRIMARY KEY,
+        email TEXT,
+        email_verified INTEGER NOT NULL DEFAULT 0,
+        name TEXT NOT NULL,
+        name_customized INTEGER NOT NULL DEFAULT 0,
+        avatar_url TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+    `);
+    raw.close();
+
+    const migrated = new SqliteAuthStore(legacyPath);
+    const cols = migrated.getDatabase().prepare('PRAGMA table_info(users)').all() as Array<{
+      name: string;
+    }>;
+    expect(cols.some((c) => c.name === 'pro_expires_at')).toBe(true);
+    expect(cols.some((c) => c.name === 'pro_source')).toBe(true);
+    migrated.close();
+  });
+
+  it('persists permanent admin_grant (pro_expires_at = NULL) across restarts, re-logins, and far-future checks', () => {
+    const alice = createVerifiedUser({
+      providerUserId: 'gh-perm-alice',
+      email: 'perm-alice@example.com',
+      name: 'Perm Alice',
+    });
+    const emptyProEmails = new Set<string>();
+    setUserPlanState(alice.user.id, null, 'admin_grant');
+
+    // Simulate server restart reconciliation
+    authStore.reconcileAllWorkspacePlans(emptyProEmails);
+    expect(getWorkspacePlan(alice.workspace.id)).toBe('pro');
+
+    // Simulate re-login reconciliation
+    authStore.reconcileOwnerWorkspacePlans(alice.user.id, emptyProEmails);
+    expect(getWorkspacePlan(alice.workspace.id)).toBe('pro');
+
+    const pat = authStore.createPersonalAccessToken({
+      userId: alice.user.id,
+      workspaceId: alice.workspace.id,
+      label: 'Agent',
+      maxTokens: 20,
+    });
+
+    // Advance 5 years -> permanent admin_grant stays pro across restart & fresh login
+    nowMs += 5 * 365 * DAY_MS;
+    authStore.reconcileAllWorkspacePlans(emptyProEmails);
+    expect(getWorkspacePlan(alice.workspace.id)).toBe('pro');
+    const freshSession = authStore.createSession({
+      userId: alice.user.id,
+      workspaceId: alice.workspace.id,
+    });
+    expect(
+      authStore.verifySession(freshSession.token, { proEmails: emptyProEmails })?.workspace.plan,
+    ).toBe('pro');
+    expect(
+      authStore.verifyPersonalAccessToken(pat.token, { proEmails: emptyProEmails })?.workspacePlan,
+    ).toBe('pro');
+
+    const team = authStore.createTeamWorkspace({
+      userId: alice.user.id,
+      sessionId: freshSession.session.id,
+      name: 'Permanent Team',
+      maxTeams: 5,
+      proEmails: emptyProEmails,
+    });
+    expect(team.workspace.plan).toBe('pro');
+
+    // Revoking admin_grant reverts to free on reconcile
+    setUserPlanState(alice.user.id, null, null);
+    authStore.reconcileOwnerWorkspacePlans(alice.user.id, emptyProEmails);
+    expect(getWorkspacePlan(alice.workspace.id)).toBe('free');
+    expect(getWorkspacePlan(team.workspace.id)).toBe('free');
+  });
+
+  it('preserves active legacy timed pro_expires_at until expiry, then reverts to free', () => {
+    const bob = createVerifiedUser({
+      providerUserId: 'gh-legacy-bob',
+      email: 'legacy-bob@example.com',
+      name: 'Legacy Bob',
+    });
+    const expiresAt = new Date(nowMs + 30 * DAY_MS).toISOString();
+    setUserPlanState(bob.user.id, expiresAt, 'manual_payment');
+    const emptyProEmails = new Set<string>();
+
+    authStore.reconcileAllWorkspacePlans(emptyProEmails);
+    expect(getWorkspacePlan(bob.workspace.id)).toBe('pro');
+
+    nowMs += 29 * DAY_MS;
+    expect(
+      authStore.verifySession(bob.session.token, { proEmails: emptyProEmails })?.workspace.plan,
+    ).toBe('pro');
+
+    nowMs += 1 * DAY_MS;
+    authStore.reconcileAllWorkspacePlans(emptyProEmails);
+    expect(getWorkspacePlan(bob.workspace.id)).toBe('free');
+    expect(
+      authStore.verifySession(bob.session.token, { proEmails: emptyProEmails })?.workspace.plan,
+    ).toBe('free');
+  });
+
+  it('preserves env-allowlisted OPEN_CANVAS_PRO_EMAILS even when pro_expires_at is in the past', () => {
+    const founder = createVerifiedUser({
+      providerUserId: 'gh-founder-plan',
+      email: 'founder@example.com',
+      name: 'Founder',
+    });
+    setUserPlanState(founder.user.id, new Date(nowMs - 5 * DAY_MS).toISOString(), 'manual_payment');
+
+    const proEmails = new Set(['founder@example.com']);
+    authStore.reconcileAllWorkspacePlans(proEmails);
+    expect(getWorkspacePlan(founder.workspace.id)).toBe('pro');
+    expect(authStore.verifySession(founder.session.token, { proEmails })?.workspace.plan).toBe(
+      'pro',
+    );
+  });
+
+  it('resolves team member session and PAT strictly against workspace.owner_user_id and respects readOnly', () => {
+    const owner = createVerifiedUser({
+      providerUserId: 'gh-team-owner-plan',
+      email: 'owner-plan@example.com',
+      name: 'Owner',
+    });
+    const member = createVerifiedUser({
+      providerUserId: 'gh-team-member-plan',
+      email: 'member-plan@example.com',
+      name: 'Member',
+    });
+    const emptyProEmails = new Set<string>();
+    setUserPlanState(owner.user.id, new Date(nowMs + 10 * DAY_MS).toISOString(), 'manual_payment');
+    authStore.reconcileOwnerWorkspacePlans(owner.user.id, emptyProEmails);
+
+    const team = authStore.createTeamWorkspace({
+      userId: owner.user.id,
+      sessionId: owner.session.session.id,
+      name: 'Design Team',
+      maxTeams: 5,
+      proEmails: emptyProEmails,
+    });
+    authStore.addWorkspaceMember({
+      workspaceId: team.workspace.id,
+      userId: member.user.id,
+      role: 'editor',
+    });
+    const memberSession = authStore.createSession({
+      userId: member.user.id,
+      workspaceId: team.workspace.id,
+    });
+    const memberPat = authStore.createPersonalAccessToken({
+      userId: member.user.id,
+      workspaceId: team.workspace.id,
+      label: 'Member Agent',
+      maxTokens: 20,
+    });
+
+    expect(
+      authStore.verifySession(memberSession.token, { proEmails: emptyProEmails })?.workspace.plan,
+    ).toBe('pro');
+    expect(
+      authStore.verifyPersonalAccessToken(memberPat.token, { proEmails: emptyProEmails })
+        ?.workspacePlan,
+    ).toBe('pro');
+
+    // Member has permanent grant while owner expires -> team MUST revert to free
+    setUserPlanState(member.user.id, null, 'admin_grant');
+    nowMs += 11 * DAY_MS;
+
+    const roSession = authStore.verifySession(memberSession.token, {
+      readOnly: true,
+      proEmails: emptyProEmails,
+    });
+    expect(roSession?.workspace.plan).toBe('free');
+    expect(getWorkspacePlan(team.workspace.id)).toBe('pro');
+
+    const rwPat = authStore.verifyPersonalAccessToken(memberPat.token, {
+      proEmails: emptyProEmails,
+    });
+    expect(rwPat?.workspacePlan).toBe('free');
+    expect(getWorkspacePlan(team.workspace.id)).toBe('free');
+  });
+
+  it('reconciles personal workspace before createTeamWorkspace and rejects expired legacy Pro', () => {
+    const alice = createVerifiedUser({
+      providerUserId: 'gh-alice-team-plan',
+      email: 'alice-team-plan@example.com',
+      name: 'Alice',
+    });
+    const emptyProEmails = new Set<string>();
+    setUserPlanState(alice.user.id, new Date(nowMs + 30 * DAY_MS).toISOString(), 'manual_payment');
+    authStore.reconcileOwnerWorkspacePlans(alice.user.id, emptyProEmails);
+    expect(getWorkspacePlan(alice.workspace.id)).toBe('pro');
+
+    nowMs += 31 * DAY_MS;
+    expect(() =>
+      authStore.createTeamWorkspace({
+        userId: alice.user.id,
+        sessionId: alice.session.session.id,
+        name: 'Expired Team',
+        maxTeams: 5,
+        proEmails: emptyProEmails,
+      }),
+    ).toThrowError(StoreError);
+    expect(getWorkspacePlan(alice.workspace.id)).toBe('free');
+  });
+});

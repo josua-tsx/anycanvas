@@ -64,9 +64,12 @@ test('AC-1 & AC-2: /boards/:id routing, /boards gallery, Back/Forward, and live 
   await expect(page.getByTestId('active-board-title')).toHaveText('Beta Studio');
 });
 
-test('AC-3: unknown /boards/:missing redirects cleanly without crashing', async ({ page }) => {
+test('AC-3: unknown /boards/:missing shows Board not found toast and redirects cleanly', async ({
+  page,
+}) => {
   await server.store.createBoard({ name: 'Fallback Studio' });
   await suppressQuickTour(page);
   await page.goto(`${server.url}/boards/does-not-exist-999`);
+  await expect(page.getByTestId('canvas-toast')).toContainText('Board not found');
   await expect(page.getByTestId('workspace-home-overlay')).toBeVisible();
 });

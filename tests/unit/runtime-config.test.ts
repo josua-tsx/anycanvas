@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { RemoteVisionRenderer } from '../../src/server/remote-vision-renderer.js';
 import {
   ConfigError,
+  DEFAULT_GUEST_CREATES_PER_IP_PER_HOUR,
   DEFAULT_MAX_ARTBOARDS_PER_BOARD,
   DEFAULT_MAX_ASSET_BYTES_PER_WORKSPACE,
   DEFAULT_MAX_BOARDS_PER_WORKSPACE,
@@ -416,6 +417,7 @@ describe('parseRuntimeConfig', () => {
   });
 
   it('parses guest limit defaults and env overrides', () => {
+    expect(DEFAULT_GUEST_CREATES_PER_IP_PER_HOUR).toBe(15);
     const defaults = parseRuntimeConfig({});
     expect(defaults.guest).toEqual({
       enabled: false,
@@ -427,7 +429,7 @@ describe('parseRuntimeConfig', () => {
       maxPats: 1,
       patCountMode: 'lifetime',
       writesPerMin: 60,
-      createsPerIpPerHour: 5,
+      createsPerIpPerHour: 15,
     });
 
     const custom = parseRuntimeConfig({
@@ -504,7 +506,7 @@ describe('parseRuntimeConfig', () => {
         maxPats: 1,
         patCountMode: 'lifetime',
         writesPerMin: 60,
-        createsPerIpPerHour: 5,
+        createsPerIpPerHour: 15,
       });
       expect(toPublicRuntimeConfig(cfg).auth.guestMode).toBe('standard');
     }
@@ -522,10 +524,10 @@ describe('parseRuntimeConfig', () => {
         maxPats: DEFAULT_OPEN_GUEST_MAX_PATS,
         patCountMode: 'active',
         writesPerMin: DEFAULT_OPEN_GUEST_WRITES_PER_MIN,
-        createsPerIpPerHour: 5,
+        createsPerIpPerHour: 15,
       });
       expect(cfg.guest.maxBoards).toBe(20);
-      expect(cfg.guest.maxArtboards).toBe(40);
+      expect(cfg.guest.maxArtboards).toBe(100);
       expect(cfg.guest.maxAssetBytes).toBe(52_428_800);
       expect(cfg.guest.maxPats).toBe(3);
       expect(cfg.guest.writesPerMin).toBe(240);
@@ -558,7 +560,7 @@ describe('parseRuntimeConfig', () => {
       maxPats: 5,
       patCountMode: 'active',
       writesPerMin: 180,
-      createsPerIpPerHour: 5,
+      createsPerIpPerHour: 15,
     });
 
     // Local mode clamps guest.mode and public auth.guestMode to standard even if OPEN_CANVAS_GUEST_MODE=open
@@ -605,7 +607,7 @@ describe('parseRuntimeConfig', () => {
     ).toThrow(ConfigError);
   });
 
-  it('parses Pro quota defaults/overrides, OPEN_CANVAS_PRO_EMAILS, OPEN_CANVAS_PRO_UPGRADE_URL, and OPEN_CANVAS_MAYA_QR_URL', () => {
+  it('parses Pro quota defaults/overrides, OPEN_CANVAS_PRO_EMAILS, and OPEN_CANVAS_PRO_UPGRADE_URL', () => {
     const defaults = parseRuntimeConfig({});
     expect(defaults.quotas).toEqual({
       maxBoardsPerWorkspace: 5,
@@ -615,7 +617,7 @@ describe('parseRuntimeConfig', () => {
     });
     expect(defaults.proQuotas).toEqual({
       maxBoardsPerWorkspace: 100,
-      maxArtboardsPerBoard: 100,
+      maxArtboardsPerBoard: 250,
       maxAssetBytesPerWorkspace: 5_368_709_120,
       maxPatsPerUser: 20,
       writesPerMin: 240,
@@ -623,26 +625,8 @@ describe('parseRuntimeConfig', () => {
     expect(defaults.plans).toEqual({
       proEmails: new Set(),
       proUpgradeUrl: null,
-      mayaQrUrl: '/brand/maya-qr.png',
     });
     expect(toPublicRuntimeConfig(defaults).plans).toEqual({ proUpgradeUrl: null });
-
-    const withRelativeQr = parseRuntimeConfig({
-      OPEN_CANVAS_MAYA_QR_URL: '/custom/qr.png',
-    });
-    expect(withRelativeQr.plans.mayaQrUrl).toBe('/custom/qr.png');
-
-    const withAbsoluteQr = parseRuntimeConfig({
-      OPEN_CANVAS_MAYA_QR_URL: 'https://cdn.example.com/maya-qr.png',
-    });
-    expect(withAbsoluteQr.plans.mayaQrUrl).toBe('https://cdn.example.com/maya-qr.png');
-
-    expect(() => parseRuntimeConfig({ OPEN_CANVAS_MAYA_QR_URL: 'javascript:alert(1)' })).toThrow(
-      ConfigError,
-    );
-    expect(() =>
-      parseRuntimeConfig({ OPEN_CANVAS_MAYA_QR_URL: '//evil.example.com/qr.png' }),
-    ).toThrow(ConfigError);
 
     const cloud = parseRuntimeConfig({
       OPEN_CANVAS_MODE: 'cloud',

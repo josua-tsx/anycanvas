@@ -286,7 +286,7 @@ export function createAuthStoreTeams(ctx: AuthStoreTeamsContext) {
       if (effectivePlan !== 'pro') {
         throw new StoreError(
           'QUOTA_EXCEEDED',
-          'A Pro plan is required to create a team workspace.',
+          'A Team plan is required to create a team workspace.',
         );
       }
       const owned = db

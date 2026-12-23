@@ -7,7 +7,7 @@ import { CloudSignInModal } from './CloudSignInModal.js';
 import { InviteAcceptScreen } from './InviteAcceptScreen.js';
 import { NotFoundPage } from './NotFoundPage.js';
 import { SharedBoardViewer } from './SharedBoardViewer.js';
-import { UpgradeProPage } from './UpgradeProPage.js';
+import { UpgradeTeamPage } from './UpgradeTeamPage.js';
 
 const LazyAdminDashboardPage = lazy(() =>
   import('./AdminDashboardPage.js').then((mod) => ({ default: mod.AdminDashboardPage })),
@@ -120,14 +120,15 @@ export function CloudAuthGate() {
           providers={runtimeConfig.auth?.providers ?? []}
           errorMessage={auth.authNotice}
           returnTo="/upgrade"
-          subtitle="Sign in with GitHub or Google to upgrade your workspace to Pro."
+          subtitle="Sign in with GitHub or Google to upgrade your workspace to Team."
         />
       );
     }
 
     return (
-      <UpgradeProPage
+      <UpgradeTeamPage
         auth={auth}
+        supportEmail={runtimeConfig.supportEmail ?? null}
         onBackToStudio={() => {
           window.location.href = '/';
         }}
@@ -140,6 +141,9 @@ export function CloudAuthGate() {
       <CloudSignInModal
         providers={runtimeConfig.auth?.providers ?? []}
         errorMessage={auth.authNotice}
+        canContinueAsGuest={runtimeConfig.auth?.guestEnabled === true && !isUpgradePath}
+        continuingAsGuest={auth.continuingAsGuest}
+        onContinueAsGuest={() => void auth.continueAsGuest()}
       />
     );
   }

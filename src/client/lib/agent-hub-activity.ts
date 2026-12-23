@@ -265,7 +265,7 @@ export function describeGuestLimitError(
   const usage = options?.usage ?? null;
   if (guestMode === 'open') {
     const maxBoards = usage?.maxBoards ?? 20;
-    const maxArtboards = usage?.maxArtboards ?? 40;
+    const maxArtboards = usage?.maxArtboards ?? 100;
     const maxAssetMiB =
       usage && usage.maxAssetBytes > 0 ? Math.round(usage.maxAssetBytes / (1024 * 1024)) : 50;
     if (/upload|image|reference|font|asset/i.test(parsed)) {

@@ -5,7 +5,6 @@ import type {
   AuthMeResponse,
   AuthUser,
   AuthWorkspace,
-  BillingStatusResponse,
   Board,
   BoardFlowStart,
   BoardFont,
@@ -32,8 +31,6 @@ import type {
   Flow,
   InlineTextPatch,
   InvitePreviewResponse,
-  PaymentChannel,
-  PaymentSubmissionSummary,
   PersonalAccessTokenSummary,
   PromotedSystemPreview,
   PublicRuntimeConfig,
@@ -206,8 +203,15 @@ export async function ensureBoardCoverThumbnails(
   });
 }
 
-export async function listBoards(): Promise<Board[]> {
-  const data = await requestJson<{ boards: Board[] }>('/api/boards');
+export interface ReadRequestOptions {
+  signal?: AbortSignal;
+}
+
+export async function listBoards(options?: ReadRequestOptions): Promise<Board[]> {
+  const data = await requestJson<{ boards: Board[] }>(
+    '/api/boards',
+    options?.signal ? { signal: options.signal } : undefined,
+  );
   return data.boards;
 }
 
@@ -244,9 +248,13 @@ export async function refreshBoardDesignMd(boardId: string, path?: string): Prom
   return data.board;
 }
 
-export async function listArtboards(boardId: string): Promise<Artboard[]> {
+export async function listArtboards(
+  boardId: string,
+  options?: ReadRequestOptions,
+): Promise<Artboard[]> {
   const data = await requestJson<{ artboards: Artboard[] }>(
     `/api/boards/${encodeURIComponent(boardId)}/artboards`,
+    options?.signal ? { signal: options.signal } : undefined,
   );
   return data.artboards;
 }
@@ -436,9 +444,13 @@ export async function revertArtboardVersion(
   return data.artboard;
 }
 
-export async function listComments(boardId: string): Promise<Comment[]> {
+export async function listComments(
+  boardId: string,
+  options?: ReadRequestOptions,
+): Promise<Comment[]> {
   const data = await requestJson<{ comments: Comment[] }>(
     `/api/boards/${encodeURIComponent(boardId)}/comments`,
+    options?.signal ? { signal: options.signal } : undefined,
   );
   return data.comments;
 }
@@ -483,9 +495,10 @@ export async function deleteComment(commentId: string): Promise<void> {
   });
 }
 
-export async function listFlows(boardId: string): Promise<Flow[]> {
+export async function listFlows(boardId: string, options?: ReadRequestOptions): Promise<Flow[]> {
   const data = await requestJson<{ flows: Flow[] }>(
     `/api/boards/${encodeURIComponent(boardId)}/flows`,
+    options?.signal ? { signal: options.signal } : undefined,
   );
   return data.flows;
 }
@@ -518,9 +531,13 @@ export async function deleteFlow(flowId: string): Promise<void> {
   });
 }
 
-export async function listBoardFlowStarts(boardId: string): Promise<BoardFlowStart[]> {
+export async function listBoardFlowStarts(
+  boardId: string,
+  options?: ReadRequestOptions,
+): Promise<BoardFlowStart[]> {
   const data = await requestJson<{ flowStarts: BoardFlowStart[] }>(
     `/api/boards/${encodeURIComponent(boardId)}/flow-starts`,
+    options?.signal ? { signal: options.signal } : undefined,
   );
   return data.flowStarts;
 }
@@ -664,9 +681,13 @@ export async function importDesignTokens(
   );
 }
 
-export async function listBoardReferences(boardId: string): Promise<BoardReference[]> {
+export async function listBoardReferences(
+  boardId: string,
+  options?: ReadRequestOptions,
+): Promise<BoardReference[]> {
   const data = await requestJson<{ references: BoardReference[] }>(
     `/api/boards/${encodeURIComponent(boardId)}/references`,
+    options?.signal ? { signal: options.signal } : undefined,
   );
   return data.references;
 }
@@ -691,9 +712,13 @@ export async function deleteBoardReference(referenceId: string): Promise<void> {
   });
 }
 
-export async function listBoardFonts(boardId: string): Promise<BoardFont[]> {
+export async function listBoardFonts(
+  boardId: string,
+  options?: ReadRequestOptions,
+): Promise<BoardFont[]> {
   const data = await requestJson<{ fonts: BoardFont[] }>(
     `/api/boards/${encodeURIComponent(boardId)}/fonts`,
+    options?.signal ? { signal: options.signal } : undefined,
   );
   return data.fonts;
 }
@@ -731,20 +756,22 @@ export async function getArtboardAudit(artboardId: string): Promise<ArtboardAudi
   return data.audit;
 }
 
-export async function getAgentActivity(): Promise<
-  import('../../shared/types.js').AgentActivitySnapshot
-> {
+export async function getAgentActivity(
+  options?: ReadRequestOptions,
+): Promise<import('../../shared/types.js').AgentActivitySnapshot> {
   const data = await requestJson<{
     activity: import('../../shared/types.js').AgentActivitySnapshot;
-  }>('/api/agent-activity');
+  }>('/api/agent-activity', options?.signal ? { signal: options.signal } : undefined);
   return data.activity;
 }
 
 export async function listBoardNotes(
   boardId: string,
+  options?: ReadRequestOptions,
 ): Promise<import('../../shared/types.js').BoardNote[]> {
   const data = await requestJson<{ notes: import('../../shared/types.js').BoardNote[] }>(
     `/api/boards/${encodeURIComponent(boardId)}/notes`,
+    options?.signal ? { signal: options.signal } : undefined,
   );
   return data.notes;
 }
@@ -785,9 +812,11 @@ export async function deleteBoardNote(noteId: string): Promise<void> {
 
 export async function listBoardSections(
   boardId: string,
+  options?: ReadRequestOptions,
 ): Promise<import('../../shared/types.js').BoardSection[]> {
   const data = await requestJson<{ sections: import('../../shared/types.js').BoardSection[] }>(
     `/api/boards/${encodeURIComponent(boardId)}/sections`,
+    options?.signal ? { signal: options.signal } : undefined,
   );
   return data.sections;
 }
@@ -826,9 +855,13 @@ export async function deleteBoardSection(sectionId: string): Promise<void> {
   });
 }
 
-export async function listBoardPages(boardId: string): Promise<BoardPage[]> {
+export async function listBoardPages(
+  boardId: string,
+  options?: ReadRequestOptions,
+): Promise<BoardPage[]> {
   const data = await requestJson<{ pages: BoardPage[] }>(
     `/api/boards/${encodeURIComponent(boardId)}/pages`,
+    options?.signal ? { signal: options.signal } : undefined,
   );
   return data.pages;
 }
@@ -1050,31 +1083,6 @@ export async function submitSupportFeedback(
   input: SubmitSupportFeedbackInput,
 ): Promise<SubmitSupportFeedbackResponse> {
   return requestJson<SubmitSupportFeedbackResponse>('/api/support-feedback', {
-    method: 'POST',
-    body: JSON.stringify(input),
-  });
-}
-
-export async function getBillingStatus(): Promise<BillingStatusResponse> {
-  return requestJson<BillingStatusResponse>('/api/billing/status');
-}
-
-export interface SubmitBillingSubmissionInput {
-  senderName: string;
-  paymentChannel: PaymentChannel;
-  referenceNumber: string;
-  receiptDataUrl: string;
-  note?: string | null;
-}
-
-export interface SubmitBillingSubmissionResponse {
-  submission: PaymentSubmissionSummary;
-}
-
-export async function submitBillingSubmission(
-  input: SubmitBillingSubmissionInput,
-): Promise<SubmitBillingSubmissionResponse> {
-  return requestJson<SubmitBillingSubmissionResponse>('/api/billing/submissions', {
     method: 'POST',
     body: JSON.stringify(input),
   });

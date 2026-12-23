@@ -33,10 +33,13 @@
   --oc-seg-active-shadow: 0 1px 3px rgba(0, 0, 0, 0.36), inset 0 0 0 1px var(--oc-border-strong);
   --oc-flow-drop-tint: rgba(56, 189, 248, 0.13);
   --oc-success: #4ade80;
+  --oc-success-text: #4ade80;
   --oc-success-bg: rgba(34, 197, 94, 0.14);
   --oc-warning: #fbbf24;
+  --oc-warning-text: #fbbf24;
   --oc-warning-bg: rgba(245, 158, 11, 0.14);
   --oc-danger: #f87171;
+  --oc-danger-text: #f87171;
   --oc-danger-bg: rgba(239, 68, 68, 0.14);
   --oc-alert: #ffb099;
   --oc-fog-solid: #101217;
@@ -186,10 +189,13 @@
   --oc-seg-active-shadow: 0 1px 3px rgba(20, 44, 69, 0.1), inset 0 0 0 1px var(--oc-border);
   --oc-flow-drop-tint: rgba(14, 165, 233, 0.1);
   --oc-success: #15803d;
+  --oc-success-text: #166534;
   --oc-success-bg: rgba(22, 163, 74, 0.11);
   --oc-warning: #b45309;
+  --oc-warning-text: #92400e;
   --oc-warning-bg: rgba(217, 119, 6, 0.11);
   --oc-danger: #dc2626;
+  --oc-danger-text: #b91c1c;
   --oc-danger-bg: rgba(220, 38, 38, 0.1);
   --oc-alert: #983a25;
   --oc-fog-solid: #f8f9fb;

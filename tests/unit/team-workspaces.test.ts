@@ -60,7 +60,7 @@ describe('team workspace config and quotas', () => {
         workspaceKind: 'team',
         workspacePlan: 'free',
       }),
-    ).toBe('Board limit reached. Upgrade to Pro for higher limits.');
+    ).toBe('Board limit reached. Upgrade to Team for higher limits.');
     expect(
       formatFreeQuotaUpgradeMessage('Board limit reached.', {
         workspaceKind: 'guest',

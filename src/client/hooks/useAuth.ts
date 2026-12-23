@@ -4,8 +4,8 @@ import type {
   AuthUser,
   AuthWorkspace,
   GuestMode,
-  LatestPaymentSubmission,
   PublicRuntimeConfig,
+  WorkspacePlan,
   WorkspaceRole,
   WorkspaceSummary,
   WorkspaceUsage,
@@ -23,6 +23,7 @@ export interface AuthState {
   required: boolean;
   guestMode: GuestMode;
   status: AuthStatus;
+  continuingAsGuest: boolean;
   user: AuthUser | null;
   workspace: AuthWorkspace | null;
   usage: WorkspaceUsage | null;
@@ -30,12 +31,13 @@ export interface AuthState {
   workspaces: WorkspaceSummary[];
   isAdmin: boolean;
   proExpiresAt: string | null;
-  latestPaymentSubmission: LatestPaymentSubmission | null;
+  personalPlan: WorkspacePlan;
   authNotice: string | null;
   pendingAuthNotice: AuthNotice | null;
   clearAuthNotice: () => void;
   refresh: () => Promise<void>;
   logout: () => Promise<void>;
+  continueAsGuest: () => Promise<void>;
   markUnauthenticated: () => void;
 }
 
@@ -56,6 +58,38 @@ const OPEN_GUEST_EXPIRY_BLOCKED_TEXT =
   'Your guest session expired. Sign in to save your work or start a new guest session.';
 const GUEST_RATE_LIMIT_TEXT =
   'Too many guest sessions from your network. Sign in with GitHub or Google to continue.';
+
+const SIGNED_OUT_STORAGE_KEY = 'oc:signed-out';
+
+function readSignedOutFlag(): boolean {
+  try {
+    return (
+      typeof window !== 'undefined' && window.sessionStorage.getItem(SIGNED_OUT_STORAGE_KEY) === '1'
+    );
+  } catch {
+    return false;
+  }
+}
+
+function writeSignedOutFlag(): void {
+  try {
+    if (typeof window !== 'undefined') {
+      window.sessionStorage.setItem(SIGNED_OUT_STORAGE_KEY, '1');
+    }
+  } catch {
+    // Graceful fallback: in-memory suppressAutoGuestRef still protects this tab.
+  }
+}
+
+function clearSignedOutFlag(): void {
+  try {
+    if (typeof window !== 'undefined') {
+      window.sessionStorage.removeItem(SIGNED_OUT_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage errors.
+  }
+}
 
 function formatAuthErrorMessage(code: string): string {
   return AUTH_ERROR_MESSAGES[code] ?? 'Sign-in failed. Please try again.';
@@ -112,6 +146,7 @@ export function useAuth(
   const canBootstrapGuest = allowGuestBootstrap && guestEnabled;
 
   const [status, setStatus] = useState<AuthStatus>('loading');
+  const [continuingAsGuest, setContinuingAsGuest] = useState(false);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [workspace, setWorkspace] = useState<AuthWorkspace | null>(null);
   const [usage, setUsage] = useState<WorkspaceUsage | null>(null);
@@ -119,13 +154,13 @@ export function useAuth(
   const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([]);
   const [isAdmin, setIsAdmin] = useState(false);
   const [proExpiresAt, setProExpiresAt] = useState<string | null>(null);
-  const [latestPaymentSubmission, setLatestPaymentSubmission] =
-    useState<LatestPaymentSubmission | null>(null);
+  const [personalPlan, setPersonalPlan] = useState<WorkspacePlan>('free');
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [pendingAuthNotice, setPendingAuthNotice] = useState<AuthNotice | null>(null);
 
   const suppressAutoGuestRef = useRef(false);
   const loggingOutRef = useRef(false);
+  const continuingAsGuestRef = useRef(false);
   const expiryRecoveryInFlightRef = useRef(false);
   const workspaceKindRef = useRef<AuthWorkspace['kind'] | null>(null);
   const pendingBootNoticeRef = useRef<AuthNotice | null>(null);
@@ -139,6 +174,7 @@ export function useAuth(
     (me: AuthMeResponse, toastNotice: AuthNotice | null = null) => {
       workspaceKindRef.current = me.workspace.kind;
       suppressAutoGuestRef.current = false;
+      clearSignedOutFlag();
       bootAuthErrorRef.current = null;
       setUser(me.user);
       setWorkspace(me.workspace);
@@ -147,7 +183,9 @@ export function useAuth(
       setWorkspaces(me.workspaces);
       setIsAdmin(Boolean(me.isAdmin));
       setProExpiresAt(me.proExpiresAt ?? null);
-      setLatestPaymentSubmission(me.latestPaymentSubmission ?? null);
+      setPersonalPlan(
+        me.personalPlan ?? (me.workspace.kind === 'personal' ? me.workspace.plan : 'free'),
+      );
       setAuthNotice(null);
       if (toastNotice) {
         setPendingAuthNotice(toastNotice);
@@ -166,7 +204,7 @@ export function useAuth(
     setWorkspaces([]);
     setIsAdmin(false);
     setProExpiresAt(null);
-    setLatestPaymentSubmission(null);
+    setPersonalPlan('free');
     setAuthNotice(notice);
     setPendingAuthNotice(null);
     setStatus('unauthenticated');
@@ -192,40 +230,51 @@ export function useAuth(
   );
 
   const handleMidSessionUnauthorized = useCallback(() => {
-    if (loggingOutRef.current) {
+    if (loggingOutRef.current || expiryRecoveryInFlightRef.current) {
       return;
     }
     const priorKind = workspaceKindRef.current;
+    if (priorKind === null) {
+      return;
+    }
+    if (priorKind === 'personal' || priorKind === 'team') {
+      suppressAutoGuestRef.current = true;
+      writeSignedOutFlag();
+      if (allowGuestBootstrap) {
+        resetUrlToRoot();
+      }
+      applyUnauthenticated(null);
+      return;
+    }
     const isOpenGuest = guestMode === 'open';
     if (!canBootstrapGuest) {
       suppressAutoGuestRef.current = true;
       applyUnauthenticated(
-        priorKind === 'guest'
-          ? isOpenGuest
-            ? OPEN_GUEST_EXPIRY_BLOCKED_TEXT
-            : GUEST_EXPIRY_BLOCKED_TEXT
-          : null,
+        isOpenGuest ? OPEN_GUEST_EXPIRY_BLOCKED_TEXT : GUEST_EXPIRY_BLOCKED_TEXT,
       );
       return;
     }
-    if (suppressAutoGuestRef.current || expiryRecoveryInFlightRef.current) {
+    if (suppressAutoGuestRef.current) {
       return;
     }
     expiryRecoveryInFlightRef.current = true;
     workspaceKindRef.current = null;
     setStatus('loading');
     resetUrlToRoot();
-    const toastNotice: AuthNotice | null =
-      priorKind === 'guest'
-        ? {
-            text: isOpenGuest ? OPEN_GUEST_EXPIRY_RECOVERY_TEXT : GUEST_EXPIRY_RECOVERY_TEXT,
-            variant: 'info',
-          }
-        : null;
+    const toastNotice: AuthNotice = {
+      text: isOpenGuest ? OPEN_GUEST_EXPIRY_RECOVERY_TEXT : GUEST_EXPIRY_RECOVERY_TEXT,
+      variant: 'info',
+    };
     void bootstrapGuestOrBlock(toastNotice).finally(() => {
       expiryRecoveryInFlightRef.current = false;
     });
-  }, [canBootstrapGuest, guestMode, applyUnauthenticated, bootstrapGuestOrBlock]);
+  }, [
+    allowGuestBootstrap,
+    canBootstrapGuest,
+    guestMode,
+    applyUnauthenticated,
+    bootstrapGuestOrBlock,
+  ]);
 
   const markUnauthenticated = handleMidSessionUnauthorized;
 
@@ -260,12 +309,28 @@ export function useAuth(
     handleMidSessionUnauthorized,
   ]);
 
+  const continueAsGuest = useCallback(async () => {
+    if (continuingAsGuestRef.current) {
+      return;
+    }
+    continuingAsGuestRef.current = true;
+    setContinuingAsGuest(true);
+    try {
+      await bootstrapGuestOrBlock(null);
+    } finally {
+      continuingAsGuestRef.current = false;
+      setContinuingAsGuest(false);
+    }
+  }, [bootstrapGuestOrBlock]);
+
   const logout = useCallback(async () => {
     if (loggingOutRef.current) {
       return;
     }
     loggingOutRef.current = true;
     expiryRecoveryInFlightRef.current = false;
+    suppressAutoGuestRef.current = true;
+    writeSignedOutFlag();
     pendingBootNoticeRef.current = null;
     setStatus('loading');
     try {
@@ -277,16 +342,11 @@ export function useAuth(
       resetUrlToRoot();
     }
     try {
-      if (canBootstrapGuest) {
-        await bootstrapGuestOrBlock(null);
-      } else {
-        suppressAutoGuestRef.current = true;
-        applyUnauthenticated(null);
-      }
+      applyUnauthenticated(null);
     } finally {
       loggingOutRef.current = false;
     }
-  }, [allowGuestBootstrap, canBootstrapGuest, bootstrapGuestOrBlock, applyUnauthenticated]);
+  }, [allowGuestBootstrap, applyUnauthenticated]);
 
   useEffect(() => {
     if (!enabled || !runtimeConfigReady) {
@@ -296,6 +356,9 @@ export function useAuth(
       setStatus('authenticated');
       return;
     }
+    if (readSignedOutFlag()) {
+      suppressAutoGuestRef.current = true;
+    }
     const strippedCode = stripAuthErrorFromUrl();
     if (strippedCode) {
       bootAuthErrorRef.current = strippedCode;
@@ -303,12 +366,13 @@ export function useAuth(
     const authErrorCode = bootAuthErrorRef.current;
     if (authErrorCode) {
       const errorText = formatAuthErrorMessage(authErrorCode);
-      if (canBootstrapGuest) {
+      if (canBootstrapGuest && !suppressAutoGuestRef.current) {
         bootAuthErrorRef.current = null;
         pendingBootNoticeRef.current = { text: errorText, variant: 'error' };
         setStatus('loading');
         void refresh();
       } else {
+        bootAuthErrorRef.current = null;
         suppressAutoGuestRef.current = true;
         applyUnauthenticated(errorText);
       }
@@ -329,6 +393,7 @@ export function useAuth(
     required,
     guestMode,
     status,
+    continuingAsGuest,
     user,
     workspace,
     usage,
@@ -336,12 +401,13 @@ export function useAuth(
     workspaces,
     isAdmin,
     proExpiresAt,
-    latestPaymentSubmission,
+    personalPlan,
     authNotice,
     pendingAuthNotice,
     clearAuthNotice,
     refresh,
     logout,
+    continueAsGuest,
     markUnauthenticated,
   };
 }

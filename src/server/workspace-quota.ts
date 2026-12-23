@@ -176,9 +176,9 @@ export function formatFreeQuotaUpgradeMessage(
   if (
     (principal?.workspaceKind === 'personal' || principal?.workspaceKind === 'team') &&
     principal.workspacePlan === 'free' &&
-    !message.includes('Upgrade to Pro')
+    !message.includes('Upgrade to Team')
   ) {
-    return `${message} Upgrade to Pro for higher limits.`;
+    return `${message} Upgrade to Team for higher limits.`;
   }
   return message;
 }

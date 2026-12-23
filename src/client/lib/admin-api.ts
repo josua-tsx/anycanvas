@@ -1,6 +1,5 @@
 import type {
-  PaymentSubmissionStatus,
-  PaymentSubmissionSummary,
+  AdminTeamUser,
   SupportFeedbackStatus,
   SupportFeedbackSummary,
   WorkspacePlan,
@@ -11,8 +10,7 @@ export interface AdminUserPlanResult {
   userId: string;
   email: string;
   plan: WorkspacePlan;
-  proExpiresAt: string | null;
-  proSource: 'manual_payment' | 'admin_grant' | null;
+  source: 'admin_grant' | 'env_allowlist' | null;
 }
 
 export interface AdminFeedbackListResponse {
@@ -20,41 +18,14 @@ export interface AdminFeedbackListResponse {
   total: number;
 }
 
-export async function listAdminPayments(
-  status: PaymentSubmissionStatus | 'all',
-): Promise<PaymentSubmissionSummary[]> {
-  const query = new URLSearchParams({ status });
-  const data = await requestJson<{ submissions: PaymentSubmissionSummary[] }>(
-    `/api/admin/payments?${query.toString()}`,
-  );
-  return data.submissions;
-}
-
-export async function approveAdminPayment(id: string): Promise<PaymentSubmissionSummary> {
-  const data = await requestJson<{ submission: PaymentSubmissionSummary }>(
-    `/api/admin/payments/${encodeURIComponent(id)}/approve`,
-    { method: 'POST' },
-  );
-  return data.submission;
-}
-
-export async function rejectAdminPayment(
-  id: string,
-  reason: string,
-): Promise<PaymentSubmissionSummary> {
-  const data = await requestJson<{ submission: PaymentSubmissionSummary }>(
-    `/api/admin/payments/${encodeURIComponent(id)}/reject`,
-    {
-      method: 'POST',
-      body: JSON.stringify({ reason }),
-    },
-  );
-  return data.submission;
+export async function listAdminTeamUsers(): Promise<AdminTeamUser[]> {
+  const data = await requestJson<{ users: AdminTeamUser[] }>('/api/admin/users/team');
+  return data.users;
 }
 
 export async function updateAdminUserPlan(
   email: string,
-  action: 'grant_30d' | 'revoke',
+  action: 'grant' | 'revoke',
 ): Promise<AdminUserPlanResult> {
   return requestJson<AdminUserPlanResult>('/api/admin/users/plan', {
     method: 'POST',

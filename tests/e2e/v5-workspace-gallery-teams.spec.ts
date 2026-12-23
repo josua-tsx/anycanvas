@@ -501,13 +501,13 @@ test('AC-3 & AC-4 Cloud Workspace Dashboard: account menu, theme toggle, stackin
     await expect(page.getByTestId('preferences-modal')).toHaveCount(0);
     await expect(page.getByTestId('workspace-home-overlay')).toBeVisible();
 
-    // Sign out from mobile drawer account menu lands directly in Guest Playground without CloudSignInModal or "Board not found"
+    // Sign out from mobile drawer account menu lands on CloudSignInModal with Continue as guest and no "Board not found"
     await mobileAccountBtn.click();
     await expect(page.getByTestId('workspace-home-account-menu')).toBeVisible();
     await page.getByTestId('workspace-account-logout-btn').click();
     await page.setViewportSize({ width: 1280, height: 800 });
-    await expect(page.getByTestId('guest-status-btn')).toBeVisible();
-    await expect(page.getByTestId('cloud-sign-in-modal')).toHaveCount(0);
+    await expect(page.getByTestId('cloud-sign-in-modal')).toBeVisible();
+    await expect(page.getByTestId('continue-as-guest-btn')).toBeVisible();
     await expect(page.getByText('Board not found')).toHaveCount(0);
   } finally {
     await server.close();

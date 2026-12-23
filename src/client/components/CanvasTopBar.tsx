@@ -467,7 +467,6 @@ export function CanvasTopBar({
               usage={auth.usage}
               proUpgradeUrl={proUpgradeUrl}
               proExpiresAt={auth.proExpiresAt}
-              latestPaymentSubmission={auth.latestPaymentSubmission}
               chromiumVisionEnabled={chromiumVisionEnabled}
               onOpenPreferences={onOpenPreferences}
               onOpenAgentTokens={() => onOpenAgentTokens()}

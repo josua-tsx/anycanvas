@@ -1,11 +1,15 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { Context, Hono } from 'hono';
 import { isSafeRelativeReturnTo } from '../shared/return-to.js';
-import { type AuthMeResponse, type OAuthProvider, StoreError } from '../shared/types.js';
+import {
+  type AuthMeResponse,
+  type OAuthProvider,
+  StoreError,
+  type WorkspacePlan,
+} from '../shared/types.js';
 import { isVerifiedAdminUser } from './admin-auth.js';
 import { assertWorkspaceRole, getRequestPrincipal } from './auth-middleware.js';
 import type { SqliteAuthStore, VerifiedSessionResult } from './auth-store.js';
-import { getLatestPaymentSubmissionForUser, getUserActiveProExpiresAt } from './billing-store.js';
 import { seedGuestStarterBoard } from './guest-starter.js';
 import {
   extractClientIp,
@@ -16,6 +20,7 @@ import {
 import { handleError, readJsonBody } from './routes/context.js';
 import type { ServerRuntimeConfig } from './runtime-config.js';
 import type { CanvasStore } from './store/canvas-store.js';
+import { getUserActiveProExpiresAt } from './team-access-store.js';
 import { resolveWorkspaceLimits } from './workspace-quota.js';
 
 export { isSafeRelativeReturnTo };
@@ -357,6 +362,15 @@ function authMePayload(
     maxAssetBytes: limits.maxAssetBytes,
     maxTokens: limits.maxPats,
   });
+  let personalPlan: WorkspacePlan = 'free';
+  if (verified.workspace.kind === 'personal') {
+    personalPlan = verified.workspace.plan;
+  } else if (verified.workspace.kind === 'team') {
+    const personal = authStore.getUserPersonalWorkspace(verified.user.id);
+    if (personal) {
+      personalPlan = authStore.reconcileWorkspacePlan(personal.id, runtimeConfig.plans.proEmails);
+    }
+  }
   return {
     user: verified.user,
     workspace: verified.workspace,
@@ -370,10 +384,7 @@ function authMePayload(
       verified.workspace.kind !== 'guest'
         ? getUserActiveProExpiresAt(authStore, verified.user.id, runtimeConfig.plans.proEmails)
         : null,
-    latestPaymentSubmission:
-      verified.workspace.kind !== 'guest'
-        ? getLatestPaymentSubmissionForUser(authStore, verified.user.id)
-        : null,
+    personalPlan,
   };
 }
 

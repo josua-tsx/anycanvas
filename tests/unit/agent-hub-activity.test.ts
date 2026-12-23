@@ -146,7 +146,7 @@ describe('agent-hub-activity', () => {
     const openUsage = {
       boards: 20,
       maxBoards: 20,
-      maxArtboards: 40,
+      maxArtboards: 100,
       assetBytes: 50 * 1024 * 1024,
       maxAssetBytes: 50 * 1024 * 1024,
       activeTokens: 3,
@@ -170,13 +170,13 @@ describe('agent-hub-activity', () => {
     expect(
       describeGuestLimitError(
         JSON.stringify({
-          error: 'Board artboard limit reached (40 artboards max).',
+          error: 'Board artboard limit reached (100 artboards max).',
           code: 'QUOTA_EXCEEDED',
         }),
         { guestMode: 'open', usage: openUsage },
       ),
     ).toMatchObject({
-      title: 'Guest boards include up to 40 screens',
+      title: 'Guest boards include up to 100 screens',
       detail: expect.stringContaining('150 MiB'),
     });
 
@@ -184,14 +184,26 @@ describe('agent-hub-activity', () => {
       describeGuestLimitError(
         JSON.stringify({
           error:
-            'Board artboard limit is 40 artboards on this plan, and this workspace already has 42. Existing content stays editable; remove some artboards or raise the plan limit to add more.',
+            'Board artboard limit is 100 artboards on this plan, and this workspace already has 102. Existing content stays editable; remove some artboards or raise the plan limit to add more.',
           code: 'QUOTA_EXCEEDED',
         }),
         { guestMode: 'open', usage: openUsage },
       ),
     ).toMatchObject({
-      title: 'Guest boards include up to 40 screens',
+      title: 'Guest boards include up to 100 screens',
       detail: expect.stringContaining('150 MiB'),
+    });
+
+    expect(
+      describeGuestLimitError(
+        JSON.stringify({
+          error: 'Board artboard limit reached (100 artboards max).',
+          code: 'QUOTA_EXCEEDED',
+        }),
+        { guestMode: 'open' },
+      ),
+    ).toMatchObject({
+      title: 'Guest boards include up to 100 screens',
     });
 
     expect(
@@ -239,7 +251,7 @@ describe('agent-hub-activity', () => {
       ),
     ).toMatchObject({
       title: 'Guest workspace limit reached',
-      detail: expect.stringContaining('20 boards, 40 screens per board, and 50 MiB'),
+      detail: expect.stringContaining('20 boards, 100 screens per board, and 50 MiB'),
     });
   });
 

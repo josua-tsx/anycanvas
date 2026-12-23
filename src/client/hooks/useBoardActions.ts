@@ -179,7 +179,7 @@ export function useBoardActions(options: UseBoardActionsOptions) {
             return;
           }
           if (serverRes.status === 403 && serverRes.code === 'PLAN_REQUIRED') {
-            showToast(serverRes.message || 'Upgrade to Pro to export PNG images.', {
+            showToast(serverRes.message || 'Upgrade to Team to export PNG images.', {
               variant: 'error',
             });
             return;

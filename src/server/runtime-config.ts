@@ -14,13 +14,12 @@ import { hasControlCharacter } from './header-safety.js';
 export const DEFAULT_MAX_BOARDS_PER_WORKSPACE = 5;
 export const DEFAULT_MAX_ARTBOARDS_PER_BOARD = 30;
 export const DEFAULT_MAX_ASSET_BYTES_PER_WORKSPACE = 157_286_400; // 150 MiB
-export const DEFAULT_MAYA_QR_URL = '/brand/maya-qr.png';
 export const DEFAULT_MAX_PATS_PER_USER = 3;
 export const DEFAULT_RATE_LIMIT_AUTH_PER_MIN = 20;
 export const DEFAULT_RATE_LIMIT_WRITES_PER_MIN = 120;
 
 export const DEFAULT_PRO_MAX_BOARDS = 100;
-export const DEFAULT_PRO_MAX_ARTBOARDS = 100;
+export const DEFAULT_PRO_MAX_ARTBOARDS = 250;
 export const DEFAULT_PRO_MAX_ASSET_BYTES = 5_368_709_120; // 5 GiB
 export const DEFAULT_PRO_MAX_PATS = 20;
 export const DEFAULT_PRO_WRITES_PER_MIN = 240;
@@ -37,10 +36,10 @@ export const DEFAULT_GUEST_MAX_ARTBOARDS = 8;
 export const DEFAULT_GUEST_MAX_ASSET_BYTES = 0;
 export const DEFAULT_GUEST_MAX_PATS = 1;
 export const DEFAULT_GUEST_WRITES_PER_MIN = 60;
-export const DEFAULT_GUEST_CREATES_PER_IP_PER_HOUR = 5;
+export const DEFAULT_GUEST_CREATES_PER_IP_PER_HOUR = 15;
 
 export const DEFAULT_OPEN_GUEST_MAX_BOARDS = 20;
-export const DEFAULT_OPEN_GUEST_MAX_ARTBOARDS = 40;
+export const DEFAULT_OPEN_GUEST_MAX_ARTBOARDS = 100;
 export const DEFAULT_OPEN_GUEST_MAX_ASSET_BYTES = 52_428_800; // 50 MiB
 export const DEFAULT_OPEN_GUEST_MAX_PATS = 3;
 export const DEFAULT_OPEN_GUEST_WRITES_PER_MIN = 240;
@@ -82,7 +81,6 @@ export interface ProQuotasConfig extends CloudQuotasConfig {
 export interface CloudPlansConfig {
   readonly proEmails: ReadonlySet<string>;
   readonly proUpgradeUrl: string | null;
-  readonly mayaQrUrl: string;
 }
 
 export interface AssetGcRuntimeConfig {
@@ -544,27 +542,6 @@ function parseOptionalHttpUrl(raw: string | undefined, envName: string): string 
   return parsed.toString();
 }
 
-function parseMayaQrUrl(raw: string | undefined): string {
-  if (raw === undefined || raw.trim().length === 0) {
-    return DEFAULT_MAYA_QR_URL;
-  }
-  const trimmed = raw.trim();
-  if (hasControlCharacter(trimmed)) {
-    throw new ConfigError(
-      'OPEN_CANVAS_MAYA_QR_URL must not contain line breaks or control characters.',
-    );
-  }
-  if (trimmed.startsWith('/')) {
-    if (trimmed.startsWith('//') || /\s/.test(trimmed)) {
-      throw new ConfigError(
-        `OPEN_CANVAS_MAYA_QR_URL must be a valid relative path or http(s) URL: "${raw}".`,
-      );
-    }
-    return trimmed;
-  }
-  return parseOptionalHttpUrl(trimmed, 'OPEN_CANVAS_MAYA_QR_URL') ?? DEFAULT_MAYA_QR_URL;
-}
-
 function parseCloudPlansConfig(env: NodeJS.ProcessEnv): CloudPlansConfig {
   const rawEmails = env.OPEN_CANVAS_PRO_EMAILS?.trim() ?? '';
   const proEmails = new Set<string>();
@@ -580,11 +557,9 @@ function parseCloudPlansConfig(env: NodeJS.ProcessEnv): CloudPlansConfig {
     env.OPEN_CANVAS_PRO_UPGRADE_URL,
     'OPEN_CANVAS_PRO_UPGRADE_URL',
   );
-  const mayaQrUrl = parseMayaQrUrl(env.OPEN_CANVAS_MAYA_QR_URL);
   return Object.freeze({
     proEmails,
     proUpgradeUrl,
-    mayaQrUrl,
   });
 }
 
