@@ -814,7 +814,7 @@ describe('Cloud Open Guest Mode lifecycle & flip-back safety (AC-2, AC-4)', () =
     expect(me.usage).toEqual({
       boards: 1,
       maxBoards: 20,
-      maxArtboards: 40,
+      maxArtboards: 100,
       assetBytes: 0,
       maxAssetBytes: 52_428_800,
       activeTokens: 0,
@@ -1229,7 +1229,7 @@ describe('Cloud Open Guest Mode lifecycle & flip-back safety (AC-2, AC-4)', () =
       expect(upgradedMe.usage).toEqual({
         boards: 2,
         maxBoards: 20,
-        maxArtboards: 40,
+        maxArtboards: 100,
         assetBytes: 4096,
         maxAssetBytes: 157_286_400,
         activeTokens: 2,

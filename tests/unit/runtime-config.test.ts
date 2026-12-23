@@ -525,7 +525,7 @@ describe('parseRuntimeConfig', () => {
         createsPerIpPerHour: 5,
       });
       expect(cfg.guest.maxBoards).toBe(20);
-      expect(cfg.guest.maxArtboards).toBe(40);
+      expect(cfg.guest.maxArtboards).toBe(100);
       expect(cfg.guest.maxAssetBytes).toBe(52_428_800);
       expect(cfg.guest.maxPats).toBe(3);
       expect(cfg.guest.writesPerMin).toBe(240);
@@ -615,7 +615,7 @@ describe('parseRuntimeConfig', () => {
     });
     expect(defaults.proQuotas).toEqual({
       maxBoardsPerWorkspace: 100,
-      maxArtboardsPerBoard: 100,
+      maxArtboardsPerBoard: 250,
       maxAssetBytesPerWorkspace: 5_368_709_120,
       maxPatsPerUser: 20,
       writesPerMin: 240,

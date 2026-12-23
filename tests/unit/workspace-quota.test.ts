@@ -38,7 +38,7 @@ describe('workspace-quota', () => {
 
     expect(resolveWorkspaceLimits(cloudConfig, 'personal', 'pro')).toEqual({
       maxBoards: 100,
-      maxArtboards: 100,
+      maxArtboards: 250,
       maxAssetBytes: 5_368_709_120,
       maxPats: 20,
       writesPerMin: 240,
@@ -54,7 +54,7 @@ describe('workspace-quota', () => {
 
     expect(resolveWorkspaceLimits(cloudConfig, 'team', 'pro')).toEqual({
       maxBoards: 100,
-      maxArtboards: 100,
+      maxArtboards: 250,
       maxAssetBytes: 5_368_709_120,
       maxPats: 20,
       writesPerMin: 240,
@@ -93,7 +93,7 @@ describe('workspace-quota', () => {
 
     expect(resolveWorkspaceLimits(openConfig, 'guest')).toEqual({
       maxBoards: 20,
-      maxArtboards: 40,
+      maxArtboards: 100,
       maxAssetBytes: 52_428_800,
       maxPats: 3,
       writesPerMin: 240,
@@ -101,7 +101,7 @@ describe('workspace-quota', () => {
 
     expect(resolveWorkspaceLimits(openConfig, 'personal', 'free')).toEqual({
       maxBoards: 20,
-      maxArtboards: 40,
+      maxArtboards: 100,
       maxAssetBytes: 157_286_400,
       maxPats: 3,
       writesPerMin: 240,
@@ -109,7 +109,7 @@ describe('workspace-quota', () => {
 
     expect(resolveWorkspaceLimits(openConfig, 'team', 'free')).toEqual({
       maxBoards: 20,
-      maxArtboards: 40,
+      maxArtboards: 100,
       maxAssetBytes: 157_286_400,
       maxPats: 3,
       writesPerMin: 240,
@@ -117,7 +117,7 @@ describe('workspace-quota', () => {
 
     expect(resolveWorkspaceLimits(openConfig, 'personal', 'pro')).toEqual({
       maxBoards: 100,
-      maxArtboards: 100,
+      maxArtboards: 250,
       maxAssetBytes: 5_368_709_120,
       maxPats: 20,
       writesPerMin: 240,
@@ -125,7 +125,7 @@ describe('workspace-quota', () => {
 
     expect(resolveWorkspaceLimits(openConfig, 'team', 'pro')).toEqual({
       maxBoards: 100,
-      maxArtboards: 100,
+      maxArtboards: 250,
       maxAssetBytes: 5_368_709_120,
       maxPats: 20,
       writesPerMin: 240,
@@ -136,7 +136,7 @@ describe('workspace-quota', () => {
       ...cloudBase,
       OPEN_CANVAS_GUEST_MODE: 'open',
       OPEN_CANVAS_GUEST_MAX_BOARDS: '25',
-      OPEN_CANVAS_GUEST_MAX_ARTBOARDS: '50',
+      OPEN_CANVAS_GUEST_MAX_ARTBOARDS: '120',
       OPEN_CANVAS_GUEST_MAX_ASSET_BYTES: '209715200', // 200 MiB > 150 MiB Free
       OPEN_CANVAS_GUEST_MAX_PATS: '6',
       OPEN_CANVAS_GUEST_WRITES_PER_MIN: '300',
@@ -144,35 +144,35 @@ describe('workspace-quota', () => {
 
     expect(resolveWorkspaceLimits(openHighGuest, 'guest')).toEqual({
       maxBoards: 25,
-      maxArtboards: 50,
+      maxArtboards: 120,
       maxAssetBytes: 209_715_200,
       maxPats: 6,
       writesPerMin: 300,
     });
     expect(resolveWorkspaceLimits(openHighGuest, 'personal', 'free')).toEqual({
       maxBoards: 25,
-      maxArtboards: 50,
+      maxArtboards: 120,
       maxAssetBytes: 209_715_200,
       maxPats: 6,
       writesPerMin: 300,
     });
     expect(resolveWorkspaceLimits(openHighGuest, 'team', 'free')).toEqual({
       maxBoards: 25,
-      maxArtboards: 50,
+      maxArtboards: 120,
       maxAssetBytes: 209_715_200,
       maxPats: 6,
       writesPerMin: 300,
     });
     expect(resolveWorkspaceLimits(openHighGuest, 'personal', 'pro')).toEqual({
       maxBoards: 100,
-      maxArtboards: 100,
+      maxArtboards: 250,
       maxAssetBytes: 5_368_709_120,
       maxPats: 20,
       writesPerMin: 240,
     });
     expect(resolveWorkspaceLimits(openHighGuest, 'team', 'pro')).toEqual({
       maxBoards: 100,
-      maxArtboards: 100,
+      maxArtboards: 250,
       maxAssetBytes: 5_368_709_120,
       maxPats: 20,
       writesPerMin: 240,
