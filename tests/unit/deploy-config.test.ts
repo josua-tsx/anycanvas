@@ -44,6 +44,8 @@ describe('deploy container and compose configuration (AC-2, AC-4)', () => {
       'OPEN_CANVAS_DOMAIN',
       'OPEN_CANVAS_IMAGE',
       'OPEN_CANVAS_ENV_FILE',
+      'OPEN_CANVAS_MEM_LIMIT',
+      'OPEN_CANVAS_NODE_OPTIONS',
       'OPEN_CANVAS_VISION_IMAGE',
       'OPEN_CANVAS_VISION_MAX_CONCURRENCY',
     ]);
@@ -93,5 +95,21 @@ describe('deploy container and compose configuration (AC-2, AC-4)', () => {
     expect(envExample).toContain('# OPEN_CANVAS_VISION_URL=');
     expect(envExample).toContain('# OPEN_CANVAS_VISION_TOKEN=');
     expect(envExample).toContain('# OPEN_CANVAS_THUMBNAIL_RATE_LIMIT_PER_MIN=60');
+  });
+
+  it('configures open-canvas mem_limit, NODE_OPTIONS, and ulimits.nofile with .env.cloud.example docs (AC-9)', () => {
+    const compose = readFileSync(join(REPO_ROOT, 'deploy', 'docker-compose.yml'), 'utf8');
+    const envExample = readFileSync(join(REPO_ROOT, '.env.cloud.example'), 'utf8');
+
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: asserts literal Docker Compose interpolation syntax
+    expect(compose).toContain('mem_limit: ${OPEN_CANVAS_MEM_LIMIT:-1536m}');
+    expect(compose).toContain(
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: asserts literal Docker Compose interpolation syntax
+      'NODE_OPTIONS=${OPEN_CANVAS_NODE_OPTIONS:---max-old-space-size=1024}',
+    );
+    expect(compose).toMatch(/ulimits:\s*\n\s*nofile:\s*\n\s*soft:\s*65536\s*\n\s*hard:\s*65536/);
+
+    expect(envExample).toContain('OPEN_CANVAS_MEM_LIMIT=1536m');
+    expect(envExample).toContain('OPEN_CANVAS_NODE_OPTIONS=--max-old-space-size=1024');
   });
 });

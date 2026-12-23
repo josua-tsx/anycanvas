@@ -569,6 +569,56 @@ describe('team board presence', () => {
     expect(sock.messages.some((message) => message.type === 'presence:state')).toBe(false);
     sock.ws.close();
   });
+
+  it('silently drops 1025..16384 byte frames and closes > 16384 byte frames with 1009 (AC-8)', async () => {
+    const handle = await boot('payload-cap');
+    const alice = signIn(handle, 'alice', 'alice@example.com', 'Alice');
+    const team = handle.authStore.createTeamWorkspace({
+      userId: alice.user.id,
+      sessionId: alice.sessionId,
+      name: 'Studio',
+      maxTeams: 5,
+    });
+    const board = await handle.store.createBoard({
+      name: 'Home',
+      workspaceId: team.workspace.id,
+    });
+
+    const aliceSock = await connectWs(handle.port, alice.cookieHeader);
+    sendPresence(aliceSock.ws, board.id, 'art-ok');
+    await waitForPresence(
+      aliceSock.messages,
+      board.id,
+      (message) =>
+        message.users.find((user) => user.userId === alice.user.id)?.editingArtboardId === 'art-ok',
+    );
+
+    const midFrame = JSON.stringify({
+      type: 'presence:update',
+      boardId: board.id,
+      editingArtboardId: 'x'.repeat(1100),
+    });
+    const midBytes = Buffer.byteLength(midFrame);
+    expect(midBytes).toBeGreaterThan(1024);
+    expect(midBytes).toBeLessThanOrEqual(16 * 1024);
+    aliceSock.ws.send(midFrame);
+    await settle();
+    expect(aliceSock.ws.readyState).toBe(WebSocket.OPEN);
+    expect(
+      latestPresence(aliceSock.messages, board.id)?.users.find(
+        (user) => user.userId === alice.user.id,
+      )?.editingArtboardId,
+    ).toBe('art-ok');
+
+    const oversizedFrame = JSON.stringify({
+      type: 'presence:update',
+      boardId: board.id,
+      editingArtboardId: 'x'.repeat(20 * 1024),
+    });
+    expect(Buffer.byteLength(oversizedFrame)).toBeGreaterThan(16 * 1024);
+    aliceSock.ws.send(oversizedFrame);
+    expect(await aliceSock.closePromise).toBe(1009);
+  });
 });
 
 function aliceHeaders(session: CloudTestSession): Record<string, string> {

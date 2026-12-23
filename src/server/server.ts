@@ -223,12 +223,16 @@ function mountStaticClientRoutes(
       const content = readFileSync(targetFile);
       const mime =
         STATIC_MIME_TYPES[extname(targetFile).toLowerCase()] ?? 'application/octet-stream';
+      const cacheControl = reqPath.startsWith('/assets/')
+        ? 'public, max-age=31536000, immutable'
+        : 'public, max-age=3600';
       return new Response(new Uint8Array(content), {
         status: 200,
         headers: {
           'Content-Type': mime,
           'Content-Length': String(content.byteLength),
           'X-Content-Type-Options': 'nosniff',
+          'Cache-Control': cacheControl,
         },
       });
     }
@@ -284,7 +288,10 @@ function mountStaticClientRoutes(
 
     return new Response(new Uint8Array(content), {
       status: 200,
-      headers: baseHeaders,
+      headers: {
+        ...baseHeaders,
+        'Cache-Control': 'no-cache',
+      },
     });
   });
 }
