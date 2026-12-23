@@ -1,5 +1,5 @@
-import { Clock, ExternalLink, Sparkles } from 'lucide-react';
-import type { AuthWorkspace, LatestPaymentSubmission, WorkspaceUsage } from '../../shared/types.js';
+import { ExternalLink, Sparkles } from 'lucide-react';
+import type { AuthWorkspace, WorkspaceUsage } from '../../shared/types.js';
 
 export interface WorkspacePlanUsageSectionProps {
   plan: 'free' | 'pro';
@@ -8,7 +8,6 @@ export interface WorkspacePlanUsageSectionProps {
   usage: WorkspaceUsage | null;
   proUpgradeUrl?: string | null;
   proExpiresAt?: string | null;
-  latestPaymentSubmission?: LatestPaymentSubmission | null;
   chromiumVisionEnabled?: boolean;
   /** Prefix for data-testid attributes (e.g. 'account' or 'workspace-account'). */
   testIdPrefix: string;
@@ -39,7 +38,6 @@ export function WorkspacePlanUsageSection({
   usage,
   proUpgradeUrl = null,
   proExpiresAt = null,
-  latestPaymentSubmission = null,
   chromiumVisionEnabled = false,
   testIdPrefix,
   upgradeButtonTestId,
@@ -48,7 +46,6 @@ export function WorkspacePlanUsageSection({
   const needsOwnerUpgrade =
     Boolean(userId) && plan === 'free' && workspace?.kind === 'team' && !isWorkspaceOwner;
 
-  const isPendingReview = latestPaymentSubmission?.status === 'pending' && isWorkspaceOwner;
   const showActiveProExpiry = plan === 'pro' && proExpiresAt !== null && isWorkspaceOwner;
   const showFreeUpgradeCta = plan === 'free' && isWorkspaceOwner && !needsOwnerUpgrade;
   const upgradeTestId = upgradeButtonTestId ?? `${testIdPrefix}-upgrade-btn`;
@@ -99,49 +96,18 @@ export function WorkspacePlanUsageSection({
         </div>
       )}
 
-      {isPendingReview && (
-        <a
-          href="/upgrade"
-          data-testid={`${testIdPrefix}-payment-pending-badge`}
-          className="rounded-xl px-2.5 py-2 flex items-center gap-2 text-[11.5px] font-medium transition-opacity hover:opacity-90"
-          style={{
-            background: 'var(--oc-warning-bg)',
-            color: 'var(--oc-warning)',
-            border: '1px solid color-mix(in srgb, var(--oc-warning) 30%, transparent)',
-          }}
-        >
-          <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-          <span>Payment under review</span>
-        </a>
-      )}
-
       {showActiveProExpiry && proExpiresAt && (
         <div
           data-testid={`${testIdPrefix}-pro-active-summary`}
-          className="rounded-xl px-2.5 py-2 space-y-1.5 text-[11.5px]"
+          className="rounded-xl px-2.5 py-2 text-[11.5px]"
           style={{
             background: 'var(--oc-success-bg)',
             border: '1px solid color-mix(in srgb, var(--oc-success) 30%, transparent)',
           }}
         >
           <div className="font-medium" style={{ color: 'var(--oc-success)' }}>
-            Pro active until {formatProExpiryDate(proExpiresAt)}
+            Team active until {formatProExpiryDate(proExpiresAt)}
           </div>
-          {!isPendingReview && (
-            <a
-              href="/upgrade"
-              data-testid={`${testIdPrefix}-renew-pro-btn`}
-              className="h-7 px-2.5 rounded-lg text-[11.5px] font-semibold flex items-center justify-center gap-1.5 w-full transition-opacity hover:opacity-90"
-              style={{
-                background: 'var(--oc-surface)',
-                color: 'var(--oc-text)',
-                border: '1px solid var(--oc-border-strong)',
-              }}
-            >
-              <Sparkles className="w-3 h-3" aria-hidden="true" />
-              <span>Renew Pro</span>
-            </a>
-          )}
         </div>
       )}
 
@@ -151,11 +117,11 @@ export function WorkspacePlanUsageSection({
           className="text-[11px] leading-snug px-1"
           style={{ color: 'var(--oc-text-muted)' }}
         >
-          This team is on Free. Its owner can upgrade to Pro to raise limits for everyone.
+          This team is on Free. Its owner can upgrade to Team to raise limits for everyone.
         </p>
       )}
 
-      {showFreeUpgradeCta && !isPendingReview && (
+      {showFreeUpgradeCta && (
         <div className="space-y-1.5">
           {proUpgradeUrl ? (
             <a
@@ -166,7 +132,7 @@ export function WorkspacePlanUsageSection({
               className="oc-sky-cta h-8 px-3 rounded-xl text-[12px] font-semibold text-white flex items-center justify-center gap-1.5 w-full"
             >
               <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Upgrade to Pro</span>
+              <span>Upgrade to Team</span>
               <ExternalLink className="w-3 h-3 opacity-80" aria-hidden="true" />
             </a>
           ) : (
@@ -176,7 +142,7 @@ export function WorkspacePlanUsageSection({
               className="oc-sky-cta h-8 px-3 rounded-xl text-[12px] font-semibold text-white flex items-center justify-center gap-1.5 w-full"
             >
               <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Upgrade to Pro</span>
+              <span>Upgrade to Team</span>
             </a>
           )}
         </div>

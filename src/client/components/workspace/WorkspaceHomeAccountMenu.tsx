@@ -234,7 +234,7 @@ export function WorkspaceHomeAccountMenu({
                         border: '1px solid var(--oc-border)',
                       }}
                     >
-                      {plan === 'pro' ? 'Pro' : 'Free'}
+                      {plan === 'pro' ? 'Team' : 'Free'}
                     </span>
                   </div>
                   {user.email && (
@@ -254,7 +254,6 @@ export function WorkspaceHomeAccountMenu({
                   usage={usage}
                   proUpgradeUrl={proUpgradeUrl}
                   proExpiresAt={auth?.proExpiresAt ?? null}
-                  latestPaymentSubmission={auth?.latestPaymentSubmission ?? null}
                   chromiumVisionEnabled={chromiumVisionEnabled}
                   testIdPrefix="workspace-account"
                 />

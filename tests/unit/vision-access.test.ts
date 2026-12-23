@@ -80,7 +80,7 @@ describe('checkVisionEligibility & resolveVisionAccess (AC-3)', () => {
     );
     expect(freePersonal).toMatchObject({ allowed: false, code: 'PLAN_REQUIRED' });
     if (!freePersonal.allowed) {
-      expect(freePersonal.reason).toContain('Upgrade to Pro');
+      expect(freePersonal.reason).toContain('Upgrade to Team');
     }
 
     const freeTeamOwner = resolveVisionAccess(
@@ -95,7 +95,7 @@ describe('checkVisionEligibility & resolveVisionAccess (AC-3)', () => {
     );
     expect(freeTeamOwner).toMatchObject({ allowed: false, code: 'PLAN_REQUIRED' });
     if (!freeTeamOwner.allowed) {
-      expect(freeTeamOwner.reason).toContain('Upgrade to Pro');
+      expect(freeTeamOwner.reason).toContain('Upgrade to Team');
     }
 
     const freeTeamEditor = resolveVisionAccess(
@@ -111,7 +111,7 @@ describe('checkVisionEligibility & resolveVisionAccess (AC-3)', () => {
     expect(freeTeamEditor).toMatchObject({ allowed: false, code: 'PLAN_REQUIRED' });
     if (!freeTeamEditor.allowed) {
       expect(freeTeamEditor.reason).toContain('team owner');
-      expect(freeTeamEditor.reason).not.toContain('Upgrade to Pro');
+      expect(freeTeamEditor.reason).not.toContain('Upgrade to Team');
     }
 
     const freeTeamViewer = resolveVisionAccess(

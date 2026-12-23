@@ -400,4 +400,83 @@ describe('Cloud open guest mode — MCP workflows, quotas & OAuth continuity (AC
       await idp.close();
     }
   });
+
+  it('allows unlimited pages via MCP organize_board after reaching the 100-artboard cap and blocks artboard #101 on any page', async () => {
+    const dbPath = join(tempDir, 'open-mcp-pages-cap.db');
+    const authStore = new SqliteAuthStore(dbPath);
+    const handle = await startCanvasServer({
+      port: 0,
+      host: '127.0.0.1',
+      dbPath,
+      authStore,
+      env: {
+        OPEN_CANVAS_MODE: 'cloud',
+        OPEN_CANVAS_GUEST_MODE: 'open',
+        OPEN_CANVAS_PUBLIC_URL: 'https://app.example.com',
+        ...CLOUD_TEST_OAUTH_ENV,
+      },
+    });
+    handles.push(handle);
+
+    const guestRes = await rawRequest(handle.port, {
+      method: 'POST',
+      path: '/api/auth/guest',
+      headers: { Host: 'app.example.com', Origin: 'https://app.example.com' },
+    });
+    const cookie = extractCookieValue(guestRes.headers, 'oc_session')!;
+    const patRes = await rawRequest(handle.port, {
+      method: 'POST',
+      path: '/api/auth/tokens',
+      headers: {
+        Host: 'app.example.com',
+        Origin: 'https://app.example.com',
+        Cookie: `oc_session=${cookie}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ label: 'Pages Cap Agent' }),
+    });
+    const { token: pat } = JSON.parse(patRes.body) as { token: string };
+
+    const createBoardRes = await callMcpTool(handle.port, pat, 'boards', {
+      action: 'create',
+      name: 'Multi-Page Cap Board',
+    });
+    const boardId = (JSON.parse(createBoardRes.json.result!.content[0]!.text) as { board: Board })
+      .board.id;
+
+    // Seed 100 artboards via MCP create_artboards in batches of 10 (max batch size is 12)
+    for (let batch = 0; batch < 10; batch++) {
+      const res = await callMcpTool(handle.port, pat, 'create_artboards', {
+        boardId,
+        screens: Array.from({ length: 10 }, (_, idx) => {
+          const n = batch * 10 + idx + 1;
+          return { title: `Screen ${n}`, html: `<div>Screen ${n}</div>` };
+        }),
+      });
+      expect(res.status).toBe(200);
+      expect(res.json.result?.isError).toBeFalsy();
+    }
+
+    // Creating a new page succeeds even at the 100-artboard cap
+    const createPageRes = await callMcpTool(handle.port, pat, 'organize_board', {
+      action: 'create_page',
+      boardId,
+      name: 'Page 2',
+    });
+    expect(createPageRes.status).toBe(200);
+    expect(createPageRes.json.result?.isError).toBeFalsy();
+    const newPageId = (
+      JSON.parse(createPageRes.json.result!.content[0]!.text) as { page: { id: string } }
+    ).page.id;
+
+    // Adding artboard #101 on Page 2 fails with QUOTA_EXCEEDED
+    const blockedRes = await callMcpTool(handle.port, pat, 'create_artboards', {
+      boardId,
+      pageId: newPageId,
+      screens: [{ title: 'Screen 101', html: '<div>Screen 101</div>' }],
+    });
+    expect(blockedRes.status).toBe(200);
+    expect(blockedRes.json.result?.isError).toBe(true);
+    expect(blockedRes.json.result!.content[0]!.text).toContain('QUOTA_EXCEEDED');
+  });
 });

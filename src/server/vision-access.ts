@@ -59,7 +59,7 @@ export function checkVisionEligibility(
     return {
       allowed: false,
       code: 'PLAN_REQUIRED',
-      reason: 'Sign in and upgrade to Pro to enable Cloud AI Vision renders.',
+      reason: 'Sign in and upgrade to Team to enable Cloud AI Vision renders.',
     };
   }
   if (
@@ -77,14 +77,14 @@ export function checkVisionEligibility(
       allowed: false,
       code: 'PLAN_REQUIRED',
       reason:
-        'Cloud AI Vision requires a Pro team workspace. Ask the team owner to upgrade to Pro.',
+        'Cloud AI Vision requires a Team plan workspace. Ask the team owner to upgrade to Team.',
     };
   }
   return {
     allowed: false,
     code: 'PLAN_REQUIRED',
     reason:
-      'Cloud AI Vision requires a Pro plan. Upgrade to Pro to enable rendered screenshots, WCAG DOM audits, and PDF previews.',
+      'Cloud AI Vision requires a Team plan. Upgrade to Team to enable rendered screenshots, WCAG DOM audits, and PDF previews.',
   };
 }
 

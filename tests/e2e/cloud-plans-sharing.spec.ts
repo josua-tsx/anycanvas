@@ -171,7 +171,7 @@ test('Guest Share CTA, Owner AccountMenu Free badge + SharePopover, unauthentica
   // Verify Free plan badge & upgrade CTA in AccountMenu
   await ownerPage.getByTestId('account-menu-btn').click();
   await expect(ownerPage.getByTestId('account-plan-badge')).toHaveText('Free');
-  await expect(ownerPage.getByTestId('account-upgrade-pro-btn')).toHaveText('Upgrade to Pro');
+  await expect(ownerPage.getByTestId('account-upgrade-pro-btn')).toHaveText('Upgrade to Team');
   await expect(ownerPage.getByTestId('account-upgrade-pro-btn')).toHaveAttribute(
     'href',
     '/upgrade',

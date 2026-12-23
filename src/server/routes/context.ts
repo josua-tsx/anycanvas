@@ -7,7 +7,6 @@ import type { AssetStore, SupportedBinaryExt } from '../asset-store.js';
 import { AssetError } from '../assets.js';
 import { getRequestPrincipal } from '../auth-middleware.js';
 import type { SqliteAuthStore } from '../auth-store.js';
-import { BillingError } from '../billing-store.js';
 import { CodebaseScanError } from '../codebase-scanner.js';
 import { DesignMdFileError } from '../design-md-file.js';
 import { InlineTextPatchError } from '../inline-text-patch.js';
@@ -16,6 +15,7 @@ import type { SlidingWindowRateLimiter } from '../rate-limit.js';
 import { CapabilityDisabledError, type ServerRuntimeConfig } from '../runtime-config.js';
 import type { ScreenshotRenderer } from '../screenshot-renderer.js';
 import type { CanvasStore } from '../store/canvas-store.js';
+import { TeamAccessError } from '../team-access-store.js';
 import type { ThumbnailService } from '../thumbnail-service.js';
 import { formatFreeQuotaUpgradeMessage } from '../workspace-quota.js';
 
@@ -42,7 +42,6 @@ export interface ApiRouteDeps {
   authStore?: SqliteAuthStore;
   rateLimiter?: SlidingWindowRateLimiter;
   feedbackRateLimiter?: SlidingWindowRateLimiter;
-  billingRateLimiter?: SlidingWindowRateLimiter;
   startedAt: string;
   onWorkspaceSessionsChanged?: (sessionIds: readonly string[]) => void;
   onWorkspaceMembersRevoked?: (sessionIds: readonly string[], workspaceName: string) => void;
@@ -164,7 +163,7 @@ export function handleError(c: Context, err: unknown): Response {
         : err.message;
     return c.json({ error: message, code: err.code }, storeErrorStatus(err.code));
   }
-  if (err instanceof BillingError) {
+  if (err instanceof TeamAccessError) {
     return c.json({ error: err.message, code: err.code }, err.status as ContentfulStatusCode);
   }
   if (err instanceof DesignMdFileError) {

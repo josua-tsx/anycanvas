@@ -1,11 +1,6 @@
 import { KeyRound, LifeBuoy, LogOut, Plus, SlidersHorizontal } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import type {
-  AuthUser,
-  AuthWorkspace,
-  LatestPaymentSubmission,
-  WorkspaceUsage,
-} from '../../shared/types.js';
+import type { AuthUser, AuthWorkspace, WorkspaceUsage } from '../../shared/types.js';
 import { useAnimatedPresence } from '../hooks/useAnimatedPresence.js';
 import type { ActiveFloatingMenu } from '../lib/canvas-menus.js';
 import { WorkspacePlanUsageSection } from './WorkspacePlanUsageSection.js';
@@ -16,7 +11,6 @@ export interface AccountMenuProps {
   usage: WorkspaceUsage | null;
   proUpgradeUrl?: string | null;
   proExpiresAt?: string | null;
-  latestPaymentSubmission?: LatestPaymentSubmission | null;
   chromiumVisionEnabled?: boolean;
   onOpenPreferences?: (tab?: 'appearance' | 'account') => void;
   onOpenAgentTokens: () => void;
@@ -35,7 +29,6 @@ export function AccountMenu({
   usage,
   proUpgradeUrl = null,
   proExpiresAt = null,
-  latestPaymentSubmission = null,
   chromiumVisionEnabled = false,
   onOpenPreferences,
   onOpenAgentTokens,
@@ -122,7 +115,7 @@ export function AccountMenu({
                   border: '1px solid var(--oc-border)',
                 }}
               >
-                {plan === 'pro' ? 'Pro' : 'Free'}
+                {plan === 'pro' ? 'Team' : 'Free'}
               </span>
             </div>
             {user.email && (
@@ -139,7 +132,6 @@ export function AccountMenu({
             usage={usage}
             proUpgradeUrl={proUpgradeUrl}
             proExpiresAt={proExpiresAt}
-            latestPaymentSubmission={latestPaymentSubmission}
             chromiumVisionEnabled={chromiumVisionEnabled}
             testIdPrefix="account"
             upgradeButtonTestId="account-upgrade-pro-btn"

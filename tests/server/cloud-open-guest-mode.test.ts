@@ -235,7 +235,7 @@ afterEach(async () => {
 });
 
 describe('Cloud open guest mode — REST quotas, uploads, Free parity, rejections & flip-back (AC-3, AC-4)', () => {
-  it('enforces open-mode guest board/artboard quotas (20 boards, 40 artboards), default 50 MiB ceiling, and 3 active PATs with revoke/re-mint', async () => {
+  it('enforces open-mode guest board/artboard quotas (20 boards, 100 artboards across unlimited pages), default 50 MiB ceiling, and 3 active PATs with revoke/re-mint', async () => {
     const dbPath = join(tempDir, 'open-quotas.db');
     const handle = await startCanvasServer({
       port: 0,
@@ -263,7 +263,7 @@ describe('Cloud open guest mode — REST quotas, uploads, Free parity, rejection
     expect(guestMe.workspace.kind).toBe('guest');
     expect(guestMe.workspace.expiresAt).toBeNull();
     expect(guestMe.usage.maxBoards).toBe(20);
-    expect(guestMe.usage.maxArtboards).toBe(40);
+    expect(guestMe.usage.maxArtboards).toBe(100);
     expect(guestMe.usage.maxAssetBytes).toBe(52_428_800);
     expect(guestMe.usage.maxTokens).toBe(3);
 
@@ -292,7 +292,7 @@ describe('Cloud open guest mode — REST quotas, uploads, Free parity, rejection
     expect(board21.status).toBe(403);
     expect(JSON.parse(board21.body).code).toBe('QUOTA_EXCEEDED');
 
-    // Artboards: 40 succeed on starter board; 41st rejects with 403 QUOTA_EXCEEDED
+    // Artboards: 100 succeed on starter board; 101st rejects with 403 QUOTA_EXCEEDED
     const existingAbs = (
       JSON.parse(
         (
@@ -304,7 +304,7 @@ describe('Cloud open guest mode — REST quotas, uploads, Free parity, rejection
         ).body,
       ) as { artboards: Array<{ id: string }> }
     ).artboards;
-    for (let i = existingAbs.length + 1; i <= 40; i++) {
+    for (let i = existingAbs.length + 1; i <= 100; i++) {
       const res = await rawRequest(handle.port, {
         method: 'POST',
         path: `/api/boards/${starterBoard.id}/artboards`,
@@ -313,14 +313,37 @@ describe('Cloud open guest mode — REST quotas, uploads, Free parity, rejection
       });
       expect(res.status).toBe(201);
     }
-    const ab41 = await rawRequest(handle.port, {
+    const ab101 = await rawRequest(handle.port, {
       method: 'POST',
       path: `/api/boards/${starterBoard.id}/artboards`,
       headers,
-      body: JSON.stringify({ title: 'Screen 41', html: '<div>Screen 41</div>' }),
+      body: JSON.stringify({ title: 'Screen 101', html: '<div>Screen 101</div>' }),
     });
-    expect(ab41.status).toBe(403);
-    expect(JSON.parse(ab41.body).code).toBe('QUOTA_EXCEEDED');
+    expect(ab101.status).toBe(403);
+    expect(JSON.parse(ab101.body).code).toBe('QUOTA_EXCEEDED');
+
+    // Pages remain unlimited even after reaching the board's artboard cap,
+    // while adding an artboard on the new page still rejects with 403 QUOTA_EXCEEDED
+    const newPageRes = await rawRequest(handle.port, {
+      method: 'POST',
+      path: `/api/boards/${starterBoard.id}/pages`,
+      headers,
+      body: JSON.stringify({ name: 'Overflow Page' }),
+    });
+    expect(newPageRes.status).toBe(201);
+    const newPageId = (JSON.parse(newPageRes.body) as { page: { id: string } }).page.id;
+    const abOnNewPage = await rawRequest(handle.port, {
+      method: 'POST',
+      path: `/api/boards/${starterBoard.id}/artboards`,
+      headers,
+      body: JSON.stringify({
+        title: 'Screen 101 Page 2',
+        html: '<div>Screen 101 Page 2</div>',
+        pageId: newPageId,
+      }),
+    });
+    expect(abOnNewPage.status).toBe(403);
+    expect(JSON.parse(abOnNewPage.body).code).toBe('QUOTA_EXCEEDED');
 
     // Active PATs: mint 3 non-expiring PATs, 4th rejected, revoke 1, re-mint succeeds
     const mintedIds: string[] = [];
@@ -685,7 +708,7 @@ describe('Cloud open guest mode — REST quotas, uploads, Free parity, rejection
       expect(freeMe.workspace.kind).toBe('personal');
       expect(freeMe.workspace.plan).toBe('free');
       expect(freeMe.usage.maxBoards).toBe(20);
-      expect(freeMe.usage.maxArtboards).toBe(40);
+      expect(freeMe.usage.maxArtboards).toBe(100);
       expect(freeMe.usage.maxAssetBytes).toBe(157_286_400);
       expect(freeMe.usage.maxTokens).toBe(3);
 
@@ -819,7 +842,7 @@ describe('Cloud open guest mode — REST quotas, uploads, Free parity, rejection
       expect(upgradedMe.workspace.plan).toBe('free');
       expect(upgradedMe.usage.boards).toBe(2);
       expect(upgradedMe.usage.maxBoards).toBe(20);
-      expect(upgradedMe.usage.maxArtboards).toBe(40);
+      expect(upgradedMe.usage.maxArtboards).toBe(100);
       expect(upgradedMe.usage.assetBytes).toBe(uploadedBytes);
       expect(upgradedMe.usage.maxAssetBytes).toBe(157_286_400);
       expect(authStore.verifyPersonalAccessToken(patA)?.workspaceId).toBe(guestAMe.workspace.id);

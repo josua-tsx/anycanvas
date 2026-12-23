@@ -527,7 +527,7 @@ describe('parseRuntimeConfig', () => {
         createsPerIpPerHour: 15,
       });
       expect(cfg.guest.maxBoards).toBe(20);
-      expect(cfg.guest.maxArtboards).toBe(40);
+      expect(cfg.guest.maxArtboards).toBe(100);
       expect(cfg.guest.maxAssetBytes).toBe(52_428_800);
       expect(cfg.guest.maxPats).toBe(3);
       expect(cfg.guest.writesPerMin).toBe(240);
@@ -607,7 +607,7 @@ describe('parseRuntimeConfig', () => {
     ).toThrow(ConfigError);
   });
 
-  it('parses Pro quota defaults/overrides, OPEN_CANVAS_PRO_EMAILS, OPEN_CANVAS_PRO_UPGRADE_URL, and OPEN_CANVAS_MAYA_QR_URL', () => {
+  it('parses Pro quota defaults/overrides, OPEN_CANVAS_PRO_EMAILS, and OPEN_CANVAS_PRO_UPGRADE_URL', () => {
     const defaults = parseRuntimeConfig({});
     expect(defaults.quotas).toEqual({
       maxBoardsPerWorkspace: 5,
@@ -617,7 +617,7 @@ describe('parseRuntimeConfig', () => {
     });
     expect(defaults.proQuotas).toEqual({
       maxBoardsPerWorkspace: 100,
-      maxArtboardsPerBoard: 100,
+      maxArtboardsPerBoard: 250,
       maxAssetBytesPerWorkspace: 5_368_709_120,
       maxPatsPerUser: 20,
       writesPerMin: 240,
@@ -625,26 +625,8 @@ describe('parseRuntimeConfig', () => {
     expect(defaults.plans).toEqual({
       proEmails: new Set(),
       proUpgradeUrl: null,
-      mayaQrUrl: '/brand/maya-qr.png',
     });
     expect(toPublicRuntimeConfig(defaults).plans).toEqual({ proUpgradeUrl: null });
-
-    const withRelativeQr = parseRuntimeConfig({
-      OPEN_CANVAS_MAYA_QR_URL: '/custom/qr.png',
-    });
-    expect(withRelativeQr.plans.mayaQrUrl).toBe('/custom/qr.png');
-
-    const withAbsoluteQr = parseRuntimeConfig({
-      OPEN_CANVAS_MAYA_QR_URL: 'https://cdn.example.com/maya-qr.png',
-    });
-    expect(withAbsoluteQr.plans.mayaQrUrl).toBe('https://cdn.example.com/maya-qr.png');
-
-    expect(() => parseRuntimeConfig({ OPEN_CANVAS_MAYA_QR_URL: 'javascript:alert(1)' })).toThrow(
-      ConfigError,
-    );
-    expect(() =>
-      parseRuntimeConfig({ OPEN_CANVAS_MAYA_QR_URL: '//evil.example.com/qr.png' }),
-    ).toThrow(ConfigError);
 
     const cloud = parseRuntimeConfig({
       OPEN_CANVAS_MODE: 'cloud',

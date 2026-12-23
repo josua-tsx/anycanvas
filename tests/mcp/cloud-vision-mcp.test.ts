@@ -250,7 +250,7 @@ describe('Cloud Vision MCP integration: Pro vs Free/Guest/Team & rate/outage fal
         audit: { mode: string; fallbackReason?: string };
       }>(freeCreateRes);
       expect(freeCreatePayload.audit.mode).toBe('static_fallback');
-      expect(freeCreatePayload.audit.fallbackReason).toContain('Upgrade to Pro');
+      expect(freeCreatePayload.audit.fallbackReason).toContain('Upgrade to Team');
       expect(getToolContent(freeCreateRes).some((c) => c.type === 'image')).toBe(false);
 
       const freeInspectRes = await freeClient.callTool({
@@ -261,7 +261,7 @@ describe('Cloud Vision MCP integration: Pro vs Free/Guest/Team & rate/outage fal
         audit: { mode: string; fallbackReason?: string };
       }>(freeInspectRes);
       expect(freeInspectPayload.audit.mode).toBe('static_fallback');
-      expect(freeInspectPayload.audit.fallbackReason).toContain('Upgrade to Pro');
+      expect(freeInspectPayload.audit.fallbackReason).toContain('Upgrade to Team');
       expect(captureCalls).toBe(0);
 
       // 2. Guest user: inspect_artboard -> static_fallback, 0 sidecar calls
