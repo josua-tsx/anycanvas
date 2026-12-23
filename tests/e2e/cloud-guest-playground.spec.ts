@@ -146,8 +146,9 @@ test.afterEach(async () => {
   rmSync(tempDir, { recursive: true, force: true });
 });
 
-test('auto-enters guest playground, supports 1-lifetime PAT, restricts binary uploads, upgrades via OAuth, and resets directly to Guest on Sign Out & authError (AC-5, AC-6)', async ({
+test('auto-enters guest playground, supports 1-lifetime PAT, restricts binary uploads, upgrades via OAuth, lands on CloudSignInModal on Sign Out, and handles authError (AC-1, AC-2, AC-6)', async ({
   page,
+  context,
 }) => {
   await suppressQuickTour(page);
   const idp = await startMockGitHubIdp();
@@ -298,8 +299,8 @@ test('auto-enters guest playground, supports 1-lifetime PAT, restricts binary up
   await expect(page.getByTestId('account-menu-btn')).toBeVisible();
   await expect(page.locator('iframe[data-artboard-id]')).toHaveCount(1);
 
-  // 5. AC-5: Create a non-starter personal board, navigate to /boards/:id, then Sign out ->
-  //    resets URL to '/', mounts fresh Guest Playground immediately, no CloudSignInModal, no "Board not found"
+  // 5. AC-1: Create a non-starter personal board, navigate to /boards/:id, then Sign out ->
+  //    resets URL to '/', renders CloudSignInModal with Continue as guest, zero guest POSTs, no "Board not found"
   const createBoardRes = await page.request.post(`${server.url}/api/boards`, {
     data: { name: 'Personal Secret Board' },
     headers: { Origin: server.url },
@@ -323,19 +324,51 @@ test('auto-enters guest playground, supports 1-lifetime PAT, restricts binary up
     observer.observe(document.body, { childList: true, subtree: true, characterData: true });
   });
 
+  const guestCreatesBeforeSignOut = guestCreateCount;
   await page.getByTestId('account-menu-btn').click();
   await page.getByTestId('account-menu-logout-btn').click();
 
-  await expect(page.getByTestId('guest-status-btn')).toBeVisible();
-  await expect(page.getByTestId('cloud-sign-in-modal')).toHaveCount(0);
-  expect(page.url()).not.toContain(personalBoard.id);
+  await expect(page.getByTestId('cloud-sign-in-modal')).toBeVisible();
+  await expect(page.getByTestId('continue-as-guest-btn')).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe('/');
+  expect(guestCreateCount).toBe(guestCreatesBeforeSignOut);
   const sawBoardNotFound = await page.evaluate(
     () => (window as unknown as { __sawBoardNotFound?: boolean }).__sawBoardNotFound === true,
   );
   expect(sawBoardNotFound).toBe(false);
   await expect(page.getByTestId('canvas-toast')).toHaveCount(0);
 
-  // 6. AC-6: ?authError=oauth_denied strips query param, boots into Guest Playground, and shows non-blocking error toast
+  // AC-6: Optional Light & Dark screenshot capture of CloudSignInModal (with Continue as guest visible)
+  const screenshotDir = process.env.SAVE_SIGNIN_SCREENSHOTS_DIR;
+  if (screenshotDir) {
+    await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+    await page.screenshot({ path: join(screenshotDir, 'cloud-signin-modal-dark.png') });
+    await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
+    await page.screenshot({ path: join(screenshotDir, 'cloud-signin-modal-light.png') });
+    await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+  }
+
+  // 5b. AC-2: Reloading in the same signed-out tab stays on CloudSignInModal with zero guest POSTs
+  await page.reload();
+  await expect(page.getByTestId('cloud-sign-in-modal')).toBeVisible();
+  await expect(page.getByTestId('continue-as-guest-btn')).toBeVisible();
+  expect(guestCreateCount).toBe(guestCreatesBeforeSignOut);
+
+  // 6a. AC-2: ?authError=oauth_denied while signed out shows error inside auth-error-banner on CloudSignInModal (zero guest POSTs)
+  await page.goto(`${server.url}/?authError=oauth_denied`);
+  await expect(page.getByTestId('cloud-sign-in-modal')).toBeVisible();
+  await expect(page.getByTestId('auth-error-banner')).toBeVisible();
+  await expect(page.getByTestId('auth-error-banner')).toContainText('cancelled');
+  expect(page.url()).not.toContain('authError');
+  expect(guestCreateCount).toBe(guestCreatesBeforeSignOut);
+
+  // 6b. AC-2: Clicking "Continue as guest" opens a fresh Guest Studio and clears oc:signed-out
+  await page.getByTestId('continue-as-guest-btn').click();
+  await expect(page.getByTestId('guest-status-btn')).toBeVisible();
+  await expect(page.getByTestId('cloud-sign-in-modal')).toHaveCount(0);
+  expect(guestCreateCount).toBe(guestCreatesBeforeSignOut + 1);
+
+  // 6c. AC-2: ?authError=oauth_denied from an active guest session preserves Guest Playground + canvas-toast
   await page.goto(`${server.url}/?authError=oauth_denied`);
   await expect(page.getByTestId('guest-status-btn')).toBeVisible();
   await expect(page.getByTestId('cloud-sign-in-modal')).toHaveCount(0);
@@ -344,6 +377,20 @@ test('auto-enters guest playground, supports 1-lifetime PAT, restricts binary up
   await expect(authToast).toBeVisible();
   await expect(authToast).toHaveAttribute('data-variant', 'error');
   await expect(authToast).toContainText('cancelled');
+
+  // 6d. AC-2: ?authError=oauth_denied in a fresh tab (no oc:signed-out) preserves Guest Playground + canvas-toast
+  const freshAuthErrorPage = await context.newPage();
+  await suppressQuickTour(freshAuthErrorPage);
+  await blockExternalNetwork(freshAuthErrorPage, server.url);
+  await freshAuthErrorPage.goto(`${server.url}/?authError=oauth_denied`);
+  await expect(freshAuthErrorPage.getByTestId('guest-status-btn')).toBeVisible();
+  await expect(freshAuthErrorPage.getByTestId('cloud-sign-in-modal')).toHaveCount(0);
+  expect(freshAuthErrorPage.url()).not.toContain('authError');
+  await expect(freshAuthErrorPage.getByTestId('canvas-toast')).toHaveAttribute(
+    'data-variant',
+    'error',
+  );
+  await freshAuthErrorPage.close();
 
   // 7. AC-6: /invite/:token (allowGuestBootstrap = false) does NOT reset pathname to '/' on ?authError
   await page.goto(`${server.url}/invite/fake-token-123?authError=oauth_denied`);
@@ -420,11 +467,22 @@ test('recovers into fresh guest session on mid-session 4401 expiry and blocks on
     'Too many guest sessions',
   );
   await expect(blockedPage.getByTestId('sign-in-github-btn')).toBeVisible();
+  await expect(blockedPage.getByTestId('continue-as-guest-btn')).toBeVisible();
+  expect(forbiddenWhenBlocked).toEqual([]);
+
+  // AC-2: Clicking "Continue as guest" while rate-limited keeps modal mounted with inline error banner and reload stays stable
+  await blockedPage.getByTestId('continue-as-guest-btn').click();
+  await expect(blockedPage.getByTestId('cloud-sign-in-modal')).toBeVisible();
+  await expect(blockedPage.getByTestId('auth-error-banner')).toContainText(
+    'Too many guest sessions',
+  );
+  await blockedPage.reload();
+  await expect(blockedPage.getByTestId('cloud-sign-in-modal')).toBeVisible();
   expect(forbiddenWhenBlocked).toEqual([]);
   await blockedPage.close();
 });
 
-test('multi-tab sign-out resets Tab 2 into Guest Playground when guestEnabled is true (AC-6)', async ({
+test('multi-tab sign-out lands both tabs on CloudSignInModal with zero guest POSTs (AC-1)', async ({
   page,
   context,
 }) => {
@@ -449,6 +507,13 @@ test('multi-tab sign-out resets Tab 2 into Guest Playground when guestEnabled is
   servers.push(server);
   await blockExternalNetwork(page, server.url);
 
+  let guestCreateCount = 0;
+  page.on('request', (req) => {
+    if (req.method() === 'POST' && new URL(req.url()).pathname === '/api/auth/guest') {
+      guestCreateCount += 1;
+    }
+  });
+
   // Sign in via GitHub on Tab 1
   await page.goto(server.url);
   await expect(page.getByTestId('guest-top-signin-btn')).toBeVisible();
@@ -461,17 +526,25 @@ test('multi-tab sign-out resets Tab 2 into Guest Playground when guestEnabled is
   const page2 = await context.newPage();
   await suppressQuickTour(page2);
   await blockExternalNetwork(page2, server.url);
+  page2.on('request', (req) => {
+    if (req.method() === 'POST' && new URL(req.url()).pathname === '/api/auth/guest') {
+      guestCreateCount += 1;
+    }
+  });
   await page2.goto(server.url);
   await expect(page2.getByTestId('account-menu-btn')).toBeVisible();
 
-  // Sign out in Tab 1 -> both Tab 1 and Tab 2 enter fresh Guest Playground without CloudSignInModal
+  const guestCreatesBeforeSignOut = guestCreateCount;
+
+  // Sign out in Tab 1 -> both Tab 1 and Tab 2 land on CloudSignInModal with zero guest POSTs
   await page.getByTestId('account-menu-btn').click();
   await page.getByTestId('account-menu-logout-btn').click();
 
-  await expect(page.getByTestId('guest-status-btn')).toBeVisible();
-  await expect(page.getByTestId('cloud-sign-in-modal')).toHaveCount(0);
-  await expect(page2.getByTestId('guest-status-btn')).toBeVisible({ timeout: 5000 });
-  await expect(page2.getByTestId('cloud-sign-in-modal')).toHaveCount(0);
+  await expect(page.getByTestId('cloud-sign-in-modal')).toBeVisible();
+  await expect(page.getByTestId('continue-as-guest-btn')).toBeVisible();
+  await expect(page2.getByTestId('cloud-sign-in-modal')).toBeVisible({ timeout: 5000 });
+  await expect(page2.getByTestId('continue-as-guest-btn')).toBeVisible();
+  expect(guestCreateCount).toBe(guestCreatesBeforeSignOut);
   await page2.close();
 });
 
