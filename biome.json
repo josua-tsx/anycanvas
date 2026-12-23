@@ -13,8 +13,7 @@
       "!!**/.logs",
       "!!**/playwright-report",
       "!!**/test-results",
-      "!!**/*.md",
-      "!!**/docs/notes"
+      "!!**/*.md"
     ]
   },
   "formatter": {

@@ -24,9 +24,11 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # Only the private repo that owns the server deploys. Change this in your fork.
     if: >-
-      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success') ||
-      (github.event_name == 'workflow_dispatch' && inputs.image_tag == '')
+      github.repository == 'josua-tsx/open-canvas' &&
+      ((github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success') ||
+      (github.event_name == 'workflow_dispatch' && inputs.image_tag == ''))
     permissions:
       contents: read
       packages: write

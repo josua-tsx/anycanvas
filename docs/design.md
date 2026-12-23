@@ -203,51 +203,51 @@ None.
 
 For the concise cross-release overview, see [docs/features.md](features.md).
 
-- [Output Quality Engine (v2.0)](specs/output-quality-engine/spec.md) — `status: shipped` (`AC-1` superseded by `source-first-design-system`)
-- [Quality & Auto-Vision Loop (v2.1a)](specs/quality-auto-vision-loop/spec.md) — `status: shipped`
-- [Source-First Design System & Output-Type Blueprints (v2.1b)](specs/source-first-design-system/spec.md) — `status: shipped` (`AC-7` evolved by `workspace-ux-workflow-overhaul`)
-- [Workspace UX/UI & Guided Workflow Overhaul (v3.0 — Spec 1)](specs/workspace-ux-workflow-overhaul/spec.md) — `status: shipped`
-- [Agent-Declared Tweaks, Multi-Viewport Compare & Code Peek (v3.1 — Spec 2A)](specs/tweaks-compare-code/spec.md) — `status: shipped`
-- [Interactive Flow Connectors & Clickable Prototype Mode (v3.2 — Spec 2B)](specs/interactive-flows-prototype/spec.md) — `status: shipped`
-- [Client & MCP Structural Refactor](specs/client-mcp-refactor/spec.md) — `status: shipped`
-- [Repo Hardening, Guardrails & Backend Hygiene](specs/repo-hardening-and-hygiene/spec.md) — `status: shipped`
-- [Workspace UI Polish, Accessibility & UI/UX Principles (v3.3a)](specs/workspace-ui-polish/spec.md) — `status: shipped`
-- [Interactive Flows & Prototype Player UX Redesign (v3.3b)](specs/flows-prototype-ux-redesign/spec.md) — `status: shipped`
-- [MCP Token Efficiency & Tool Consolidation (v3.4)](specs/mcp-token-efficiency/spec.md) — `status: shipped`
-- [Studio Chrome, Motion & Polish (v4.0 — Spec A)](specs/studio-chrome-motion-polish/spec.md) — `status: shipped`
-- [Sections, Flows & Prototype Overhaul (v4.1 — Spec B)](specs/sections-flows-prototype-overhaul/spec.md) — `status: shipped`
-- [Persistent Notes, Live Agent Hub & Interactive Quick Tour (v4.2 — Spec C)](specs/notes-agent-hub-quick-tour/spec.md) — `status: shipped`
-- [Multi-Spec Boards & Authoritative Code Handoff (v4.3)](specs/multi-spec-handoff/spec.md) — `status: shipped`
-- [Live App Compare Viewer](specs/live-compare-viewer/spec.md) — `status: shipped`
-- [Cloud Foundations & Performance Prep (Milestone 1)](specs/cloud-foundations-prep/spec.md) — `status: shipped`
-- [Cloud Auth, Tenant Isolation & MCP Tokens (Milestone 2A)](specs/cloud-auth-tenancy/spec.md) — `status: shipped`
-- [Automated Cloud VPS Deployment & Ops Skill](specs/cloud-deploy-automation/spec.md) — `status: shipped`
-- [Cloud Guest Playground & Zero-Signup MCP (Lean Milestone 2B)](specs/cloud-guest-playground/spec.md) — `status: shipped`
-- [Cloud Plans, Shareable Links, Stakeholder Commenting & Asset GC (Milestone 3A)](specs/cloud-plans-sharing/spec.md) — `status: shipped`
-- [Cloud Team Workspaces, RBAC, Invitations & Live Presence (Milestone 3B)](specs/cloud-team-workspaces/spec.md) — `status: shipped`
-- [Cloud Vision Sidecar (Milestone 4)](specs/cloud-vision-sidecar/spec.md) — `status: shipped`
-- [Smart Handoff](specs/smart-handoff/spec.md) — `status: shipped`
-- [Open Canvas v5 — Spec 1: Backend APIs, Brand Foundation, Shell, Settings & Recovery](specs/v5-foundation-shell-settings/spec.md) — `status: shipped`
-- [Open Canvas v5 — Spec 2: Live Agent Cursors, Single View, Inspect, Watch Flow, Visual History & Scoped Handoff](specs/v5-canvas-inspect-handoff/spec.md) — `status: shipped`
-- [Open Canvas v5 — Spec 3: Design System Workspace, Agent Hub & Comments Overhaul](specs/v5-design-system-agent-comments/spec.md) — `status: shipped`
-- [Open Canvas v5 — Spec 4: Workspace Gallery, Board Management & Team Journeys](specs/v5-workspace-gallery-teams/spec.md) — `status: shipped`
-- [Guest-First Studio Auth, Top-Right & Launchpad Redesign, Workspace Account Menu & Toast Polish](specs/guest-studio-chrome-polish/spec.md) — `status: shipped`
-- [Open Canvas v5.1 — Track A: Broken UI, Popover Exclusivity & Chrome Hygiene](specs/v51-chrome-hygiene-fixes/spec.md) — `status: shipped`
-- [Open Canvas v5.1 — Track B: Sidebar Craft, Portaled Switchers, Low-Tap Chrome & Live Agent Motion](specs/v51-sidebar-switchers-agent-motion/spec.md) — `status: shipped`
-- [Open Canvas v5.1 — Track C: Workspace Home Real SPA Routes & Visual Board Gallery](specs/v51-workspace-home-routing-gallery/spec.md) — `status: shipped`
-- [Open Canvas v5.1 — Track D: Dropdown-Only Handoff & O02 Try First Discovery](specs/v51-handoff-dropdown-try-first/spec.md) — `status: shipped`
-- [Canvas Runtime, Memory & Pan/Zoom Smoothness (Spec 1)](specs/canvas-runtime-performance/spec.md) — `status: shipped`
-- [Persistent Thumbnail Cache, Instant `/boards` Cards & Zoom-Out Raster LOD (Spec 2)](specs/canvas-thumbnail-cache-lod/spec.md) — `status: shipped`
-- [Workflow & UI Simplification](specs/workflow-ui-simplification/spec.md) — `status: shipped`
-- [Fast MCP & Curated Design Skills (Spec 2)](specs/fast-mcp-design-skills/spec.md) — `status: shipped`
-- [MCP Client Reliability & Lean Binary Uploads](specs/mcp-client-reliability/spec.md) — `status: shipped`
-- [Pre-Deploy Preview Guard, Single View Cleanup & Calm Agent Activity](specs/pre-deploy-preview-and-agent-activity/spec.md) — `status: shipped`
-- [Canvas Clarity, Preview Polish & Dock Number Shortcuts](specs/canvas-preview-polish/spec.md) — `status: shipped`
-- [AnyCanvas Rebrand, Grok Build & Codex Launchpad, and In-App Support & Bug Feedback](specs/anycanvas-rebrand-clients-support/spec.md) — `status: shipped`
-- [Finalized Guest/Free/Pro Quotas, Hidden Maya QR Ph Pro Checkout, and Admin Approval Queue](specs/pro-tiers-maya-checkout/spec.md) — `status: shipped`
-- [Cloud Open Guest Mode](specs/cloud-open-guest-mode/spec.md) — `status: shipped`
-- [Canvas Pages, Sections & Multi-Flow Prototype Clarity](specs/canvas-pages-sections-multiflow/spec.md) — `status: shipped`
-- [Scrollable Fixed-Height Screens, Preview & Share Overhaul, and First-Time Tour](specs/scrollable-preview-share-tour/spec.md) — `status: shipped`
-- [Zero-Cost VPS Scaling & Runtime Tuning](specs/zero-cost-vps-scaling/spec.md) — `status: shipped`
-- [Cloud Sign-Out Flow, Guest Rate-Limit Relief & Clean Auth Routing](specs/cloud-signout-and-routing-fix/spec.md) — `status: shipped`
-- [Team Tier Rebrand, Payment Checkout Removal, Admin Team Access & Quota Rebalance](specs/team-tier-contact-and-quotas/spec.md) — `status: shipped`
+- Output Quality Engine (v2.0) — `status: shipped` (`AC-1` superseded by `source-first-design-system`)
+- Quality & Auto-Vision Loop (v2.1a) — `status: shipped`
+- Source-First Design System & Output-Type Blueprints (v2.1b) — `status: shipped` (`AC-7` evolved by `workspace-ux-workflow-overhaul`)
+- Workspace UX/UI & Guided Workflow Overhaul (v3.0 — Spec 1) — `status: shipped`
+- Agent-Declared Tweaks, Multi-Viewport Compare & Code Peek (v3.1 — Spec 2A) — `status: shipped`
+- Interactive Flow Connectors & Clickable Prototype Mode (v3.2 — Spec 2B) — `status: shipped`
+- Client & MCP Structural Refactor — `status: shipped`
+- Repo Hardening, Guardrails & Backend Hygiene — `status: shipped`
+- Workspace UI Polish, Accessibility & UI/UX Principles (v3.3a) — `status: shipped`
+- Interactive Flows & Prototype Player UX Redesign (v3.3b) — `status: shipped`
+- MCP Token Efficiency & Tool Consolidation (v3.4) — `status: shipped`
+- Studio Chrome, Motion & Polish (v4.0 — Spec A) — `status: shipped`
+- Sections, Flows & Prototype Overhaul (v4.1 — Spec B) — `status: shipped`
+- Persistent Notes, Live Agent Hub & Interactive Quick Tour (v4.2 — Spec C) — `status: shipped`
+- Multi-Spec Boards & Authoritative Code Handoff (v4.3) — `status: shipped`
+- Live App Compare Viewer — `status: shipped`
+- Cloud Foundations & Performance Prep (Milestone 1) — `status: shipped`
+- Cloud Auth, Tenant Isolation & MCP Tokens (Milestone 2A) — `status: shipped`
+- Automated Cloud VPS Deployment & Ops Skill — `status: shipped`
+- Cloud Guest Playground & Zero-Signup MCP (Lean Milestone 2B) — `status: shipped`
+- Cloud Plans, Shareable Links, Stakeholder Commenting & Asset GC (Milestone 3A) — `status: shipped`
+- Cloud Team Workspaces, RBAC, Invitations & Live Presence (Milestone 3B) — `status: shipped`
+- Cloud Vision Sidecar (Milestone 4) — `status: shipped`
+- Smart Handoff — `status: shipped`
+- Open Canvas v5 — Spec 1: Backend APIs, Brand Foundation, Shell, Settings & Recovery — `status: shipped`
+- Open Canvas v5 — Spec 2: Live Agent Cursors, Single View, Inspect, Watch Flow, Visual History & Scoped Handoff — `status: shipped`
+- Open Canvas v5 — Spec 3: Design System Workspace, Agent Hub & Comments Overhaul — `status: shipped`
+- Open Canvas v5 — Spec 4: Workspace Gallery, Board Management & Team Journeys — `status: shipped`
+- Guest-First Studio Auth, Top-Right & Launchpad Redesign, Workspace Account Menu & Toast Polish — `status: shipped`
+- Open Canvas v5.1 — Track A: Broken UI, Popover Exclusivity & Chrome Hygiene — `status: shipped`
+- Open Canvas v5.1 — Track B: Sidebar Craft, Portaled Switchers, Low-Tap Chrome & Live Agent Motion — `status: shipped`
+- Open Canvas v5.1 — Track C: Workspace Home Real SPA Routes & Visual Board Gallery — `status: shipped`
+- Open Canvas v5.1 — Track D: Dropdown-Only Handoff & O02 Try First Discovery — `status: shipped`
+- Canvas Runtime, Memory & Pan/Zoom Smoothness (Spec 1) — `status: shipped`
+- Persistent Thumbnail Cache, Instant `/boards` Cards & Zoom-Out Raster LOD (Spec 2) — `status: shipped`
+- Workflow & UI Simplification — `status: shipped`
+- Fast MCP & Curated Design Skills (Spec 2) — `status: shipped`
+- MCP Client Reliability & Lean Binary Uploads — `status: shipped`
+- Pre-Deploy Preview Guard, Single View Cleanup & Calm Agent Activity — `status: shipped`
+- Canvas Clarity, Preview Polish & Dock Number Shortcuts — `status: shipped`
+- AnyCanvas Rebrand, Grok Build & Codex Launchpad, and In-App Support & Bug Feedback — `status: shipped`
+- Finalized Guest/Free/Pro Quotas, Hidden Maya QR Ph Pro Checkout, and Admin Approval Queue — `status: shipped`
+- Cloud Open Guest Mode — `status: shipped`
+- Canvas Pages, Sections & Multi-Flow Prototype Clarity — `status: shipped`
+- Scrollable Fixed-Height Screens, Preview & Share Overhaul, and First-Time Tour — `status: shipped`
+- Zero-Cost VPS Scaling & Runtime Tuning — `status: shipped`
+- Cloud Sign-Out Flow, Guest Rate-Limit Relief & Clean Auth Routing — `status: shipped`
+- Team Tier Rebrand, Payment Checkout Removal, Admin Team Access & Quota Rebalance — `status: shipped`
