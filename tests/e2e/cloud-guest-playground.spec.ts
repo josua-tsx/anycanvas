@@ -674,3 +674,195 @@ test('open guest mode unlocks /boards, multi-board creation, binary uploads, 3 a
   await expect(page.getByTestId('workspace-home-guest-badge')).toHaveCount(0);
   await expect(page.getByTestId('workspace-home-overlay')).toContainText('Second Open Guest Board');
 });
+
+test('AC-4: aborts in-flight board fetches on sign-out and suppresses cross-workspace Board not found toasts', async ({
+  page,
+}) => {
+  await suppressQuickTour(page);
+  const idp = await startMockGitHubIdp();
+  closeCallbacks.push(idp.close);
+
+  const dbPath = join(tempDir, 'guest-ac4-e2e.db');
+  const port = await reserveEphemeralPort();
+  const server = await startCanvasServer({
+    port,
+    host: '127.0.0.1',
+    dbPath,
+    oauthEndpoints: idp.endpoints,
+    env: {
+      OPEN_CANVAS_MODE: 'cloud',
+      OPEN_CANVAS_PUBLIC_URL: `http://127.0.0.1:${port}`,
+      OPEN_CANVAS_GITHUB_CLIENT_ID: 'gh-id',
+      OPEN_CANVAS_GITHUB_CLIENT_SECRET: 'gh-secret',
+      OPEN_CANVAS_PRO_EMAILS: 'graduate@example.com',
+    },
+  });
+  servers.push(server);
+  await blockExternalNetwork(page, server.url);
+
+  // Track any spurious error toast or load-error screen across transitions.
+  await page.addInitScript(() => {
+    const win = window as unknown as {
+      __ac4SawBoardNotFound?: boolean;
+      __ac4SawLoadError?: boolean;
+    };
+    win.__ac4SawBoardNotFound = false;
+    win.__ac4SawLoadError = false;
+    const check = () => {
+      const toast = document.querySelector('[data-testid="canvas-toast"]');
+      if (toast?.textContent?.includes('Board not found')) {
+        win.__ac4SawBoardNotFound = true;
+      }
+      if (/Couldn['’]t open/.test(document.body?.textContent ?? '')) {
+        win.__ac4SawLoadError = true;
+      }
+    };
+    const observer = new MutationObserver(check);
+    const start = () => {
+      if (document.body) {
+        observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+        check();
+      }
+    };
+    if (document.body) {
+      start();
+    } else {
+      window.addEventListener('DOMContentLoaded', start, { once: true });
+    }
+  });
+
+  // 1. Pre-create an existing personal account + board so guest->OAuth switches workspaces
+  //    (instead of upgrading the guest workspace in-place).
+  const existingUser = server.authStore!.upsertOAuthUser({
+    provider: 'github',
+    providerUserId: '9191',
+    email: 'graduate@example.com',
+    emailVerified: true,
+    name: 'Guest Graduate',
+    avatarUrl: null,
+  });
+  const personalBoard = await server.store.createBoard({
+    name: 'Existing Personal Board',
+    workspaceId: existingUser.workspace.id,
+  });
+
+  // 2. Enter guest playground on /boards/:guestBoardId
+  await page.goto(server.url);
+  await expect(page.getByTestId('guest-status-btn')).toBeVisible();
+  await expect(page).toHaveURL(/\/boards\/[0-9a-f-]+$/);
+  const guestBoardId = new URL(page.url()).pathname.replace('/boards/', '');
+  expect(guestBoardId).not.toBe(personalBoard.id);
+
+  // 3. Sign in to the EXISTING account from /boards/:guestBoardId -> no "Board not found"
+  await page.getByTestId('guest-top-signin-btn').click();
+  await expect(page.getByTestId('guest-signin-popover')).toBeVisible();
+  await page.getByTestId('guest-signin-github-btn').click();
+  await expect(page.getByTestId('account-menu-btn')).toBeVisible();
+  await expect(page.getByTestId('active-board-title')).toHaveText('Existing Personal Board');
+
+  // Navigating directly to the previous guest board ID on initial load suppresses "Board not found"
+  // and lands cleanly on Workspace Home (/boards)
+  await page.goto(`${server.url}/boards/${guestBoardId}`);
+  await expect(page.getByTestId('workspace-home-overlay')).toBeVisible();
+  await expect(page.getByTestId('workspace-home-overlay')).toContainText('Existing Personal Board');
+  await expect(page.getByTestId('canvas-toast')).toHaveCount(0);
+
+  // 4. Switch to a second (Team) workspace, then press Back to a Personal board -> no "Board not found"
+  const createTeamRes = await page.request.post(`${server.url}/api/workspaces`, {
+    data: { name: 'AC4 Team Workspace' },
+    headers: { Origin: server.url },
+  });
+  expect(createTeamRes.status()).toBe(201);
+  const { workspace: teamWs } = (await createTeamRes.json()) as {
+    workspace: { id: string; name: string };
+  };
+  await page.request.post(`${server.url}/api/workspaces/${personalBoard.workspaceId}/switch`, {
+    headers: { Origin: server.url },
+  });
+  await page.goto(`${server.url}/boards/${personalBoard.id}`);
+  await expect(page.getByTestId('active-board-title')).toHaveText('Existing Personal Board');
+
+  // Switch to the team workspace via API then simulate in-app reload/switch & browser Back
+  const teamBoard = await server.store.createBoard({
+    name: 'Team Board Alpha',
+    workspaceId: teamWs.id,
+  });
+  const switchRes = await page.request.post(`${server.url}/api/workspaces/${teamWs.id}/switch`, {
+    headers: { Origin: server.url },
+  });
+  expect(switchRes.status()).toBe(200);
+  await page.goto(`${server.url}/boards/${teamBoard.id}`);
+  await expect(page.getByTestId('active-board-title')).toHaveText('Team Board Alpha');
+
+  // Navigate to the personal board URL in the same tab (different workspace) via History API popstate
+  await page.evaluate((boardId) => {
+    window.history.pushState(null, '', `/boards/${boardId}`);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  }, personalBoard.id);
+  await expect(page.getByTestId('workspace-home-overlay')).toBeVisible();
+  await expect(page.getByTestId('workspace-home-overlay')).toContainText('Team Board Alpha');
+  await expect(page.getByTestId('canvas-toast')).toHaveCount(0);
+
+  const sawCrossWorkspaceErrors = await page.evaluate(() => {
+    const win = window as unknown as {
+      __ac4SawBoardNotFound?: boolean;
+      __ac4SawLoadError?: boolean;
+    };
+    return {
+      sawBoardNotFound: win.__ac4SawBoardNotFound === true,
+      sawLoadError: win.__ac4SawLoadError === true,
+    };
+  });
+  expect(sawCrossWorkspaceErrors).toEqual({ sawBoardNotFound: false, sawLoadError: false });
+
+  // 5. Genuine invalid /boards/does-not-exist within the same active workspace STILL shows "Board not found"
+  await page.goto(`${server.url}/boards/does-not-exist-ac4`);
+  await expect(page.getByTestId('canvas-toast')).toContainText('Board not found');
+
+  // 6. In-flight logout abort: hold a live background /api/boards/:id/artboards refetch open
+  //    while clicking Sign out -> fetch is aborted, no "Couldn't open board" error screen appears,
+  //    and the user lands cleanly on CloudSignInModal.
+  await page.goto(`${server.url}/boards/${teamBoard.id}`);
+  await expect(page.getByTestId('account-menu-btn')).toBeVisible();
+  await expect(page.getByTestId('empty-stage-loading')).toHaveCount(0);
+
+  const throwawayPage = await server.store.createBoardPage({
+    boardId: teamBoard.id,
+    name: 'Throwaway Refresh Page',
+  });
+
+  let releaseInFlight: (() => void) | null = null;
+  let sawInFlightRequest = false;
+  let requestAborted = false;
+  page.on('requestfailed', (req) => {
+    if (new URL(req.url()).pathname.endsWith('/artboards')) {
+      requestAborted = true;
+    }
+  });
+  await page.route(`**/api/boards/${teamBoard.id}/artboards`, async (route) => {
+    sawInFlightRequest = true;
+    await new Promise<void>((resolve) => {
+      releaseInFlight = resolve;
+    });
+    await route.abort('aborted').catch(() => {});
+  });
+
+  // Deleting a page broadcasts WS page:deleted -> reloadBoardEntities -> in-flight GET /artboards
+  await server.store.deleteBoardPage(throwawayPage.id);
+  await expect.poll(() => sawInFlightRequest, { timeout: 5000 }).toBe(true);
+
+  await page.getByTestId('account-menu-btn').click();
+  await page.getByTestId('account-menu-logout-btn').click();
+  await expect(page.getByTestId('cloud-sign-in-modal')).toBeVisible();
+  if (releaseInFlight) {
+    (releaseInFlight as () => void)();
+  }
+  await page.unroute(`**/api/boards/${teamBoard.id}/artboards`);
+
+  const sawLogoutLoadError = await page.evaluate(() => {
+    const win = window as unknown as { __ac4SawLoadError?: boolean };
+    return win.__ac4SawLoadError === true;
+  });
+  expect(sawLogoutLoadError).toBe(false);
+  expect(requestAborted).toBe(true);
+});
