@@ -6,6 +6,13 @@ services:
     env_file:
       - path: ${OPEN_CANVAS_ENV_FILE:-../.env.cloud}
         required: false
+    environment:
+      - NODE_OPTIONS=${OPEN_CANVAS_NODE_OPTIONS:---max-old-space-size=1024}
+    mem_limit: ${OPEN_CANVAS_MEM_LIMIT:-1536m}
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
     volumes:
       - open_canvas_data:/data
     expose:

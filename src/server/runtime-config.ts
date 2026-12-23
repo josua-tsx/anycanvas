@@ -52,6 +52,8 @@ export const DEFAULT_RESEND_TIMEOUT_MS = 10_000;
 export const DEFAULT_VISION_RATE_LIMIT_PER_MIN = 30;
 export const DEFAULT_THUMBNAIL_RATE_LIMIT_PER_MIN = 60;
 export const DEFAULT_VISION_TIMEOUT_MS = 20_000;
+export const DEFAULT_TAILWIND_WORKERS = 2;
+export const MAX_TAILWIND_WORKERS = 8;
 
 export interface OAuthProviderCredentials {
   readonly clientId: string;
@@ -177,6 +179,7 @@ export interface ServerRuntimeConfig {
   readonly vision: VisionRuntimeConfig | null;
   readonly supportEmail: string | null;
   readonly adminEmails: ReadonlySet<string>;
+  readonly tailwindWorkers: number;
   readonly s3?: S3AssetStoreConfig;
 }
 
@@ -885,6 +888,25 @@ function parseVisionConfig(env: NodeJS.ProcessEnv, mode: RuntimeMode): VisionRun
   });
 }
 
+function parseTailwindWorkersEnv(rawValue: string | undefined): number {
+  if (rawValue === undefined || rawValue.trim().length === 0) {
+    return DEFAULT_TAILWIND_WORKERS;
+  }
+  const trimmed = rawValue.trim();
+  if (!/^\d+$/.test(trimmed)) {
+    throw new ConfigError(
+      `OPEN_CANVAS_TAILWIND_WORKERS must be an integer between 0 and ${MAX_TAILWIND_WORKERS}: "${rawValue}".`,
+    );
+  }
+  const parsed = Number(trimmed);
+  if (!Number.isSafeInteger(parsed) || parsed < 0 || parsed > MAX_TAILWIND_WORKERS) {
+    throw new ConfigError(
+      `OPEN_CANVAS_TAILWIND_WORKERS must be an integer between 0 and ${MAX_TAILWIND_WORKERS}: "${rawValue}".`,
+    );
+  }
+  return parsed;
+}
+
 /**
  * Parses and validates server runtime configuration from environment variables and explicit overrides.
  * Throws `ConfigError` before binding any socket when cloud or S3 settings are invalid.
@@ -963,6 +985,7 @@ export function parseRuntimeConfig(
   const email = parseEmailConfig(env);
   const supportEmail = parseSupportEmail(env.OPEN_CANVAS_SUPPORT_EMAIL);
   const adminEmails = parseAdminEmails(env.OPEN_CANVAS_ADMIN_EMAILS);
+  const tailwindWorkers = parseTailwindWorkersEnv(env.OPEN_CANVAS_TAILWIND_WORKERS);
 
   return Object.freeze({
     mode,
@@ -988,6 +1011,7 @@ export function parseRuntimeConfig(
     vision,
     supportEmail,
     adminEmails,
+    tailwindWorkers,
     ...(s3 ? { s3 } : {}),
   });
 }

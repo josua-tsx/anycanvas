@@ -847,4 +847,20 @@ describe('parseRuntimeConfig', () => {
     const emptyString = parseRuntimeConfig({ OPEN_CANVAS_SUPPORT_EMAIL: '   ' });
     expect(emptyString.supportEmail).toBeNull();
   });
+
+  it('parses OPEN_CANVAS_TAILWIND_WORKERS (default 2, integer 0..8, ConfigError otherwise)', () => {
+    expect(parseRuntimeConfig({}).tailwindWorkers).toBe(2);
+    expect(parseRuntimeConfig({ OPEN_CANVAS_TAILWIND_WORKERS: '' }).tailwindWorkers).toBe(2);
+    expect(parseRuntimeConfig({ OPEN_CANVAS_TAILWIND_WORKERS: '   ' }).tailwindWorkers).toBe(2);
+    expect(parseRuntimeConfig({ OPEN_CANVAS_TAILWIND_WORKERS: '0' }).tailwindWorkers).toBe(0);
+    expect(parseRuntimeConfig({ OPEN_CANVAS_TAILWIND_WORKERS: '1' }).tailwindWorkers).toBe(1);
+    expect(parseRuntimeConfig({ OPEN_CANVAS_TAILWIND_WORKERS: '4' }).tailwindWorkers).toBe(4);
+    expect(parseRuntimeConfig({ OPEN_CANVAS_TAILWIND_WORKERS: '8' }).tailwindWorkers).toBe(8);
+
+    for (const invalid of ['-1', '9', '16', '1.5', 'abc', '2workers']) {
+      expect(() => parseRuntimeConfig({ OPEN_CANVAS_TAILWIND_WORKERS: invalid })).toThrow(
+        ConfigError,
+      );
+    }
+  });
 });

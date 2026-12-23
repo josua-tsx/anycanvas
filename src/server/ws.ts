@@ -23,6 +23,7 @@ import type { ThumbnailService } from './thumbnail-service.js';
 import type { RuntimeWorkspaceKind } from './workspace-quota.js';
 import { buildArtboardPushMessage, loadCommittedArtboardsSync } from './ws-payload.js';
 
+export const WS_MAX_INBOUND_PAYLOAD_BYTES = 16 * 1024;
 const PRESENCE_MAX_BYTES = 1024;
 const PRESENCE_RATE_WINDOW_MS = 60_000;
 /**
@@ -120,7 +121,11 @@ export function attachWebSocketServer(
   thumbnailService?: ThumbnailService,
   assetStore?: AssetStore,
 ): WebSocketServerHandle {
-  const wss = new WebSocketServer({ noServer: true });
+  const wss = new WebSocketServer({
+    noServer: true,
+    perMessageDeflate: false,
+    maxPayload: WS_MAX_INBOUND_PAYLOAD_BYTES,
+  });
   const clients = new Map<WebSocket, WsClientMeta>();
   const now = presenceTiming?.now ?? (() => Date.now());
   const timeoutMs = presenceTiming?.timeoutMs ?? DEFAULT_PRESENCE_TIMEOUT_MS;

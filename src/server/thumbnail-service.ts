@@ -22,10 +22,11 @@ import {
   collectInlineCaptureAssets,
   type VisionWorkspaceContext,
 } from './vision-access.js';
+import type { VisionPriorityGate } from './vision-priority-gate.js';
 
 export const THUMBNAIL_MAX_WIDTH = 800;
 export const THUMBNAIL_WEBP_QUALITY = 78;
-export const DEFAULT_COVER_DEBOUNCE_MS = 2_000;
+export const DEFAULT_COVER_DEBOUNCE_MS = 12_000;
 export const DEFAULT_FAILURE_COOLDOWN_MS = 60_000;
 
 export interface ThumbnailServiceOptions {
@@ -35,6 +36,7 @@ export interface ThumbnailServiceOptions {
   runtimeConfig: ServerRuntimeConfig;
   authStore?: SqliteAuthStore;
   rateLimiter?: SlidingWindowRateLimiter;
+  visionPriorityGate?: VisionPriorityGate;
   getBaseUrl: () => string;
   coverDebounceMs?: number;
   failureCooldownMs?: number;
@@ -96,6 +98,7 @@ export class ThumbnailService {
   private readonly runtimeConfig: ServerRuntimeConfig;
   private readonly authStore?: SqliteAuthStore;
   private readonly rateLimiter?: SlidingWindowRateLimiter;
+  private readonly visionPriorityGate?: VisionPriorityGate;
   private readonly getBaseUrl: () => string;
   private readonly coverDebounceMs: number;
   private readonly failureCooldownMs: number;
@@ -109,7 +112,9 @@ export class ThumbnailService {
   private readonly inFlightHashes = new Map<string, string>();
   private readonly cooldowns = new Map<string, number>();
   private readonly coverDebounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly pendingCoverDirtyArtboards = new Map<string, Set<string> | 'any'>();
   private readonly unsubscribeStore: () => void;
+  private readonly unsubscribeGateIdle: (() => void) | null;
 
   private activeCount = 0;
   private disposed = false;
@@ -122,11 +127,15 @@ export class ThumbnailService {
     this.runtimeConfig = options.runtimeConfig;
     this.authStore = options.authStore;
     this.rateLimiter = options.rateLimiter;
+    this.visionPriorityGate = options.visionPriorityGate;
     this.getBaseUrl = options.getBaseUrl;
     this.coverDebounceMs = options.coverDebounceMs ?? DEFAULT_COVER_DEBOUNCE_MS;
     this.failureCooldownMs = options.failureCooldownMs ?? DEFAULT_FAILURE_COOLDOWN_MS;
     this.now = options.now ?? (() => Date.now());
     this.maxConcurrency = this.runtimeConfig.mode === 'cloud' ? 1 : 2;
+    this.unsubscribeGateIdle = this.visionPriorityGate
+      ? this.visionPriorityGate.onIdle(() => this.pumpQueue())
+      : null;
 
     this.unsubscribeStore = this.store.subscribe((event) => {
       if (this.disposed) {
@@ -347,10 +356,12 @@ export class ThumbnailService {
     }
     this.disposed = true;
     this.unsubscribeStore();
+    this.unsubscribeGateIdle?.();
     for (const timer of this.coverDebounceTimers.values()) {
       clearTimeout(timer);
     }
     this.coverDebounceTimers.clear();
+    this.pendingCoverDirtyArtboards.clear();
     this.queuedByArtboard.clear();
     this.readyListeners.clear();
   }
@@ -359,19 +370,34 @@ export class ThumbnailService {
     if (this.disposed) {
       return;
     }
+    const existingDirty = this.pendingCoverDirtyArtboards.get(boardId);
+    if (changedArtboardId === undefined) {
+      this.pendingCoverDirtyArtboards.set(boardId, 'any');
+    } else if (existingDirty !== 'any') {
+      if (existingDirty) {
+        existingDirty.add(changedArtboardId);
+      } else {
+        this.pendingCoverDirtyArtboards.set(boardId, new Set([changedArtboardId]));
+      }
+    }
     const existing = this.coverDebounceTimers.get(boardId);
     if (existing) {
       clearTimeout(existing);
     }
     const timer = setTimeout(() => {
       this.coverDebounceTimers.delete(boardId);
-      void this.triggerDebouncedCover(boardId, changedArtboardId);
+      const dirtyArtboards = this.pendingCoverDirtyArtboards.get(boardId);
+      this.pendingCoverDirtyArtboards.delete(boardId);
+      void this.triggerDebouncedCover(boardId, dirtyArtboards);
     }, this.coverDebounceMs);
     timer.unref?.();
     this.coverDebounceTimers.set(boardId, timer);
   }
 
-  private async triggerDebouncedCover(boardId: string, changedArtboardId?: string): Promise<void> {
+  private async triggerDebouncedCover(
+    boardId: string,
+    dirtyArtboards?: Set<string> | 'any',
+  ): Promise<void> {
     if (this.disposed) {
       return;
     }
@@ -388,7 +414,7 @@ export class ThumbnailService {
       if (!cover || this.disposed) {
         return;
       }
-      if (changedArtboardId !== undefined && cover.id !== changedArtboardId) {
+      if (dirtyArtboards instanceof Set && !dirtyArtboards.has(cover.id)) {
         return;
       }
 
@@ -490,7 +516,7 @@ export class ThumbnailService {
   }
 
   private pumpQueue(): void {
-    if (this.disposed) {
+    if (this.disposed || this.visionPriorityGate?.isInteractiveBusy()) {
       return;
     }
     while (this.activeCount < this.maxConcurrency) {
