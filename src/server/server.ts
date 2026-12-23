@@ -45,6 +45,7 @@ import { SqliteCanvasStore } from './store/sqlite-canvas-store.js';
 import { prewarmTailwindCompiler } from './tailwind-compiler.js';
 import { ThumbnailService } from './thumbnail-service.js';
 import { mountVendorRoutes } from './vendor.js';
+import { VisionPriorityGate, wrapInteractiveScreenshotRenderer } from './vision-priority-gate.js';
 import { attachWebSocketServer, type PresenceTiming } from './ws.js';
 
 export class PortInUseError extends Error {
@@ -310,7 +311,7 @@ export function createCanvasApp(options: CreateCanvasAppOptions): Hono {
     options.authStore.reconcileAllWorkspacePlans(runtimeConfig.plans.proEmails);
   }
   const assetStore = options.assetStore ?? createDefaultAssetStore(runtimeConfig, assetsDir);
-  const screenshotRenderer =
+  const rawScreenshotRenderer =
     options.screenshotRenderer ?? createDefaultScreenshotRenderer(runtimeConfig);
   const agentActivity = options.agentActivity ?? new AgentActivityTracker();
   const rateLimiter = options.rateLimiter ?? new SlidingWindowRateLimiter();
@@ -321,13 +322,20 @@ export function createCanvasApp(options: CreateCanvasAppOptions): Hono {
   const guestIpLimiter =
     options.guestIpLimiter ?? new SlidingWindowRateLimiter({ windowMs: 3_600_000 });
   const getBaseUrl = options.getBaseUrl ?? (() => `http://${DEFAULT_HOST}:${getPort()}`);
+  const shouldCreateThumbnailService =
+    options.thumbnailService === undefined && options.store instanceof SqliteCanvasStore;
+  const localGate = shouldCreateThumbnailService ? new VisionPriorityGate() : undefined;
+  const screenshotRenderer = localGate
+    ? wrapInteractiveScreenshotRenderer(rawScreenshotRenderer, localGate)
+    : rawScreenshotRenderer;
   const thumbnailService =
     options.thumbnailService ??
-    (options.store instanceof SqliteCanvasStore
+    (shouldCreateThumbnailService
       ? new ThumbnailService({
           store: options.store,
           assetStore,
-          screenshotRenderer,
+          screenshotRenderer: rawScreenshotRenderer,
+          visionPriorityGate: localGate,
           runtimeConfig,
           authStore: options.authStore,
           rateLimiter,
@@ -452,6 +460,11 @@ export async function startCanvasServer(
   const assetStore = options.assetStore ?? createDefaultAssetStore(runtimeConfig, assetsDir);
   const screenshotRenderer =
     options.screenshotRenderer ?? createDefaultScreenshotRenderer(runtimeConfig);
+  const visionPriorityGate = new VisionPriorityGate();
+  const interactiveScreenshotRenderer = wrapInteractiveScreenshotRenderer(
+    screenshotRenderer,
+    visionPriorityGate,
+  );
   const agentActivity = new AgentActivityTracker();
   const rateLimiter = new SlidingWindowRateLimiter();
   let boundPort = requestedPort;
@@ -460,6 +473,7 @@ export async function startCanvasServer(
     store,
     assetStore,
     screenshotRenderer,
+    visionPriorityGate,
     runtimeConfig,
     authStore,
     rateLimiter,
@@ -482,7 +496,7 @@ export async function startCanvasServer(
       wsHandle?.closeSessionsForMembershipRevoked(sessionIds, workspaceName),
     assetsDir,
     assetStore,
-    screenshotRenderer,
+    screenshotRenderer: interactiveScreenshotRenderer,
     thumbnailService,
     rateLimiter,
     agentActivity,

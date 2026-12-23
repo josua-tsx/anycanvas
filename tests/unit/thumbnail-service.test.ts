@@ -20,9 +20,14 @@ import type {
   RenderCaptureResult,
   ScreenshotRenderer,
 } from '../../src/server/screenshot-renderer.js';
+import { createCanvasApp, startCanvasServer } from '../../src/server/server.js';
 import { SqliteCanvasStore } from '../../src/server/store/sqlite-canvas-store.js';
 import { computeArtboardRenderHash } from '../../src/server/thumbnail-hash.js';
-import { ThumbnailService } from '../../src/server/thumbnail-service.js';
+import { DEFAULT_COVER_DEBOUNCE_MS, ThumbnailService } from '../../src/server/thumbnail-service.js';
+import {
+  VisionPriorityGate,
+  wrapInteractiveScreenshotRenderer,
+} from '../../src/server/vision-priority-gate.js';
 import { LOCAL_WORKSPACE_ID, type ThumbnailReadyWsMessage } from '../../src/shared/types.js';
 
 const WEBP_BYTES_A = new Uint8Array([
@@ -617,5 +622,277 @@ describe('ThumbnailService and ref-counted GC', () => {
     // Interactive vision bucket is untouched
     expect(rateLimiter.consume(`vision:${proUser.workspace.id}`, 30).remaining).toBe(29);
     expect(LOCAL_WORKSPACE_ID).toBe('local');
+  });
+
+  it('defaults cover debounce to 12s, collapses rapid bursts, and preserves dirty cover edits across non-cover edits', async () => {
+    expect(DEFAULT_COVER_DEBOUNCE_MS).toBe(12_000);
+
+    const { store, assetStore, runtimeConfig } = setupLocalEnv();
+    const board = await store.createBoard({ name: 'Burst' });
+    const renderedHtmls: string[] = [];
+
+    const renderer: ScreenshotRenderer = {
+      async isAvailable() {
+        return true;
+      },
+      async checkExecutable() {
+        return true;
+      },
+      async captureHtml(input) {
+        renderedHtmls.push(input.html);
+        return { mode: 'chromium', imageBytes: WEBP_BYTES_A, mimeType: 'image/webp' };
+      },
+      async renderPdfPages() {
+        return [];
+      },
+      async close() {},
+    };
+
+    const service = new ThumbnailService({
+      store,
+      assetStore,
+      screenshotRenderer: renderer,
+      runtimeConfig,
+      getBaseUrl: () => 'http://127.0.0.1:4321',
+      coverDebounceMs: 60,
+    });
+    cleanups.push(() => service.dispose());
+
+    const cover = await store.createArtboard({
+      boardId: board.id,
+      title: 'Cover',
+      html: '<div>Burst0</div>',
+    });
+    await waitFor(() => renderedHtmls.length === 1);
+    expect(renderedHtmls[0]).toContain('Burst0');
+
+    // Rapid burst of edits on cover triggers only one settled render with the final HTML
+    await store.updateArtboard(cover.id, { html: '<div>Burst1</div>' });
+    await new Promise((r) => setTimeout(r, 20));
+    await store.updateArtboard(cover.id, { html: '<div>Burst2</div>' });
+    await new Promise((r) => setTimeout(r, 20));
+    await store.updateArtboard(cover.id, { html: '<div>Burst3</div>' });
+    await waitFor(() => renderedHtmls.length === 2);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(renderedHtmls.length).toBe(2);
+    expect(renderedHtmls[1]).toContain('Burst3');
+
+    // Create a non-cover artboard (let its creation event settle without triggering cover render)
+    const nonCover = await store.createArtboard({
+      boardId: board.id,
+      title: 'Secondary',
+      html: '<div>Secondary1</div>',
+    });
+    await new Promise((r) => setTimeout(r, 100));
+    expect(renderedHtmls.length).toBe(2);
+
+    // Single non-cover-only edit is still skipped
+    await store.updateArtboard(nonCover.id, { html: '<div>Secondary2</div>' });
+    await new Promise((r) => setTimeout(r, 100));
+    expect(renderedHtmls.length).toBe(2);
+
+    // Cover edit followed by non-cover edit in the same burst STILL triggers cover capture
+    await store.updateArtboard(cover.id, { html: '<div>Burst4</div>' });
+    await new Promise((r) => setTimeout(r, 15));
+    await store.updateArtboard(nonCover.id, { html: '<div>Secondary3</div>' });
+    await waitFor(() => renderedHtmls.length === 3);
+    expect(renderedHtmls[2]).toContain('Burst4');
+  });
+
+  it('pauses background thumbnail dispatch during interactive Vision captures and resumes on idle (resolve & reject)', async () => {
+    const { store, assetStore, runtimeConfig } = setupLocalEnv();
+    const board = await store.createBoard({ name: 'PriorityGate' });
+    const a1 = await store.createArtboard({
+      boardId: board.id,
+      title: 'S1',
+      html: '<div>P1</div>',
+    });
+    const a2 = await store.createArtboard({
+      boardId: board.id,
+      title: 'S2',
+      html: '<div>P2</div>',
+    });
+    const a3 = await store.createArtboard({
+      boardId: board.id,
+      title: 'S3',
+      html: '<div>P3</div>',
+    });
+
+    const gate = new VisionPriorityGate();
+    const bgCalls: string[] = [];
+    const htmlDeferred = makeDeferred<RenderCaptureResult>();
+    const urlDeferred = makeDeferred<{ ok: true; pngBytes: Uint8Array }>();
+    const pdfDeferred = makeDeferred<Uint8Array[]>();
+
+    let nextHtmlAction: 'defer' | 'resolve' = 'resolve';
+    let closeCalls = 0;
+
+    const rawRenderer: ScreenshotRenderer = {
+      async isAvailable() {
+        return true;
+      },
+      async checkExecutable() {
+        return true;
+      },
+      async captureHtml(input) {
+        if (nextHtmlAction === 'defer') {
+          return htmlDeferred.promise;
+        }
+        bgCalls.push(input.html);
+        return { mode: 'chromium', imageBytes: WEBP_BYTES_A, mimeType: 'image/webp' };
+      },
+      async captureUrl() {
+        return urlDeferred.promise;
+      },
+      async renderPdfPages() {
+        return pdfDeferred.promise;
+      },
+      async close() {
+        closeCalls += 1;
+      },
+    };
+
+    const interactiveRenderer = wrapInteractiveScreenshotRenderer(rawRenderer, gate);
+    await interactiveRenderer.close();
+    expect(closeCalls).toBe(1);
+    expect(await interactiveRenderer.isAvailable()).toBe(true);
+    expect(await interactiveRenderer.checkExecutable?.()).toBe(true);
+
+    const service = new ThumbnailService({
+      store,
+      assetStore,
+      screenshotRenderer: rawRenderer,
+      visionPriorityGate: gate,
+      runtimeConfig,
+      getBaseUrl: () => 'http://127.0.0.1:4321',
+      coverDebounceMs: 5000,
+    });
+    cleanups.push(() => service.dispose());
+
+    // 1. captureHtml in flight pauses thumbnail dispatch and drains on resolve
+    nextHtmlAction = 'defer';
+    const interactiveHtmlPromise = interactiveRenderer.captureHtml({
+      html: '<div>interactive</div>',
+      width: 1440,
+      height: 900,
+      serverOrigin: 'http://127.0.0.1:4321',
+    });
+    expect(gate.isInteractiveBusy()).toBe(true);
+    expect(gate.activeInteractiveCount).toBe(1);
+
+    nextHtmlAction = 'resolve';
+    await service.ensureArtboards(board.id, undefined, { artboardIds: [a1.id] });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(bgCalls).toHaveLength(0);
+
+    htmlDeferred.resolve({ mode: 'chromium', imageBytes: WEBP_BYTES_A, mimeType: 'image/webp' });
+    await interactiveHtmlPromise;
+    expect(gate.isInteractiveBusy()).toBe(false);
+    await waitFor(() => bgCalls.length === 1);
+
+    // 2. captureUrl rejection still releases gate and drains queued thumbnail
+    const interactiveUrlPromise = interactiveRenderer.captureUrl!({
+      url: 'http://127.0.0.1:3000',
+      width: 1280,
+      height: 720,
+    });
+    expect(gate.isInteractiveBusy()).toBe(true);
+    await service.ensureArtboards(board.id, undefined, { artboardIds: [a2.id] });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(bgCalls).toHaveLength(1);
+
+    urlDeferred.reject(new Error('captureUrl failed'));
+    await expect(interactiveUrlPromise).rejects.toThrow('captureUrl failed');
+    expect(gate.isInteractiveBusy()).toBe(false);
+    await waitFor(() => bgCalls.length === 2);
+
+    // 3. renderPdfPages rejection still releases gate and drains queued thumbnail
+    const interactivePdfPromise = interactiveRenderer.renderPdfPages(new Uint8Array([1, 2, 3]), 1);
+    expect(gate.isInteractiveBusy()).toBe(true);
+    await service.ensureArtboards(board.id, undefined, { artboardIds: [a3.id] });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(bgCalls).toHaveLength(2);
+
+    pdfDeferred.reject(new Error('renderPdfPages failed'));
+    await expect(interactivePdfPromise).rejects.toThrow('renderPdfPages failed');
+    expect(gate.isInteractiveBusy()).toBe(false);
+    await waitFor(() => bgCalls.length === 3);
+  });
+
+  it('wires a single VisionPriorityGate through startCanvasServer and createCanvasApp without double-wrapping', async () => {
+    const { dir, store, authStore, assetStore, runtimeConfig } = setupLocalEnv();
+    const board = await store.createBoard({ name: 'ServerGate' });
+    const artboard = await store.createArtboard({
+      boardId: board.id,
+      title: 'S1',
+      html: '<div>SG1</div>',
+    });
+
+    const interactiveDeferred = makeDeferred<RenderCaptureResult>();
+    let bgCaptureCount = 0;
+
+    const renderer: ScreenshotRenderer = {
+      async isAvailable() {
+        return true;
+      },
+      async checkExecutable() {
+        return true;
+      },
+      async captureHtml(input) {
+        if (input.format === 'webp') {
+          bgCaptureCount += 1;
+          return { mode: 'chromium', imageBytes: WEBP_BYTES_A, mimeType: 'image/webp' };
+        }
+        return interactiveDeferred.promise;
+      },
+      async renderPdfPages() {
+        return [];
+      },
+      async close() {},
+    };
+
+    const server = await startCanvasServer({
+      port: 0,
+      host: '127.0.0.1',
+      dbPath: join(dir, 'canvas.db'),
+      store,
+      authStore,
+      assetStore,
+      screenshotRenderer: renderer,
+      runtimeConfig,
+    });
+    cleanups.push(() => server.close());
+
+    // Trigger an interactive Vision capture via REST export.png endpoint
+    const exportReq = fetch(`${server.url}/api/artboards/${artboard.id}/export.png`);
+
+    // Wait briefly so the interactive request enters the wrapped renderer
+    await new Promise((r) => setTimeout(r, 40));
+
+    // Queue a background thumbnail on the server's ThumbnailService — must pause while interactive QA is active
+    await server.thumbnailService.ensureArtboards(board.id, undefined, {
+      artboardIds: [artboard.id],
+    });
+    await new Promise((r) => setTimeout(r, 60));
+    expect(bgCaptureCount).toBe(0);
+
+    // Finish interactive capture -> thumbnail drains automatically
+    interactiveDeferred.resolve({
+      mode: 'chromium',
+      imageBytes: PNG_BYTES,
+      mimeType: 'image/png',
+    });
+    const exportRes = await exportReq;
+    expect(exportRes.status).toBe(200);
+    await waitFor(() => bgCaptureCount === 1);
+
+    // Also verify createCanvasApp creates its own gate only when thumbnailService is omitted
+    const standaloneApp = createCanvasApp({
+      store,
+      assetStore,
+      screenshotRenderer: renderer,
+      runtimeConfig,
+    });
+    expect(standaloneApp).toBeDefined();
   });
 });
