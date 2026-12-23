@@ -175,7 +175,7 @@ export class TailwindWorkerPool {
       return this.inProcessPrewarm().catch(() => undefined);
     }
 
-    while (this.workers.length < this.workerCount) {
+    if (this.workers.length === 0) {
       const spawned = this.spawnWorker();
       if (!spawned) {
         this.workerUnavailable = true;
