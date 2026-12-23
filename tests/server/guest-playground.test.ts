@@ -763,7 +763,7 @@ describe('Cloud Guest Playground (AC-1, AC-4, AC-5)', () => {
 });
 
 describe('Cloud Open Guest Mode lifecycle & flip-back safety (AC-2, AC-4)', () => {
-  it('sets 30-day Max-Age, enforces 5/IP/hr cap, slides session past 24h across REST/WS/PATs, and rejects after 30d idle (AC-2)', async () => {
+  it('sets 30-day Max-Age, enforces 15/IP/hr cap, slides session past 24h across REST/WS/PATs, and rejects after 30d idle (AC-2)', async () => {
     let nowMs = Date.parse('2026-12-12T00:00:00.000Z');
     const dbPath = join(tempDir, 'open-lifecycle.db');
     const authStore = new SqliteAuthStore(dbPath, { now: () => new Date(nowMs) });
@@ -822,8 +822,8 @@ describe('Cloud Open Guest Mode lifecycle & flip-back safety (AC-2, AC-4)', () =
       lifetimeTokensCreated: 0,
     });
 
-    // Default 5/IP/hr creation cap remains enforced in open mode (1 already created above + 4 more = 5, 6th -> 429)
-    for (let i = 0; i < 4; i++) {
+    // Default 15/IP/hr creation cap remains enforced in open mode (1 already created above + 14 more = 15, 16th -> 429)
+    for (let i = 0; i < 14; i++) {
       const extra = await rawRequest(handle.port, {
         method: 'POST',
         path: '/api/auth/guest',
@@ -837,6 +837,7 @@ describe('Cloud Open Guest Mode lifecycle & flip-back safety (AC-2, AC-4)', () =
       headers: { Host: 'app.example.com', Origin: 'https://app.example.com' },
     });
     expect(capped.status).toBe(429);
+    expect(JSON.parse(capped.body).code).toBe('RATE_LIMITED');
     expect(Number(capped.headers['retry-after'])).toBeGreaterThanOrEqual(1);
 
     // Mint 3 active non-expiring PATs, reject 4th, revoke 1, re-mint 4th
