@@ -4,8 +4,8 @@ import type {
   AuthUser,
   AuthWorkspace,
   GuestMode,
-  LatestPaymentSubmission,
   PublicRuntimeConfig,
+  WorkspacePlan,
   WorkspaceRole,
   WorkspaceSummary,
   WorkspaceUsage,
@@ -30,7 +30,7 @@ export interface AuthState {
   workspaces: WorkspaceSummary[];
   isAdmin: boolean;
   proExpiresAt: string | null;
-  latestPaymentSubmission: LatestPaymentSubmission | null;
+  personalPlan: WorkspacePlan;
   authNotice: string | null;
   pendingAuthNotice: AuthNotice | null;
   clearAuthNotice: () => void;
@@ -119,8 +119,7 @@ export function useAuth(
   const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([]);
   const [isAdmin, setIsAdmin] = useState(false);
   const [proExpiresAt, setProExpiresAt] = useState<string | null>(null);
-  const [latestPaymentSubmission, setLatestPaymentSubmission] =
-    useState<LatestPaymentSubmission | null>(null);
+  const [personalPlan, setPersonalPlan] = useState<WorkspacePlan>('free');
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [pendingAuthNotice, setPendingAuthNotice] = useState<AuthNotice | null>(null);
 
@@ -147,7 +146,9 @@ export function useAuth(
       setWorkspaces(me.workspaces);
       setIsAdmin(Boolean(me.isAdmin));
       setProExpiresAt(me.proExpiresAt ?? null);
-      setLatestPaymentSubmission(me.latestPaymentSubmission ?? null);
+      setPersonalPlan(
+        me.personalPlan ?? (me.workspace.kind === 'personal' ? me.workspace.plan : 'free'),
+      );
       setAuthNotice(null);
       if (toastNotice) {
         setPendingAuthNotice(toastNotice);
@@ -166,7 +167,7 @@ export function useAuth(
     setWorkspaces([]);
     setIsAdmin(false);
     setProExpiresAt(null);
-    setLatestPaymentSubmission(null);
+    setPersonalPlan('free');
     setAuthNotice(notice);
     setPendingAuthNotice(null);
     setStatus('unauthenticated');
@@ -336,7 +337,7 @@ export function useAuth(
     workspaces,
     isAdmin,
     proExpiresAt,
-    latestPaymentSubmission,
+    personalPlan,
     authNotice,
     pendingAuthNotice,
     clearAuthNotice,

@@ -198,7 +198,7 @@ describe('team workspace HTTP', () => {
     expect(bobCreate.status).toBe(403);
     expect(bobCreate.json.code).toBe('QUOTA_EXCEEDED');
     expect(bobCreate.json.error).toBe(
-      'A Pro plan is required to create a team workspace. Upgrade to Pro for higher limits.',
+      'A Team plan is required to create a team workspace. Upgrade to Team for higher limits.',
     );
 
     const guest = await requestJson(handle.port, 'POST', '/api/auth/guest', {
@@ -229,7 +229,7 @@ describe('team workspace HTTP', () => {
     });
     expect(guestCreate.status).toBe(403);
     expect(guestCreate.json.code).toBe('QUOTA_EXCEEDED');
-    expect(guestCreate.json.error).toBe('A Pro plan is required to create a team workspace.');
+    expect(guestCreate.json.error).toBe('A Team plan is required to create a team workspace.');
 
     const guestSwitch = await requestJson(
       handle.port,

@@ -214,6 +214,72 @@ describe('Admin Team Access API & stealth gating (Slice 2)', () => {
       ),
     ).toEqual(guestUnknown);
 
+    // Removed /api/billing/* return 401 unauthenticated and 404 authenticated (AC-3)
+    expect(await snapshot(await req('/api/billing/status'))).toEqual(unauthUnknown);
+    expect(
+      await snapshot(await req('/api/billing/status', { token: regular.session.token })),
+    ).toEqual(guestUnknown);
+    expect(
+      await snapshot(
+        await req('/api/billing/submissions', {
+          method: 'POST',
+          token: regular.session.token,
+          bodyJson: {},
+        }),
+      ),
+    ).toEqual(guestUnknown);
+    expect(
+      await snapshot(
+        await req('/api/billing/submissions/abc/receipt', { token: admin.session.token }),
+      ),
+    ).toEqual(guestUnknown);
+
+    // /api/auth/me omits latestPaymentSubmission and exposes reconciled personalPlan (AC-2, AC-3)
+    const meRes = await req('/api/auth/me', { token: regular.session.token });
+    expect(meRes.status).toBe(200);
+    const meJson = (await meRes.json()) as Record<string, unknown>;
+    expect('latestPaymentSubmission' in meJson).toBe(false);
+    expect(meJson.personalPlan).toBe('free');
+
+    // Free user switched into teammate's Team workspace still sees personalPlan='free'
+    const envOwner = createUser(authStore, {
+      providerUserId: 'gh-team-owner-me',
+      email: 'envpro@anycanvas.cloud',
+      name: 'Env Owner',
+    });
+    authStore.reconcileOwnerWorkspacePlans(envOwner.user.id, runtimeConfig.plans.proEmails);
+    const teamWs = authStore.createTeamWorkspace({
+      userId: envOwner.user.id,
+      sessionId: envOwner.session.session.id,
+      name: 'Env Team',
+      maxTeams: 5,
+    });
+    authStore.addWorkspaceMember({
+      workspaceId: teamWs.workspace.id,
+      userId: regular.user.id,
+      role: 'editor',
+    });
+    authStore.switchSessionWorkspace({
+      sessionId: regular.session.session.id,
+      userId: regular.user.id,
+      workspaceId: teamWs.workspace.id,
+    });
+    const teamMeRes = await req('/api/auth/me', { token: regular.session.token });
+    expect(teamMeRes.status).toBe(200);
+    const teamMeJson = (await teamMeRes.json()) as {
+      workspace: { kind: string; plan: string };
+      personalPlan: string;
+    };
+    expect(teamMeJson.workspace.kind).toBe('team');
+    expect(teamMeJson.workspace.plan).toBe('pro');
+    expect(teamMeJson.personalPlan).toBe('free');
+
+    // /api/runtime omits Maya QR URLs and PHP prices (AC-3)
+    const runtimeRes = await req('/api/runtime');
+    expect(runtimeRes.status).toBe(200);
+    const runtimeText = await runtimeRes.text();
+    expect(runtimeText).not.toMatch(/mayaQrUrl|maya-qr|499|pricePhp/i);
+
     // /admin HTML stealth gating
     for (const path of ['/admin', '/does-not-exist', '/index.html/', '/INDEX.HTML']) {
       expect((await req(path)).status).toBe(404);

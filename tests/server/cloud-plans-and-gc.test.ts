@@ -137,7 +137,7 @@ describe('cloud plans, startup reconciliation & asset GC (AC-1, AC-4)', () => {
     );
     expect(bob6th.status).toBe(403);
     expect(bob6th.json.code).toBe('QUOTA_EXCEEDED');
-    expect(String(bob6th.json.error)).toContain('Upgrade to Pro');
+    expect(String(bob6th.json.error)).toContain('Upgrade to Team');
 
     // Pro user Alice can create 6 boards and a PAT
     const aliceMe = await jsonReq(

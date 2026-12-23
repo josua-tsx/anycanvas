@@ -200,7 +200,7 @@ describe('Cloud Vision REST integration: Pro vs Free/Guest/Team & outage fallbac
       reference: { status: string; statusNote?: string; previewAssetKeys: string[] };
     }>(freePdfRes).reference;
     expect(freePdf.status).toBe('degraded');
-    expect(freePdf.statusNote).toContain('Upgrade to Pro');
+    expect(freePdf.statusNote).toContain('Upgrade to Team');
     expect(freePdf.previewAssetKeys).toEqual([]);
     expect(pdfCalls).toBe(0);
 
@@ -213,7 +213,7 @@ describe('Cloud Vision REST integration: Pro vs Free/Guest/Team & outage fallbac
     ) as {
       warnings: string[];
     };
-    expect(freeHandoffJson.warnings.some((w) => w.includes('Upgrade to Pro'))).toBe(true);
+    expect(freeHandoffJson.warnings.some((w) => w.includes('Upgrade to Team'))).toBe(true);
     expect(captureCalls).toBe(0);
 
     // 2. Pro team workspace + Pro team viewer downloading handoff.zip

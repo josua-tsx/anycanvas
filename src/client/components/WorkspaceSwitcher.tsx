@@ -312,7 +312,7 @@ export function WorkspaceSwitcher({
                   className="px-2 py-1 text-[11px] leading-snug"
                   style={{ color: 'var(--oc-text-muted)' }}
                 >
-                  Upgrade to Pro to create a team workspace.
+                  Upgrade to Team to create a team workspace.
                 </p>
               )}
             </div>

@@ -71,7 +71,7 @@ test('cloud mode with Vision configured: Guest, Free personal, Free team non-own
     await ownerPage.getByTestId('account-menu-btn').click();
     await expect(ownerPage.getByTestId('account-plan-badge')).toHaveText('Free');
     await expect(ownerPage.getByTestId('account-vision-status')).toHaveCount(0);
-    await expect(ownerPage.getByTestId('account-upgrade-pro-btn')).toHaveText('Upgrade to Pro');
+    await expect(ownerPage.getByTestId('account-upgrade-pro-btn')).toHaveText('Upgrade to Team');
     await expect(ownerPage.getByTestId('account-upgrade-pro-btn')).toHaveAttribute(
       'href',
       '/upgrade',
@@ -129,7 +129,7 @@ test('cloud mode with Vision configured: Guest, Free personal, Free team non-own
     await ownerPage.reload();
     await expect(ownerPage.getByTestId('account-menu-btn')).toBeVisible();
     await ownerPage.getByTestId('account-menu-btn').click();
-    await expect(ownerPage.getByTestId('account-plan-badge')).toHaveText('Pro');
+    await expect(ownerPage.getByTestId('account-plan-badge')).toHaveText('Team');
     await expect(ownerPage.getByTestId('account-vision-status')).toBeVisible();
     await expect(ownerPage.getByTestId('account-vision-status')).toContainText('Cloud AI Vision');
     await expect(ownerPage.getByTestId('account-vision-status')).toContainText('Enabled');
@@ -171,13 +171,13 @@ test('cloud mode without Vision configured: Free and Pro AccountMenu omit Cloud 
     await page.goto(server.url);
     await page.getByTestId('account-menu-btn').click();
     await expect(page.getByTestId('account-plan-badge')).toHaveText('Free');
-    await expect(page.getByTestId('account-upgrade-pro-btn')).toHaveText('Upgrade to Pro');
+    await expect(page.getByTestId('account-upgrade-pro-btn')).toHaveText('Upgrade to Team');
     await expect(page.getByTestId('account-upgrade-pro-btn')).toHaveAttribute('href', '/upgrade');
 
     adminUpdateUserPlan(server.authStore, 'novision@example.com', 'grant', new Set());
     await page.reload();
     await page.getByTestId('account-menu-btn').click();
-    await expect(page.getByTestId('account-plan-badge')).toHaveText('Pro');
+    await expect(page.getByTestId('account-plan-badge')).toHaveText('Team');
     await expect(page.getByTestId('account-vision-status')).toHaveCount(0);
     await ctx.close();
   } finally {

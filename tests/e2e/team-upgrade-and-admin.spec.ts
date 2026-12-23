@@ -165,3 +165,195 @@ test('admin Team Access tab: env-allowlist lock, grant, revoke, filter pills, an
     rmSync(tempDir, { recursive: true, force: true });
   }
 });
+
+test('/upgrade page: Free owner, Free user in teammate Team workspace, active Team owner, mailto + copy email, and Light/Dark screenshots (AC-2, AC-5)', async ({
+  browser,
+}) => {
+  mkdirSync(SCREENSHOT_DIR, { recursive: true });
+  const tempDir = mkdtempSync(join(tmpdir(), 'oc-e2e-upgrade-team-'));
+  const port = await reserveEphemeralPort();
+  const server: CanvasServerHandle = await startCanvasServer({
+    port,
+    host: '127.0.0.1',
+    dbPath: join(tempDir, 'canvas.db'),
+    env: {
+      OPEN_CANVAS_MODE: 'cloud',
+      OPEN_CANVAS_PUBLIC_URL: `http://127.0.0.1:${port}`,
+      ...CLOUD_TEST_OAUTH_ENV,
+      OPEN_CANVAS_SUPPORT_EMAIL: 'hello@anycanvas.cloud',
+      OPEN_CANVAS_PRO_EMAILS: 'owner@anycanvas.cloud',
+    },
+  });
+
+  try {
+    const freeOwner = createCloudTestSession(server.authStore, {
+      providerUserId: 'gh-free-upgrade',
+      email: 'free@studio.dev',
+      name: 'Josua',
+    });
+    const teamOwner = createCloudTestSession(server.authStore, {
+      providerUserId: 'gh-team-owner-upgrade',
+      email: 'owner@anycanvas.cloud',
+      name: 'Team Owner',
+    });
+    server.authStore.reconcileOwnerWorkspacePlans(
+      teamOwner.user.id,
+      new Set(['owner@anycanvas.cloud']),
+    );
+    const team = server.authStore.createTeamWorkspace({
+      userId: teamOwner.user.id,
+      sessionId: teamOwner.sessionId,
+      name: 'AnyCanvas Team',
+      maxTeams: 5,
+    });
+    const freeMemberInTeam = createCloudTestSession(server.authStore, {
+      providerUserId: 'gh-free-member-upgrade',
+      email: 'member@studio.dev',
+      name: 'Free Member',
+    });
+    server.authStore.addWorkspaceMember({
+      workspaceId: team.workspace.id,
+      userId: freeMemberInTeam.user.id,
+      role: 'editor',
+    });
+    server.authStore.switchSessionWorkspace({
+      sessionId: freeMemberInTeam.sessionId,
+      userId: freeMemberInTeam.user.id,
+      workspaceId: team.workspace.id,
+    });
+
+    // 1. Free owner sees Free vs Team comparison with updated limits, mailto, no price/Maya QR
+    const freeCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    await freeCtx.addCookies([{ ...freeOwner.cookie, url: server.url }]);
+    const freePage = await freeCtx.newPage();
+    await blockExternalNetwork(freePage, server.url);
+    await suppressQuickTour(freePage);
+    await freePage.goto(`${server.url}/upgrade`);
+    await expect(freePage.getByTestId('upgrade-team-page')).toBeVisible();
+    await expect(freePage.getByTestId('pricing-card-free')).toContainText('20 boards');
+    await expect(freePage.getByTestId('pricing-card-free')).toContainText('100 artboards');
+    await expect(freePage.getByTestId('pricing-card-team')).toContainText('100 boards');
+    await expect(freePage.getByTestId('pricing-card-team')).toContainText('250 artboards');
+    await expect(freePage.getByTestId('pricing-card-team')).toContainText('Cloud AI Vision');
+    await expect(freePage.getByTestId('contact-upgrade-btn')).toHaveAttribute(
+      'href',
+      /^mailto:hello@anycanvas\.cloud\?subject=/,
+    );
+    await expect(freePage.getByTestId('upgrade-support-email')).toHaveText('hello@anycanvas.cloud');
+    const bodyText = await freePage.locator('body').textContent();
+    expect(bodyText).not.toMatch(/₱499|Maya|Payment under review|Renew Pro/i);
+
+    // Capture Dark & Light screenshots of /upgrade
+    await freePage.evaluate(() => {
+      document.documentElement.setAttribute('data-theme', 'dark');
+    });
+    await freePage.waitForTimeout(300);
+    await freePage.screenshot({
+      path: join(SCREENSHOT_DIR, 'upgrade-team-dark.png'),
+      fullPage: true,
+    });
+
+    await freePage.evaluate(() => {
+      document.documentElement.setAttribute('data-theme', 'light');
+    });
+    await freePage.waitForTimeout(300);
+    await freePage.screenshot({
+      path: join(SCREENSHOT_DIR, 'upgrade-team-light.png'),
+      fullPage: true,
+    });
+    await freeCtx.close();
+
+    // 2. Free user viewing teammate's Team workspace still sees Contact to upgrade (personalPlan='free')
+    const memberCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    await memberCtx.addCookies([{ ...freeMemberInTeam.cookie, url: server.url }]);
+    const memberPage = await memberCtx.newPage();
+    await blockExternalNetwork(memberPage, server.url);
+    await suppressQuickTour(memberPage);
+    await memberPage.goto(`${server.url}/upgrade`);
+    await expect(memberPage.getByTestId('contact-upgrade-btn')).toBeVisible();
+    await expect(memberPage.getByTestId('team-plan-active-banner')).toHaveCount(0);
+    await memberCtx.close();
+
+    // 3. Active Team owner sees "Team plan active" with no payment/renewal UI
+    const ownerCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    await ownerCtx.addCookies([{ ...teamOwner.cookie, url: server.url }]);
+    const ownerPage = await ownerCtx.newPage();
+    await blockExternalNetwork(ownerPage, server.url);
+    await suppressQuickTour(ownerPage);
+    await ownerPage.goto(`${server.url}/upgrade`);
+    await expect(ownerPage.getByTestId('team-plan-active-banner')).toContainText(
+      'Team plan active',
+    );
+    await expect(ownerPage.getByTestId('contact-upgrade-btn')).toHaveCount(0);
+    await ownerCtx.close();
+
+    // 4. Guest visitor sees sign-in modal with Team copy
+    const guestCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const guestPage = await guestCtx.newPage();
+    await blockExternalNetwork(guestPage, server.url);
+    await suppressQuickTour(guestPage);
+    await guestPage.goto(`${server.url}/upgrade`);
+    await expect(guestPage.locator('body')).toContainText('upgrade your workspace to Team');
+    await guestCtx.close();
+  } finally {
+    await server.close();
+    rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('/upgrade fallback without supportEmail opens Help & Feedback modal; Local mode returns 404 (AC-2)', async ({
+  browser,
+}) => {
+  const tempDir = mkdtempSync(join(tmpdir(), 'oc-e2e-upgrade-nosupport-'));
+  const cloudPort = await reserveEphemeralPort();
+  const cloudServer: CanvasServerHandle = await startCanvasServer({
+    port: cloudPort,
+    host: '127.0.0.1',
+    dbPath: join(tempDir, 'cloud.db'),
+    env: {
+      OPEN_CANVAS_MODE: 'cloud',
+      OPEN_CANVAS_PUBLIC_URL: `http://127.0.0.1:${cloudPort}`,
+      ...CLOUD_TEST_OAUTH_ENV,
+    },
+  });
+
+  const localPort = await reserveEphemeralPort();
+  const localServer: CanvasServerHandle = await startCanvasServer({
+    port: localPort,
+    host: '127.0.0.1',
+    dbPath: join(tempDir, 'local.db'),
+    env: {
+      OPEN_CANVAS_MODE: 'local',
+    },
+  });
+
+  try {
+    const user = createCloudTestSession(cloudServer.authStore, {
+      providerUserId: 'gh-nosupport-user',
+      email: 'nosupport@studio.dev',
+      name: 'No Support User',
+    });
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    await ctx.addCookies([{ ...user.cookie, url: cloudServer.url }]);
+    const page = await ctx.newPage();
+    await blockExternalNetwork(page, cloudServer.url);
+    await suppressQuickTour(page);
+    await page.goto(`${cloudServer.url}/upgrade`);
+    await page.getByTestId('contact-upgrade-btn').click();
+    await expect(page.getByTestId('help-feedback-modal')).toBeVisible();
+    await ctx.close();
+
+    // Local mode returns 404 + NotFoundPage
+    const localCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const localPage = await localCtx.newPage();
+    await blockExternalNetwork(localPage, localServer.url);
+    const res = await localPage.goto(`${localServer.url}/upgrade`);
+    expect(res?.status()).toBe(404);
+    await expect(localPage.getByTestId('not-found-page')).toBeVisible();
+    await localCtx.close();
+  } finally {
+    await cloudServer.close();
+    await localServer.close();
+    rmSync(tempDir, { recursive: true, force: true });
+  }
+});
